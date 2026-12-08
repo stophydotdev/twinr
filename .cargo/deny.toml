@@ -21,6 +21,10 @@ unused-allowed-license = "allow"
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+skip = [
+  { crate = "syn@2", reason = "boring-sys 5.6 builds with bindgen 0.72 and boring uses openssl-macros, both on syn 2" },
+  { crate = "shlex@1", reason = "bindgen 0.72, pinned by boring-sys 5.6, uses shlex 1" },
+]
 
 [sources]
 unknown-registry = "deny"
