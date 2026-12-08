@@ -1,0 +1,17 @@
+{
+  "settings": [[1, 65536], [2, 0], [4, 6291456], [6, 262144]],
+  "connection_window_increment": 15663105,
+  "headers_priority": { "exclusive": true, "dependency": "latest_open", "weight": 256 },
+  "pseudo_order": [":method", ":authority", ":scheme", ":path"],
+  "hpack": {
+    "max_table_size": null,
+    "default_indexing": "incremental",
+    "rules": [
+      { "name": ":method", "indexing": "without_indexing" },
+      { "name": ":scheme", "indexing": "without_indexing" },
+      { "name": ":path", "indexing": "without_indexing" }
+    ],
+    "huffman": "when_shorter",
+    "split_cookies": true
+  }
+}
