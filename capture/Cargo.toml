@@ -1,0 +1,12 @@
+[package]
+name = "twinr-capture"
+description = "Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's personas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

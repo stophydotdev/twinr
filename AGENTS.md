@@ -14,11 +14,15 @@ Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#
 
 Each top-level folder is lowercase, one word, and exists only once it holds code.
 
-- `core/` the `twinr` crate: personas, sessions, the TLS and HTTP/2 wire, block verdicts, clearance.
+- `core/` the `twinr` crate: personas, sessions and clearance, built on the crates below.
+- `tls/` `twinr-tls`: the BoringSSL connector driven by a `TlsSpec`.
+- `h2/` `twinr-h2`: HTTP/2 frames, HPACK and the client connection, driven by an `H2Spec`.
+- `verdict/` `twinr-verdict`: classifies a response as ok, hollow, walled or throttled.
+- `capture/` `twinr-capture`: the server CI points real browsers at, recording golden bytes.
 - `xtask/` the repository gates.
 - `.github/` CI, templates and the contributing, security and trademark policies.
 
-Planned, added with their first code: `packages/` (napi-rs and PyO3 wrappers), `personas/` (captured persona JSON), `capture/` (the server CI points real browsers at).
+Planned, added with their first code: `packages/` (napi-rs and PyO3 wrappers), `personas/` (captured persona JSON).
 
 Tool configs live in `Cargo.toml` and `.cargo/`.
 

@@ -7,5 +7,21 @@ name = "twinr"
 version = "0.1.0"
 
 [[package]]
+name = "twinr-capture"
+version = "0.1.0"
+
+[[package]]
+name = "twinr-h2"
+version = "0.1.0"
+
+[[package]]
+name = "twinr-tls"
+version = "0.1.0"
+
+[[package]]
+name = "twinr-verdict"
+version = "0.1.0"
+
+[[package]]
 name = "xtask"
 version = "0.1.0"

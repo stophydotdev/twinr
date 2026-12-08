@@ -1,0 +1,12 @@
+[package]
+name = "twinr-h2"
+description = "HTTP/2 for twinr: frames, HPACK and a client connection whose every byte a persona controls."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
