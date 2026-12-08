@@ -1,0 +1,12 @@
+[package]
+name = "twinr"
+description = "An HTTP client that is indistinguishable from a real browser, down to the TLS and HTTP/2 bytes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

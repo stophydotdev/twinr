@@ -1,0 +1,65 @@
+name: Detection report
+description: A site detects or blocks twinr.
+title: "detection: "
+labels: [detection]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The URL that detects twinr.
+    validations:
+      required: true
+  - type: dropdown
+    id: vendor
+    attributes:
+      label: Anti-bot vendor
+      options:
+        - Cloudflare
+        - Akamai
+        - DataDome
+        - HUMAN (PerimeterX)
+        - Kasada
+        - Imperva
+        - AWS WAF
+        - Other
+        - Don't know
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+      description: The status code, the verdict twinr returned, and the start of the response body.
+    validations:
+      required: true
+  - type: dropdown
+    id: stock
+    attributes:
+      label: Does the real browser that matches your persona pass on the same machine, network and proxy?
+      options:
+        - "Yes, the real browser passes"
+        - "No, the real browser fails too"
+        - Didn't check
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options:
+        - No proxy
+        - Residential proxy
+        - Mobile proxy
+        - ISP proxy
+        - Datacenter proxy
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: twinr version, persona, language (Rust, Node, Python), and a fingerprint from tls.peet.ws/api/all if you can.
+      render: text
+    validations:
+      required: true
