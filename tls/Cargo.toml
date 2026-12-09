@@ -15,6 +15,7 @@ miniz_oxide = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
 tokio = "1.54.1"
 tokio-boring = "5.6.1"
+twinr-ffi = { path = "../ffi", version = "0.1.0" }
 
 [dev-dependencies]
 brotli = "9.1.5"

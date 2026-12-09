@@ -6,7 +6,7 @@ use boring::error::ErrorStack;
 
 use crate::codepoint::{ExtensionType, SignatureScheme};
 use crate::gap::Gap;
-use crate::protocol::CertCompression;
+use crate::protocol::{Alpn, CertCompression};
 
 /// A [`TlsSpec`](crate::TlsSpec) that contradicts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +21,10 @@ pub enum Invalid {
     VersionRange,
     /// A key share group is missing from `supported_groups` or out of its order.
     KeyShareNotOffered,
+    /// The ALPS protocol is missing from ALPN, which BoringSSL requires of every ALPS protocol.
+    ApplicationSettingsNotOffered(Alpn),
+    /// A trust anchor ID is over 255 bytes or the list over 65,535, too long to frame.
+    TrustAnchorTooLong,
 }
 
 /// Everything that can go wrong building a [`TlsConnector`](crate::TlsConnector) or connecting.

@@ -79,6 +79,19 @@ impl From<TrustAnchorId> for String {
     }
 }
 
+impl TrustAnchorId {
+    /// `ids` as BoringSSL takes them and `trust_anchors` carries them after its 16-bit length:
+    /// each ID behind an 8-bit length. `None` when an ID or the list is too long to frame.
+    pub(crate) fn wire_list(ids: &[Self]) -> Option<Vec<u8>> {
+        let mut list = Vec::new();
+        for id in ids {
+            list.push(u8::try_from(id.0.len()).ok()?);
+            list.extend_from_slice(&id.0);
+        }
+        u16::try_from(list.len()).is_ok().then_some(list)
+    }
+}
+
 impl TryFrom<String> for TrustAnchorId {
     type Error = String;
 

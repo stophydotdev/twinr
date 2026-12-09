@@ -2,13 +2,13 @@
 
 use boring::ssl::{Ssl, SslConnector, SslMethod, SslRef};
 use boring::x509::X509VerifyError;
-use boring::x509::verify::X509CheckFlags;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::check::{self, PROBE_HOST};
-use crate::configure::{PerConnection, configure};
+use crate::configure::configure;
 use crate::error::Error;
 use crate::gap::Gap;
+use crate::per_connection::PerConnection;
 use crate::probe;
 use crate::protocol::Alpn;
 use crate::roots::Roots;
@@ -47,7 +47,7 @@ impl TlsConnector {
             connector: builder.build(),
             per_connection,
         };
-        match connector.ssl(PROBE_HOST).and_then(probe::client_hello) {
+        match probe::client_hello(connector.ssl(PROBE_HOST)?) {
             Ok(hello) => check::compare(spec, &hello, &mut gaps),
             Err(error) => gaps.push(Gap::NoClientHello(error.to_string())),
         }
@@ -84,16 +84,11 @@ impl TlsConnector {
             })
     }
 
-    /// An `SSL` for one handshake with `server_name`, set up the way every connection is.
+    /// An `SSL` for one handshake with `server_name`, set up the way every connection is, the
+    /// self-check's included.
     fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
-        let mut config = self.connector.configure()?;
-        config.set_use_server_name_indication(self.per_connection.server_name_indication);
-        config.set_enable_ech_grease(self.per_connection.ech_grease);
-        let mut ssl = config.into_ssl(server_name)?;
-        ssl.param_mut().set_hostflags(
-            X509CheckFlags::NO_PARTIAL_WILDCARDS | X509CheckFlags::NEVER_CHECK_SUBJECT,
-        );
-        Ok(ssl)
+        let config = self.connector.configure()?;
+        Ok(self.per_connection.ssl(config, server_name)?)
     }
 }
 

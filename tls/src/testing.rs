@@ -2,13 +2,14 @@
 
 mod server;
 
-pub(crate) use server::{CertificateCounter, Server};
+pub(crate) use server::{Alps, CertificateCounter, Server};
 
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::hello::{ClientHello, HelloRecords, read_client_hello};
-use crate::{Error, Gap, Roots, TlsConnector, TlsSpec};
+use crate::spec::Extension;
+use crate::{AlpsCodepoint, Error, Gap, Roots, TlsConnector, TlsSpec};
 
 pub(crate) const CHROMIUM_156: &str = include_str!("../testdata/chromium-156-linux.json");
 
@@ -25,9 +26,14 @@ pub(crate) fn without(mut spec: TlsSpec, kinds: &[u16]) -> TlsSpec {
     spec
 }
 
-/// Chromium 156 without the two extensions stock BoringSSL cannot send.
-pub(crate) fn stock_chromium() -> TlsSpec {
-    without(chromium_156(), &[ALPS, TRUST_ANCHORS])
+/// `spec` with its ALPS at `at`.
+pub(crate) fn alps_at(mut spec: TlsSpec, at: AlpsCodepoint) -> TlsSpec {
+    for extension in &mut spec.extensions {
+        if let Extension::ApplicationSettings { codepoint, .. } = extension {
+            *codepoint = at;
+        }
+    }
+    spec
 }
 
 /// The gaps building a connector for `spec` reports; empty when it builds.
