@@ -24,26 +24,29 @@ pub struct Capture {
 impl Capture {
     /// Assembles a capture from what the server read and the error that cut it short. Without a
     /// whole, decoded request it has no Akamai fingerprint, and [`Capture::error`] says why.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Fingerprint`] if hashing a fingerprint fails.
     pub fn new(
         records: &HelloRecords,
         hello: &ClientHello,
         http2: Option<Vec<u8>>,
         error: Option<Error>,
-    ) -> Self {
+    ) -> Result<Self, Error> {
         let (http2, verdict) = http2.map(Http2Capture::decode).unzip();
         let request = http2
             .as_ref()
             .filter(|_| matches!(verdict, Some(Ok(()))))
             .map(|http2| http2.frames.as_slice());
-        Self {
-            fingerprints: Fingerprints::new(hello, request),
+        Ok(Self {
+            fingerprints: Fingerprints::new(hello, request)?,
             tls: TlsCapture::new(records, hello),
             http2,
             error: error
                 .or(verdict.and_then(Result::err))
                 .map(|error| error.to_string()),
-        }
+        })
     }
 
     /// The capture as pretty JSON, with short arrays and objects folded onto one line.
@@ -130,7 +133,7 @@ pub(crate) mod tests {
         for (text, (saved, records, hello)) in CHROMIUM_156.iter().zip(chromium_156()) {
             assert_eq!(hello.to_bytes().unwrap(), records.message);
             let raw = saved.http2.as_ref().map(|http2| http2.raw.0.clone());
-            let capture = Capture::new(&records, &hello, raw, None);
+            let capture = Capture::new(&records, &hello, raw, None).unwrap();
             assert_eq!(capture, saved);
             assert_eq!(capture.to_json().unwrap(), *text);
             let fingerprints = &capture.fingerprints;
@@ -157,7 +160,7 @@ pub(crate) mod tests {
         let mut corrupt = http2.raw.0;
         let block = corrupt.len() - http2.frames.last().unwrap().length + 5;
         corrupt[block] = 0xbf;
-        let capture = Capture::new(&records, &hello, Some(corrupt), None);
+        let capture = Capture::new(&records, &hello, Some(corrupt), None).unwrap();
         assert_eq!(capture.fingerprints.akamai, None);
         assert!(capture.error.unwrap().contains("hpack"));
         assert_eq!(capture.http2.unwrap().request().unwrap().fields, []);

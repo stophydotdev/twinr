@@ -1,10 +1,12 @@
 //! JA3, JA4 and Akamai fingerprints of a capture.
 
+use boring::error::ErrorStack;
 use boring::hash::{MessageDigest, hash};
 use boring::sha::sha256;
 use serde::{Deserialize, Serialize};
 use twinr_tls::hello::{is_grease, kind};
 
+use crate::Error;
 use crate::http2::{Body, Frame};
 use crate::tls::{ClientHello, Codepoint, ExtensionBody, ExtensionView, Hex};
 
@@ -29,24 +31,27 @@ pub struct Fingerprints {
 
 impl Fingerprints {
     /// Fingerprints `hello` and, when the client sent a whole request that decoded, its frames.
-    #[must_use]
-    pub fn new(hello: &ClientHello, request: Option<&[Frame]>) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Fingerprint`] if BoringSSL fails to compute a JA3 MD5.
+    pub fn new(hello: &ClientHello, request: Option<&[Frame]>) -> Result<Self, Error> {
         let (ja3, ja3_sorted) = (ja3(hello, false), ja3(hello, true));
-        Self {
-            ja3_hash: md5(&ja3),
-            ja3_sorted_hash: md5(&ja3_sorted),
+        Ok(Self {
+            ja3_hash: md5(&ja3)?,
+            ja3_sorted_hash: md5(&ja3_sorted)?,
             ja3,
             ja3_sorted,
             ja4: ja4(hello),
             akamai: request.and_then(akamai),
-        }
+        })
     }
 }
 
 /// JA3 is defined as MD5, never relied on for security.
-fn md5(text: &str) -> String {
-    let digest = hash(MessageDigest::md5(), text.as_bytes());
-    digest.map_or_else(|_| String::new(), |digest| Hex(digest.to_vec()).to_string())
+fn md5(text: &str) -> Result<String, ErrorStack> {
+    let digest = hash(MessageDigest::md5(), text.as_bytes())?;
+    Ok(Hex(digest.to_vec()).to_string())
 }
 
 fn without_grease(values: impl IntoIterator<Item = u16>) -> Vec<u16> {

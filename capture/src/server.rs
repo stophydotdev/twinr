@@ -7,6 +7,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -81,7 +82,8 @@ impl CaptureServer {
     ///
     /// # Errors
     ///
-    /// [`Error::Io`] if accepting fails, [`Error::Hello`] if no whole ClientHello arrives in time.
+    /// [`Error::Io`] if accepting fails, [`Error::Hello`] if no whole ClientHello arrives in time,
+    /// [`Error::Fingerprint`] if hashing its fingerprints fails.
     pub fn capture_next(&self) -> Result<Capture, Error> {
         let (socket, _) = self.listener.accept()?;
         capture(socket, Arc::clone(&self.config), self.deadline)
@@ -99,7 +101,7 @@ impl CaptureServer {
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis());
-        let open = Arc::new(());
+        let open = Arc::default();
         for (sequence, socket) in self.listener.incoming().enumerate() {
             let path = directory.join(format!("capture-{started}-{sequence}.json"));
             self.accept(socket?, path, &open);
@@ -107,7 +109,7 @@ impl CaptureServer {
         Ok(())
     }
 
-    fn accept(&self, socket: TcpStream, path: PathBuf, open: &Arc<()>) {
+    fn accept(&self, socket: TcpStream, path: PathBuf, open: &Arc<AtomicUsize>) {
         let Some(slot) = slot(open) else {
             let busy = format!("{MAX_CONNECTIONS} connections already open");
             writeln!(
@@ -129,8 +131,19 @@ impl CaptureServer {
     }
 }
 
-fn slot(open: &Arc<()>) -> Option<Arc<()>> {
-    (Arc::strong_count(open) <= MAX_CONNECTIONS).then(|| Arc::clone(open))
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
+fn slot(open: &Arc<AtomicUsize>) -> Option<Slot> {
+    let below_cap = |count| (count < MAX_CONNECTIONS).then_some(count + 1);
+    open.try_update(Ordering::Acquire, Ordering::Acquire, below_cap)
+        .ok()?;
+    Some(Slot(Arc::clone(open)))
 }
 
 #[expect(
@@ -156,7 +169,7 @@ fn capture(
     socket.replay.extend(&records.bytes);
     let mut http2 = None;
     let outcome = respond(socket, config, &mut http2);
-    Ok(Capture::new(&records, &hello, http2, outcome.err()))
+    Capture::new(&records, &hello, http2, outcome.err())
 }
 
 fn respond(

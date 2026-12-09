@@ -37,6 +37,9 @@ pub enum Error {
     /// Generating the self-signed certificate failed.
     #[error("certificate: {0}")]
     Certificate(#[from] rcgen::Error),
+    /// BoringSSL failed to hash a fingerprint.
+    #[error("fingerprint: {0}")]
+    Fingerprint(#[from] boring::error::ErrorStack),
     /// Reading or writing capture JSON failed.
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
