@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Builds the server and twinr's client, installs the other clients into $BENCH_ENV at pinned
+# versions from prebuilt wheels and npm packages, then runs bench/run.py with any arguments given.
+set -euo pipefail
+bench="$(cd "$(dirname "$0")" && pwd)"
+env_dir="${BENCH_ENV:-/tmp/bench-env}"
+
+[ -f "$bench/Cargo.lock" ] || cp "$bench/../Cargo.lock" "$bench/Cargo.lock"
+CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
+  --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench
+
+for pinned in curl_cffi==0.17.1 wreq==0.13.0 primp==2.0.2; do
+  name="${pinned%%==*}"
+  if [ ! -x "$env_dir/$name/bin/python" ]; then
+    uv venv --quiet --python python3 "$env_dir/$name"
+    uv pip install --quiet --only-binary :all: --python "$env_dir/$name/bin/python" "$pinned"
+  fi
+done
+if [ ! -d "$env_dir/wreq-js/node_modules/wreq-js" ]; then
+  mkdir -p "$env_dir/wreq-js"
+  npm install --silent --no-audit --no-fund --prefix "$env_dir/wreq-js" wreq-js@3.3.0
+fi
+
+BENCH_ENV="$env_dir" python3 "$bench/run.py" "$@"

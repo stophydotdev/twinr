@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark page</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><nav><a href="/">Home</a> <a href="/catalog">Catalog</a> <a href="/about">About</a></nav></header>
+<main>
+<h1>Benchmark page</h1>
+<p>Every client in the benchmark fetches this page from the same local server, over TLS and HTTP/2.
+The page stays small and fixed so the numbers measure the client: its TLS records, its HTTP/2 frames,
+its header handling and the work it does on each response.</p>
+<ul>
+<li><a href="/item/1">First item</a>, in stock, ships in two days.</li>
+<li><a href="/item/2">Second item</a>, in stock, ships tomorrow.</li>
+<li><a href="/item/3">Third item</a>, back in stock next week.</li>
+</ul>
+<p>Prices include tax. Shipping is free on orders over fifty euros.</p>
+</main>
+<footer><p>Benchmark fixture. Nothing here changes between requests.</p></footer>
+</body>
+</html>
