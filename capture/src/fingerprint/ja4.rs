@@ -4,11 +4,8 @@
 
 use ring::digest::{SHA256, digest};
 
-use crate::fingerprint::{listed, without_grease};
-use crate::hex;
-use crate::tls::ClientHello;
-use crate::tls::codepoint::{ALPN, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_VERSIONS};
-use crate::wire::{Reader, u16_list};
+use crate::fingerprint::{decoded, extension_kinds, values, without_grease};
+use crate::tls::{ClientHello, ExtensionBody, Hex, kind};
 
 const NO_HASH: &str = "000000000000";
 
@@ -16,11 +13,18 @@ const NO_HASH: &str = "000000000000";
 #[must_use]
 pub fn ja4(hello: &ClientHello) -> String {
     let ciphers = without_grease(hello.cipher_suites.iter().copied());
-    let extensions = without_grease(hello.extensions.iter().map(|extension| extension.kind));
-    let sni = if hello.extension(SERVER_NAME).is_some() {
+    let extensions = extension_kinds(hello);
+    let sni = if hello.extension(kind::SERVER_NAME).is_some() {
         'd'
     } else {
         'i'
+    };
+    let algorithms = if let Some(ExtensionBody::Algorithms(algorithms)) =
+        decoded(hello, kind::SIGNATURE_ALGORITHMS)
+    {
+        values(&algorithms)
+    } else {
+        Vec::new()
     };
     format!(
         "t{}{sni}{:02}{:02}{}_{}_{}",
@@ -29,18 +33,19 @@ pub fn ja4(hello: &ClientHello) -> String {
         extensions.len().min(99),
         alpn(hello),
         cipher_hash(ciphers),
-        extension_hash(extensions, &listed(hello, SIGNATURE_ALGORITHMS)),
+        extension_hash(extensions, &algorithms),
     )
 }
 
+/// The highest version in a fully valid `supported_versions`, else `legacy_version`.
 fn version(hello: &ClientHello) -> &'static str {
-    let offered = hello
-        .extension(SUPPORTED_VERSIONS)
-        .and_then(|data| u16_list(Reader::new(data).vec8().ok()?).ok());
-    let highest = offered
-        .and_then(|versions| without_grease(versions).into_iter().max())
-        .unwrap_or(hello.legacy_version);
-    match highest {
+    let offered =
+        if let Some(ExtensionBody::Versions(versions)) = decoded(hello, kind::SUPPORTED_VERSIONS) {
+            values(&versions).into_iter().max()
+        } else {
+            None
+        };
+    match offered.unwrap_or(hello.legacy_version) {
         0x0304 => "13",
         0x0303 => "12",
         0x0302 => "11",
@@ -54,12 +59,14 @@ fn version(hello: &ClientHello) -> &'static str {
     }
 }
 
+/// The first ALPN protocol's raw bytes: the list's 16-bit length, then an 8-bit length.
+fn first_alpn(hello: &ClientHello) -> Option<&[u8]> {
+    let (&[_, _, length], protocols) = hello.extension(kind::ALPN)?.split_first_chunk::<3>()?;
+    protocols.get(..usize::from(length))
+}
+
 fn alpn(hello: &ClientHello) -> String {
-    let first = hello.extension(ALPN).and_then(|data| {
-        let protocols = Reader::new(data).vec16().ok()?;
-        Reader::new(protocols).vec8().ok()
-    });
-    let Some(protocol) = first else {
+    let Some(protocol) = first_alpn(hello) else {
         return "00".to_owned();
     };
     match (protocol.first(), protocol.last()) {
@@ -69,7 +76,7 @@ fn alpn(hello: &ClientHello) -> String {
             [char::from(head), char::from(tail)].iter().collect()
         }
         (Some(_), Some(_)) => {
-            let digits = hex::encode(protocol);
+            let digits = Hex(protocol.to_vec()).to_string();
             digits
                 .chars()
                 .take(1)
@@ -91,7 +98,7 @@ fn cipher_hash(mut ciphers: Vec<u16>) -> String {
 fn extension_hash(extensions: Vec<u16>, algorithms: &[u16]) -> String {
     let mut hashed: Vec<u16> = extensions
         .into_iter()
-        .filter(|kind| *kind != SERVER_NAME && *kind != ALPN)
+        .filter(|extension| *extension != kind::SERVER_NAME && *extension != kind::ALPN)
         .collect();
     if hashed.is_empty() {
         return NO_HASH.to_owned();
@@ -115,13 +122,14 @@ fn hex_list(values: &[u16]) -> String {
 
 fn truncated_sha256(text: &str) -> String {
     let hash = digest(&SHA256, text.as_bytes());
-    hex::encode(hash.as_ref().get(..6).unwrap_or_default())
+    Hex(hash.as_ref().get(..6).unwrap_or_default().to_vec()).to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{cipher_hash, extension_hash, ja4};
     use crate::golden;
+    use crate::tls::{ClientHello, Extension};
 
     /// Checked against a separate Python implementation of the JA4 specification run on the same raw
     /// records. The cipher hash also matches the specification's published Chrome value.
@@ -129,6 +137,19 @@ mod tests {
     fn chromium_156_ja4_matches_an_independent_computation() {
         for (_, _, hello) in golden::chromium_156() {
             assert_eq!(ja4(&hello), "t13d1517h2_8daaf6152771_cb7bf5808d99");
+        }
+    }
+
+    #[test]
+    fn the_version_comes_from_a_fully_valid_supported_versions_only() {
+        let (_, _, chromium) = golden::chromium_156().remove(0);
+        let with_versions = |data: Vec<u8>| ClientHello {
+            extensions: Some(vec![Extension { kind: 43, data }]),
+            ..chromium.clone()
+        };
+        assert!(ja4(&with_versions(vec![2, 3, 4])).starts_with("t13i"));
+        for broken in [vec![2, 3, 4, 0xff], vec![3, 3, 4, 3], vec![4, 3, 4]] {
+            assert!(ja4(&with_versions(broken)).starts_with("t12i"));
         }
     }
 

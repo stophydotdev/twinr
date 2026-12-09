@@ -16,7 +16,8 @@ pub struct Capture {
     pub fingerprints: Fingerprints,
     /// The raw ClientHello records and the view parsed from them.
     pub tls: TlsCapture,
-    /// The HTTP/2 preface and frames, or `None` when the handshake failed or the client did not negotiate h2.
+    /// The client's raw HTTP/2 bytes and the frames decoded from them, or `None` when the
+    /// handshake failed or the client did not negotiate h2.
     pub http2: Option<Http2Capture>,
     /// Why the connection ended before its first request was answered, if it did: a failed handshake,
     /// an idle preconnect timing out, or a protocol error. The fields above hold what arrived first.
@@ -24,23 +25,31 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Assembles a capture from the ClientHello records, the ClientHello parsed from them, the HTTP/2
-    /// exchange, and the error that cut the connection short, if any.
+    /// Assembles a capture from the ClientHello records, the ClientHello parsed from them, the
+    /// client's raw HTTP/2 bytes, and the error that cut the connection short, if any.
+    ///
+    /// The HTTP/2 view is decoded from `http2`. When those bytes hold no whole, decoded request,
+    /// the capture has no Akamai fingerprint and [`Capture::error`] says why.
     #[must_use]
     pub fn new(
         records: &HelloRecords,
         hello: &ClientHello,
-        http2: Option<Http2Capture>,
+        http2: Option<Vec<u8>>,
         error: Option<Error>,
     ) -> Self {
-        let frames = http2
+        let (http2, request) = match http2.map(Http2Capture::decode) {
+            Some((capture, verdict)) => (Some(capture), verdict),
+            None => (None, Ok(())),
+        };
+        let request_frames = http2
             .as_ref()
-            .map_or(&[][..], |http2| http2.frames.as_slice());
+            .filter(|_| request.is_ok())
+            .map(|http2| http2.frames.as_slice());
         Self {
-            fingerprints: Fingerprints::new(hello, frames),
+            fingerprints: Fingerprints::new(hello, request_frames),
             tls: TlsCapture::new(records, hello),
             http2,
-            error: error.map(|error| error.to_string()),
+            error: error.or(request.err()).map(|error| error.to_string()),
         }
     }
 
@@ -84,9 +93,28 @@ mod tests {
         for (text, (saved, records, hello)) in
             golden::CHROMIUM_156.iter().zip(golden::chromium_156())
         {
-            let rebuilt = Capture::new(&records, &hello, saved.http2.clone(), None);
+            let raw = saved.http2.as_ref().map(|http2| http2.raw.0.clone());
+            assert!(raw.as_ref().is_some_and(|raw| !raw.is_empty()));
+            let rebuilt = Capture::new(&records, &hello, raw, None);
             assert_eq!(rebuilt, saved);
             assert_eq!(rebuilt.to_json().unwrap(), *text);
+        }
+    }
+
+    #[test]
+    fn an_incomplete_or_undecodable_request_has_no_akamai_fingerprint() {
+        let (saved, records, hello) = golden::chromium_156().remove(0);
+        let http2 = saved.http2.unwrap();
+        let raw = http2.raw.0;
+        let headers = http2.frames.last().unwrap().length;
+        let mut corrupt = raw.clone();
+        corrupt[raw.len() - headers + 5] = 0xbf;
+        for broken in [raw[..raw.len() - 1].to_vec(), corrupt] {
+            let capture = Capture::new(&records, &hello, Some(broken), None);
+            assert_eq!(capture.fingerprints.akamai, None);
+            assert!(capture.error.is_some());
+            let request = capture.http2.unwrap().request().cloned();
+            assert!(request.is_none_or(|block| block.fields.is_empty()));
         }
     }
 
@@ -96,7 +124,7 @@ mod tests {
         assert_ne!(first.fingerprints.ja3_hash, second.fingerprints.ja3_hash);
         assert_eq!(
             first.fingerprints.ja3_hash,
-            "b9f1726d3f4c62a8deef04aa2dbb1ee2"
+            "83a417674ded1741d6e1d447bf67602f"
         );
         for capture in [&first, &second] {
             let fingerprints = &capture.fingerprints;

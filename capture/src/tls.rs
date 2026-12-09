@@ -1,13 +1,9 @@
-//! The ClientHello: read off the socket, parsed losslessly, and shown as a readable view.
+//! The TLS half of a capture, read with `twinr-tls`'s ClientHello parser, re-exported here.
 
-mod client_hello;
-pub(crate) mod codepoint;
-mod extension;
-mod record;
 mod view;
 
-pub use client_hello::{ClientHello, Extension};
-pub use codepoint::{Codepoint, extension_name, is_grease};
-pub use extension::{Ech, ExtensionBody, ExtensionView, KeyShare, StatusRequest};
-pub use record::{HelloRecords, read_client_hello};
+pub use twinr_tls::hello::{
+    ClientHello, Codepoint, Ech, Extension, ExtensionBody, ExtensionView, HelloRecords, Hex,
+    KeyShare, ParseError, StatusRequest, extension_name, is_grease, kind, read_client_hello,
+};
 pub use view::TlsCapture;

@@ -3,17 +3,18 @@
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::NoServerSessionStorage;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
-use crate::http2::{self, Http2Capture};
+use crate::http2;
 use crate::tls::{ClientHello, read_client_hello};
 use crate::{Capture, Error};
 
@@ -22,6 +23,10 @@ mod tests;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The most connections [`CaptureServer::serve`] captures at once. A browser opens a few; the
+/// rest are closed unread.
+const MAX_CONNECTIONS: usize = 16;
 
 /// A TLS server on a local port that captures every connection.
 pub struct CaptureServer {
@@ -82,8 +87,9 @@ impl CaptureServer {
         capture(socket, Arc::clone(&self.config))
     }
 
-    /// Captures every connection on its own thread until accepting fails, writing each to `directory` as
-    /// `capture-<start ms>-<n>.json` and printing one line per connection.
+    /// Captures every connection on its own thread until accepting fails, writing each to
+    /// `directory` as `capture-<start ms>-<n>.json` and printing one line per connection. At most
+    /// [`MAX_CONNECTIONS`] are captured at once; any more are closed unread.
     ///
     /// # Errors
     ///
@@ -93,13 +99,53 @@ impl CaptureServer {
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis());
+        let open = Arc::new(AtomicUsize::new(0));
         for (sequence, connection) in self.listener.incoming().enumerate() {
-            let socket = connection?;
-            let config = Arc::clone(&self.config);
             let path = directory.join(format!("capture-{started}-{sequence}.json"));
-            thread::spawn(move || report(&path, capture(socket, config)));
+            accept(connection?, Arc::clone(&self.config), path, &open);
         }
         Ok(())
+    }
+}
+
+/// Captures `socket` on its own thread into `path` while fewer than [`MAX_CONNECTIONS`] are
+/// `open`, and closes it unread otherwise.
+fn accept(socket: TcpStream, config: Arc<ServerConfig>, path: PathBuf, open: &Arc<AtomicUsize>) {
+    let Some(slot) = Slot::take(open) else {
+        let busy = format!("{MAX_CONNECTIONS} connections already open");
+        writeln!(
+            io::stderr().lock(),
+            "{} not captured: {busy}",
+            path.display()
+        )
+        .ok();
+        return;
+    };
+    let spawned = thread::Builder::new().spawn(move || {
+        report(&path, capture(socket, config));
+        drop(slot);
+    });
+    if let Err(error) = spawned {
+        writeln!(io::stderr().lock(), "connection not captured: {error}").ok();
+    }
+}
+
+/// One of the [`MAX_CONNECTIONS`] connections captured at once, given back when dropped.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
+        open.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            (count < MAX_CONNECTIONS).then_some(count + 1)
+        })
+        .ok()?;
+        Some(Self(Arc::clone(open)))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -121,7 +167,7 @@ pub(crate) fn provider() -> Arc<CryptoProvider> {
 ///
 /// # Errors
 ///
-/// [`Error::Io`], [`Error::Truncated`] or [`Error::Malformed`] if no whole ClientHello arrives.
+/// [`Error::Hello`] if no whole ClientHello arrives.
 pub fn capture(mut socket: TcpStream, config: Arc<ServerConfig>) -> Result<Capture, Error> {
     socket.set_read_timeout(Some(READ_TIMEOUT))?;
     let records = read_client_hello(&mut socket)?;
@@ -136,24 +182,27 @@ pub fn capture(mut socket: TcpStream, config: Arc<ServerConfig>) -> Result<Captu
 }
 
 /// Completes the handshake and, when the client negotiated h2, runs HTTP/2 to the first request,
-/// filling `http2` as frames arrive.
+/// keeping the client's HTTP/2 bytes in `http2`.
 fn respond(
     replay: Replay,
     config: Arc<ServerConfig>,
-    http2: &mut Option<Http2Capture>,
+    http2: &mut Option<Vec<u8>>,
 ) -> Result<(), Error> {
     let mut stream = StreamOwned::new(ServerConnection::new(config)?, replay);
     while stream.conn.is_handshaking() {
         stream.conn.complete_io(&mut stream.sock)?;
     }
     if stream.conn.alpn_protocol() == Some(b"h2".as_slice()) {
-        http2::exchange(&mut stream, http2.insert(Http2Capture::default()))?;
+        let (raw, outcome) = http2::exchange(&mut stream);
+        *http2 = Some(raw);
+        outcome?;
     }
     close(&mut stream);
     Ok(())
 }
 
-/// Sends `close_notify`, then reads until the client closes so it receives the response before the socket shuts.
+/// Sends `close_notify`, then reads until the client closes, for at most [`DRAIN_TIMEOUT`], so it
+/// receives the response before the socket shuts.
 fn close(stream: &mut StreamOwned<ServerConnection, Replay>) {
     stream.conn.send_close_notify();
     let ready = stream.flush().is_ok()
@@ -162,8 +211,9 @@ fn close(stream: &mut StreamOwned<ServerConnection, Replay>) {
             .socket
             .set_read_timeout(Some(DRAIN_TIMEOUT))
             .is_ok();
+    let deadline = Instant::now() + DRAIN_TIMEOUT;
     let mut buffer = [0; 4096];
-    while ready && matches!(stream.read(&mut buffer), Ok(1..)) {}
+    while ready && Instant::now() < deadline && matches!(stream.read(&mut buffer), Ok(1..)) {}
 }
 
 fn report(path: &Path, result: Result<Capture, Error>) {
