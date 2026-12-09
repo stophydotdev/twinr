@@ -140,6 +140,9 @@ impl AcceptCh {
 
     fn fields(&self, url: &Url, persona: &Persona) -> Vec<Field> {
         let asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if asked.is_empty() {
+            return Vec::new();
+        }
         let Some(hints) = asked.get(&url.origin().ascii_serialization()) else {
             return Vec::new();
         };

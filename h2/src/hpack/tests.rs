@@ -22,7 +22,10 @@ fn encoder(max_table_size: Option<u32>, rules: Vec<IndexingRule>) -> Encoder {
 
 fn encode(encoder: &mut Encoder, fields: &[Field]) -> Vec<u8> {
     let mut block = BytesMut::new();
-    encoder.encode(fields, &mut block);
+    encoder.encode(
+        fields.iter().map(|field| (&field.name, &field.value)),
+        &mut block,
+    );
     block.to_vec()
 }
 

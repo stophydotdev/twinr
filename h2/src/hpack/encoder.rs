@@ -38,9 +38,10 @@ impl Encoder {
         }
     }
 
+    /// Encodes one field block from `(name, value)` pairs, in order.
     pub(crate) fn encode<'a>(
         &mut self,
-        fields: impl IntoIterator<Item = &'a Field>,
+        fields: impl IntoIterator<Item = (&'a Bytes, &'a Bytes)>,
         dst: &mut BytesMut,
     ) {
         let owed = self.owed_update.take();
@@ -50,20 +51,25 @@ impl Encoder {
         if let Some((_, latest)) = owed {
             encode_int(latest, 5, 0x20, dst);
         }
-        let split_cookies = self.policy.split_cookies;
-        let values = fields.into_iter().flat_map(|field| {
-            let values = sent_values(field, split_cookies);
-            values.map(|value| (&field.name, value))
-        });
-        for (name, value) in values {
-            self.encode_field(name, &value, dst);
+        for (name, value) in fields {
+            self.encode_sent(name, value, dst);
+        }
+    }
+
+    fn encode_sent(&mut self, name: &Bytes, value: &Bytes, dst: &mut BytesMut) {
+        if !(self.policy.split_cookies && name == "cookie") {
+            return self.encode_field(name, value, dst);
+        }
+        for crumb in split_cookie(value) {
+            self.encode_field(name, &crumb, dst);
         }
     }
 
     fn encode_field(&mut self, name: &Bytes, value: &Bytes, dst: &mut BytesMut) {
         let indexing = self.policy.indexing(name, value);
-        let (whole, name_index) = self.find(name, value);
-        if let Some(index) = whole.filter(|_| indexing != Indexing::NeverIndexed) {
+        if indexing != Indexing::NeverIndexed
+            && let Some(index) = self.whole(name, value)
+        {
             return encode_int(index, 7, 0x80, dst);
         }
         let (prefix_bits, flags) = match indexing {
@@ -71,7 +77,7 @@ impl Encoder {
             Indexing::WithoutIndexing => (4, 0x00),
             Indexing::NeverIndexed => (4, 0x10),
         };
-        if let Some(index) = name_index {
+        if let Some(index) = self.name_index(name, value) {
             encode_int(index, prefix_bits, flags, dst);
         } else {
             dst.put_u8(flags);
@@ -83,44 +89,39 @@ impl Encoder {
         }
     }
 
-    fn find(&self, name: &[u8], value: &[u8]) -> (Option<usize>, Option<usize>) {
-        let in_static = static_table::find(name, value);
-        if let Some((index, true)) = in_static {
-            return (Some(index), Some(index));
-        }
-        let dynamic = |whole: bool| {
-            let found = self
-                .table
-                .entries
-                .iter()
-                .position(|entry| entry.name == name && (!whole || entry.value == value));
-            found.map(|index| index + static_table::LEN + 1)
-        };
-        let by_name = in_static.map(|(index, _)| index).or_else(|| dynamic(false));
-        (dynamic(true), by_name)
+    /// The index of an entry holding both `name` and `value`. The dynamic table is searched
+    /// first, which picks what a static-first search would: a field the static table holds whole
+    /// goes out by its static index and never enters the dynamic table.
+    fn whole(&self, name: &[u8], value: &[u8]) -> Option<usize> {
+        let dynamic = self.dynamic(|entry| entry.name == name && entry.value == value);
+        dynamic.or_else(|| match static_table::find(name, value) {
+            Some((index, true)) => Some(index),
+            Some((_, false)) | None => None,
+        })
+    }
+
+    fn name_index(&self, name: &[u8], value: &[u8]) -> Option<usize> {
+        let in_static = static_table::find(name, value).map(|(index, _)| index);
+        in_static.or_else(|| self.dynamic(|entry| entry.name == name))
+    }
+
+    fn dynamic(&self, matches: impl Fn(&Field) -> bool) -> Option<usize> {
+        let found = self.table.entries.iter().position(matches);
+        found.map(|index| index + static_table::LEN + 1)
     }
 }
 
-fn sent_values(field: &Field, split_cookies: bool) -> impl Iterator<Item = Bytes> {
-    let split = split_cookies && field.name == "cookie";
+fn split_cookie(value: &Bytes) -> impl Iterator<Item = Bytes> {
     let is_blank = |byte: &u8| *byte == b' ' || *byte == b'\t';
-    let value = &field.value;
     let start = value.iter().position(|byte| !is_blank(byte)).unwrap_or(0);
     let end = value
         .iter()
         .rposition(|byte| !is_blank(byte))
         .map_or(start, |last| last + 1);
-    let mut rest = Some(if split {
-        value.slice(start..end)
-    } else {
-        value.clone()
-    });
+    let mut rest = Some(value.slice(start..end));
     std::iter::from_fn(move || {
         let current = rest.take()?;
-        let semicolon = current
-            .iter()
-            .position(|&byte| byte == b';')
-            .filter(|_| split);
+        let semicolon = current.iter().position(|&byte| byte == b';');
         let Some(semicolon) = semicolon else {
             return Some(current);
         };

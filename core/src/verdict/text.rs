@@ -32,34 +32,34 @@ const REFERENCE_FIELDS: [Field; 4] = [
     },
 ];
 
-pub(super) struct BigramIndex([bool; SLOTS]);
+pub(super) struct BigramIndex(Box<[bool; SLOTS]>);
 
 impl BigramIndex {
     pub(super) fn new(body: &[u8]) -> Self {
-        let mut seen = [false; SLOTS];
-        body.windows(2).for_each(|pair| mark(&mut seen, pair));
+        let mut seen = Box::new([false; SLOTS]);
+        for (&first, &second) in body.iter().zip(body.iter().skip(1)) {
+            mark(seen.as_mut_slice(), slot(first, second));
+        }
         Self(seen)
     }
 
     pub(super) fn may_contain(&self, marker: &[u8]) -> bool {
-        marker
-            .windows(2)
-            .all(|pair| self.0.get(slot(pair)).copied().unwrap_or(true))
+        marker.windows(2).all(|pair| match pair {
+            [first, second] => self.0.get(slot(*first, *second)).copied().unwrap_or(true),
+            _ => true,
+        })
     }
 }
 
-fn mark(seen: &mut [bool], pair: &[u8]) {
-    if let Some(cell) = seen.get_mut(slot(pair)) {
+fn mark(seen: &mut [bool], slot: usize) {
+    if let Some(cell) = seen.get_mut(slot) {
         *cell = true;
     }
 }
 
-fn slot(pair: &[u8]) -> usize {
+fn slot(first: u8, second: u8) -> usize {
     let fold = |byte: u8| usize::from((byte | 0x20) & 0x7F);
-    match pair {
-        [first, second] => (fold(*first) << 7) | fold(*second),
-        _ => SLOTS,
-    }
+    (fold(first) << 7) | fold(second)
 }
 
 pub(super) fn find_ci(haystack: &[u8], needle: &[u8]) -> Option<usize> {

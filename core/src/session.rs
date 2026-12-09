@@ -19,6 +19,7 @@ use crate::persona::Persona;
 use crate::pool::{Checkout, Origin, Pool};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
+use wire::Wire;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin,
 /// one cookie jar. Clones share everything; a retry with another identity is a new session.
@@ -124,13 +125,15 @@ impl Inner {
         if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
             fields.push(Field::new("content-length", hop.body.len().to_string()));
         }
-        let (authority, path) = pseudo_headers(&hop.url);
-        let request = Request {
-            headers: ordered(&self.template, fields),
-            body: hop.body.clone(),
-            ..Request::new(hop.method.clone(), "https", authority, path)
+        let request = |given: Vec<Field>| {
+            let (authority, path) = pseudo_headers(&hop.url);
+            Request {
+                headers: ordered(&self.template, given),
+                body: hop.body.clone(),
+                ..Request::new(hop.method.clone(), "https", authority, path)
+            }
         };
-        let (first, connection) = send(self, &origin, request.clone()).await;
+        let (first, connection) = send(self, &origin, request(fields.clone())).await;
         let retry = matches!(
             (&first, connection),
             (Err(Error::H2(twinr_h2::Error::Refused)), _)
@@ -140,12 +143,12 @@ impl Inner {
                 )
         );
         if retry {
-            return send(self, &origin, request).await.0;
+            return send(self, &origin, request(fields)).await.0;
         }
         first
     }
 
-    async fn dial(&self, origin: &Origin) -> Result<(Client, Driver<TlsStream<TcpStream>>), Error> {
+    async fn dial(&self, origin: &Origin) -> Result<(Client, Driver<TlsStream<Wire>>), Error> {
         let tcp = match &self.proxy {
             Some(proxy) => {
                 let agent = self.persona.navigation_header("user-agent");
@@ -156,7 +159,7 @@ impl Inner {
         tcp.set_nodelay(true)?;
         let tls = self
             .connector
-            .connect(&origin.host, tcp)
+            .connect(&origin.host, Wire::new(tcp))
             .await
             .map_err(Error::Tls)?;
         if negotiated_alpn(&tls) != Some(Alpn::H2) {
@@ -227,3 +230,5 @@ fn ordered(template: &[(Bytes, Option<Bytes>)], mut given: Vec<Field>) -> Vec<Fi
     fields.append(&mut given);
     fields
 }
+
+mod wire;

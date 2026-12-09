@@ -1,3 +1,4 @@
+use super::pages::{HOLLOW, SHOWN};
 use crate::verdict::html::{Visible, attributes, declares};
 use crate::verdict::text::{BigramIndex, contains_phrase_ci, find_ci, has_reference_number};
 
@@ -91,4 +92,17 @@ fn attributes_and_styles_are_read_like_a_browser() {
 fn text_forms_and_media_are_counted_outside_hidden_markup() {
     let page = Visible::of(b"<form><p>a b</p><div hidden>cd</div><img src=x></form>1 < 2");
     assert_eq!((page.text, page.media, page.form), (5, true, true));
+}
+
+#[test]
+fn the_early_hollow_check_agrees_with_a_full_scan() {
+    let edges = [
+        "<div hidden>text</div>",
+        "<script>x</script><img>",
+        "&nbsp; x",
+    ];
+    for body in HOLLOW.iter().chain(&SHOWN).chain(&edges) {
+        let full = Visible::of(body.as_bytes()).shows_nothing();
+        assert_eq!(Visible::nothing_in(body.as_bytes()), full, "{body}");
+    }
 }
