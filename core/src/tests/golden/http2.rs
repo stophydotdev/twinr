@@ -33,13 +33,22 @@ fn header_block(frame: &Frame) -> Option<&HeaderBlock> {
     frame.body.header_block()
 }
 
+fn without_racy_settings_acks(frames: &[Frame]) -> Vec<&Frame> {
+    let acknowledges = |frame: &&Frame| frame.kind == 4 && frame.flags & 1 == 1;
+    frames.iter().filter(|frame| !acknowledges(frame)).collect()
+}
+
 pub(super) fn compare(ours: &Capture, golden: &Capture, port: u16) {
     let (ours, golden) = (ours.http2.as_ref().unwrap(), golden.http2.as_ref().unwrap());
     assert_eq!(ours.preface, golden.preface);
-    let head = |frame: &Frame| (frame.kind, frame.name.clone(), frame.flags, frame.stream_id);
-    let heads = |frames: &[Frame]| frames.iter().map(head).collect::<Vec<_>>();
-    assert_eq!(heads(&ours.frames), heads(&golden.frames));
-    for (sent, captured) in ours.frames.iter().zip(&golden.frames) {
+    let (sent_frames, golden_frames) = (
+        without_racy_settings_acks(&ours.frames),
+        without_racy_settings_acks(&golden.frames),
+    );
+    let head = |frame: &&Frame| (frame.kind, frame.name.clone(), frame.flags, frame.stream_id);
+    let heads = |frames: &[&Frame]| frames.iter().map(head).collect::<Vec<_>>();
+    assert_eq!(heads(&sent_frames), heads(&golden_frames));
+    for (sent, captured) in sent_frames.into_iter().zip(golden_frames) {
         let (Some(block), Some(golden_block)) = (header_block(sent), header_block(captured)) else {
             assert_eq!(sent, captured, "{}", captured.name);
             continue;

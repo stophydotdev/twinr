@@ -28,7 +28,9 @@ impl TlsVersion {
         }
     }
 
-    pub(crate) const fn wire(self) -> u16 {
+    /// The version's codepoint, such as `0x0304` for TLS 1.3.
+    #[must_use]
+    pub const fn wire(self) -> u16 {
         match self {
             Self::Tls10 => 0x0301,
             Self::Tls11 => 0x0302,
@@ -73,7 +75,9 @@ pub enum CertCompression {
 }
 
 impl CertCompression {
-    pub(crate) const fn wire(self) -> u16 {
+    /// The algorithm's codepoint in `compress_certificate`.
+    #[must_use]
+    pub const fn wire(self) -> u16 {
         match self {
             Self::Zlib => 1,
             Self::Brotli => 2,
@@ -93,7 +97,9 @@ pub enum PskMode {
 }
 
 impl PskMode {
-    pub(crate) const fn wire(self) -> u8 {
+    /// The mode's byte in `psk_key_exchange_modes`.
+    #[must_use]
+    pub const fn wire(self) -> u8 {
         match self {
             Self::PskKe => 0,
             Self::PskDheKe => 1,

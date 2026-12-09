@@ -1,6 +1,9 @@
 //! Repository gates: `cargo xtask ci` runs every gate, `cargo xtask repo` runs the fast ones.
+//! `cargo xtask profiles 100..=159` captures Chrome releases into browser profiles, a dev tool
+//! that downloads each build and needs `curl`, `unzip` and `df`.
 
 mod pr;
+mod profiles;
 mod repo;
 
 use std::io::Write;
@@ -19,10 +22,14 @@ const CI_STEPS: &[&str] = &[
 ];
 
 fn main() -> ExitCode {
-    let result = match std::env::args().nth(1).as_deref() {
+    let mut args = std::env::args().skip(1);
+    let result = match args.next().as_deref() {
         Some("ci") => ci(),
         Some("repo") => repo::check(),
-        _ => Err(vec!["usage: cargo xtask ci | repo".to_owned()]),
+        Some("profiles") => profiles::run(args.next().as_deref()),
+        _ => Err(vec![
+            "usage: cargo xtask ci | repo | profiles <from>..=<to>".to_owned(),
+        ]),
     };
     let Err(problems) = result else {
         return ExitCode::SUCCESS;

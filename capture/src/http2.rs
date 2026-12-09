@@ -19,6 +19,7 @@ use crate::tls::Hex;
 /// The response header block: `:status: 200` from the static table, then `content-type` as a
 /// literal without indexing whose name is static entry 31.
 const RESPONSE_HEADERS: &[u8] = b"\x88\x0f\x10\x18text/html; charset=utf-8";
+const CLIENT_HINTS: &str = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version, sec-ch-ua-full-version-list, sec-ch-ua-model, sec-ch-ua-platform-version, sec-ch-ua-wow64, sec-ch-ua-form-factor, sec-ch-ua-form-factors";
 pub(crate) const PAGE: &[u8] = b"<!doctype html><title>twinr capture</title><p>Captured.</p>\n";
 
 const MAX_BYTES: usize = 1 << 16;
@@ -66,9 +67,12 @@ impl Http2Capture {
     }
 }
 
-pub(crate) fn exchange(stream: &mut (impl Read + Write)) -> (Vec<u8>, Result<(), Error>) {
+pub(crate) fn exchange(
+    stream: &mut (impl Read + Write),
+    ask_client_hints: bool,
+) -> (Vec<u8>, Result<(), Error>) {
     let mut client = Client::new();
-    let outcome = serve(stream, &mut client);
+    let outcome = serve(stream, &mut client, &response_headers(ask_client_hints));
     let raw = if outcome.is_ok() {
         client.consumed()
     } else {
@@ -77,7 +81,43 @@ pub(crate) fn exchange(stream: &mut (impl Read + Write)) -> (Vec<u8>, Result<(),
     (raw.to_vec(), outcome)
 }
 
-fn serve(stream: &mut (impl Read + Write), client: &mut Client) -> Result<(), Error> {
+fn response_headers(ask_client_hints: bool) -> Bytes {
+    let mut block = RESPONSE_HEADERS.to_vec();
+    if ask_client_hints {
+        for name in ["accept-ch", "critical-ch"] {
+            literal_without_indexing(&mut block, name, CLIENT_HINTS);
+        }
+    }
+    block.into()
+}
+
+fn literal_without_indexing(block: &mut Vec<u8>, name: &str, value: &str) {
+    block.push(0);
+    for string in [name, value] {
+        string_length(block, string.len());
+        block.extend_from_slice(string.as_bytes());
+    }
+}
+
+fn string_length(block: &mut Vec<u8>, length: usize) {
+    const PREFIX_MAX: usize = 0x7f;
+    let Some(mut rest) = length.checked_sub(PREFIX_MAX) else {
+        block.extend(u8::try_from(length));
+        return;
+    };
+    block.push(0x7f);
+    while rest >= 0x80 {
+        block.extend(u8::try_from((rest % 0x80) | 0x80));
+        rest /= 0x80;
+    }
+    block.extend(u8::try_from(rest));
+}
+
+fn serve(
+    stream: &mut (impl Read + Write),
+    client: &mut Client,
+    response: &Bytes,
+) -> Result<(), Error> {
     send(stream, [frame::Frame::Settings(Vec::new())])?;
     loop {
         match next_step(client, stream)? {
@@ -87,7 +127,7 @@ fn serve(stream: &mut (impl Read + Write), client: &mut Client) -> Result<(), Er
                 let headers = Headers {
                     stream_id,
                     priority: None,
-                    block: Bytes::from_static(RESPONSE_HEADERS),
+                    block: response.clone(),
                     end_stream: false,
                     end_headers: true,
                     pad_len: None,

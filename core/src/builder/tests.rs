@@ -1,4 +1,4 @@
-use twinr_tls::{Extension, ExtensionType, Gap};
+use twinr_tls::{Extension, ExtensionType, Gap, Padding};
 
 use super::SessionBuilder;
 use crate::Error;
@@ -31,6 +31,12 @@ fn a_missing_extension_runs_only_once_accepted() {
         .accept_tls_gaps([Gap::Padding])
         .build();
     assert!(matches!(padding, Err(Error::Conflict(_))), "{padding:?}");
+    let mut padded = chromium();
+    padded.tls.padding = Padding::To512;
+    let unpadded = SessionBuilder::new(padded.clone()).build();
+    assert!(matches!(unpadded, Err(Error::Tls(_))), "{unpadded:?}");
+    let short = SessionBuilder::new(padded).accept_tls_gaps([Gap::Padding]);
+    assert!(short.build().is_ok());
 }
 
 #[test]

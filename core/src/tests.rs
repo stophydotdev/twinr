@@ -3,6 +3,7 @@ mod golden;
 mod headers;
 mod live;
 mod navigation;
+mod profiles;
 mod server;
 
 use std::io::Read;
@@ -13,13 +14,14 @@ use twinr_tls::Roots;
 
 use crate::{Persona, Session, SessionBuilder};
 
-pub(crate) const CHROMIUM_156: &str = include_str!("../../personas/chromium-156-linux.json");
+pub(crate) const CHROME_156: &str = include_str!("../../profiles/chrome/156.json");
+pub(crate) const OS_VALUES: &str = include_str!("../../profiles/chrome/os.json");
 
 pub(crate) const PAGE: &[u8] =
     b"<!doctype html><title>twinr</title><p>decoded, decoded, decoded</p>";
 
 pub(crate) fn chromium() -> Persona {
-    Persona::from_json(CHROMIUM_156).unwrap()
+    Persona::from_profile(CHROME_156, OS_VALUES, "linux").unwrap()
 }
 
 pub(crate) fn chromium_session(roots: Roots) -> SessionBuilder {

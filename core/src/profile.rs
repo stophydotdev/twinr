@@ -1,0 +1,104 @@
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+use crate::error::Error;
+use crate::persona::Persona;
+
+impl Persona {
+    /// Loads browser profile `profile`, such as `profiles/chrome/159.json`, for operating system
+    /// `os` from `os_values`, such as `profiles/chrome/os.json`. Each `{placeholder}` in the
+    /// profile's header values takes the value `os_values` lists for `os`: `user_agent_platform`
+    /// for the user agent's platform token, a header name for that header's whole value.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::PersonaJson`] if either text is not JSON of its kind, [`Error::InvalidPersona`]
+    /// if `os_values` lacks `os`, a placeholder has no value, or what results fails
+    /// [`Persona::from_json`].
+    pub fn from_profile(profile: &str, os_values: &str, os: &str) -> Result<Self, Error> {
+        let mut profile: Map<String, Value> =
+            serde_json::from_str(profile).map_err(Error::PersonaJson)?;
+        let systems: BTreeMap<String, BTreeMap<String, String>> =
+            serde_json::from_str(os_values).map_err(Error::PersonaJson)?;
+        let values = systems
+            .get(os)
+            .ok_or_else(|| Error::InvalidPersona(format!("no values for {os}")))?;
+        let headers = profile.get_mut("headers").and_then(Value::as_object_mut);
+        let templates = headers.into_iter().flat_map(|headers| headers.values_mut());
+        let pairs = templates.filter_map(Value::as_array_mut).flatten();
+        let texts = pairs.filter_map(|pair| match pair.get_mut(1) {
+            Some(Value::String(text)) => Some(text),
+            _ => None,
+        });
+        for text in texts {
+            *text = filled(text, values)?;
+        }
+        let browser = profile
+            .get("browser")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let version = profile
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let major = version.split('.').next().unwrap_or_default();
+        let name = format!("{browser}-{major}-{os}");
+        profile.insert("name".to_owned(), name.into());
+        profile.insert("platform".to_owned(), os.into());
+        Self::from_json(&Value::Object(profile).to_string())
+    }
+}
+
+fn filled(text: &str, values: &BTreeMap<String, String>) -> Result<String, Error> {
+    let mut filled = text.to_owned();
+    for (placeholder, value) in values {
+        filled = filled.replace(&format!("{{{placeholder}}}"), value);
+    }
+    let unfilled = filled.find('{').and_then(|start| filled.get(start..));
+    if unfilled.is_some_and(|rest| rest.contains('}')) {
+        return Err(Error::InvalidPersona(format!(
+            "no OS value for a placeholder in {text:?}"
+        )));
+    }
+    Ok(filled)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::{CHROME_156, OS_VALUES};
+    use crate::{Error, Persona};
+
+    #[test]
+    fn each_os_fills_the_profile_placeholders_with_its_own_values() {
+        for (os, agent, platform) in [
+            ("linux", "(X11; Linux x86_64)", "\"Linux\""),
+            ("windows", "(Windows NT 10.0; Win64; x64)", "\"Windows\""),
+            ("macos", "(Macintosh; Intel Mac OS X 10_15_7)", "\"macOS\""),
+        ] {
+            let chrome = Persona::from_profile(CHROME_156, OS_VALUES, os).unwrap();
+            assert_eq!(chrome.name, format!("chrome-156-{os}"));
+            assert!(
+                chrome
+                    .navigation_header("user-agent")
+                    .unwrap()
+                    .contains(agent)
+            );
+            assert_eq!(
+                chrome.navigation_header("sec-ch-ua-platform"),
+                Some(platform)
+            );
+        }
+        let unknown = Persona::from_profile(CHROME_156, OS_VALUES, "plan9");
+        assert!(
+            matches!(unknown, Err(Error::InvalidPersona(_))),
+            "{unknown:?}"
+        );
+        let unfilled = CHROME_156.replacen("{sec-ch-ua-arch}", "{sec-ch-ua-cpu}", 1);
+        let failed = Persona::from_profile(&unfilled, OS_VALUES, "linux");
+        assert!(
+            matches!(failed, Err(Error::InvalidPersona(_))),
+            "{failed:?}"
+        );
+    }
+}

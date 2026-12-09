@@ -281,3 +281,19 @@ fn a_trust_anchor_id_boringssl_refuses_fails_the_build() {
         result.err()
     );
 }
+
+#[test]
+fn signature_algorithms_without_their_grease_scheme_are_one_named_gap() {
+    let ungreased = replaced(&[(
+        r#""type": "signature_algorithms","#,
+        r#""type": "signature_algorithms", "grease": false,"#,
+    )]);
+    assert_eq!(gaps(&ungreased), [Gap::SignatureAlgorithmsGrease]);
+    let json = serde_json::to_string(&ungreased).unwrap();
+    assert!(json.contains(r#""grease":false"#));
+    assert!(
+        !serde_json::to_string(&chromium_156())
+            .unwrap()
+            .contains(r#""grease":true}"#)
+    );
+}

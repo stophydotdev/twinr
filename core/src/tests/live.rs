@@ -4,9 +4,10 @@ use tokio::net::TcpStream;
 use twinr_capture::Capture;
 use twinr_tls::{Roots, TlsConnector};
 
+use super::profiles::{captured, golden, session};
 use super::{chromium, chromium_session};
 
-const GOLDEN: &str = include_str!("../../../personas/captures/chromium-156-linux-1.json");
+const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
 
 const CHROME_JA4: &str = "t13d1517h2_8daaf6152771_cb7bf5808d99";
 
@@ -47,6 +48,46 @@ async fn live_fingerprints_from_tls_peet_ws() {
     assert_eq!(
         report["http2"]["akamai_fingerprint"].as_str(),
         golden.fingerprints.akamai.as_deref()
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the network; TWINR_LIVE_PROFILES=100,120,159 names the Chrome profiles, 156 by default"]
+async fn live_fingerprints_of_each_profile_match_its_browser() {
+    let majors = std::env::var("TWINR_LIVE_PROFILES").unwrap_or_else(|_| "156".to_owned());
+    let mut differ = Vec::new();
+    for major in majors
+        .split(',')
+        .map(|major| major.trim().parse::<u32>().unwrap())
+    {
+        let page = session(major, Roots::System)
+            .get("https://tls.peet.ws/api/all")
+            .send()
+            .await
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&page.body).unwrap();
+        let (ja4, akamai) = (
+            &report["tls"]["ja4"],
+            &report["http2"]["akamai_fingerprint"],
+        );
+        let (browser, sendable) = (captured(major).fingerprints, golden(major).fingerprints);
+        writeln!(
+            std::io::stdout().lock(),
+            "chrome {major}: status={} ja4={ja4} peetprint={} akamai={akamai}\n  browser on localhost: ja4={} akamai={}",
+            page.status,
+            report["tls"]["peetprint_hash"],
+            browser.ja4,
+            browser.akamai.as_deref().unwrap_or("-"),
+        )
+        .unwrap();
+        let same =
+            ja4.as_str() == Some(&sendable.ja4) && akamai.as_str() == sendable.akamai.as_deref();
+        differ.extend((!same).then_some(major));
+    }
+    assert_eq!(
+        differ,
+        Vec::<u32>::new(),
+        "live fingerprints that differ from the browser's"
     );
 }
 

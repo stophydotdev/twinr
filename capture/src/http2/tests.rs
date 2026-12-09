@@ -1,7 +1,8 @@
 use bytes::{Bytes, BytesMut};
 use twinr_h2::frame::{Continuation, Frame, Headers, PREFACE, Ping, StreamId};
+use twinr_h2::hpack::{self, Literal, Representation};
 
-use super::{Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE};
+use super::{CLIENT_HINTS, Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE, response_headers};
 use crate::Error;
 use crate::tls::Hex;
 
@@ -112,4 +113,32 @@ fn a_client_may_send_at_most_64_kib_before_its_request() {
     let mut client = Client::new();
     assert!(client.feed(&vec![0; MAX_BYTES]).is_ok());
     assert!(matches!(client.feed(&[0]), Err(Error::Malformed(_))));
+}
+
+#[test]
+fn asking_for_client_hints_names_every_one_as_accepted_and_critical() {
+    let decoded = |ask| {
+        let mut representations = Vec::new();
+        let mut decoder = hpack::Decoder::new(4_096);
+        decoder
+            .decode_representations(response_headers(ask), &mut representations)
+            .unwrap();
+        let field = |representation: Representation| match representation {
+            Representation::Indexed { field, .. }
+            | Representation::Literal(Literal { field, .. }) => {
+                let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap();
+                (text(&field.name), text(&field.value))
+            }
+            Representation::SizeUpdate(_) => panic!("no table size update"),
+        };
+        representations.into_iter().map(field).collect::<Vec<_>>()
+    };
+    let plain = decoded(false);
+    assert_eq!(plain.len(), 2);
+    let asking = decoded(true);
+    assert_eq!(asking[..2], plain);
+    for (header, (name, value)) in ["accept-ch", "critical-ch"].iter().zip(&asking[2..]) {
+        assert_eq!((name.as_str(), value.as_str()), (*header, CLIENT_HINTS));
+    }
+    assert!(CLIENT_HINTS.len() > 127, "a two-byte HPACK length");
 }

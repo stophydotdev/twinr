@@ -18,7 +18,8 @@ pub struct TlsSpec {
     /// Newest version offered.
     pub max_version: TlsVersion,
     /// RFC 8701 GREASE where BoringSSL places it: first suite, group, key share, scheme and
-    /// version, an empty first extension and a one-byte last one.
+    /// version, an empty first extension and a one-byte last one. `signature_algorithms` can
+    /// leave its scheme out.
     pub grease: bool,
     /// Whether [`extensions`](Self::extensions) go out as listed or shuffled per connection.
     pub extension_order: ExtensionOrder,
@@ -84,6 +85,10 @@ pub enum Extension {
     SignatureAlgorithms {
         /// Schemes in preference order, without GREASE.
         schemes: Vec<SignatureScheme>,
+        /// Whether a GREASE scheme leads the list when the spec greases, as Chromium sends since
+        /// 152. Stock BoringSSL always sends it then.
+        #[serde(default = "always", skip_serializing_if = "is_true")]
+        grease: bool,
     },
     /// `signed_certificate_timestamp` (18), empty.
     #[serde(deserialize_with = "no_fields")]
@@ -143,6 +148,18 @@ pub struct AlpsProtocol {
     /// encrypted after the ClientHello, so the self-check cannot compare them: this field alone
     /// decides them.
     pub settings: Hex,
+}
+
+const fn always() -> bool {
+    true
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_true(value: &bool) -> bool {
+    *value
 }
 
 /// Refuses properties beside the tag, which serde ignores on internally tagged unit variants

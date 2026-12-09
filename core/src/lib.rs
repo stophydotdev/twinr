@@ -40,6 +40,7 @@ mod locale;
 mod navigation;
 mod persona;
 mod pool;
+mod profile;
 mod proxy;
 mod redirect;
 mod request;
