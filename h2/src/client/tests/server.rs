@@ -107,6 +107,16 @@ async fn request_bodies_wait_for_the_peer_windows() {
     assert_eq!(send_text(&client, upload).await, "/upload 1048576");
 }
 
+#[tokio::test]
+async fn a_zero_header_table_works_with_h2() {
+    let mut json = chrome_like_json();
+    json["settings"] = serde_json::json!([[1, 0], [2, 0], [4, 6_291_456], [6, 262_144]]);
+    let client = start(&spec(json), server::Builder::new(), echo);
+    for _ in 0..3 {
+        assert_eq!(send_text(&client, get("/table")).await, "/table 0");
+    }
+}
+
 async fn big_download(request: HttpRequest, mut respond: SendResponse<Bytes>) {
     drop(request);
     reply(&mut respond, Bytes::from(vec![1; 3 << 20]));

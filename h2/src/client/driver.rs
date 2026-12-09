@@ -63,9 +63,18 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
 
 impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     /// One pass over every source of work; true when anything happened.
+    ///
+    /// New requests open before the read, so a request sent before the first pass goes out
+    /// right after the preface, ahead of any SETTINGS ACK, as Chromium sends it. Slots that
+    /// frames free open after the read, once every frame in it applied.
     fn step(&mut self, cx: &mut Context<'_>) -> bool {
         let commands = self.poll_commands(cx);
+        self.conn.open_queued();
         let read = self.poll_read(cx);
+        if self.closing.is_some() {
+            return true;
+        }
+        self.conn.open_queued();
         self.conn.flush_bodies();
         let written = self.poll_write(cx);
         self.check_finished();
@@ -95,13 +104,13 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         let Poll::Ready(read) = pin!(self.io.read_buf(&mut self.read_buf)).poll(cx) else {
             return false;
         };
-        let outcome = match read {
-            Ok(0) => Err(self.eof_error()),
-            Ok(_) => self.conn.on_bytes(&mut self.read_buf).map_err(Some),
-            Err(error) => Err(Some(Error::io(error))),
-        };
-        if let Err(error) = outcome {
-            self.fail(error);
+        match read {
+            Ok(0) => self.peer_gone(self.eof_error()),
+            Ok(_) => self
+                .conn
+                .on_bytes(&mut self.read_buf)
+                .unwrap_or_else(|error| self.fail(error)),
+            Err(error) => self.peer_gone(Some(Error::io(error))),
         }
         true
     }
@@ -113,19 +122,36 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         Some(self.conn.peer_go_away.map_or(Error::Closed, Error::GoAway))
     }
 
-    fn fail(&mut self, error: Option<Error>) {
-        if let Some(Error::Protocol { code, .. }) = &error {
+    /// The transport closed or failed, so nothing still queued for it can arrive.
+    fn peer_gone(&mut self, error: Option<Error>) {
+        self.conn.out.clear();
+        self.close(error.map_or(Ok(()), Err));
+    }
+
+    fn fail(&mut self, error: Error) {
+        if let Error::Protocol { code, .. } = &error {
             self.conn.go_away(*code);
         }
-        self.closing = Some(error.map_or(Ok(()), Err));
+        self.close(Err(error));
+    }
+
+    /// Ends the connection. Every stream and waiting request fails now, so none waits on the
+    /// GOAWAY or shutdown that follows, which a peer that stopped reading can block forever.
+    fn close(&mut self, result: Result<(), Error>) {
+        self.conn
+            .fail_all(result.as_ref().err().unwrap_or(&Error::Closed));
+        self.commands.close();
+        while let Ok(command) = self.commands.try_recv() {
+            reject(command);
+        }
+        self.closing = Some(result);
     }
 
     fn poll_write(&mut self, cx: &mut Context<'_>) -> bool {
         match self.write_out(cx) {
             Ok(progress) => progress,
             Err(error) => {
-                self.conn.out.clear();
-                self.closing = Some(Err(Error::io(error)));
+                self.peer_gone(Some(Error::io(error)));
                 true
             }
         }
@@ -153,12 +179,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     fn check_finished(&mut self) {
         let unwanted = self.commands_closed || self.conn.draining;
         if self.closing.is_none() && unwanted && self.conn.is_idle() {
-            self.closing = Some(Ok(()));
+            self.close(Ok(()));
         }
     }
 
-    /// Writes what is left, such as a GOAWAY, shuts the transport down and fails whatever is
-    /// still waiting.
+    /// Writes what is left, such as a GOAWAY, then shuts the transport down.
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
         let Some(result) = self.closing.clone() else {
             return Poll::Pending;
@@ -170,12 +195,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             return Poll::Pending;
         }
         ready!(Pin::new(&mut self.io).poll_shutdown(cx)).ok();
-        self.conn
-            .fail_all(result.as_ref().err().unwrap_or(&Error::Closed));
-        self.commands.close();
-        while let Ok(command) = self.commands.try_recv() {
-            reject(command);
-        }
         Poll::Ready(result)
     }
 }

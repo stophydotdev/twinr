@@ -17,6 +17,23 @@ impl Frame {
     /// [`FrameError`] when the frame is longer than `max_frame_size`, the limit we advertised,
     /// or breaks a rule of its type.
     pub fn parse(buf: &mut BytesMut, max_frame_size: u32) -> Result<Option<Self>, FrameError> {
+        let Some((head, payload)) = Self::split(buf, max_frame_size)? else {
+            return Ok(None);
+        };
+        Self::decode(head, payload).map(Some)
+    }
+
+    /// Takes one whole frame off the front of `buf` undecoded, or `Ok(None)` while it is still
+    /// arriving. With [`Self::decode`] this reads any byte stream, such as a client's frames
+    /// after its [`PREFACE`](super::PREFACE), keeping the header's exact flags.
+    ///
+    /// # Errors
+    ///
+    /// [`FrameError`] when the frame is longer than `max_frame_size`.
+    pub fn split(
+        buf: &mut BytesMut,
+        max_frame_size: u32,
+    ) -> Result<Option<(FrameHead, Bytes)>, FrameError> {
         let Some(raw_head) = buf.first_chunk::<{ FrameHead::SIZE }>() else {
             return Ok(None);
         };
@@ -36,7 +53,7 @@ impl Frame {
         }
         let mut payload = buf.split_to(total).freeze();
         payload.advance(FrameHead::SIZE);
-        Self::decode(head, payload).map(Some)
+        Ok(Some((head, payload)))
     }
 
     /// Decodes a frame from its header and its payload.
@@ -62,7 +79,11 @@ impl Frame {
 }
 
 const fn error(code: ErrorCode, reason: &'static str) -> FrameError {
-    FrameError { code, reason }
+    FrameError {
+        code,
+        reason,
+        stream_id: None,
+    }
 }
 
 fn on_stream(head: FrameHead) -> Result<StreamId, FrameError> {
@@ -245,12 +266,14 @@ fn go_away(head: FrameHead, mut payload: Bytes) -> Result<Frame, FrameError> {
 
 fn window_update(head: FrameHead, payload: &[u8]) -> Result<Frame, FrameError> {
     let increment = exact::<4>(payload, "WINDOW_UPDATE must be 4 bytes")?;
-    let increment = WindowIncrement::new(stream_word(increment)).ok_or(error(
-        ErrorCode::PROTOCOL_ERROR,
-        "WINDOW_UPDATE increment of zero",
-    ))?;
+    let stream_id = StreamId::new(head.stream_id);
+    let increment = WindowIncrement::new(stream_word(increment)).ok_or(FrameError {
+        code: ErrorCode::PROTOCOL_ERROR,
+        reason: "WINDOW_UPDATE increment of zero",
+        stream_id,
+    })?;
     Ok(Frame::WindowUpdate(WindowUpdate {
-        stream_id: StreamId::new(head.stream_id),
+        stream_id,
         increment,
     }))
 }

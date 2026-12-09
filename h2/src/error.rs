@@ -27,7 +27,8 @@ pub enum Error {
     /// The request was never processed: refused, beyond the peer's GOAWAY, or out of stream
     /// ids. It is safe to retry on a new connection.
     Refused,
-    /// The response broke HTTP/2's message rules, so we reset the stream.
+    /// The peer broke HTTP/2 on this stream alone, such as a malformed response, so we reset
+    /// the stream and the connection carries on.
     Malformed(&'static str),
     /// The request breaks HTTP/2's message rules and was not sent.
     InvalidRequest(&'static str),

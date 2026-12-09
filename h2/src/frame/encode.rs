@@ -4,7 +4,7 @@
 use bytes::{BufMut, BytesMut};
 
 use super::values::MAX_31_BIT;
-use super::{Frame, FrameHead, Priority, Setting, StreamId, flag, kind};
+use super::{Frame, FrameHead, MIN_MAX_FRAME_SIZE, Priority, Setting, StreamId, flag, kind};
 
 impl FrameHead {
     /// Appends the nine header bytes to `dst`.
@@ -27,8 +27,10 @@ pub struct BlockHead {
 }
 
 /// Appends a whole field block: one HEADERS frame, then CONTINUATION frames for whatever does
-/// not fit in `max_frame_size`.
+/// not fit in `max_frame_size`. A size below 16,384, the least any peer may advertise, is
+/// raised to it.
 pub fn encode_field_block(dst: &mut BytesMut, head: BlockHead, block: &[u8], max_frame_size: u32) {
+    let max_frame_size = max_frame_size.max(MIN_MAX_FRAME_SIZE);
     let max = usize::try_from(max_frame_size).unwrap_or(usize::MAX);
     let priority = head.priority.map(priority_bytes);
     let prefix = priority.as_ref().map_or(&[][..], |bytes| bytes.as_slice());

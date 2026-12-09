@@ -9,8 +9,8 @@ use super::deliver::{Outcome, deliver_data};
 use super::stream::Remote;
 use crate::Error;
 use crate::frame::{
-    Data, ErrorCode, Frame, GoAway, MAX_31_BIT, Ping, Reset, Setting, SettingId, StreamId,
-    WindowUpdate,
+    Data, ErrorCode, Frame, FrameError, GoAway, MAX_31_BIT, Ping, Reset, Setting, SettingId,
+    StreamId, WindowUpdate,
 };
 
 pub(super) const fn protocol(reason: &'static str) -> Error {
@@ -18,15 +18,39 @@ pub(super) const fn protocol(reason: &'static str) -> Error {
 }
 
 impl Conn {
+    /// Applies every whole frame in `buf`. Queued requests wait until the caller has applied
+    /// them all, so a GOAWAY read alongside a stream's end refuses them before any goes out.
     pub(super) fn on_bytes(&mut self, buf: &mut BytesMut) -> Result<(), Error> {
-        while let Some(frame) = Frame::parse(buf, self.local.max_frame_size)? {
-            self.on_frame(frame)?;
+        loop {
+            match Frame::parse(buf, self.local.max_frame_size) {
+                Ok(Some(frame)) => self.on_frame(frame)?,
+                Ok(None) => return Ok(()),
+                Err(FrameError {
+                    code,
+                    reason,
+                    stream_id: Some(stream_id),
+                }) => self.on_stream_error(stream_id, code, reason)?,
+                Err(error) => return Err(error.into()),
+            }
         }
+    }
+
+    fn on_stream_error(
+        &mut self,
+        stream_id: StreamId,
+        code: ErrorCode,
+        reason: &'static str,
+    ) -> Result<(), Error> {
+        self.check_preface(false)?;
+        self.check_continuation(false)?;
+        self.check_not_idle(stream_id)?;
+        self.reset(stream_id, code, Error::Malformed(reason));
         Ok(())
     }
 
     fn on_frame(&mut self, frame: Frame) -> Result<(), Error> {
-        self.check_sequence(&frame)?;
+        self.check_preface(matches!(frame, Frame::Settings(_)))?;
+        self.check_continuation(matches!(frame, Frame::Continuation(_)))?;
         match frame {
             Frame::Data(data) => self.on_data(data),
             Frame::Headers(headers) => self.on_headers(headers),
@@ -47,20 +71,31 @@ impl Conn {
         }
     }
 
-    fn check_sequence(&mut self, frame: &Frame) -> Result<(), Error> {
-        if !self.settings_received && !matches!(frame, Frame::Settings(_)) {
+    fn check_preface(&mut self, settings: bool) -> Result<(), Error> {
+        if !self.settings_received && !settings {
             return Err(protocol("server preface must start with SETTINGS"));
         }
         self.settings_received = true;
-        if self.partial.is_some() != matches!(frame, Frame::Continuation(_)) {
+        Ok(())
+    }
+
+    fn check_continuation(&self, continuation: bool) -> Result<(), Error> {
+        if self.partial.is_some() != continuation {
             return Err(protocol("CONTINUATION out of sequence"));
         }
         Ok(())
     }
 
+    /// Rejects frames on streams that were never opened: odd ones we have not used yet and
+    /// even ones no `PUSH_PROMISE` reserved.
     pub(super) fn check_not_idle(&self, stream_id: StreamId) -> Result<(), Error> {
         let id = stream_id.get();
-        if id % 2 == 1 && id >= self.next_stream_id {
+        let idle = if id % 2 == 1 {
+            id >= self.next_stream_id
+        } else {
+            id > self.last_promised
+        };
+        if idle {
             return Err(protocol("frame on an idle stream"));
         }
         Ok(())
@@ -119,7 +154,6 @@ impl Conn {
             code => Error::Reset(code),
         };
         stream.fail(error);
-        self.open_queued();
         Ok(())
     }
 
@@ -128,7 +162,6 @@ impl Conn {
             .iter()
             .try_for_each(|&setting| self.apply_setting(setting))?;
         Frame::SettingsAck.encode(&mut self.out);
-        self.open_queued();
         Ok(())
     }
 

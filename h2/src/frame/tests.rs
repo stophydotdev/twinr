@@ -233,10 +233,12 @@ fn setting_values_are_range_checked() {
 
 #[test]
 fn zero_increments_and_self_dependencies_are_protocol_errors() {
-    assert_eq!(
-        code(b"\x00\x00\x04\x08\x00\x00\x00\x00\x01\x00\x00\x00\x00"),
-        ErrorCode::PROTOCOL_ERROR
-    );
+    let on_stream = decode(b"\x00\x00\x04\x08\x00\x00\x00\x00\x01\x00\x00\x00\x00");
+    let on_stream = on_stream.unwrap_err();
+    assert_eq!(on_stream.code, ErrorCode::PROTOCOL_ERROR);
+    assert_eq!(on_stream.stream_id, Some(id(1)));
+    let on_connection = decode(b"\x00\x00\x04\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00");
+    assert_eq!(on_connection.unwrap_err().stream_id, None);
     assert_eq!(
         code(b"\x00\x00\x05\x02\x00\x00\x00\x00\x03\x00\x00\x00\x03\x10"),
         ErrorCode::PROTOCOL_ERROR
@@ -269,6 +271,38 @@ fn long_field_blocks_split_into_continuations() {
         [&first.block[..], &second.block, &third.block].concat(),
         block
     );
+}
+
+#[test]
+fn field_blocks_never_split_below_the_smallest_frame_size() {
+    let head = BlockHead {
+        stream_id: id(1),
+        priority: None,
+        end_stream: true,
+    };
+    let mut buf = BytesMut::new();
+    encode_field_block(&mut buf, head, &vec![0x82; 20_000], 0);
+    let frames: Vec<Frame> =
+        std::iter::from_fn(|| Frame::parse(&mut buf, MIN_MAX_FRAME_SIZE).unwrap()).collect();
+    let [Frame::Headers(first), Frame::Continuation(last)] = frames.as_slice() else {
+        panic!("unexpected frames {frames:?}");
+    };
+    assert_eq!((first.block.len(), last.block.len()), (16_384, 3_616));
+}
+
+#[test]
+fn split_keeps_flags_the_typed_frame_drops() {
+    let mut buf = BytesMut::from(&b"\x00\x00\x01\x01\x45\x00\x00\x00\x01\x82rest"[..]);
+    let (head, payload) = Frame::split(&mut buf, MIN_MAX_FRAME_SIZE).unwrap().unwrap();
+    assert_eq!(
+        (head.kind, head.flags, head.stream_id),
+        (kind::HEADERS, 0x45, 1)
+    );
+    let Frame::Headers(headers) = Frame::decode(head, payload).unwrap() else {
+        panic!("expected HEADERS");
+    };
+    assert!(headers.end_stream && headers.end_headers);
+    assert_eq!(&buf[..], b"rest");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use bytes::{Bytes, BytesMut};
 
-use super::{Decoder, Encoder, HpackError, huffman, integer};
+use super::{Decoder, Encoder, HpackError, Literal, LiteralName, Representation, huffman, integer};
+use crate::frame::{Frame, MAX_MAX_FRAME_SIZE, PREFACE, kind};
 use crate::{Field, FieldName, HpackPolicy, Huffman, Indexing, IndexingRule};
 
 fn policy(rules: Vec<IndexingRule>) -> HpackPolicy {
@@ -74,6 +75,24 @@ fn decoder_rejects_bad_indices_and_size_updates() {
 }
 
 #[test]
+fn a_table_smaller_than_the_default_must_be_announced_first() {
+    let mut fields = Vec::new();
+    let mut unannounced = Decoder::new(0);
+    assert_eq!(
+        unannounced.decode(Bytes::from_static(&[0x82]), &mut fields),
+        Err(HpackError::MissingTableSizeUpdate)
+    );
+    let mut announced = Decoder::new(0);
+    announced
+        .decode(Bytes::from_static(&[0x20, 0x82]), &mut fields)
+        .unwrap();
+    announced
+        .decode(Bytes::from_static(&[0x82]), &mut fields)
+        .unwrap();
+    assert_eq!(decode(&[0x82]).unwrap(), [Field::new(":method", "GET")]);
+}
+
+#[test]
 fn cookies_split_into_crumbs_like_chromium() {
     let mut encoder = Encoder::new(policy(Vec::new()));
     let block = encode(&mut encoder, &[Field::new("cookie", " a=1; b=2;c=3 ")]);
@@ -133,4 +152,89 @@ fn huffman_only_when_shorter() {
     shorter.huffman = Huffman::WhenShorter;
     assert!(!shorter.use_huffman(b"a"));
     assert!(shorter.use_huffman(b"www.example.com"));
+}
+
+#[test]
+fn representations_show_every_encoder_choice() {
+    let block = b"\x3f\xe1\x1f\x82\x41\x8c\xf1\xe3\xc2\xe5\xf2\x3a\x6b\xa0\xab\x90\xf4\xff\
+                  \x00\x03x-a\x011\x1f\x11\x03a=1";
+    let mut representations = Vec::new();
+    Decoder::new(4_096)
+        .decode_representations(Bytes::from_static(block), &mut representations)
+        .unwrap();
+    let literal = |field, indexing, name, value_huffman| {
+        Representation::Literal(Literal {
+            field,
+            indexing,
+            name,
+            value_huffman,
+        })
+    };
+    assert_eq!(
+        representations,
+        [
+            Representation::SizeUpdate(4_096),
+            Representation::Indexed {
+                index: 2,
+                field: Field::new(":method", "GET"),
+            },
+            literal(
+                Field::new(":authority", "www.example.com"),
+                Indexing::Incremental,
+                LiteralName::Indexed(1),
+                true,
+            ),
+            literal(
+                Field::new("x-a", "1"),
+                Indexing::WithoutIndexing,
+                LiteralName::New { huffman: false },
+                false,
+            ),
+            literal(
+                Field::new("cookie", "a=1"),
+                Indexing::NeverIndexed,
+                LiteralName::Indexed(32),
+                false,
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_client_byte_stream_decodes_with_the_public_api_alone() {
+    let hex = "000018 04 00 00000000 0001 00010000 0002 00000000 0004 00600000 0006 00040000
+               000004 08 00 00000000 00ef0001
+               00002a 01 25 00000001 80000000 ff
+               82  41 8c f1 e3 c2 e5 f2 3a 6b a0 ab 90 f4 ff  87  84
+               40 88 25 a8 49 e9 5b a9 7d 7f  89 25 a8 49 e9 5b b8 e8 b4 bf";
+    let digits: Vec<u8> = hex.bytes().filter(u8::is_ascii_hexdigit).collect();
+    let mut wire = BytesMut::from(&PREFACE[..]);
+    for pair in digits.chunks(2) {
+        wire.extend_from_slice(&[
+            u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()
+        ]);
+    }
+    let mut frames = wire.split_off(PREFACE.len());
+    assert_eq!(&wire[..], PREFACE);
+    let mut decoder = Decoder::new(4_096);
+    let mut representations = Vec::new();
+    let mut kinds = Vec::new();
+    while let Some((head, payload)) = Frame::split(&mut frames, MAX_MAX_FRAME_SIZE).unwrap() {
+        kinds.push(head.kind);
+        if let Frame::Headers(headers) = Frame::decode(head, payload).unwrap() {
+            decoder
+                .decode_representations(headers.block, &mut representations)
+                .unwrap();
+        }
+    }
+    assert_eq!(kinds, [kind::SETTINGS, kind::WINDOW_UPDATE, kind::HEADERS]);
+    let custom = representations.last().unwrap();
+    let Representation::Literal(custom) = custom else {
+        panic!("expected a literal, got {custom:?}");
+    };
+    assert_eq!(custom.field, Field::new("custom-key", "custom-value"));
+    assert_eq!(custom.indexing, Indexing::Incremental);
+    assert_eq!(custom.name, LiteralName::New { huffman: true });
+    assert!(custom.value_huffman);
+    assert_eq!(representations.len(), 5);
 }

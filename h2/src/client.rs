@@ -12,6 +12,7 @@ mod deliver;
 mod driver;
 mod head;
 mod message;
+mod open;
 mod recv;
 mod stream;
 
@@ -25,6 +26,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot};
 
 pub use driver::Driver;
+use message::BodyEvent;
 pub use message::{Body, Request, Response};
 
 use crate::frame::StreamId;
@@ -62,6 +64,9 @@ impl Client {
     /// [`Error::InvalidRequest`] before anything is sent, [`Error::Refused`] when the
     /// connection takes no new streams, and otherwise whatever ended the stream or the
     /// connection.
+    ///
+    /// Dropping the future before the head arrives cancels the request: a queued one leaves
+    /// the queue, and an open stream is reset with CANCEL.
     pub async fn send(&self, request: Request) -> Result<Response, Error> {
         request.validate()?;
         let (respond, response) = oneshot::channel();
@@ -69,7 +74,13 @@ impl Client {
         self.commands
             .send(Command::Open(open))
             .map_err(|_| Error::Refused)?;
-        response.await.map_err(|_| Error::Closed)?
+        let mut waiting = Waiting {
+            commands: &self.commands,
+            answered: false,
+        };
+        let answer = response.await;
+        waiting.answered = true;
+        answer.map_err(|_| Error::Closed)?
     }
 
     /// Whether the connection still takes new requests: false once the peer sent GOAWAY, the
@@ -77,6 +88,19 @@ impl Client {
     #[must_use]
     pub fn is_open(&self) -> bool {
         self.open.load(Ordering::Relaxed) && !self.commands.is_closed()
+    }
+}
+
+struct Waiting<'a> {
+    commands: &'a mpsc::UnboundedSender<Command>,
+    answered: bool,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            self.commands.send(Command::Cancelled).ok();
+        }
     }
 }
 
@@ -88,8 +112,9 @@ pub(crate) enum Command {
     },
     Dropped {
         stream_id: StreamId,
-        buffered: usize,
+        events: mpsc::UnboundedReceiver<BodyEvent>,
     },
+    Cancelled,
 }
 
 pub(crate) struct Open {

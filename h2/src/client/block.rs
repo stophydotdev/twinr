@@ -9,6 +9,7 @@ use super::recv::protocol;
 use super::stream::Remote;
 use crate::Error;
 use crate::frame::{Continuation, ErrorCode, Frame, Headers, PushPromise, Reset, StreamId};
+use crate::hpack::HpackError;
 
 /// The most field block bytes buffered across CONTINUATION frames.
 const MAX_FIELD_BLOCK: usize = 1 << 20;
@@ -35,10 +36,30 @@ impl Conn {
         self.on_fragment(start, headers.block, headers.end_headers)
     }
 
+    /// Checks a promise before its block is decoded: it must reserve the next even stream and
+    /// ride on a stream we opened that the peer has not finished. A closed stream is allowed,
+    /// since we may have reset it while the promise was in flight.
     pub(super) fn on_push_promise(&mut self, promise: PushPromise) -> Result<(), Error> {
         if !self.local.push_enabled {
             return Err(protocol("PUSH_PROMISE with push disabled"));
         }
+        let promised = promise.promised.get();
+        if !promised.is_multiple_of(2) || promised <= self.last_promised {
+            return Err(protocol("PUSH_PROMISE must reserve a new even stream"));
+        }
+        let associated = promise.stream_id;
+        if associated.get().is_multiple_of(2) {
+            return Err(protocol("PUSH_PROMISE on a server stream"));
+        }
+        self.check_not_idle(associated)?;
+        let finished = self
+            .streams
+            .get(&associated)
+            .is_some_and(|stream| matches!(stream.remote, Remote::Closed));
+        if finished {
+            return Err(protocol("PUSH_PROMISE on a finished stream"));
+        }
+        self.last_promised = promised;
         let start = BlockStart {
             stream_id: promise.stream_id,
             end_stream: false,
@@ -85,7 +106,11 @@ impl Conn {
 
     fn on_block(&mut self, start: BlockStart, block: Bytes) -> Result<(), Error> {
         let mut fields = Vec::new();
-        self.decoder.decode(block, &mut fields)?;
+        let too_large = match self.decoder.decode(block, &mut fields) {
+            Ok(()) => false,
+            Err(HpackError::ListTooLarge) => true,
+            Err(error) => return Err(error.into()),
+        };
         if let Some(promised) = start.promised {
             let refusal = Reset {
                 stream_id: promised,
@@ -102,18 +127,28 @@ impl Conn {
             stream_id: start.stream_id,
             fields,
             end_stream: start.end_stream,
+            head_request: stream.head_request,
         };
-        let outcome = match remote {
+        let outcome = if too_large {
+            let reason = "field list larger than our SETTINGS_MAX_HEADER_LIST_SIZE";
+            Outcome::Violation(remote, ErrorCode::PROTOCOL_ERROR, reason)
+        } else {
+            self.deliver_block(remote, received)
+        };
+        self.apply(start.stream_id, outcome);
+        Ok(())
+    }
+
+    fn deliver_block(&self, remote: Remote, received: Received) -> Outcome {
+        match remote {
             Remote::AwaitingHead(respond) => {
                 deliver_head(respond, received, self.commands.upgrade())
             }
-            Remote::Streaming(body) => deliver_trailers(body, received),
+            Remote::Streaming(inbound) => deliver_trailers(inbound, received),
             Remote::Closed => {
                 let reason = "HEADERS after END_STREAM";
                 Outcome::Violation(Remote::Closed, ErrorCode::STREAM_CLOSED, reason)
             }
-        };
-        self.apply(start.stream_id, outcome);
-        Ok(())
+        }
     }
 }

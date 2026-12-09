@@ -90,6 +90,26 @@ async fn chrome_like_connection_is_byte_exact() {
 }
 
 #[tokio::test]
+async fn a_request_sent_before_the_driver_runs_goes_out_before_any_settings_ack() {
+    let (client_io, mut server) = tokio::io::duplex(1 << 16);
+    let (client, driver) = connect(client_io, &chrome_like());
+    send(&mut server, "000000 04 00 00000000").await;
+    let _pending = request(&client, Request::new("GET", "https", "a.example", "/"));
+    tokio::task::yield_now().await;
+    tokio::spawn(driver);
+    let mut preface = [0; 24];
+    server.read_exact(&mut preface).await.unwrap();
+    expect(&mut server, CHROME_SETTINGS).await;
+    expect(&mut server, CHROME_WINDOW_UPDATE).await;
+    let mut head = [0; 9];
+    server.read_exact(&mut head).await.unwrap();
+    assert_eq!(
+        head[3], 0x01,
+        "expected HEADERS, got frame head {head:02x?}"
+    );
+}
+
+#[tokio::test]
 async fn firefox_like_priority_frames_and_pseudo_order() {
     let mut json = chrome_like_json();
     json["priority_frames"] = serde_json::json!([
