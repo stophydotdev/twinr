@@ -10,7 +10,7 @@ use crate::decode::decode;
 use crate::error::Error;
 use crate::verdict::{self, Verdict};
 
-const INLINE: usize = 64 * 1024;
+const MAX_BODY_ON_ASYNC_WORKER: usize = 64 * 1024;
 
 /// The response a navigation ended on, after every redirect.
 #[derive(Clone, Debug)]
@@ -49,13 +49,14 @@ impl Response {
             .values("content-encoding")
             .collect::<Vec<_>>()
             .join(",");
-        let inline = response.body.len() <= INLINE && codings.trim().is_empty();
+        let on_async_worker =
+            response.body.len() <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
         let finish = move || {
             response.body = decode(std::mem::take(&mut response.body), &codings, limit)?;
             response.verdict = verdict::classify(&response, SystemTime::now());
             Ok(response)
         };
-        if inline {
+        if on_async_worker {
             return finish();
         }
         tokio::task::spawn_blocking(finish)

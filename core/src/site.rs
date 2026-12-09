@@ -12,7 +12,7 @@ pub(crate) fn registrable(host: &str) -> Option<&str> {
     std::str::from_utf8(domain.trim().as_bytes()).ok()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
     SameOrigin,
     SameSite,
@@ -30,6 +30,16 @@ impl Relation {
             Self::SameSite
         } else {
             Self::CrossSite
+        }
+    }
+
+    /// The relation of a redirect chain: its least related hop, as Chromium's
+    /// `SetSecFetchSiteHeader` takes the most cross-site URL of the chain.
+    pub(crate) const fn widen(self, hop: Self) -> Self {
+        match (self, hop) {
+            (Self::CrossSite, _) | (_, Self::CrossSite) => Self::CrossSite,
+            (Self::SameSite, _) | (_, Self::SameSite) => Self::SameSite,
+            (Self::SameOrigin, Self::SameOrigin) => Self::SameOrigin,
         }
     }
 

@@ -55,7 +55,13 @@ impl Visible {
 
 struct Scan<'a> {
     page: Visible,
-    hidden: Option<(&'a [u8], usize)>,
+    hidden: Option<Hidden<'a>>,
+}
+
+#[derive(Clone, Copy)]
+struct Hidden<'a> {
+    tag: &'a [u8],
+    depth: usize,
 }
 
 impl<'a> Scan<'a> {
@@ -105,10 +111,13 @@ impl<'a> Scan<'a> {
         self.page.form |= name.eq_ignore_ascii_case(b"form");
         let raw = is(&RAW_TEXT);
         let closes = !(raw || is(&VOID) || attrs.last() == Some(&b'/'));
-        if let Some((open, depth)) = self.hidden.as_mut() {
-            *depth += usize::from(closes && open.eq_ignore_ascii_case(name));
+        if let Some(hidden) = self.hidden.as_mut() {
+            hidden.depth += usize::from(closes && hidden.tag.eq_ignore_ascii_case(name));
         } else if hides(attrs) {
-            self.hidden = closes.then_some((name, 1));
+            self.hidden = closes.then_some(Hidden {
+                tag: name,
+                depth: 1,
+            });
         } else {
             self.page.media |= is(&MEDIA);
         }
@@ -120,12 +129,12 @@ impl<'a> Scan<'a> {
     }
 
     fn close(&mut self, name: &[u8]) {
-        if let Some((open, depth)) = self.hidden.as_mut()
-            && open.eq_ignore_ascii_case(name)
+        if let Some(hidden) = self.hidden.as_mut()
+            && hidden.tag.eq_ignore_ascii_case(name)
         {
-            *depth -= 1;
+            hidden.depth -= 1;
         }
-        if self.hidden.is_some_and(|(_, depth)| depth == 0) {
+        if self.hidden.is_some_and(|hidden| hidden.depth == 0) {
             self.hidden = None;
         }
     }

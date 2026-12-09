@@ -14,15 +14,15 @@ const MAX_HEAD: usize = 16 * 1024;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Proxy {
     address: Origin,
-    authorization: Option<String>,
+    preemptive_basic: Option<String>,
 }
 
 impl fmt::Debug for Proxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let authorization = self.authorization.as_ref().map(|_| "<redacted>");
+        let preemptive_basic = self.preemptive_basic.as_ref().map(|_| "<redacted>");
         f.debug_struct("Proxy")
             .field("address", &self.address)
-            .field("authorization", &authorization)
+            .field("preemptive_basic", &preemptive_basic)
             .finish()
     }
 }
@@ -41,16 +41,16 @@ impl Proxy {
             .to_owned();
         let port = url.port_or_known_default().unwrap_or(80);
         let decode = |part: &str| percent_decode_str(part).decode_utf8_lossy().into_owned();
-        let authorization = match (url.username(), url.password()) {
+        let preemptive_basic = match (url.username(), url.password()) {
             ("", None) => None,
             (user, password) => {
                 let credentials = format!("{}:{}", decode(user), decode(password.unwrap_or("")));
-                Some(format!("Basic {}", BASE64.encode(credentials.as_bytes())))
+                Some(BASE64.encode(credentials.as_bytes()))
             }
         };
         Ok(Self {
             address: Origin { host, port },
-            authorization,
+            preemptive_basic,
         })
     }
 
@@ -64,9 +64,9 @@ impl Proxy {
             TcpStream::connect((self.address.host.as_str(), self.address.port)).await?;
         let authority = target.authority();
         let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
-        let credentials = self.authorization.as_ref();
+        let credentials = self.preemptive_basic.as_ref();
         let credentials =
-            credentials.map_or_default(|basic| format!("Proxy-Authorization: {basic}\r\n"));
+            credentials.map_or_default(|basic| format!("Proxy-Authorization: Basic {basic}\r\n"));
         let head = format!(
             "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: keep-alive\r\n\
              {agent}{credentials}\r\n"
@@ -127,17 +127,16 @@ mod tests {
     fn proxy_urls_give_an_address_and_basic_credentials() {
         let proxy = Proxy::parse("http://us%40er:p%3Ass@de.proxy.example:8000").unwrap();
         assert_eq!(proxy.address.authority(), "de.proxy.example:8000");
-        assert_eq!(
-            proxy.authorization.as_deref(),
-            Some("Basic dXNAZXI6cDpzcw==")
-        );
+        assert_eq!(proxy.preemptive_basic.as_deref(), Some("dXNAZXI6cDpzcw=="));
         assert!(!format!("{proxy:?}").contains("dXN"));
         assert_eq!(
             Proxy::parse("http://[::1]:3128").unwrap().address.host,
             "::1"
         );
         assert_eq!(
-            Proxy::parse("http://proxy.example").unwrap().authorization,
+            Proxy::parse("http://proxy.example")
+                .unwrap()
+                .preemptive_basic,
             None
         );
         for text in [

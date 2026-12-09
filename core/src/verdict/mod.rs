@@ -57,9 +57,12 @@ pub enum Verdict {
 
 pub(crate) fn classify(response: &Response, now: SystemTime) -> Verdict {
     let page = Page::new(response);
-    let wall = table::WALLS.iter().find(|(_, _, tests)| page.passes(tests));
-    if let Some(&(vendor, signal, _)) = wall {
-        return Verdict::Walled { vendor, signal };
+    let wall = table::WALLS.iter().find(|rule| page.passes(rule.requires));
+    if let Some(rule) = wall {
+        return Verdict::Walled {
+            vendor: rule.vendor,
+            signal: rule.signal,
+        };
     }
     let asked = response
         .header("retry-after")

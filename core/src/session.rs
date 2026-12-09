@@ -32,7 +32,12 @@ pub struct Session {
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
 
-type Sent = (Result<twinr_h2::Response, Error>, bool);
+type Sent = (Result<twinr_h2::Response, Error>, Connection);
+
+enum Connection {
+    Reused,
+    Dialed,
+}
 
 pub(crate) struct Inner {
     pub(crate) persona: Persona,
@@ -125,12 +130,15 @@ impl Inner {
             body: hop.body.clone(),
             ..Request::new(hop.method.clone(), "https", authority, path)
         };
-        let (first, reused) = send(self, &origin, request.clone()).await;
-        let retry = match &first {
-            Err(Error::H2(twinr_h2::Error::Refused)) => true,
-            Err(Error::H2(twinr_h2::Error::Closed | twinr_h2::Error::Io(_))) => reused,
-            _ => false,
-        };
+        let (first, connection) = send(self, &origin, request.clone()).await;
+        let retry = matches!(
+            (&first, connection),
+            (Err(Error::H2(twinr_h2::Error::Refused)), _)
+                | (
+                    Err(Error::H2(twinr_h2::Error::Closed | twinr_h2::Error::Io(_))),
+                    Connection::Reused
+                )
+        );
         if retry {
             return send(self, &origin, request).await.0;
         }
@@ -167,7 +175,10 @@ async fn send(inner: &Inner, origin: &Origin, request: Request) -> Sent {
     let dialing = loop {
         match inner.pool.checkout(origin) {
             Checkout::Reuse(client) => {
-                return (client.send(request).await.map_err(Error::H2), true);
+                return (
+                    client.send(request).await.map_err(Error::H2),
+                    Connection::Reused,
+                );
             }
             Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
             Checkout::Dial(dialing) => break dialing,
@@ -176,10 +187,10 @@ async fn send(inner: &Inner, origin: &Origin, request: Request) -> Sent {
     let limit = inner.limits.connect_timeout;
     let (client, driver) = match tokio::time::timeout(limit, Box::pin(inner.dial(origin))).await {
         Ok(Ok(connection)) => connection,
-        Ok(Err(error)) => return (Err(error), false),
+        Ok(Err(error)) => return (Err(error), Connection::Dialed),
         Err(_) => {
             let origin = origin.authority();
-            return (Err(Error::ConnectTimeout { origin }), false);
+            return (Err(Error::ConnectTimeout { origin }), Connection::Dialed);
         }
     };
     let mut response = pin!(client.send(request));
@@ -190,7 +201,7 @@ async fn send(inner: &Inner, origin: &Origin, request: Request) -> Sent {
         Poll::Ready(done) => done,
         Poll::Pending => response.await,
     };
-    (response.map_err(Error::H2), false)
+    (response.map_err(Error::H2), Connection::Dialed)
 }
 
 /// `:authority` and `:path` as browsers send them: the port only when it is not 443, and the path

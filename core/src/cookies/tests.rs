@@ -239,3 +239,27 @@ fn expired_cookies_delete_lifetimes_cap_and_crowds_lose_their_oldest() {
         (150, Some("c32"))
     );
 }
+
+#[test]
+fn crowds_lose_the_cookies_set_or_sent_least_recently() {
+    let crowd = Jar::default();
+    let page = url("https://example.com/");
+    let now = SystemTime::now();
+    let set = |index: usize, when| {
+        let path = if index < 30 { "/sent" } else { "/unsent" };
+        let line = Field::new("set-cookie", format!("c{index}=1; Path={path}"));
+        crowd.remember(&page, &[line], when);
+    };
+    (0..180).for_each(|index| set(index, now));
+    let later = now + Duration::from_secs(1);
+    let accessed = crowd.header(&url("https://example.com/sent"), TYPED, later);
+    assert_eq!(accessed.map(|header| header.split("; ").count()), Some(30));
+    set(180, now + Duration::from_secs(2));
+    let names: Vec<String> = crowd
+        .export()
+        .into_iter()
+        .map(|cookie| cookie.name)
+        .collect();
+    let survivors = (0..30).chain(61..=180).map(|index| format!("c{index}"));
+    assert_eq!(names, survivors.collect::<Vec<_>>());
+}

@@ -58,6 +58,10 @@ impl SessionBuilder {
 
     /// Sends every connection through an `http://[user:password@]host:port` proxy with `CONNECT`.
     /// A URL twinr cannot use fails [`build`](Self::build).
+    ///
+    /// The user and password go out as `Proxy-Authorization: Basic` on every `CONNECT`, before the
+    /// proxy asks for them; Chrome sends its first `CONNECT` without them and adds them after the
+    /// proxy answers 407. Only the proxy sees the difference, never the origin.
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
         self.proxy = Proxy::parse(url.as_ref()).map(Some);

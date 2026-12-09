@@ -80,7 +80,7 @@ impl Navigation {
             .as_ref()
             .map(|page| Relation::between(page, &hop.url));
         if let Some(here) = here {
-            self.relation = self.relation.max(here);
+            self.relation = self.relation.widen(here);
             add(
                 &mut fields,
                 Field::new("sec-fetch-site", self.relation.header()),

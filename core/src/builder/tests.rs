@@ -77,8 +77,7 @@ fn debug_output_never_shows_credentials() {
     for secret in ["hunter2", "alice", "s3cret", "c2VjcmV0"] {
         assert!(!shown.contains(secret), "{shown}");
     }
-    assert!(
-        shown.contains("proxy.example") && shown.contains("authorization"),
-        "{shown}"
-    );
+    for visible in ["proxy.example", "preemptive_basic", "proxy-authorization"] {
+        assert!(shown.contains(visible), "{shown}");
+    }
 }

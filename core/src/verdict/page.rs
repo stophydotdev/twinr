@@ -8,18 +8,23 @@ use crate::response::Response;
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 const SMALL_PAGE_BYTES: usize = 16 * 1024;
 
-pub(super) type Rule = (Vendor, &'static str, &'static [Test]);
+pub(super) struct Rule {
+    pub(super) vendor: Vendor,
+    pub(super) signal: &'static str,
+    pub(super) requires: &'static [Test],
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Test {
     Status(&'static [u16]),
-    Header(&'static str, &'static str),
-    HeaderPrefix(&'static str),
+    HeaderPresent(&'static str),
+    HeaderContains(&'static str, &'static str),
+    HeaderNamePrefix(&'static str),
     Cookie(&'static [&'static str]),
-    Body(&'static [&'static str]),
-    Strong(&'static [&'static str]),
-    Phrase(&'static [&'static str]),
-    Reference,
+    BlockPageMarker(&'static [&'static str]),
+    AnyPageMarker(&'static [&'static str]),
+    BlockPagePhrase(&'static [&'static str]),
+    BlockPageReference,
     BodyAtMost(usize),
     TextAtMost(usize),
     NoForm,
@@ -48,10 +53,11 @@ impl<'r> Page<'r> {
         let response = self.response;
         match test {
             Test::Status(codes) => codes.contains(&response.status),
-            Test::Header(name, needle) => response
+            Test::HeaderPresent(name) => response.header(name).is_some(),
+            Test::HeaderContains(name, needle) => response
                 .values(name)
                 .any(|value| find_ci(value.as_bytes(), needle.as_bytes()).is_some()),
-            Test::HeaderPrefix(prefix) => response
+            Test::HeaderNamePrefix(prefix) => response
                 .headers
                 .iter()
                 .any(|field| field.name.starts_with(prefix.as_bytes())),
@@ -61,10 +67,10 @@ impl<'r> Page<'r> {
                     .iter()
                     .any(|prefix| starts_with_ci(name.as_bytes(), prefix))
             }),
-            Test::Body(markers) => self.has_any(self.loose_body(), markers),
-            Test::Strong(markers) => self.has_any(self.strong_body(), markers),
-            Test::Phrase(words) => contains_phrase_ci(self.loose_body(), words),
-            Test::Reference => has_reference_number(self.loose_body()),
+            Test::BlockPageMarker(markers) => self.has_any(self.block_page_body(), markers),
+            Test::AnyPageMarker(markers) => self.has_any(self.any_page_body(), markers),
+            Test::BlockPagePhrase(words) => contains_phrase_ci(self.block_page_body(), words),
+            Test::BlockPageReference => has_reference_number(self.block_page_body()),
             Test::BodyAtMost(limit) => response.body.len() <= limit,
             Test::TextAtMost(limit) => self.visible().text <= limit,
             Test::NoForm => !self.visible().form,
@@ -104,7 +110,7 @@ impl<'r> Page<'r> {
         self.response.status >= 400 || self.response.status == 202
     }
 
-    fn loose_body(&self) -> &'r [u8] {
+    fn block_page_body(&self) -> &'r [u8] {
         let small_page = self.response.body.len() <= SMALL_PAGE_BYTES && self.looks_like_html();
         if self.refused() || small_page {
             self.scanned_body()
@@ -113,7 +119,7 @@ impl<'r> Page<'r> {
         }
     }
 
-    fn strong_body(&self) -> &'r [u8] {
+    fn any_page_body(&self) -> &'r [u8] {
         let body: &'r [u8] = &self.response.body;
         if self.refused() {
             self.scanned_body()

@@ -2,14 +2,34 @@ use std::ops::RangeInclusive;
 
 const SLOTS: usize = 1 << 14;
 
-type Field = (&'static [u8], fn(&u8) -> bool, RangeInclusive<usize>);
+struct Field {
+    separator: &'static [u8],
+    accepts: fn(&u8) -> bool,
+    length: RangeInclusive<usize>,
+}
 
 /// Akamai's reference number: a version, a hex id, a timestamp and a hex id, dot-separated.
 const REFERENCE_FIELDS: [Field; 4] = [
-    (b"", u8::is_ascii_digit, 1..=3),
-    (b".", u8::is_ascii_hexdigit, 6..=8),
-    (b".", u8::is_ascii_digit, 8..=10),
-    (b".", u8::is_ascii_hexdigit, 5..=8),
+    Field {
+        separator: b"",
+        accepts: u8::is_ascii_digit,
+        length: 1..=3,
+    },
+    Field {
+        separator: b".",
+        accepts: u8::is_ascii_hexdigit,
+        length: 6..=8,
+    },
+    Field {
+        separator: b".",
+        accepts: u8::is_ascii_digit,
+        length: 8..=10,
+    },
+    Field {
+        separator: b".",
+        accepts: u8::is_ascii_hexdigit,
+        length: 5..=8,
+    },
 ];
 
 pub(super) struct BigramIndex([bool; SLOTS]);
@@ -92,10 +112,10 @@ pub(super) fn has_reference_number(body: &[u8]) -> bool {
         };
         REFERENCE_FIELDS
             .iter()
-            .try_fold(rest, |rest, (separator, accepts, lengths)| {
-                let rest = rest.strip_prefix(*separator)?;
-                let run = rest.iter().take_while(|byte| accepts(byte)).count();
-                lengths.contains(&run).then(|| rest.get(run..))?
+            .try_fold(rest, |rest, field| {
+                let rest = rest.strip_prefix(field.separator)?;
+                let run = rest.iter().take_while(|byte| (field.accepts)(byte)).count();
+                field.length.contains(&run).then(|| rest.get(run..))?
             })
             .is_some()
     })
