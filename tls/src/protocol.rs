@@ -29,6 +29,15 @@ impl TlsVersion {
             Self::Tls13 => SslVersion::TLS1_3,
         }
     }
+
+    pub(crate) const fn wire(self) -> u16 {
+        match self {
+            Self::Tls10 => 0x0301,
+            Self::Tls11 => 0x0302,
+            Self::Tls12 => 0x0303,
+            Self::Tls13 => 0x0304,
+        }
+    }
 }
 
 /// An ALPN protocol a browser offers over TCP.
@@ -71,6 +80,16 @@ pub enum CertCompression {
     Zstd,
 }
 
+impl CertCompression {
+    pub(crate) const fn wire(self) -> u16 {
+        match self {
+            Self::Zlib => 1,
+            Self::Brotli => 2,
+            Self::Zstd => 3,
+        }
+    }
+}
+
 /// A TLS 1.3 PSK key exchange mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +98,15 @@ pub enum PskMode {
     PskKe,
     /// PSK with (EC)DHE key establishment, mode 1.
     PskDheKe,
+}
+
+impl PskMode {
+    pub(crate) const fn wire(self) -> u8 {
+        match self {
+            Self::PskKe => 0,
+            Self::PskDheKe => 1,
+        }
+    }
 }
 
 /// Which codepoint the ALPS (`application_settings`) extension uses.

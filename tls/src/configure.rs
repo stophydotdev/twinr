@@ -1,16 +1,28 @@
-//! Turns a [`TlsSpec`] into a BoringSSL client context, collecting every [`Gap`] on the way.
+//! Turns a [`TlsSpec`] into a BoringSSL client context.
+//!
+//! A list BoringSSL refuses stays at its default; the self-check then reports what went out.
+//! Items BoringSSL cannot even name are reported here, which reads better than a list diff.
 
 use boring::ssl::{SslCipher, SslConnectorBuilder, SslOptions, SslSignatureAlgorithm};
 
-use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup};
+use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme};
 use crate::compress::{Brotli, Zlib};
 use crate::error::{Error, Invalid};
-use crate::gap::{self, Gap};
-use crate::protocol::{CertCompression, PskMode, TlsVersion};
+use crate::gap::Gap;
+use crate::protocol::CertCompression;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
-/// BoringSSL's client order for TLS 1.3 suites on CPUs with AES instructions.
-const BORING_TLS13_ORDER: [u16; 3] = [0x1301, 0x1302, 0x1303];
+/// Group names `SSL_CTX_set1_curves_list` accepts, from `kNamedGroups` in `ssl/ssl_key_share.cc`.
+const GROUP_NAMES: [(u16, &str); 8] = [
+    (0x0017, "P-256"),
+    (0x0018, "P-384"),
+    (0x0019, "P-521"),
+    (0x001d, "X25519"),
+    (0x11ec, "X25519MLKEM768"),
+    (0x0202, "MLKEM1024"),
+    (0x6399, "X25519Kyber768Draft00"),
+    (0xfe32, "P256Kyber768Draft00"),
+];
 
 /// What a connection still sets per handshake, because BoringSSL only exposes it on the `SSL`.
 pub(crate) struct PerConnection {
@@ -18,45 +30,33 @@ pub(crate) struct PerConnection {
     pub(crate) ech_grease: bool,
 }
 
+/// Applies `spec` to `builder`, returning the per-connection settings and the gaps found on the
+/// way: suites, groups, schemes and algorithms BoringSSL does not implement, and 512-byte padding.
 pub(crate) fn configure(
     builder: &mut SslConnectorBuilder,
     spec: &TlsSpec,
-) -> Result<PerConnection, Error> {
+) -> Result<(PerConnection, Vec<Gap>), Error> {
     validate(spec)?;
-    let mut gaps = gap::presence_gaps(spec);
+    let mut gaps = Vec::new();
     builder.set_grease_enabled(spec.grease);
     builder.set_min_proto_version(Some(spec.min_version.boring()))?;
     builder.set_max_proto_version(Some(spec.max_version.boring()))?;
-    cipher_suites(builder, spec, &mut gaps)?;
-    if let Some((groups, shares)) = groups_and_shares(spec)
-        && gap::default_key_shares(groups) != shares
-    {
-        gaps.push(Gap::KeyShares);
-    }
+    cipher_suites(builder, &spec.cipher_suites, &mut gaps);
     for extension in &spec.extensions {
         extension_settings(builder, extension, &mut gaps)?;
     }
     if spec.extension(ExtensionType(35)).is_none() {
         builder.set_options(SslOptions::NO_TICKET);
     }
-    match spec.extension_order {
-        ExtensionOrder::Permuted => builder.set_permute_extensions(true),
-        ExtensionOrder::Listed if !gap::order_follows_boring(spec) => {
-            gaps.push(Gap::ExtensionOrder);
-        }
-        ExtensionOrder::Listed => {}
-    }
-    let may_pad = !spec.grease && spec.extension_order == ExtensionOrder::Permuted;
-    if spec.padding == Padding::To512 || may_pad {
+    builder.set_permute_extensions(spec.extension_order == ExtensionOrder::Permuted);
+    if spec.padding == Padding::To512 {
         gaps.push(Gap::Padding);
     }
-    if !gaps.is_empty() {
-        return Err(Error::Unsupported(gaps));
-    }
-    Ok(PerConnection {
+    let per_connection = PerConnection {
         server_name_indication: spec.extension(ExtensionType(0)).is_some(),
         ech_grease: spec.extension(ExtensionType(0xfe0d)).is_some(),
-    })
+    };
+    Ok((per_connection, gaps))
 }
 
 fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
@@ -69,6 +69,16 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
             return Err(Invalid::DuplicateExtension(extension.kind()));
         }
         seen.push(extension.kind());
+        if let Extension::CompressCertificate { algorithms } = extension
+            && let Some(&algorithm) = repeated(algorithms)
+        {
+            return Err(Invalid::DuplicateCertCompression(algorithm));
+        }
+        if let Extension::SignatureAlgorithms { schemes } = extension
+            && let Some(&scheme) = repeated(schemes)
+        {
+            return Err(Invalid::DuplicateSignatureScheme(scheme));
+        }
     }
     let Some((groups, shares)) = groups_and_shares(spec) else {
         return Ok(());
@@ -84,6 +94,16 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
     }
 }
 
+fn repeated<T: PartialEq>(items: &[T]) -> Option<&T> {
+    items.iter().enumerate().find_map(|(index, item)| {
+        items
+            .iter()
+            .take(index)
+            .any(|earlier| earlier == item)
+            .then_some(item)
+    })
+}
+
 fn groups_and_shares(spec: &TlsSpec) -> Option<(&[NamedGroup], &[NamedGroup])> {
     match (
         spec.extension(ExtensionType(10)),
@@ -97,41 +117,25 @@ fn groups_and_shares(spec: &TlsSpec) -> Option<(&[NamedGroup], &[NamedGroup])> {
     }
 }
 
-fn is_tls13(suite: CipherSuite) -> bool {
-    suite.0 >> 8 == 0x13
-}
-
-fn cipher_suites(
-    builder: &mut SslConnectorBuilder,
-    spec: &TlsSpec,
-    gaps: &mut Vec<Gap>,
-) -> Result<(), Error> {
-    let tls13: Vec<u16> = spec
-        .cipher_suites
-        .iter()
-        .take_while(|suite| is_tls13(**suite))
-        .map(|suite| suite.0)
-        .collect();
-    let expected_tls13: &[u16] = if spec.max_version >= TlsVersion::Tls13 {
-        &BORING_TLS13_ORDER
-    } else {
-        &[]
-    };
-    let tls12 = spec.cipher_suites.get(tls13.len()..).unwrap_or_default();
-    if tls13 != expected_tls13 || tls12.iter().any(|suite| is_tls13(*suite)) {
-        gaps.push(Gap::Tls13CipherSuites);
-    }
-    let mut names = Vec::with_capacity(tls12.len());
-    for suite in tls12.iter().filter(|suite| !is_tls13(**suite)) {
+/// Sets the suites below TLS 1.3, which BoringSSL fixes itself.
+fn cipher_suites(builder: &mut SslConnectorBuilder, suites: &[CipherSuite], gaps: &mut Vec<Gap>) {
+    let mut names = Vec::with_capacity(suites.len());
+    for suite in suites.iter().filter(|suite| suite.0 >> 8 != 0x13) {
         match SslCipher::from_value(suite.0) {
             Some(cipher) => names.push(cipher.name()),
             None => gaps.push(Gap::CipherSuite(*suite)),
         }
     }
     if !names.is_empty() {
-        builder.set_strict_cipher_list(&names.join(":"))?;
+        builder.set_strict_cipher_list(&names.join(":")).ok();
     }
-    Ok(())
+}
+
+fn group_name(group: NamedGroup) -> Option<&'static str> {
+    GROUP_NAMES
+        .iter()
+        .find(|(id, _)| *id == group.0)
+        .map(|(_, name)| *name)
 }
 
 fn extension_settings(
@@ -141,15 +145,16 @@ fn extension_settings(
 ) -> Result<(), Error> {
     match extension {
         Extension::SupportedGroups { groups } => {
-            let unknown = groups
-                .iter()
-                .filter(|group| gap::group_name(**group).is_none());
-            gaps.extend(unknown.copied().map(Gap::Group));
-            let names: Vec<&str> = groups
-                .iter()
-                .filter_map(|group| gap::group_name(*group))
-                .collect();
-            builder.set_curves_list(&names.join(":"))?;
+            let mut names = Vec::with_capacity(groups.len());
+            for group in groups {
+                match group_name(*group) {
+                    Some(name) => names.push(name),
+                    None => gaps.push(Gap::Group(*group)),
+                }
+            }
+            if !names.is_empty() {
+                builder.set_curves_list(&names.join(":")).ok();
+            }
         }
         Extension::Alpn { protocols } => {
             let wire: Vec<u8> = protocols
@@ -163,18 +168,7 @@ fn extension_settings(
         }
         Extension::StatusRequest => builder.enable_ocsp_stapling(),
         Extension::SignedCertificateTimestamp => builder.enable_signed_cert_timestamps(),
-        Extension::SignatureAlgorithms { schemes } => {
-            let schemes: Vec<SslSignatureAlgorithm> = schemes
-                .iter()
-                .map(|scheme| SslSignatureAlgorithm::from(scheme.0))
-                .collect();
-            if builder.set_verify_algorithm_prefs(&schemes).is_err() {
-                gaps.push(Gap::SignatureSchemes);
-            }
-        }
-        Extension::PskKeyExchangeModes { modes } if modes != &[PskMode::PskDheKe] => {
-            gaps.push(Gap::PskModes);
-        }
+        Extension::SignatureAlgorithms { schemes } => signature_schemes(builder, schemes, gaps),
         Extension::CompressCertificate { algorithms } => {
             for algorithm in algorithms {
                 decompressor(builder, *algorithm, gaps)?;
@@ -195,6 +189,26 @@ fn extension_settings(
         | Extension::DelegatedCredentials { .. } => {}
     }
     Ok(())
+}
+
+/// Sets the schemes BoringSSL implements, naming each one it refuses on its own. The schemes are
+/// distinct, which `validate` guarantees: BoringSSL refuses a list that repeats one, and the list
+/// would stay at the last scheme tried instead of its default.
+fn signature_schemes(
+    builder: &mut SslConnectorBuilder,
+    schemes: &[SignatureScheme],
+    gaps: &mut Vec<Gap>,
+) {
+    let mut known = Vec::with_capacity(schemes.len());
+    for scheme in schemes {
+        let algorithm = SslSignatureAlgorithm::from(scheme.0);
+        if builder.set_verify_algorithm_prefs(&[algorithm]).is_ok() {
+            known.push(algorithm);
+        } else {
+            gaps.push(Gap::SignatureScheme(*scheme));
+        }
+    }
+    builder.set_verify_algorithm_prefs(&known).ok();
 }
 
 fn decompressor(

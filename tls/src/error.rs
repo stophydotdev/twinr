@@ -4,14 +4,19 @@ use std::fmt;
 
 use boring::error::ErrorStack;
 
-use crate::codepoint::ExtensionType;
+use crate::codepoint::{ExtensionType, SignatureScheme};
 use crate::gap::Gap;
+use crate::protocol::CertCompression;
 
 /// A [`TlsSpec`](crate::TlsSpec) that contradicts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invalid {
     /// The extension is listed twice.
     DuplicateExtension(ExtensionType),
+    /// The certificate compression algorithm is listed twice; BoringSSL registers each once.
+    DuplicateCertCompression(CertCompression),
+    /// The signature scheme is listed twice; BoringSSL refuses a list that repeats one.
+    DuplicateSignatureScheme(SignatureScheme),
     /// `min_version` is newer than `max_version`.
     VersionRange,
     /// A key share group is missing from `supported_groups` or out of its order.
@@ -25,7 +30,8 @@ pub enum Error {
     Invalid(Invalid),
     /// Stock BoringSSL would send a different ClientHello than the spec, in each of these ways.
     Unsupported(Vec<Gap>),
-    /// The caller's root certificates held no PEM certificate.
+    /// No root certificate to trust: a PEM bundle held none, or BoringSSL's default verify paths
+    /// hold none.
     NoRoots,
     /// BoringSSL refused a setting.
     Tls(ErrorStack),
@@ -43,7 +49,7 @@ impl fmt::Display for Error {
                 formatter.write_str("stock BoringSSL cannot send this ClientHello:")?;
                 gaps.iter().try_for_each(|gap| write!(formatter, " {gap};"))
             }
-            Self::NoRoots => formatter.write_str("no PEM certificate in the supplied roots"),
+            Self::NoRoots => formatter.write_str("no root certificate to trust"),
             Self::Tls(stack) => write!(formatter, "BoringSSL: {stack}"),
             Self::Certificate(reason) => write!(formatter, "certificate rejected: {reason}"),
             Self::Handshake(reason) => write!(formatter, "TLS handshake failed: {reason}"),

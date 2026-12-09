@@ -7,6 +7,8 @@
 mod ascii;
 mod bigrams;
 mod hollow;
+mod html;
+mod reference;
 mod response;
 mod retry_after;
 mod rule;

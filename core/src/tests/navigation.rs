@@ -2,40 +2,22 @@
 
 use std::time::Duration;
 
-use super::server::{Reply, Seen, Server};
+use super::server::{Reply, Seen, Server, recording};
 use super::{PAGE, chromium_session, encoded};
 use crate::{Cookie, Error, Verdict};
 
-fn redirect(status: u16, to: &str) -> Reply {
-    Reply {
-        status,
-        headers: vec![("location", to.to_owned())],
-        body: Vec::new(),
-    }
-}
-
-fn cookies(seen: &Seen) -> String {
-    let crumbs: Vec<&str> = seen
-        .headers
-        .iter()
-        .filter(|(name, _)| name == "cookie")
-        .map(|(_, value)| value.as_str())
-        .collect();
-    crumbs.join("; ")
-}
-
 fn route(seen: &Seen) -> Reply {
     match seen.path.as_str() {
-        "/form" => redirect(302, "/landed").with("set-cookie", "visited=1; Path=/"),
-        "/landed" => redirect(307, "/final?x=1"),
-        "/keep" => redirect(307, "/final"),
-        "/loop" => redirect(302, "/loop"),
+        "/form" => Reply::redirect(302, "/landed").with("set-cookie", "visited=1; Path=/"),
+        "/landed" => Reply::redirect(307, "/final?x=1"),
+        "/keep" => Reply::redirect(307, "/final"),
+        "/loop" => Reply::redirect(302, "/loop"),
         "/set" => Reply::ok("set").with("set-cookie", "session=abc; Path=/; Secure; HttpOnly"),
         "/busy" => Reply {
             status: 429,
-            headers: vec![("retry-after", "5".to_owned())],
-            body: Vec::new(),
-        },
+            ..Reply::ok("")
+        }
+        .with("retry-after", "5"),
         path if path.starts_with("/encoded/") => {
             let coding = path.trim_start_matches("/encoded/");
             Reply::ok(encoded(coding)).with("content-encoding", coding)
@@ -46,7 +28,7 @@ fn route(seen: &Seen) -> Reply {
                 "{} {} cookie={} site={} type={} origin={} language={} encoding={} body={}",
                 seen.method,
                 seen.path,
-                cookies(seen),
+                seen.cookies(),
                 header("sec-fetch-site"),
                 header("content-type"),
                 header("origin"),
@@ -60,32 +42,26 @@ fn route(seen: &Seen) -> Reply {
 }
 
 #[tokio::test]
-async fn redirects_change_method_carry_cookies_and_keep_sec_fetch_site() {
-    let server = Server::start(|seen| route(&seen)).await;
+async fn a_typed_navigation_keeps_sec_fetch_site_none_on_every_hop() {
+    let (log, handler) = recording(route);
+    let server = Server::start(handler).await;
     let session = chromium_session(server.roots.clone()).build().unwrap();
-    let posted = session
-        .request("POST", &server.url("/form"))
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .header("origin", format!("https://localhost:{}", server.port))
-        .body("a=1")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(posted.url.as_str(), server.url("/final?x=1"));
-    assert_eq!(
-        posted.text(),
-        "GET /final?x=1 cookie=visited=1 site=none type=- origin=- \
-         language=en-US,en;q=0.9 encoding=gzip, deflate, br, zstd body="
-    );
-
-    let kept = session
-        .request("POST", &server.url("/keep"))
-        .body("abc")
-        .send()
-        .await
-        .unwrap();
-    assert!(kept.text().starts_with("POST /final "), "{}", kept.text());
-    assert!(kept.text().ends_with("body=abc"), "{}", kept.text());
+    session.get(&server.url("/landed")).send().await.unwrap();
+    let hops: Vec<String> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|seen| {
+            let header = |name| seen.header(name).unwrap_or("-");
+            format!(
+                "{} {} {}",
+                seen.path,
+                header("sec-fetch-site"),
+                header("referer")
+            )
+        })
+        .collect();
+    assert_eq!(hops, ["/landed none -", "/final?x=1 none -"]);
 
     let short = chromium_session(server.roots.clone())
         .max_redirects(3)

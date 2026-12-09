@@ -2,12 +2,20 @@
 
 use std::{error, fmt, io};
 
+use twinr_h2::frame::FrameError;
+use twinr_h2::hpack::HpackError;
+use twinr_tls::hello::ParseError;
+
 /// Why a capture step failed.
 #[derive(Debug)]
 pub enum Error {
-    /// The bytes ended inside a field.
-    Truncated,
-    /// The bytes break the wire format; the text names the broken rule.
+    /// The client's first bytes were not a ClientHello.
+    Hello(ParseError),
+    /// A client frame broke RFC 9113.
+    Frame(FrameError),
+    /// A client header block broke RFC 7541.
+    Hpack(HpackError),
+    /// The client's HTTP/2 broke a rule the capture enforces; the text names it.
     Malformed(&'static str),
     /// A socket or file operation failed.
     Io(io::Error),
@@ -22,7 +30,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Truncated => formatter.write_str("the bytes ended inside a field"),
+            Self::Hello(error) => write!(formatter, "ClientHello: {error}"),
+            Self::Frame(error) => write!(formatter, "frame: {error}"),
+            Self::Hpack(error) => write!(formatter, "hpack: {error}"),
             Self::Malformed(rule) => write!(formatter, "malformed: {rule}"),
             Self::Io(error) => write!(formatter, "i/o: {error}"),
             Self::Tls(error) => write!(formatter, "tls: {error}"),
@@ -35,12 +45,33 @@ impl fmt::Display for Error {
 impl error::Error for Error {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
-            Self::Truncated | Self::Malformed(_) => None,
+            Self::Malformed(_) => None,
+            Self::Hello(error) => Some(error),
+            Self::Frame(error) => Some(error),
+            Self::Hpack(error) => Some(error),
             Self::Io(error) => Some(error),
             Self::Tls(error) => Some(error),
             Self::Certificate(error) => Some(error),
             Self::Json(error) => Some(error),
         }
+    }
+}
+
+impl From<ParseError> for Error {
+    fn from(error: ParseError) -> Self {
+        Self::Hello(error)
+    }
+}
+
+impl From<FrameError> for Error {
+    fn from(error: FrameError) -> Self {
+        Self::Frame(error)
+    }
+}
+
+impl From<HpackError> for Error {
+    fn from(error: HpackError) -> Self {
+        Self::Hpack(error)
     }
 }
 

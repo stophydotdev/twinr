@@ -75,6 +75,7 @@ fn a_locale_updates_accept_language_and_contradictions_fail() {
     let contradictions = [
         base().locale("de-DE").accept_language("en-US,en;q=0.9"),
         base().accept_language("de-DE,de;q=0.9"),
+        base().locale("de-DE").accept_language("de-DE;q=0,de;q=0.9"),
     ];
     for builder in contradictions {
         assert!(
@@ -89,4 +90,17 @@ fn a_locale_updates_accept_language_and_contradictions_fail() {
         base().locale("de_DE").build(),
         Err(Error::InvalidLocale(_))
     ));
+}
+
+#[test]
+fn proxy_credentials_never_show_in_debug() {
+    let builder = SessionBuilder::new(chromium())
+        .accept_tls_gaps(CHROMIUM_GAPS)
+        .proxy("http://alice:hunter2@proxy.example:8000");
+    let shown = format!("{builder:?}");
+    assert!(!shown.contains("hunter2") && !shown.contains("alice"));
+    let session = builder.build().unwrap();
+    let debug = format!("{session:?}");
+    assert!(!debug.contains("hunter2") && !debug.contains("alice"));
+    assert!(debug.contains("proxy.example"), "{debug}");
 }

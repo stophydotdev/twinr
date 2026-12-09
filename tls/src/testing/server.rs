@@ -10,7 +10,7 @@ use boring::bn::BigNum;
 use boring::ec::{EcGroup, EcKey};
 use boring::hash::MessageDigest;
 use boring::nid::Nid;
-use boring::pkey::PKey;
+use boring::pkey::{PKey, Private};
 use boring::ssl::{
     AlpnError, CertificateCompressionAlgorithm, CertificateCompressor, SslAcceptor, SslMethod,
     select_next_proto,
@@ -56,32 +56,18 @@ pub(crate) struct Server {
 impl Server {
     /// A server for `host` that answers ALPN with h2 and, given a counter, compresses its certificate.
     pub(crate) fn new(host: &str, compressor: Option<CertificateCounter>) -> Self {
+        Self::build(host, true, compressor)
+    }
+
+    /// A server whose certificate names `host` only in its subject common name, without a SAN.
+    pub(crate) fn common_name_only(host: &str) -> Self {
+        Self::build(host, false, None)
+    }
+
+    fn build(host: &str, san: bool, compressor: Option<CertificateCounter>) -> Self {
         let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
         let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
-        let mut name = X509NameBuilder::new().unwrap();
-        name.append_entry_by_nid(Nid::COMMONNAME, host).unwrap();
-        let name = name.build();
-        let mut certificate = X509::builder().unwrap();
-        certificate.set_version(2).unwrap();
-        let serial = BigNum::from_u32(1).unwrap().to_asn1_integer().unwrap();
-        certificate.set_serial_number(&serial).unwrap();
-        certificate.set_subject_name(&name).unwrap();
-        certificate.set_issuer_name(&name).unwrap();
-        certificate.set_pubkey(&key).unwrap();
-        certificate
-            .set_not_before(&Asn1Time::days_from_now(0).unwrap())
-            .unwrap();
-        certificate
-            .set_not_after(&Asn1Time::days_from_now(1).unwrap())
-            .unwrap();
-        let san = SubjectAlternativeName::new()
-            .dns(host)
-            .build(&certificate.x509v3_context(None, None))
-            .unwrap();
-        certificate.append_extension(&san).unwrap();
-        certificate.sign(&key, MessageDigest::sha256()).unwrap();
-        let certificate = certificate.build();
-
+        let certificate = self_signed(host, san, &key);
         let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
         acceptor.set_private_key(&key).unwrap();
         acceptor.set_certificate(&certificate).unwrap();
@@ -117,4 +103,32 @@ async fn echo_once(listener: TcpListener, acceptor: SslAcceptor) {
     if stream.read_exact(&mut message).await.is_ok() {
         stream.write_all(&message).await.unwrap();
     }
+}
+
+fn self_signed(host: &str, san: bool, key: &PKey<Private>) -> X509 {
+    let mut name = X509NameBuilder::new().unwrap();
+    name.append_entry_by_nid(Nid::COMMONNAME, host).unwrap();
+    let name = name.build();
+    let mut certificate = X509::builder().unwrap();
+    certificate.set_version(2).unwrap();
+    let serial = BigNum::from_u32(1).unwrap().to_asn1_integer().unwrap();
+    certificate.set_serial_number(&serial).unwrap();
+    certificate.set_subject_name(&name).unwrap();
+    certificate.set_issuer_name(&name).unwrap();
+    certificate.set_pubkey(key).unwrap();
+    certificate
+        .set_not_before(&Asn1Time::days_from_now(0).unwrap())
+        .unwrap();
+    certificate
+        .set_not_after(&Asn1Time::days_from_now(1).unwrap())
+        .unwrap();
+    if san {
+        let names = SubjectAlternativeName::new()
+            .dns(host)
+            .build(&certificate.x509v3_context(None, None))
+            .unwrap();
+        certificate.append_extension(&names).unwrap();
+    }
+    certificate.sign(key, MessageDigest::sha256()).unwrap();
+    certificate.build()
 }

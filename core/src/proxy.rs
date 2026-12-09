@@ -80,50 +80,58 @@ impl Proxy {
              {agent}{credentials}\r\n"
         );
         stream.write_all(head.as_bytes()).await?;
-        let status = read_status(&mut stream).await?;
-        let code = status.split(' ').nth(1).unwrap_or_default();
-        if code.len() == 3 && code.starts_with('2') {
-            Ok(stream)
-        } else {
-            Err(Error::ProxyRefused(status))
+        match read_status(&mut stream).await? {
+            200..=299 => Ok(stream),
+            status => Err(Error::ProxyRefused(status)),
         }
     }
 }
 
-/// Reads the response head and returns its status line. Nothing may follow the head, since the
+/// Reads the response head and returns its status code. Nothing may follow the head, since the
 /// server says nothing before our ClientHello.
-async fn read_status(stream: &mut TcpStream) -> Result<String, Error> {
+async fn read_status(stream: &mut TcpStream) -> Result<u16, Error> {
     let mut head = Vec::new();
     let mut chunk = [0_u8; 1024];
-    let refused = |reason: &str| Error::ProxyRefused(reason.to_owned());
-    loop {
+    let end = loop {
         let read = stream.read(&mut chunk).await?;
         if read == 0 {
-            return Err(refused("closed before answering CONNECT"));
+            return Err(Error::ProxyFailed("closed before answering CONNECT"));
         }
         head.extend_from_slice(chunk.get(..read).unwrap_or_default());
         if let Some(end) = head.windows(4).position(|window| window == b"\r\n\r\n") {
-            return status_line(&head, end);
+            break end;
         }
         if head.len() > MAX_HEAD {
-            return Err(refused("CONNECT response head too long"));
+            return Err(Error::ProxyFailed("CONNECT response head too long"));
         }
+    };
+    if end + 4 != head.len() {
+        return Err(Error::ProxyFailed("sent bytes after its CONNECT response"));
     }
+    status_code(&head)
 }
 
-fn status_line(head: &[u8], end: usize) -> Result<String, Error> {
-    if end + 4 != head.len() {
-        return Err(Error::ProxyRefused(
-            "sent bytes after its CONNECT response".to_owned(),
-        ));
+/// The status code of an `HTTP/1.x NNN reason` status line: exactly three digits.
+fn status_code(head: &[u8]) -> Result<u16, Error> {
+    let malformed = Error::ProxyFailed("CONNECT response is not an HTTP/1.x status line");
+    let Some(rest) = head.strip_prefix(b"HTTP/1.") else {
+        return Err(malformed);
+    };
+    let Some(([minor, b' ', digits @ ..], end)) = rest.split_at_checked(5) else {
+        return Err(malformed);
+    };
+    let separated = matches!(end.first(), Some(b' ' | b'\r'));
+    if !minor.is_ascii_digit() || !separated || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(malformed);
     }
-    let text = String::from_utf8_lossy(head);
-    Ok(text.lines().next().unwrap_or_default().to_owned())
+    Ok(digits
+        .iter()
+        .fold(0, |code, digit| code * 10 + u16::from(digit - b'0')))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Proxy;
+    use super::{Proxy, status_code};
     use crate::Error;
 
     #[test]
@@ -143,6 +151,25 @@ mod tests {
             Proxy::parse("http://proxy.example").unwrap().authorization,
             None
         );
+    }
+
+    #[test]
+    fn status_lines_need_three_digits() {
+        let code = |line: &str| status_code(format!("{line}\r\n\r\n").as_bytes()).ok();
+        assert_eq!(code("HTTP/1.1 200 Connection established"), Some(200));
+        assert_eq!(
+            code("HTTP/1.0 407 Proxy Authentication Required"),
+            Some(407)
+        );
+        assert_eq!(code("HTTP/1.1 204"), Some(204));
+        for broken in [
+            "HTTP/1.1 2xx OK",
+            "HTTP/1.1 20 OK",
+            "HTTP/1.1 2000 OK",
+            "HTTP/2 200 OK",
+        ] {
+            assert_eq!(code(broken), None, "{broken}");
+        }
     }
 
     #[test]

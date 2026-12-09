@@ -1,4 +1,4 @@
-From 2f42cdaf4f3941aacca1a94d6d1535da91cf32b0 Mon Sep 17 00:00:00 2001
+From 24dd381d4d490e7bbdb4bde27232f228561f8afa Mon Sep 17 00:00:00 2001
 From: Hussein Hakizimana <189969103+hakiiizimana@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 22:54:11 +0000
 Subject: [PATCH] Let a client fix its ClientHello extension order and turn off
@@ -6,21 +6,28 @@ Subject: [PATCH] Let a client fix its ClientHello extension order and turn off
 
 SSL_set_extension_order sends the listed ClientHello extensions in that
 order, ahead of unlisted ones in the default order, when extensions are not
-permuted. SSL_set_clienthello_padding_enabled(ssl, 0) drops the one-byte
-padding extension BoringSSL adds when an empty extension lands last, which
-happens when extensions are permuted with GREASE off.
+permuted. It validates the list and returns zero, leaving any earlier order
+unchanged, when a type repeats, when a type is not an extension BoringSSL
+sends from its extension table (GREASE values, padding and unknown IDs
+included), or when pre_shared_key appears anywhere but last. BoringSSL
+always writes pre_shared_key after every other extension, so it is accepted
+only as the final entry.
+
+SSL_set_clienthello_padding_enabled(ssl, 0) drops the one-byte padding
+extension BoringSSL adds when an empty extension lands last, which happens
+with GREASE off when extensions are permuted or ordered to end with one.
 
 Applies on top of Cloudflare's boring-pq.patch from boring-sys 5.6.1.
 Build: copy boring-sys-5.6.1/deps/boringssl, git apply boring-sys's
 patches/boring-pq.patch, then this patch, and set
 BORING_BSSL_SOURCE_PATH=<tree> BORING_BSSL_ASSUME_PATCHED=1.
 ---
- include/openssl/prefix_symbols.h |  4 ++++
- include/openssl/ssl.h            | 12 +++++++++++
- ssl/extensions.cc                | 36 ++++++++++++++++++++++++++++++--
- ssl/internal.h                   |  8 +++++++
- ssl/ssl_lib.cc                   | 20 +++++++++++++++++-
- 5 files changed, 77 insertions(+), 3 deletions(-)
+ include/openssl/prefix_symbols.h |  4 ++
+ include/openssl/ssl.h            | 22 +++++++++++
+ ssl/extensions.cc                | 67 +++++++++++++++++++++++++++++++-
+ ssl/internal.h                   | 16 ++++++++
+ ssl/ssl_lib.cc                   | 26 ++++++++++++-
+ 5 files changed, 132 insertions(+), 3 deletions(-)
 
 diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
 index 4e33e50..ac3a8ab 100644
@@ -45,17 +52,27 @@ index 4e33e50..ac3a8ab 100644
  #define SSL_set_psk_client_callback BORINGSSL_ADD_PREFIX(SSL_set_psk_client_callback)
  #define SSL_set_psk_server_callback BORINGSSL_ADD_PREFIX(SSL_set_psk_server_callback)
 diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
-index 67b6537..99f685c 100644
+index 67b6537..be5d7e9 100644
 --- a/include/openssl/ssl.h
 +++ b/include/openssl/ssl.h
-@@ -5689,6 +5689,18 @@ OPENSSL_EXPORT void SSL_CTX_set_permute_extensions(SSL_CTX *ctx, int enabled);
+@@ -5689,6 +5689,28 @@ OPENSSL_EXPORT void SSL_CTX_set_permute_extensions(SSL_CTX *ctx, int enabled);
  // permute extensions. For now, this is only implemented for the ClientHello.
  OPENSSL_EXPORT void SSL_set_permute_extensions(SSL *ssl, int enabled);
  
 +// SSL_set_extension_order configures `ssl`, as a client, to send ClientHello
 +// extensions in the order of `types`. Extensions not listed follow in the
-+// default order. It has no effect while extensions are permuted. It returns
-+// one on success and zero on error.
++// default order. It has no effect while extensions are permuted.
++//
++// BoringSSL places GREASE and padding extensions itself, and always writes
++// pre_shared_key after every other extension, so those cannot be ordered.
++// pre_shared_key (41) may still appear as the final entry of `types`, where it
++// changes nothing.
++//
++// It returns one on success. It returns zero, and leaves any earlier order
++// unchanged, if `types` repeats a type, if a type is not an extension that
++// BoringSSL sends in a ClientHello (this includes GREASE values, padding (21)
++// and unknown IDs), if pre_shared_key (41) appears anywhere but last, if memory
++// allocation fails, or if `ssl` has shed its handshake configuration.
 +OPENSSL_EXPORT int SSL_set_extension_order(SSL *ssl, const uint16_t *types,
 +                                           size_t num_types);
 +
@@ -68,10 +85,10 @@ index 67b6537..99f685c 100644
  // record with `ssl`.
  OPENSSL_EXPORT size_t SSL_max_seal_overhead(const SSL *ssl);
 diff --git a/ssl/extensions.cc b/ssl/extensions.cc
-index 2df6fbc..8a3313f 100644
+index 2df6fbc..e1614fc 100644
 --- a/ssl/extensions.cc
 +++ b/ssl/extensions.cc
-@@ -4354,9 +4354,40 @@ static_assert(kNumExtensions <=
+@@ -4354,9 +4354,41 @@ static_assert(kNumExtensions <=
                    sizeof(((SSL_HANDSHAKE *)nullptr)->extensions.received) * 8,
                "too many extensions for received bitset");
  
@@ -87,13 +104,14 @@ index 2df6fbc..8a3313f 100644
 +  bool placed[kNumExtensions] = {};
 +  size_t next = 0;
 +  for (uint16_t type : order) {
++    if (type == TLSEXT_TYPE_pre_shared_key) {
++      continue;
++    }
 +    size_t index = 0;
 +    while (index < kNumExtensions && kExtensions[index].value != type) {
 +      index++;
 +    }
-+    if (index == kNumExtensions || placed[index]) {
-+      continue;
-+    }
++    BSSL_CHECK(index < kNumExtensions && !placed[index]);
 +    placed[index] = true;
 +    permutation[next++] = static_cast<uint8_t>(index);
 +  }
@@ -113,7 +131,44 @@ index 2df6fbc..8a3313f 100644
    }
  
    static_assert(kNumExtensions <= UINT8_MAX,
-@@ -4576,7 +4607,8 @@ bool ssl_add_clienthello_tlsext(SSL_HANDSHAKE *hs, CBB *out, CBB *out_encoded,
+@@ -4391,6 +4423,36 @@ static const struct tls_extension *tls_extension_find(uint32_t *out_index,
+   return nullptr;
+ }
+ 
++bool ssl_is_valid_extension_order(Span<const uint16_t> types) {
++  bool seen[kNumExtensions] = {};
++  bool seen_psk = false;
++  for (uint16_t type : types) {
++    if (type == TLSEXT_TYPE_pre_shared_key) {
++      if (seen_psk) {
++        OPENSSL_PUT_ERROR(SSL, SSL_R_DUPLICATE_EXTENSION);
++        return false;
++      }
++      seen_psk = true;
++      continue;
++    }
++    uint32_t index;
++    if (tls_extension_find(&index, type) == nullptr) {
++      OPENSSL_PUT_ERROR(SSL, SSL_R_UNEXPECTED_EXTENSION);
++      return false;
++    }
++    if (seen[index]) {
++      OPENSSL_PUT_ERROR(SSL, SSL_R_DUPLICATE_EXTENSION);
++      return false;
++    }
++    if (seen_psk) {
++      OPENSSL_PUT_ERROR(SSL, SSL_R_PRE_SHARED_KEY_MUST_BE_LAST);
++      return false;
++    }
++    seen[index] = true;
++  }
++  return true;
++}
++
+ static bool add_padding_extension(CBB *cbb, uint16_t ext, size_t len) {
+   CBB child;
+   if (!CBB_add_u16(cbb, ext) ||  //
+@@ -4576,7 +4638,8 @@ bool ssl_add_clienthello_tlsext(SSL_HANDSHAKE *hs, CBB *out, CBB *out_encoded,
    // https://crbug.com/363583.
    bool offering_psk = should_offer_psk(hs, type);
    if (!offering_psk && last_was_empty && !SSL_is_dtls(ssl) &&
@@ -124,10 +179,24 @@ index 2df6fbc..8a3313f 100644
        return false;
      }
 diff --git a/ssl/internal.h b/ssl/internal.h
-index 0872532..81aae97 100644
+index 0872532..11668d6 100644
 --- a/ssl/internal.h
 +++ b/ssl/internal.h
-@@ -3588,6 +3588,14 @@ struct SSL_CONFIG {
+@@ -2209,6 +2209,13 @@ UniquePtr<SSLSession> tls13_create_session_with_ticket(SSLImpl *ssl, CBS *body);
+ // for `hs`, if applicable. It returns true on success and false on error.
+ bool ssl_setup_extension_permutation(SSL_HANDSHAKE *hs);
+ 
++// ssl_is_valid_extension_order returns whether `types` is a ClientHello
++// extension order that `ssl_setup_extension_permutation` can honor: no type
++// repeats, every type is one BoringSSL sends from its extension table, and
++// pre_shared_key, which is always written last, may only be the final entry. It
++// puts an error on the queue and returns false otherwise.
++bool ssl_is_valid_extension_order(Span<const uint16_t> types);
++
+ // ssl_setup_pre_shared_keys computes the offered client PSKs and saves them in
+ // `hs`. It returns true on success and false on failure.
+ bool ssl_setup_pre_shared_keys(SSL_HANDSHAKE *hs);
+@@ -3588,6 +3595,15 @@ struct SSL_CONFIG {
    // server_padding_enabled is true iff the server is willing to send additional
    // padding to clients that request it through the server padding extension.
    bool server_padding_enabled : 1;
@@ -137,13 +206,14 @@ index 0872532..81aae97 100644
 +  bool disable_clienthello_padding : 1;
 +
 +  // extension_order, if non-empty, lists ClientHello extension types in the
-+  // order to send them, ahead of unlisted extensions in the default order.
++  // order to send them, ahead of unlisted extensions in the default order. It
++  // always satisfies `ssl_is_valid_extension_order`.
 +  Array<uint16_t> extension_order;
  };
  
  // From RFC 8446, used in determining PSK modes.
 diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
-index 78b8778..b99fae0 100644
+index 78b8778..514b901 100644
 --- a/ssl/ssl_lib.cc
 +++ b/ssl/ssl_lib.cc
 @@ -578,7 +578,8 @@ SSL_CONFIG::SSL_CONFIG(SSLImpl *ssl_arg)
@@ -156,7 +226,7 @@ index 78b8778..b99fae0 100644
    assert(ssl);
  }
  
-@@ -3324,6 +3325,23 @@ void SSL_set_permute_extensions(SSL *ssl, int enabled) {
+@@ -3324,6 +3325,29 @@ void SSL_set_permute_extensions(SSL *ssl, int enabled) {
    ssl_impl->config->permute_extensions = !!enabled;
  }
  
@@ -166,7 +236,13 @@ index 78b8778..b99fae0 100644
 +  if (!ssl_impl->config) {
 +    return 0;
 +  }
-+  return ssl_impl->config->extension_order.CopyFrom(Span(types, num_types));
++  Span<const uint16_t> order(types, num_types);
++  Array<uint16_t> copy;
++  if (!ssl_is_valid_extension_order(order) || !copy.CopyFrom(order)) {
++    return 0;
++  }
++  ssl_impl->config->extension_order = std::move(copy);
++  return 1;
 +}
 +
 +void SSL_set_clienthello_padding_enabled(SSL *ssl, int enabled) {
@@ -180,3 +256,6 @@ index 78b8778..b99fae0 100644
  int32_t SSL_get_ticket_age_skew(const SSL *ssl) {
    return FromOpaque(ssl)->s3->ticket_age_skew;
  }
+-- 
+2.39.5
+

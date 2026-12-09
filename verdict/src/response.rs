@@ -1,6 +1,7 @@
 //! The response fields the classifier reads.
 
 use crate::ascii::{contains_ci, starts_with_ci};
+use crate::html::without_byte_order_mark;
 
 /// The most body bytes the classifier reads. Anything past it is ignored.
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -18,7 +19,9 @@ pub struct Response<'a> {
     pub headers: &'a [(&'a str, &'a str)],
     /// The names of the cookies this response set, without values.
     pub cookies: &'a [&'a str],
-    /// The first bytes of the body, up to [`MAX_BODY_BYTES`]. It may end inside a UTF-8 character.
+    /// The first bytes of the decoded body, up to [`MAX_BODY_BYTES`]. It may end inside a UTF-8
+    /// character. The classifier does not inflate: the caller removes any `Content-Encoding`
+    /// first, because a body still compressed holds no marker to find.
     pub body: &'a [u8],
 }
 
@@ -43,15 +46,40 @@ impl<'a> Response<'a> {
     pub(crate) fn looks_like_html(&self) -> bool {
         match self.header("content-type") {
             Some(kind) => contains_ci(kind.as_bytes(), b"html"),
-            None => self.body.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'<'),
+            None => {
+                without_byte_order_mark(self.body)
+                    .iter()
+                    .find(|byte| !byte.is_ascii_whitespace())
+                    == Some(&b'<')
+            }
         }
     }
 
-    /// A failed response is searched whatever it holds. A 200 is searched only when it is a small
-    /// HTML page: interstitials are tiny, and a real page that mentions a vendor is not a wall.
-    pub(crate) fn body_may_be_a_wall(&self) -> bool {
-        self.status >= FIRST_ERROR
-            || self.status == ACCEPTED
-            || (self.body.len() <= SMALL_PAGE_BYTES && self.looks_like_html())
+    fn refused(&self) -> bool {
+        self.status >= FIRST_ERROR || self.status == ACCEPTED
+    }
+
+    /// Where loose markers are searched. A failed response or a 202 is searched whatever it holds.
+    /// A 200 is searched only when it is a small HTML page: interstitials are tiny, and a real
+    /// page that mentions a vendor is not a wall.
+    pub(crate) fn loose_body(&self) -> &'a [u8] {
+        let small_page = self.body.len() <= SMALL_PAGE_BYTES && self.looks_like_html();
+        if self.refused() || small_page {
+            self.scanned_body()
+        } else {
+            &[]
+        }
+    }
+
+    /// Where strong markers are searched: as for loose markers, but an HTML page of any size is
+    /// searched through its first 16 KiB.
+    pub(crate) fn strong_body(&self) -> &'a [u8] {
+        if self.refused() {
+            self.scanned_body()
+        } else if self.looks_like_html() {
+            self.body.get(..SMALL_PAGE_BYTES).unwrap_or(self.body)
+        } else {
+            &[]
+        }
     }
 }

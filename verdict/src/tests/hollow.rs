@@ -74,3 +74,59 @@ fn a_page_past_the_size_limit_is_never_hollow() {
     let padded = format!("<div id=\"root\"></div>{}", " ".repeat(70_000));
     assert!(!hollow(&padded));
 }
+
+#[test]
+fn an_image_or_svg_makes_a_page_real() {
+    assert!(!hollow(r#"<body><img src="/photo.jpg"></body>"#));
+    assert!(!hollow(
+        r#"<body><svg viewBox="0 0 10 10"><circle r="4"/></svg></body>"#
+    ));
+    assert!(!hollow(
+        r#"<picture><source srcset="a.webp"><img src="a.jpg"></picture>"#
+    ));
+}
+
+#[test]
+fn hidden_markup_is_not_content() {
+    assert!(hollow("<div hidden>Loading</div>"));
+    assert!(hollow(
+        r#"<div style="display: none">Loading <b>soon</b></div>"#
+    ));
+    assert!(hollow(
+        r#"<div style="color:red;VISIBILITY:hidden">Loading</div>"#
+    ));
+    assert!(hollow("<div hidden><div>nested</div><p>more</p></div>"));
+    assert!(!hollow("<div hidden><div>nested</div></div><p>shown</p>"));
+    assert!(!hollow(
+        r#"<div class="hidden" title="a hidden thing">shown</div>"#
+    ));
+}
+
+#[test]
+fn a_non_breaking_space_is_not_content() {
+    assert!(hollow("<div id=\"root\">&nbsp;&#160; &#xA0;\u{a0}</div>"));
+    assert!(!hollow("<div>&nbsp;a</div>"));
+}
+
+#[test]
+fn a_byte_order_mark_is_not_content() {
+    let shell = [b"\xEF\xBB\xBF".as_slice(), br#"<div id="root"></div>"#].concat();
+    assert_eq!(Reply::html(200, shell).verdict(), Verdict::Hollow);
+}
+
+#[test]
+fn only_the_matching_close_tag_ends_a_script_or_style() {
+    assert!(hollow(
+        r#"<script>var a = "</scripture><p>not shown</p>";</script>"#
+    ));
+    assert!(hollow("<style>a{}</styles><p>not shown</p></style>"));
+    assert!(!hollow("<script>1</script ><p>shown</p>"));
+}
+
+#[test]
+fn a_saved_application_shell_is_hollow_and_its_rendered_page_is_not() {
+    let shell = "<!doctype html>\n<title>Chrome Platform Status</title>\n<script type=\"module\" defer src=\"/static/dist/components.js?v=521edc1\"></script>\n<chromedash-app appTitle=\"Chrome Platform Status\"></chromedash-app>\n";
+    assert!(hollow(shell));
+    let rendered = "<!doctype html>\n<title>X25519Kyber768 key encapsulation for TLS - Chrome Platform Status</title>\n<header><button>Sign in</button></header>\n<main><h1>X25519Kyber768 key encapsulation for TLS</h1>\n<p>Chrome 124 enabled by default on all desktop platforms.</p></main>";
+    assert!(!hollow(rendered));
+}

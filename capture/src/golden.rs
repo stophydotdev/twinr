@@ -3,7 +3,9 @@
 use crate::Capture;
 use crate::tls::{ClientHello, HelloRecords, read_client_hello};
 
-/// `personas/captures/chromium-156-linux-{1,2}.json`: two top-level navigations by headless Chromium 156.0.8078.129 on Linux.
+/// `personas/captures/chromium-156-linux-{1,2}.json`: two top-level navigations by headless
+/// Chromium 156.0.8078.129 on Linux, each with a fresh profile, run with `--headless --no-sandbox
+/// --disable-gpu --ignore-certificate-errors --dump-dom https://localhost:8443/`.
 pub(crate) const CHROMIUM_156: [&str; 2] = [
     include_str!("../../personas/captures/chromium-156-linux-1.json"),
     include_str!("../../personas/captures/chromium-156-linux-2.json"),

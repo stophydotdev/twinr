@@ -1,12 +1,6 @@
-use super::{AKAMAI_SENSOR_COOKIE, Reply, padding};
+use super::{AKAMAI_SENSOR_COOKIE, Reply};
+use crate::Vendor::Kasada;
 use crate::Verdict;
-
-fn article_about_vendors() -> String {
-    format!(
-        "<html><head><title>How bot walls work</title></head><body><article><p>Cloudflare shows a page titled Just a moment while it checks a visitor. DataDome serves captcha-delivery.com iframes and HUMAN renders px-captcha widgets.</p>{}</article></body></html>",
-        padding(80_000)
-    )
-}
 
 #[test]
 fn cloudflare_page_with_the_beacon_and_a_bot_management_cookie_is_ok() {
@@ -61,11 +55,14 @@ fn human_sensor_and_cookies_on_a_normal_page_are_ok() {
 }
 
 #[test]
-fn imperva_sensor_on_a_normal_page_is_ok() {
-    let body = format!(
-        r#"<html><head><title>Home</title></head><body>{}<script src="/_Incapsula_Resource?SWJIYLWA=719d34d31c8e3a6e6fffd425f7e032f3"></script></body></html>"#,
-        padding(6_000)
-    );
+fn a_denial_from_an_unrecognised_origin_is_ok() {
+    let reply = Reply::html(403, "<html><body><h1>Forbidden</h1></body></html>");
+    assert_eq!(reply.verdict(), Verdict::Ok);
+}
+
+#[test]
+fn a_small_homepage_with_imperva_resource_script_and_cookies_is_ok() {
+    let body = r#"<html><head><title>Acme</title><script src="/_Incapsula_Resource?SWJIYLWA=719d34d31c8e3a6e6fffd425f7e032f3"></script></head><body><h1>Acme Hardware</h1><p>Open Monday to Friday, nine to five. Call us on 555 0100 for orders and deliveries.</p></body></html>"#;
     let reply = Reply::html(200, body)
         .cookie("visid_incap_2345678")
         .cookie("incap_ses_1234_2345678");
@@ -73,55 +70,33 @@ fn imperva_sensor_on_a_normal_page_is_ok() {
 }
 
 #[test]
-fn aws_waf_integration_script_on_a_normal_page_is_ok() {
-    let body = r#"<html><head><title>Home</title><script src="https://1234.edge.sdk.awswaf.com/1234/jsapi.js"></script></head><body><p>Welcome.</p><script>AwsWafIntegration.saveReferrer();</script></body></html>"#;
+fn a_202_calling_the_aws_waf_integration_is_ok() {
+    let body = r#"<html><head><title>Queued</title><script src="https://1234.edge.sdk.awswaf.com/1234/jsapi.js"></script></head><body><p>Your upload was accepted.</p><script>window.awsWafCookieDomainList = ['example.com'];AwsWafIntegration.saveReferrer();</script></body></html>"#;
+    assert_eq!(Reply::html(202, body).verdict(), Verdict::Ok);
+}
+
+#[test]
+fn a_short_article_quoting_vendor_hosts_and_ids_is_ok() {
+    let body = "<html><head><title>Bot walls</title></head><body><article><p>DataDome serves captcha-delivery.com iframes and HUMAN renders a px-captcha widget.</p></article></body></html>";
     assert_eq!(Reply::html(200, body).verdict(), Verdict::Ok);
 }
 
 #[test]
-fn a_large_200_page_that_mentions_vendors_is_ok() {
-    let reply = Reply::html(200, article_about_vendors());
-    assert_eq!(reply.verdict(), Verdict::Ok);
+fn a_podcast_titled_pardon_our_interruption_is_ok() {
+    let body = "<html><head><title>Pardon Our Interruption</title></head><body><h1>Pardon Our Interruption</h1><p>Episode 12: a show about the people who stop talking mid-sentence.</p></body></html>";
+    assert_eq!(Reply::html(200, body).verdict(), Verdict::Ok);
 }
 
 #[test]
-fn a_large_failed_page_is_still_searched() {
-    let reply = Reply::html(403, article_about_vendors());
-    assert!(matches!(reply.verdict(), Verdict::Walled { .. }));
-}
-
-#[test]
-fn a_denial_from_an_unrecognised_origin_is_ok() {
-    let reply = Reply::html(403, "<html><body><h1>Forbidden</h1></body></html>");
-    assert_eq!(reply.verdict(), Verdict::Ok);
-}
-
-#[test]
-fn a_kasada_script_name_must_match_whole() {
-    let reply = Reply::html(429, r#"<html><script src="/tips.js"></script></html>"#);
-    assert_eq!(reply.verdict(), Verdict::Throttled { retry_after: None });
-}
-
-#[test]
-fn a_200_is_searched_only_when_it_is_a_small_html_page() {
-    let marker = "<script src=\"https://ct.captcha-delivery.com/c.js\"></script>";
-    let small = format!("{marker}{}", "x".repeat(16 * 1024 - marker.len()));
+fn kasada_script_names_must_match_whole() {
+    for name in ["/ips.js.map", "/ips.json", "/tips.js", "/ips.jsx"] {
+        let body = format!(r#"<html><script src="{name}"></script></html>"#);
+        let reply = Reply::html(429, body);
+        assert_eq!(reply.verdict(), Verdict::Throttled { retry_after: None });
+    }
+    let script = r#"<html><script src="/149e/2d20/ips.js"></script></html>"#;
     assert!(matches!(
-        Reply::html(200, small).verdict(),
-        Verdict::Walled { .. }
+        Reply::html(429, script).verdict(),
+        Verdict::Walled { vendor: Kasada, .. }
     ));
-    let large = format!("{marker}{}", "x".repeat(16 * 1024 - marker.len() + 1));
-    assert_eq!(Reply::html(200, large).verdict(), Verdict::Ok);
-    let json = Reply::status(200)
-        .header("content-type", "application/json")
-        .body(r#"{"note":"see captcha-delivery.com"}"#);
-    assert_eq!(json.verdict(), Verdict::Ok);
-}
-
-#[test]
-fn a_failed_json_response_is_still_searched() {
-    let reply = Reply::status(403)
-        .header("content-type", "application/json")
-        .body(r#"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=AHrl"}"#);
-    assert!(matches!(reply.verdict(), Verdict::Walled { .. }));
 }

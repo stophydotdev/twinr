@@ -1,11 +1,14 @@
 //! [`SessionBuilder`]: one persona, and the few settings that may differ from it without
 //! contradicting it.
 
+use std::time::Duration;
+
 use bytes::Bytes;
 use twinr_tls::{Gap, Roots, TlsConnector, TlsSpec};
 
 use crate::error::Error;
 use crate::headers::Slot;
+use crate::limits::Limits;
 use crate::locale::Locale;
 use crate::persona::{HeaderSlot, Persona};
 use crate::proxy::Proxy;
@@ -17,16 +20,18 @@ const FETCH_REDIRECT_LIMIT: usize = 20;
 const ACCEPT_LANGUAGE: &str = "accept-language";
 
 /// Builds a [`Session`]. Every setting must agree with the persona: a contradiction fails
-/// [`build`](Self::build) instead of being fixed silently.
+/// [`build`](Self::build) instead of being fixed silently. Its `Debug` output never shows proxy
+/// credentials.
 #[derive(Debug)]
 pub struct SessionBuilder {
     persona: Persona,
     roots: Roots,
-    proxy: Option<String>,
+    proxy: Result<Option<Proxy>, Error>,
     locale: Option<String>,
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
     max_redirects: usize,
+    limits: Limits,
 }
 
 impl SessionBuilder {
@@ -34,18 +39,21 @@ impl SessionBuilder {
         Self {
             persona,
             roots: Roots::System,
-            proxy: None,
+            proxy: Ok(None),
             locale: None,
             accept_language: None,
             accepted_gaps: Vec::new(),
             max_redirects: FETCH_REDIRECT_LIMIT,
+            limits: Limits::default(),
         }
     }
 
     /// Sends every connection through an `http://[user:password@]host:port` proxy with `CONNECT`.
+    /// The URL is read here and only its host and port are kept in the clear; a URL twinr cannot
+    /// use fails [`build`](Self::build).
     #[must_use]
-    pub fn proxy(mut self, url: impl Into<String>) -> Self {
-        self.proxy = Some(url.into());
+    pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
+        self.proxy = Proxy::parse(url.as_ref()).map(Some);
         self
     }
 
@@ -75,6 +83,12 @@ impl SessionBuilder {
     /// Lets the session run although stock BoringSSL cannot send these parts of the persona's
     /// ClientHello. Only [`Gap::MissingExtension`] can be accepted: the session leaves that
     /// extension out and sends the rest exactly. Any gap not listed still fails the build.
+    ///
+    /// The ClientHello then differs from the browser's, and so do the fingerprints taken from it.
+    /// Chromium 156 needs ALPS (`0x44cd`) and `trust_anchors` (`0xca34`) accepted, which stock
+    /// BoringSSL cannot send, so its JA4 starts `t13d1515h2` where Chrome's starts `t13d1517h2`,
+    /// its extension hash and JA3 differ too, and a server that checks for either extension can
+    /// tell. Sending them needs a patched BoringSSL; until then this is a known, visible gap.
     #[must_use]
     pub fn accept_tls_gaps(mut self, gaps: impl IntoIterator<Item = Gap>) -> Self {
         self.accepted_gaps.extend(gaps);
@@ -88,6 +102,48 @@ impl SessionBuilder {
         self
     }
 
+    /// The most bytes a response body may take, both as it arrives and after each content coding
+    /// is undone; 64 MiB by default. A larger body fails with [`Error::BodyTooLarge`].
+    #[must_use]
+    pub const fn max_body_size(mut self, bytes: usize) -> Self {
+        self.limits.max_body = bytes;
+        self
+    }
+
+    /// How long TCP, the proxy's `CONNECT` and the TLS handshake may take together; 30 seconds
+    /// by default. A slower dial fails with [`Error::ConnectTimeout`].
+    #[must_use]
+    pub const fn connect_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.connect_timeout = timeout;
+        self
+    }
+
+    /// How long one [`send`](crate::RequestBuilder::send) may take, from the first byte to the
+    /// decoded final body, waiting for a connection and every redirect included; 120 seconds by
+    /// default. A slower request fails with [`Error::Timeout`].
+    #[must_use]
+    pub const fn timeout(mut self, timeout: Duration) -> Self {
+        self.limits.timeout = timeout;
+        self
+    }
+
+    /// How many connections the session keeps open for reuse, one per origin; 256 by default.
+    /// Past it, the least recently used one closes once its requests finish.
+    #[must_use]
+    pub const fn max_connections(mut self, connections: usize) -> Self {
+        self.limits.max_connections = connections;
+        self
+    }
+
+    /// How long a connection may go unused before the session closes it; 5 minutes by default.
+    /// A connection counts as used when a request takes it, so one request that outlasts this,
+    /// with a longer [`timeout`](Self::timeout), leaves the pool and the next request dials anew.
+    #[must_use]
+    pub const fn idle_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.idle_timeout = timeout;
+        self
+    }
+
     /// Builds the session.
     ///
     /// # Errors
@@ -98,14 +154,14 @@ impl SessionBuilder {
     pub fn build(self) -> Result<Session, Error> {
         let (locale, template) = self.template()?;
         let connector = connector(&self.persona.tls, &self.roots, &self.accepted_gaps)?;
-        let proxy = self.proxy.as_deref().map(Proxy::parse).transpose()?;
         Ok(Session::new(Settings {
             persona: self.persona,
             locale,
             template,
             connector,
-            proxy,
+            proxy: self.proxy?,
             max_redirects: self.max_redirects,
+            limits: self.limits,
         }))
     }
 

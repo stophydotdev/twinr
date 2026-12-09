@@ -1,6 +1,6 @@
 //! MD5 (RFC 1321). JA3 is defined as an MD5 digest; nothing here relies on MD5 for security.
 
-use crate::hex;
+use crate::tls::Hex;
 
 const SHIFTS: [u32; 16] = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
 
@@ -73,7 +73,7 @@ const SINES: [u32; 64] = [
 
 /// The lowercase hex MD5 digest of `text`.
 pub(crate) fn hex(text: &str) -> String {
-    hex::encode(&digest(text.as_bytes()))
+    Hex(digest(text.as_bytes()).to_vec()).to_string()
 }
 
 fn digest(message: &[u8]) -> [u8; 16] {

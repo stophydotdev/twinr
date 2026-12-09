@@ -46,14 +46,14 @@ impl Locale {
         self.0.split('-').next().unwrap_or_default()
     }
 
-    /// Whether an `accept-language` value prefers this locale: its first range is this tag.
+    /// Whether an `accept-language` value prefers this locale: its first range is this tag, and
+    /// not with `q=0`, which marks a language as not acceptable at all.
     #[must_use]
     pub fn leads(&self, accept_language: &str) -> bool {
         accept_language
             .split(',')
             .next()
-            .map(range)
-            .is_some_and(|first| first.eq_ignore_ascii_case(&self.0))
+            .is_some_and(|first| range(first).eq_ignore_ascii_case(&self.0) && !refused(first))
     }
 
     /// The `accept-language` this locale sends, shaped like `template`, the value the persona sends
@@ -87,6 +87,22 @@ fn swap<'a>(name: &'a str, from: &Locale, to: &'a Locale) -> &'a str {
     } else {
         name
     }
+}
+
+/// Whether an `accept-language` entry carries a zero `q`: `0`, `0.`, `0.0` up to `0.000`.
+fn refused(entry: &str) -> bool {
+    entry.split(';').skip(1).any(|parameter| {
+        let Some((name, value)) = parameter.split_once('=') else {
+            return false;
+        };
+        let zero = value.trim().strip_prefix('0').is_some_and(|rest| {
+            rest.is_empty()
+                || rest
+                    .strip_prefix('.')
+                    .is_some_and(|digits| digits.bytes().all(|digit| digit == b'0'))
+        });
+        name.trim().eq_ignore_ascii_case("q") && zero
+    })
 }
 
 fn range(entry: &str) -> &str {
@@ -151,5 +167,9 @@ mod tests {
         assert!(locale("de-DE").leads("de-DE,de;q=0.9"));
         assert!(locale("de-DE").leads("DE-de;q=1"));
         assert!(!locale("de-DE").leads("en-US,de-DE;q=0.9"));
+        for refused in ["de-DE;q=0,de;q=0.9", "de-DE; q=0.000", "de-DE;Q=0.0"] {
+            assert!(!locale("de-DE").leads(refused), "{refused}");
+        }
+        assert!(locale("de-DE").leads("de-DE;q=0.001"));
     }
 }

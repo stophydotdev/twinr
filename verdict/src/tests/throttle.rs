@@ -36,6 +36,35 @@ fn retry_after_seconds_and_http_date_both_give_a_wait() {
 }
 
 #[test]
+fn retry_after_accepts_all_three_http_date_formats() {
+    for date in [
+        EXAMPLE_DATE,
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 1994",
+    ] {
+        let reply = Reply::status(429).header("retry-after", date);
+        assert_eq!(
+            reply.verdict_at(ninety_seconds_before_example()),
+            throttled(Some(90)),
+            "{date}"
+        );
+    }
+}
+
+#[test]
+fn an_invalid_http_date_is_not_a_wait() {
+    for date in [
+        "Sun, 30 Feb 1994 08:49:37 GMT",
+        "Mon, 06 Nov 1994 08:49:37 GMT",
+        "Sun, 06 Nov 1994 24:00:00 GMT",
+        "Sun, 06 Nov 1994 08:49:37 PST",
+    ] {
+        let reply = Reply::status(429).header("retry-after", date);
+        assert_eq!(reply.verdict(), throttled(None), "{date}");
+    }
+}
+
+#[test]
 fn a_retry_after_date_already_past_is_a_wait_of_zero() {
     let reply = Reply::status(503).header("retry-after", EXAMPLE_DATE);
     assert_eq!(reply.verdict_at(SystemTime::now()), throttled(Some(0)));

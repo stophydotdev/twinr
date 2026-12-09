@@ -1,9 +1,6 @@
-//! Following a redirect the way a browser does.
-//!
-//! A session's requests are navigations the user started, typed or bookmarked, so they have no
-//! initiator: Chrome keeps `sec-fetch-site: none` and sends no `referer` on every hop, and so
-//! does twinr.
+//! Following a redirect the way a browser does: the next URL, method and request headers.
 
+use bytes::Bytes;
 use twinr_h2::Field;
 use url::Url;
 
@@ -65,18 +62,24 @@ pub(crate) fn next(
 }
 
 impl Redirect {
-    /// Drops the request headers this hop no longer carries: the body headers, and `origin`
-    /// after a `POST`, when the body goes, as Chrome's `RedirectUtil` does; `authorization` when
-    /// the hop leaves the origin, as the Fetch standard does.
-    pub(crate) fn carry(&self, headers: &mut Vec<Field>, from: &Url, method: &str) {
+    /// Drops or changes the request headers this hop no longer carries as they were, as
+    /// Chromium's `RedirectUtil::UpdateHttpRequest` does: when the method changes and the body
+    /// goes, the body headers and `origin` go too; when the hop leaves `from`'s origin, `origin`
+    /// turns `null`. `authorization` goes when the hop leaves the origin, as the Fetch standard
+    /// asks.
+    pub(crate) fn carry(&self, headers: &mut Vec<Field>, from: &Url) {
         let leaves_origin = self.url.origin() != from.origin();
         headers.retain(|field| {
-            let body_header = BODY_HEADERS.iter().any(|name| field.name == *name)
-                || (method == "POST" && field.name == "origin");
+            let body_header =
+                BODY_HEADERS.iter().any(|name| field.name == *name) || field.name == "origin";
             let dropped_with_body = self.drops_body && body_header;
             let credentials = leaves_origin && field.name == "authorization";
             !dropped_with_body && !credentials
         });
+        let origins = headers.iter_mut().filter(|field| field.name == "origin");
+        for origin in origins.filter(|_| leaves_origin) {
+            origin.value = Bytes::from_static(b"null");
+        }
     }
 }
 
@@ -150,7 +153,44 @@ mod tests {
             Field::new("authorization", "Bearer x"),
             Field::new("x-kept", "1"),
         ];
-        redirect.carry(&mut headers, &from, "POST");
+        redirect.carry(&mut headers, &from);
         assert_eq!(headers, [Field::new("x-kept", "1")]);
+    }
+
+    fn carried(status: u16, to: &str, method: &str) -> Vec<Field> {
+        let from = Url::parse("https://example.com/form").unwrap();
+        let redirect = next(
+            status,
+            &[Field::new("location", to.to_owned())],
+            &from,
+            method,
+        )
+        .unwrap()
+        .unwrap();
+        let mut headers = vec![
+            Field::new("origin", "https://example.com"),
+            Field::new("content-type", "text/plain"),
+        ];
+        redirect.carry(&mut headers, &from);
+        headers
+    }
+
+    #[test]
+    fn origin_turns_null_across_origins_and_goes_with_a_method_change() {
+        assert_eq!(
+            carried(307, "https://other.example/", "POST"),
+            [
+                Field::new("origin", "null"),
+                Field::new("content-type", "text/plain")
+            ]
+        );
+        assert_eq!(
+            carried(308, "/same", "PUT"),
+            [
+                Field::new("origin", "https://example.com"),
+                Field::new("content-type", "text/plain")
+            ]
+        );
+        assert_eq!(carried(303, "/same", "PUT"), []);
     }
 }

@@ -23,20 +23,38 @@
 //!
 //! HTTP/2 over TLS is the only transport so far: a server that picks HTTP/1.1 over ALPN fails
 //! with [`Error::Http1`], and `http://` URLs with [`Error::UnsupportedScheme`].
+//!
+//! # Where a session still differs from Chrome
+//!
+//! - Accepting the Chromium persona's TLS gaps, as above, leaves ALPS and `trust_anchors` out of
+//!   the ClientHello, which stock BoringSSL cannot send. Its JA4 starts `t13d1515h2` where
+//!   Chrome's starts `t13d1517h2`, and its extension hash and JA3 differ too; see
+//!   [`SessionBuilder::accept_tls_gaps`].
+//! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
+//!   address and a certificate is not modelled.
+//! - Of the client hints `Accept-CH` asks for, only the user-agent ones go out, and
+//!   `Critical-CH` never retries a request.
+//! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 
 mod builder;
+mod client_hints;
 mod cookies;
 mod decode;
 mod error;
+mod exchange;
 mod headers;
+mod limits;
 mod locale;
+mod navigation;
 mod persona;
 mod pool;
 mod proxy;
 mod redirect;
+mod referrer;
 mod request;
 mod response;
 mod session;
+mod site;
 
 pub use builder::SessionBuilder;
 pub use cookies::{Cookie, SameSite};

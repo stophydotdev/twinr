@@ -1,15 +1,16 @@
 //! The session's cookie jar, and cookies in the shape browsers export them.
 
-use std::cmp::Reverse;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+mod rules;
+mod stored;
 
-use cookie::time::OffsetDateTime;
-use cookie_store::{CookieDomain, CookieError, CookieExpiration, CookieStore, RawCookie};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
+
 use serde::{Deserialize, Serialize};
 use twinr_h2::Field;
 use url::Url;
 
+use self::stored::Stored;
 use crate::error::Error;
 
 const SESSION_END: f64 = -1.0;
@@ -47,11 +48,11 @@ pub struct Cookie {
 /// A cookie's `SameSite` attribute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SameSite {
-    /// `Strict`.
+    /// `Strict`: sent only when the request's initiator is same-site.
     Strict,
-    /// `Lax`.
+    /// `Lax`: also sent on a cross-site navigation with a safe method, such as `GET`.
     Lax,
-    /// `None`.
+    /// `None`: sent on every request. It must be `Secure`.
     None,
 }
 
@@ -63,142 +64,116 @@ const fn session_end() -> f64 {
     SESSION_END
 }
 
+/// What a request is, as `SameSite` sees it. Every twinr request is a top-level navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Context {
+    /// The initiator is same-site with the URL, or there is none because the user navigated.
+    pub(crate) same_site: bool,
+    /// The method is `GET`, `HEAD`, `OPTIONS` or `TRACE`.
+    pub(crate) safe: bool,
+}
+
 /// Every cookie a session holds, shared by all its requests.
 ///
-/// It follows RFC 6265 through `cookie_store`, without the public suffix list, so it accepts a
-/// `Domain` attribute naming a public suffix such as `co.uk`, and it does not hold `SameSite`
-/// cookies back: every request is a top-level navigation the user started.
+/// It follows RFC 6265bis as Chrome does: a cookie's identity is its name, domain, host-only flag
+/// and path; `Domain` may not name a public suffix; the `__Secure-` and `__Host-` prefixes,
+/// matched case-insensitively, and `SameSite=None` require `Secure`; a lifetime is capped at 400
+/// days. Past 180 cookies a registrable domain drops expired ones, then its oldest down to 150;
+/// past 3300 the jar does the same down to 3000, as Chrome's `CookieMonster` garbage-collects,
+/// though by creation where Chrome goes by last access.
 #[derive(Debug, Default)]
-pub(crate) struct Jar(Mutex<CookieStore>);
+pub(crate) struct Jar(Mutex<Store>);
+
+#[derive(Debug, Default)]
+struct Store {
+    cookies: Vec<Stored>,
+    created: u64,
+}
 
 impl Jar {
-    fn store(&self) -> MutexGuard<'_, CookieStore> {
+    fn store(&self) -> MutexGuard<'_, Store> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The `cookie` header for `url`: longer paths first, then the order the cookies were first
-    /// set in, as RFC 6265 asks and Chrome does.
-    pub(crate) fn header(&self, url: &Url) -> Option<String> {
+    /// The `cookie` header for a navigation to `url`.
+    pub(crate) fn header(&self, url: &Url, context: Context) -> Option<String> {
+        self.header_at(url, context, SystemTime::now())
+    }
+
+    /// The `cookie` header at `now`: longer paths first, then the cookies created first, as
+    /// Chrome's `CookieSorter` orders them across every domain.
+    fn header_at(&self, url: &Url, context: Context, now: SystemTime) -> Option<String> {
         let store = self.store();
-        let mut matching = store.matches(url);
-        matching.sort_by_key(|cookie| Reverse(String::from(&cookie.path).len()));
-        let pairs: Vec<String> = matching
+        let mut matching: Vec<&Stored> = store
+            .cookies
             .iter()
-            .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+            .filter(|cookie| cookie.goes_to(url, context, now))
             .collect();
+        matching.sort_by_key(|cookie| cookie.order());
+        let pairs: Vec<String> = matching.iter().map(|cookie| cookie.pair()).collect();
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }
 
-    /// Keeps every `set-cookie` in `headers`, a response from `url`. A cookie the store refuses
-    /// is dropped, as browsers drop it.
+    /// Keeps every `set-cookie` in `headers`, a response from `url`. A cookie the rules refuse is
+    /// dropped, as browsers drop it; one that has already expired deletes its namesake.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field]) {
-        let mut store = self.store();
-        let parsed = headers
+        self.remember_at(url, headers, SystemTime::now());
+    }
+
+    fn remember_at(&self, url: &Url, headers: &[Field], now: SystemTime) {
+        let lines = headers
             .iter()
             .filter(|field| field.name == "set-cookie")
-            .filter_map(|field| std::str::from_utf8(&field.value).ok())
-            .filter_map(|text| RawCookie::parse(text.to_owned()).ok());
-        for raw in parsed {
-            store.insert_raw(&raw, url).ok();
+            .filter_map(|field| std::str::from_utf8(&field.value).ok());
+        let mut store = self.store();
+        for cookie in lines.filter_map(|line| Stored::from_set_cookie(line, url, now)) {
+            store.set(cookie, now);
         }
     }
 
+    /// Imports `cookies` all at once: every one is checked before any is kept. One that has
+    /// already expired is skipped and leaves its live namesake alone.
     pub(crate) fn import(&self, cookies: impl IntoIterator<Item = Cookie>) -> Result<(), Error> {
-        let raw: Vec<(RawCookie<'static>, Url)> = cookies
+        let now = SystemTime::now();
+        let checked: Vec<Stored> = cookies
             .into_iter()
-            .map(|cookie| cookie.to_raw())
+            .map(|cookie| Stored::imported(&cookie, now))
             .collect::<Result<_, _>>()?;
         let mut store = self.store();
-        raw.iter()
-            .try_for_each(|(cookie, url)| insert(&mut store, cookie, url))
+        for cookie in checked.into_iter().filter(|cookie| cookie.alive_at(now)) {
+            store.set(cookie, now);
+        }
+        Ok(())
     }
 
+    /// Every unexpired cookie, in the order they were created.
     pub(crate) fn export(&self) -> Vec<Cookie> {
-        self.store()
-            .iter_unexpired()
-            .filter_map(|stored| {
-                let domain = match &stored.domain {
-                    CookieDomain::HostOnly(host) => host.clone(),
-                    CookieDomain::Suffix(suffix) => format!(".{suffix}"),
-                    CookieDomain::NotPresent | CookieDomain::Empty => return None,
-                };
-                let expires = match &stored.expires {
-                    CookieExpiration::AtUtc(at) => unix_seconds(*at),
-                    CookieExpiration::SessionEnd => SESSION_END,
-                };
-                Some(Cookie {
-                    name: stored.name().to_owned(),
-                    value: stored.value().to_owned(),
-                    domain,
-                    path: String::from(&stored.path),
-                    expires,
-                    http_only: stored.http_only().unwrap_or(false),
-                    secure: stored.secure().unwrap_or(false),
-                    same_site: stored.same_site().map(SameSite::from),
-                })
-            })
-            .collect()
+        let now = SystemTime::now();
+        let store = self.store();
+        let mut alive: Vec<&Stored> = store
+            .cookies
+            .iter()
+            .filter(|cookie| cookie.alive_at(now))
+            .collect();
+        alive.sort_by_key(|cookie| cookie.created);
+        alive.into_iter().map(Stored::exported).collect()
     }
 }
 
-impl Cookie {
-    fn to_raw(&self) -> Result<(RawCookie<'static>, Url), Error> {
-        let refuse = |reason: String| Error::Cookie(format!("{}: {reason}", self.name));
-        let host = self.domain.strip_prefix('.').unwrap_or(&self.domain);
-        let url = Url::parse(&format!("https://{host}{}", self.path))
-            .map_err(|error| refuse(format!("domain {:?}: {error}", self.domain)))?;
-        let mut raw = RawCookie::new(self.name.clone(), self.value.clone());
-        raw.set_path(self.path.clone());
-        if self.domain.starts_with('.') {
-            raw.set_domain(host.to_owned());
+impl Store {
+    /// Puts `cookie` in place of its namesake, keeping the namesake's creation time and order as
+    /// RFC 6265 asks; an expired `cookie` only deletes it.
+    fn set(&mut self, mut cookie: Stored, now: SystemTime) {
+        if let Some(index) = self.cookies.iter().position(|kept| kept.same_key(&cookie)) {
+            let replaced = self.cookies.swap_remove(index);
+            cookie.inherit(&replaced);
+        } else {
+            cookie.created = self.created;
+            self.created += 1;
         }
-        raw.set_secure(self.secure);
-        raw.set_http_only(self.http_only);
-        raw.set_same_site(self.same_site.map(SameSite::raw));
-        if self.expires >= 0.0 {
-            let at =
-                expiry(self.expires).ok_or_else(|| refuse(format!("expires {}", self.expires)))?;
-            raw.set_expires(at);
-        }
-        Ok((raw, url))
-    }
-}
-
-/// Inserts an imported cookie; an expired one is skipped, as a browser would drop it.
-fn insert(store: &mut CookieStore, cookie: &RawCookie<'static>, url: &Url) -> Result<(), Error> {
-    match store.insert_raw(cookie, url) {
-        Ok(_) | Err(CookieError::Expired) => Ok(()),
-        Err(error) => Err(Error::Cookie(format!("{}: {error}", cookie.name()))),
-    }
-}
-
-fn expiry(seconds: f64) -> Option<OffsetDateTime> {
-    let whole = Duration::try_from_secs_f64(seconds).ok()?.as_secs();
-    OffsetDateTime::from_unix_timestamp(i64::try_from(whole).ok()?).ok()
-}
-
-fn unix_seconds(at: OffsetDateTime) -> f64 {
-    SystemTime::from(at)
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64())
-}
-
-impl SameSite {
-    const fn raw(self) -> cookie::SameSite {
-        match self {
-            Self::Strict => cookie::SameSite::Strict,
-            Self::Lax => cookie::SameSite::Lax,
-            Self::None => cookie::SameSite::None,
-        }
-    }
-}
-
-impl From<cookie::SameSite> for SameSite {
-    fn from(raw: cookie::SameSite) -> Self {
-        match raw {
-            cookie::SameSite::Strict => Self::Strict,
-            cookie::SameSite::Lax => Self::Lax,
-            cookie::SameSite::None => Self::None,
+        if cookie.alive_at(now) {
+            self.cookies.push(cookie);
+            rules::evict(&mut self.cookies, now);
         }
     }
 }

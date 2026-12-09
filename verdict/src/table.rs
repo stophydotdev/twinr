@@ -1,11 +1,20 @@
 //! The wall rules. The first rule that fires names the verdict, so specific rules come first.
 //!
-//! A new marker is one more string in a `Body` list. A cookie or header set alone is never a wall
-//! when the vendor sets it on ordinary pages too: `__cf_bm`, `bm_sz`, `_px3`, `datadome`, and Akamai's sensor cookie.
+//! A `Strong` marker is a vendor URL or element id that ordinary content does not hold, so it may
+//! be read from a large page; a `Body` marker may also appear in prose and is read only from a
+//! small one. A cookie or header set alone is never a wall when the vendor sets it on ordinary
+//! pages too: `__cf_bm`, `bm_sz`, `_px3`, `datadome`, `x-datadome` and Akamai's sensor cookie.
 
 use crate::rule::Rule;
-use crate::rule::Test::{Body, BodyAtMost, Cookie, Header, HeaderPrefix, Status};
+use crate::rule::Test::{
+    Body, BodyAtMost, Cookie, Header, HeaderPrefix, NoForm, Phrase, Reference, Status, Strong,
+    TextAtMost,
+};
 use crate::types::Vendor::{Akamai, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other};
+
+const TURNSTILE_GATE_TEXT_BYTES: usize = 500;
+const IMPERVA_SENSOR_BYTES: usize = 4096;
+const IMPERVA_SENSOR_TEXT_BYTES: usize = 20;
 
 pub(crate) const WALLS: &[Rule] = &[
     Rule::new(
@@ -24,6 +33,11 @@ pub(crate) const WALLS: &[Rule] = &[
         &[Header("x-vercel-mitigated", "challenge")],
     ),
     Rule::new(
+        Kasada,
+        "x-kasada-challenge",
+        &[Header("x-kasada-challenge", "")],
+    ),
+    Rule::new(
         Cloudflare,
         "challenge-page",
         &[
@@ -36,43 +50,55 @@ pub(crate) const WALLS: &[Rule] = &[
         Cloudflare,
         "challenge-platform",
         &[
-            Header("server", "cloudflare"),
-            Status(&[403, 503]),
-            Body(&["/cdn-cgi/challenge-platform"]),
-            Body(&["orchestrate"]),
+            Strong(&["/cdn-cgi/challenge-platform/h/"]),
+            Strong(&["orchestrate"]),
         ],
     ),
     Rule::new(
         Cloudflare,
         "error-page",
         &[
-            Header("server", "cloudflare"),
             Status(&[403]),
-            Body(&["cf-error-code"]),
+            Body(&["class=\"cf-error-code\"", "class='cf-error-code'"]),
+        ],
+    ),
+    Rule::new(
+        Cloudflare,
+        "turnstile-gate",
+        &[
+            Body(&["challenges.cloudflare.com/turnstile/v0/api.js"]),
+            Body(&["cf-turnstile"]),
+            NoForm,
+            TextAtMost(TURNSTILE_GATE_TEXT_BYTES),
         ],
     ),
     Rule::new(
         AwsWaf,
         "challenge-script",
+        &[Status(&[202, 403, 405]), Body(&["gokuprops"])],
+    ),
+    Rule::new(
+        AwsWaf,
+        "challenge-js",
         &[
             Status(&[202, 403, 405]),
-            Body(&["awswafcookiedomainlist", "gokuprops", "awswafintegration"]),
+            Body(&[".awswaf.com/"]),
+            Body(&["/challenge.js"]),
         ],
     ),
     Rule::new(
         DataDome,
-        "x-datadome",
-        &[HeaderPrefix("x-datadome"), Status(&[401, 403, 429])],
-    ),
-    Rule::new(
-        DataDome,
-        "cookie-denied",
-        &[Cookie(&["datadome"]), Status(&[403])],
-    ),
-    Rule::new(
-        DataDome,
         "captcha-delivery",
-        &[Body(&["captcha-delivery.com"])],
+        &[Strong(&[".captcha-delivery.com/", "initialcid="])],
+    ),
+    Rule::new(
+        DataDome,
+        "x-datadome-cid",
+        &[
+            Header("x-datadome-cid", ""),
+            Status(&[401, 403, 429]),
+            Body(&["/interstitial/", "/captcha/"]),
+        ],
     ),
     Rule::new(
         Akamai,
@@ -87,15 +113,23 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["reference&#32;&#35;", "errors.edgesuite.net"]),
         ],
     ),
+    Rule::new(Akamai, "reference-number", &[Status(&[403]), Reference]),
     Rule::new(
         Akamai,
         "sec-if-cpt-container",
-        &[Body(&["sec-if-cpt-container"])],
+        &[Strong(&[
+            "id=\"sec-if-cpt-container\"",
+            "id='sec-if-cpt-container'",
+        ])],
     ),
     Rule::new(
         Human,
         "px-captcha",
-        &[Body(&["px-captcha", "captcha.px-cdn.net"])],
+        &[Strong(&[
+            "id=\"px-captcha\"",
+            "id='px-captcha'",
+            "captcha.px-cdn.net/",
+        ])],
     ),
     Rule::new(
         Human,
@@ -111,6 +145,15 @@ pub(crate) const WALLS: &[Rule] = &[
         ],
     ),
     Rule::new(
+        Human,
+        "px-block-page",
+        &[
+            Status(&[403, 429]),
+            Body(&["<title>access to this page has been denied"]),
+            Body(&["press &amp; hold", "press & hold"]),
+        ],
+    ),
+    Rule::new(
         Kasada,
         "x-kpsdk",
         &[Status(&[429]), HeaderPrefix("x-kpsdk-")],
@@ -118,28 +161,42 @@ pub(crate) const WALLS: &[Rule] = &[
     Rule::new(
         Kasada,
         "ips-js",
-        &[Status(&[429]), Body(&["/ips.js", "kpsdk"])],
+        &[Strong(&[
+            "/ips.js?",
+            "/ips.js\"",
+            "/ips.js'",
+            "kpsdk={}",
+            "kpsdk.now=",
+        ])],
     ),
+    Rule::new(Kasada, "kpsdk", &[Status(&[429]), Body(&["kpsdk"])]),
     Rule::new(
         Imperva,
         "incap-resource",
         &[
-            Cookie(&["incap_ses", "visid_incap"]),
-            BodyAtMost(4096),
+            BodyAtMost(IMPERVA_SENSOR_BYTES),
             Body(&["_incapsula_resource"]),
+            TextAtMost(IMPERVA_SENSOR_TEXT_BYTES),
         ],
     ),
-    Rule::new(Imperva, "incident-id", &[Body(&["incapsula incident id"])]),
+    Rule::new(
+        Imperva,
+        "incident-id",
+        &[Phrase(&["incapsula", "incident", "id"])],
+    ),
     Rule::new(
         Imperva,
         "pardon-our-interruption",
-        &[Body(&["pardon our interruption"])],
+        &[
+            Body(&["pardon our interruption"]),
+            Body(&["made us think you were a bot"]),
+        ],
     ),
     Rule::new(
         Other,
         "anubis",
-        &[Body(&[
-            "anubis_challenge",
+        &[Strong(&[
+            "id=\"anubis_challenge\"",
             "/.within.website/x/cmd/anubis/",
         ])],
     ),

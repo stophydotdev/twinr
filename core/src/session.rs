@@ -7,16 +7,19 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 use twinr_h2::{Client, Driver, Request};
 use twinr_tls::{Alpn, TlsConnector, TlsStream, negotiated_alpn};
 
 use crate::builder::SessionBuilder;
+use crate::client_hints::AcceptCh;
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
 use crate::headers::Slot;
+use crate::limits::Limits;
 use crate::locale::Locale;
 use crate::persona::Persona;
-use crate::pool::{Origin, Pool};
+use crate::pool::{Checkout, Origin, Pool};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
 
@@ -24,7 +27,8 @@ use crate::request::RequestBuilder;
 /// one cookie jar. Clone it freely; clones share everything.
 ///
 /// A retry with another identity is a new session, never a persona switch. Requests need a tokio
-/// runtime; each connection runs as its own task.
+/// runtime with IO and time enabled; each connection runs as its own task, and one more task
+/// closes idle connections while the session holds any.
 #[derive(Clone)]
 pub struct Session {
     inner: Arc<Inner>,
@@ -37,12 +41,14 @@ pub(crate) struct Settings {
     pub(crate) connector: TlsConnector,
     pub(crate) proxy: Option<Proxy>,
     pub(crate) max_redirects: usize,
+    pub(crate) limits: Limits,
 }
 
 pub(crate) struct Inner {
     pub(crate) settings: Settings,
     pub(crate) pool: Pool,
     pub(crate) jar: Jar,
+    pub(crate) hints: AcceptCh,
 }
 
 impl Session {
@@ -53,11 +59,13 @@ impl Session {
     }
 
     pub(crate) fn new(settings: Settings) -> Self {
+        let limits = settings.limits;
         Self {
             inner: Arc::new(Inner {
                 settings,
-                pool: Pool::default(),
+                pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),
+                hints: AcceptCh::default(),
             }),
         }
     }
@@ -118,34 +126,55 @@ impl fmt::Debug for Session {
 
 type Connection = (Client, Driver<TlsStream<TcpStream>>);
 
+/// What one request got on one connection, and whether that connection was reused.
+pub(crate) struct Sent {
+    pub(crate) response: Result<twinr_h2::Response, Error>,
+    pub(crate) reused: bool,
+}
+
 impl Inner {
     /// Sends `request` on the open connection to `origin`, or opens one for it.
     ///
     /// A request that opens a connection is queued before the connection starts, so its HEADERS
     /// go out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the ACK of the
     /// server's SETTINGS, as Chrome sends the request that was waiting for the connection.
-    pub(crate) async fn send(
-        &self,
-        origin: &Origin,
-        request: Request,
-    ) -> Result<twinr_h2::Response, Error> {
-        let slot = self.pool.slot(origin);
-        let mut held = slot.lock().await;
-        if let Some(open) = held.as_ref().filter(|client| client.is_open()).cloned() {
-            drop(held);
-            return open.send(request).await.map_err(Error::H2);
-        }
-        let (client, driver) = Box::pin(self.dial(origin)).await?;
-        *held = Some(client.clone());
+    pub(crate) async fn send(&self, origin: &Origin, request: Request) -> Sent {
+        let dialing = loop {
+            match self.pool.checkout(origin) {
+                Checkout::Reuse(client) => return reuse(&client, request).await,
+                Checkout::Wait(done) => dialed(done).await,
+                Checkout::Dial(dialing) => break dialing,
+            }
+        };
+        let limit = self.settings.limits.connect_timeout;
+        let dial = tokio::time::timeout(limit, Box::pin(self.dial(origin)))
+            .await
+            .unwrap_or_else(|_| {
+                Err(Error::ConnectTimeout {
+                    origin: origin.authority(),
+                })
+            });
+        let (client, driver) = match dial {
+            Ok(connection) => connection,
+            Err(error) => {
+                return Sent {
+                    response: Err(error),
+                    reused: false,
+                };
+            }
+        };
         let mut response = pin!(client.send(request));
         let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
         tokio::spawn(driver);
-        drop(held);
-        match queued {
+        dialing.open(client.clone());
+        let response = match queued {
             Poll::Ready(done) => done,
             Poll::Pending => response.await,
+        };
+        Sent {
+            response: response.map_err(Error::H2),
+            reused: false,
         }
-        .map_err(Error::H2)
     }
 
     /// Opens TCP, through the proxy if any, then TLS, then checks that the server chose h2.
@@ -171,4 +200,16 @@ impl Inner {
         }
         Ok(twinr_h2::connect(tls, &settings.persona.h2))
     }
+}
+
+async fn reuse(client: &Client, request: Request) -> Sent {
+    Sent {
+        response: client.send(request).await.map_err(Error::H2),
+        reused: true,
+    }
+}
+
+/// Waits until the request dialing an origin is done, whether it opened a connection or not.
+async fn dialed(mut done: watch::Receiver<()>) {
+    done.changed().await.ok();
 }

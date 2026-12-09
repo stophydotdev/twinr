@@ -2,8 +2,10 @@
 
 use std::cell::OnceCell;
 
-use crate::ascii::{contains_ci, starts_with_ci};
+use crate::ascii::{contains_ci, contains_phrase_ci, starts_with_ci};
 use crate::bigrams::BigramIndex;
+use crate::html::Visible;
+use crate::reference::has_reference_number;
 use crate::response::Response;
 use crate::types::Vendor;
 
@@ -18,25 +20,44 @@ pub(crate) enum Test {
     HeaderPrefix(&'static str),
     /// A cookie name starts with one of these prefixes.
     Cookie(&'static [&'static str]),
-    /// The body contains one of these markers. Never holds for a 200 that is not a small HTML page.
+    /// The body contains one of these markers. A 200 is searched only when it is a small HTML page.
     Body(&'static [&'static str]),
+    /// The body contains one of these markers, each a vendor URL or element id that ordinary
+    /// content does not hold. An HTML 200 is searched through its first 16 KiB however large it is.
+    Strong(&'static [&'static str]),
+    /// The body has these words in order, apart from white space and tags. Searched like `Body`.
+    Phrase(&'static [&'static str]),
+    /// The body shows an Akamai reference number. Searched like `Body`.
+    Reference,
     /// The body is at most this many bytes.
     BodyAtMost(usize),
+    /// The page shows at most this many bytes of text, not counting white space.
+    TextAtMost(usize),
+    /// The page has no form.
+    NoForm,
 }
 
 /// A response plus what the rules have worked out about it so far.
 struct Page<'a, 'r> {
     response: &'r Response<'a>,
     bigrams: OnceCell<BigramIndex>,
+    visible: OnceCell<Visible>,
 }
 
 impl Page<'_, '_> {
-    fn body_has(&self, marker: &str) -> bool {
-        let body = self.response.scanned_body();
-        self.bigrams
-            .get_or_init(|| BigramIndex::new(body))
-            .may_contain(marker.as_bytes())
-            && contains_ci(body, marker.as_bytes())
+    fn has_any(&self, body: &[u8], markers: &[&str]) -> bool {
+        !body.is_empty()
+            && markers.iter().any(|marker| {
+                self.bigrams
+                    .get_or_init(|| BigramIndex::new(self.response.scanned_body()))
+                    .may_contain(marker.as_bytes())
+                    && contains_ci(body, marker.as_bytes())
+            })
+    }
+
+    fn visible(&self) -> &Visible {
+        self.visible
+            .get_or_init(|| Visible::of(self.response.scanned_body()))
     }
 }
 
@@ -53,10 +74,13 @@ impl Test {
                 .cookies
                 .iter()
                 .any(|cookie| prefixes.iter().any(|prefix| starts_with_ci(cookie, prefix))),
-            Self::Body(markers) => {
-                response.body_may_be_a_wall() && markers.iter().any(|marker| page.body_has(marker))
-            }
+            Self::Body(markers) => page.has_any(response.loose_body(), markers),
+            Self::Strong(markers) => page.has_any(response.strong_body(), markers),
+            Self::Phrase(words) => contains_phrase_ci(response.loose_body(), words),
+            Self::Reference => has_reference_number(response.loose_body()),
             Self::BodyAtMost(limit) => response.body.len() <= limit,
+            Self::TextAtMost(limit) => page.visible().text <= limit,
+            Self::NoForm => !page.visible().form,
         }
     }
 }
@@ -88,6 +112,7 @@ pub(crate) fn first_match<'r>(rules: &'r [Rule], response: &Response<'_>) -> Opt
     let page = Page {
         response,
         bigrams: OnceCell::new(),
+        visible: OnceCell::new(),
     };
     rules.iter().find(|rule| rule.fires(&page))
 }

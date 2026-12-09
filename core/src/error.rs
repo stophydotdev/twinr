@@ -22,10 +22,26 @@ pub enum Error {
     UnsupportedScheme(String),
     /// The proxy URL is not an `http://` proxy twinr can use.
     InvalidProxy(String),
-    /// The proxy answered `CONNECT` with this status line instead of 2xx.
-    ProxyRefused(String),
+    /// The proxy answered `CONNECT` with this status code instead of 2xx. Only the code is kept:
+    /// a proxy's reason phrase or body may echo the credentials sent to it.
+    ProxyRefused(u16),
+    /// The proxy closed or broke the `CONNECT` exchange before a tunnel opened.
+    ProxyFailed(&'static str),
     /// Connecting failed.
     Io(io::Error),
+    /// TCP, the proxy's `CONNECT` and the TLS handshake to `origin` took longer than the
+    /// session's connect timeout.
+    ConnectTimeout {
+        /// The `host:port` being dialed.
+        origin: String,
+    },
+    /// The request, its redirects and its body took longer than the session's timeout.
+    Timeout,
+    /// A response body, as it arrived or after a content coding, grew past the session's limit.
+    BodyTooLarge {
+        /// The limit in bytes.
+        limit: usize,
+    },
     /// The server chose HTTP/1.1, or no protocol, over ALPN. twinr speaks only HTTP/2 so far.
     Http1 {
         /// The `host:port` that chose it.
@@ -61,8 +77,12 @@ impl fmt::Display for Error {
                 write!(f, "only https URLs are supported so far: {url}")
             }
             Self::InvalidProxy(reason) => write!(f, "invalid proxy: {reason}"),
-            Self::ProxyRefused(status) => write!(f, "proxy refused CONNECT: {status}"),
+            Self::ProxyRefused(status) => write!(f, "proxy refused CONNECT with {status}"),
+            Self::ProxyFailed(reason) => write!(f, "proxy broke CONNECT: {reason}"),
             Self::Io(error) => write!(f, "connection failed: {error}"),
+            Self::ConnectTimeout { origin } => write!(f, "connecting to {origin} timed out"),
+            Self::Timeout => f.write_str("request timed out"),
+            Self::BodyTooLarge { limit } => write!(f, "body larger than {limit} bytes"),
             Self::Http1 { origin } => write!(
                 f,
                 "{origin} did not choose h2 over ALPN; twinr speaks only HTTP/2 so far"
@@ -90,6 +110,10 @@ impl std::error::Error for Error {
             | Self::UnsupportedScheme(_)
             | Self::InvalidProxy(_)
             | Self::ProxyRefused(_)
+            | Self::ProxyFailed(_)
+            | Self::ConnectTimeout { .. }
+            | Self::Timeout
+            | Self::BodyTooLarge { .. }
             | Self::Http1 { .. }
             | Self::TooManyRedirects(_)
             | Self::Decode { .. }

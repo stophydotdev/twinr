@@ -1,12 +1,10 @@
-//! Each ClientHello extension as a capture shows it: decoded where the format is known, raw otherwise.
+//! Each ClientHello extension as a view shows it: decoded where the format is known, raw otherwise.
 
 use serde::{Deserialize, Serialize};
 
-use crate::Error;
-use crate::hex::Hex;
-use crate::tls::Extension;
-use crate::tls::codepoint::{self, Codepoint, extension_name};
-use crate::wire::{Reader, u16_list};
+use crate::hello::codepoint::{Codepoint, extension_name, kind};
+use crate::hello::reader::{Reader, u16_list};
+use crate::hello::{Extension, Hex, ParseError};
 
 /// One extension in wire order: type, name, data length, and the data decoded.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +68,7 @@ pub struct KeyShare {
 
 /// The `encrypted_client_hello` extension.
 ///
-/// An outer ECH looks the same whether it is GREASE or real. This server publishes no ECH config, so any outer ECH it receives is GREASE.
+/// An outer ECH looks the same whether it is GREASE or real.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Ech {
@@ -117,28 +115,28 @@ impl ExtensionView {
     }
 }
 
-fn decode(kind: u16, data: &[u8]) -> Result<ExtensionBody, Error> {
+fn decode(kind: u16, data: &[u8]) -> Result<ExtensionBody, ParseError> {
     let mut reader = Reader::new(data);
     let body = match kind {
-        codepoint::SERVER_NAME => ExtensionBody::ServerNames(server_names(reader.vec16()?)?),
-        codepoint::STATUS_REQUEST => ExtensionBody::StatusRequest(status_request(&mut reader)?),
-        codepoint::SUPPORTED_GROUPS => ExtensionBody::Groups(codepoints(reader.vec16()?)?),
-        codepoint::EC_POINT_FORMATS => ExtensionBody::Formats(reader.vec8()?.to_vec()),
-        codepoint::SIGNATURE_ALGORITHMS | codepoint::DELEGATED_CREDENTIALS => {
+        kind::SERVER_NAME => ExtensionBody::ServerNames(server_names(reader.vec16()?)?),
+        kind::STATUS_REQUEST => ExtensionBody::StatusRequest(status_request(&mut reader)?),
+        kind::SUPPORTED_GROUPS => ExtensionBody::Groups(codepoints(reader.vec16()?)?),
+        kind::EC_POINT_FORMATS => ExtensionBody::Formats(reader.vec8()?.to_vec()),
+        kind::SIGNATURE_ALGORITHMS | kind::DELEGATED_CREDENTIALS => {
             ExtensionBody::Algorithms(codepoints(reader.vec16()?)?)
         }
-        codepoint::COMPRESS_CERTIFICATE => ExtensionBody::Algorithms(codepoints(reader.vec8()?)?),
-        codepoint::ALPN | codepoint::ALPS_OLD | codepoint::ALPS => {
+        kind::COMPRESS_CERTIFICATE => ExtensionBody::Algorithms(codepoints(reader.vec8()?)?),
+        kind::ALPN | kind::ALPS_OLD | kind::ALPS => {
             ExtensionBody::Protocols(protocols(reader.vec16()?)?)
         }
-        codepoint::PADDING => ExtensionBody::Zeros(reader.rest().iter().all(|byte| *byte == 0)),
-        codepoint::RECORD_SIZE_LIMIT => ExtensionBody::Limit(reader.u16()?),
-        codepoint::SESSION_TICKET => ExtensionBody::Ticket(Hex(reader.rest().to_vec())),
-        codepoint::SUPPORTED_VERSIONS => ExtensionBody::Versions(codepoints(reader.vec8()?)?),
-        codepoint::PSK_KEY_EXCHANGE_MODES => ExtensionBody::Modes(reader.vec8()?.to_vec()),
-        codepoint::KEY_SHARE => ExtensionBody::KeyShares(key_shares(reader.vec16()?)?),
-        codepoint::ENCRYPTED_CLIENT_HELLO => ExtensionBody::Ech(ech(&mut reader)?),
-        codepoint::RENEGOTIATION_INFO => {
+        kind::PADDING => ExtensionBody::Zeros(reader.rest().iter().all(|byte| *byte == 0)),
+        kind::RECORD_SIZE_LIMIT => ExtensionBody::Limit(reader.u16()?),
+        kind::SESSION_TICKET => ExtensionBody::Ticket(Hex(reader.rest().to_vec())),
+        kind::SUPPORTED_VERSIONS => ExtensionBody::Versions(codepoints(reader.vec8()?)?),
+        kind::PSK_KEY_EXCHANGE_MODES => ExtensionBody::Modes(reader.vec8()?.to_vec()),
+        kind::KEY_SHARE => ExtensionBody::KeyShares(key_shares(reader.vec16()?)?),
+        kind::ENCRYPTED_CLIENT_HELLO => ExtensionBody::Ech(ech(&mut reader)?),
+        kind::RENEGOTIATION_INFO => {
             ExtensionBody::RenegotiatedConnection(Hex(reader.vec8()?.to_vec()))
         }
         _ => ExtensionBody::Data(Hex(reader.rest().to_vec())),
@@ -147,11 +145,11 @@ fn decode(kind: u16, data: &[u8]) -> Result<ExtensionBody, Error> {
     Ok(body)
 }
 
-fn codepoints(bytes: &[u8]) -> Result<Vec<Codepoint>, Error> {
+fn codepoints(bytes: &[u8]) -> Result<Vec<Codepoint>, ParseError> {
     Ok(u16_list(bytes)?.into_iter().map(Codepoint::from).collect())
 }
 
-fn protocols(bytes: &[u8]) -> Result<Vec<String>, Error> {
+fn protocols(bytes: &[u8]) -> Result<Vec<String>, ParseError> {
     let mut reader = Reader::new(bytes);
     let mut names = Vec::new();
     while !reader.is_empty() {
@@ -160,7 +158,7 @@ fn protocols(bytes: &[u8]) -> Result<Vec<String>, Error> {
     Ok(names)
 }
 
-fn server_names(bytes: &[u8]) -> Result<Vec<String>, Error> {
+fn server_names(bytes: &[u8]) -> Result<Vec<String>, ParseError> {
     let mut reader = Reader::new(bytes);
     let mut names = Vec::new();
     while !reader.is_empty() {
@@ -170,7 +168,7 @@ fn server_names(bytes: &[u8]) -> Result<Vec<String>, Error> {
     Ok(names)
 }
 
-fn key_shares(bytes: &[u8]) -> Result<Vec<KeyShare>, Error> {
+fn key_shares(bytes: &[u8]) -> Result<Vec<KeyShare>, ParseError> {
     let mut reader = Reader::new(bytes);
     let mut shares = Vec::new();
     while !reader.is_empty() {
@@ -181,7 +179,7 @@ fn key_shares(bytes: &[u8]) -> Result<Vec<KeyShare>, Error> {
     Ok(shares)
 }
 
-fn status_request(reader: &mut Reader<'_>) -> Result<StatusRequest, Error> {
+fn status_request(reader: &mut Reader<'_>) -> Result<StatusRequest, ParseError> {
     Ok(StatusRequest {
         status_type: reader.u8()?,
         responder_id_list: Hex(reader.vec16()?.to_vec()),
@@ -189,7 +187,7 @@ fn status_request(reader: &mut Reader<'_>) -> Result<StatusRequest, Error> {
     })
 }
 
-fn ech(reader: &mut Reader<'_>) -> Result<Ech, Error> {
+fn ech(reader: &mut Reader<'_>) -> Result<Ech, ParseError> {
     match reader.u8()? {
         0 => Ok(Ech::Outer {
             kdf: reader.u16()?,
@@ -199,15 +197,14 @@ fn ech(reader: &mut Reader<'_>) -> Result<Ech, Error> {
             payload_length: reader.vec16()?.len(),
         }),
         1 => Ok(Ech::Inner),
-        _ => Err(Error::Malformed("unknown encrypted_client_hello type")),
+        _ => Err(ParseError::Malformed("unknown encrypted_client_hello type")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{ExtensionBody, ExtensionView};
-    use crate::hex::Hex;
-    use crate::tls::{Codepoint, Extension};
+    use crate::hello::{Codepoint, Extension, Hex};
 
     fn body(kind: u16, data: &[u8]) -> ExtensionBody {
         ExtensionView::new(&Extension {

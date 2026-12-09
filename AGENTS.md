@@ -21,8 +21,9 @@ Each top-level folder is lowercase, one word, and exists only once it holds code
 - `capture/` `twinr-capture`: the server CI points real browsers at, recording golden bytes.
 - `xtask/` the repository gates.
 - `.github/` CI, templates and the contributing, security and trademark policies.
+- `personas/` persona JSON, and `captures/` of real browsers that golden tests compare against.
 
-Planned, added with their first code: `packages/` (napi-rs and PyO3 wrappers), `personas/` (captured persona JSON).
+Planned, added with its first code: `packages/` (napi-rs and PyO3 wrappers).
 
 Tool configs live in `Cargo.toml` and `.cargo/`.
 

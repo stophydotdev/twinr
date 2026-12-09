@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::hex::Hex;
-use crate::tls::{ClientHello, Codepoint, ExtensionView, HelloRecords, read_client_hello};
+use crate::tls::{ClientHello, Codepoint, ExtensionView, HelloRecords, Hex, read_client_hello};
 
 /// The TLS half of a capture.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +41,7 @@ impl TlsCapture {
                 .map(Codepoint::from)
                 .collect(),
             compression_methods: hello.compression_methods.clone(),
-            extensions: hello.extensions.iter().map(ExtensionView::new).collect(),
+            extensions: hello.extensions().iter().map(ExtensionView::new).collect(),
         }
     }
 
@@ -50,9 +49,25 @@ impl TlsCapture {
     ///
     /// # Errors
     ///
-    /// [`Error::Truncated`] or [`Error::Malformed`] if the records are not one whole ClientHello.
+    /// [`Error::Hello`] if the records are not one whole ClientHello.
     pub fn client_hello(&self) -> Result<ClientHello, Error> {
         let records = read_client_hello(&mut self.records.0.as_slice())?;
-        ClientHello::parse(&records.message)
+        Ok(ClientHello::parse(&records.message)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::golden;
+
+    #[test]
+    fn saved_chromium_client_hellos_round_trip_byte_for_byte() {
+        for (capture, records, hello) in golden::chromium_156() {
+            assert_eq!(records.bytes, capture.tls.records.0);
+            assert_eq!(hello.to_bytes().unwrap(), records.message);
+            assert_eq!(capture.tls.client_hello().unwrap(), hello);
+            assert_eq!(hello.cipher_suites.len(), 16);
+            assert_eq!(hello.extensions().len(), 19);
+        }
     }
 }
