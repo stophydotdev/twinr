@@ -1,0 +1,152 @@
+//! The `h2` server both clients talk to, and one GET through either client.
+
+use std::io::{BufRead, Write};
+use std::net::SocketAddr;
+
+use bytes::Bytes;
+use h2::RecvStream;
+use h2::server::SendResponse;
+use tokio::net::{TcpListener, TcpStream};
+use twinr_h2::{H2Spec, Request};
+
+use crate::{BoxError, runtime};
+
+pub(crate) const SMALL_BODY: usize = 64;
+const CHUNK: usize = 1 << 20;
+
+/// Serves `/small` (64 bytes) and `/big/<n>` (n bytes) on an ephemeral port, prints the port,
+/// and stops when stdin closes.
+pub(crate) fn server() -> Result<(), BoxError> {
+    let runtime = runtime()?;
+    let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0"))?;
+    writeln!(
+        std::io::stdout().lock(),
+        "{}",
+        listener.local_addr()?.port()
+    )?;
+    runtime.spawn(accept(listener));
+    for line in std::io::stdin().lock().lines() {
+        line?;
+    }
+    runtime.shutdown_background();
+    Ok(())
+}
+
+async fn accept(listener: TcpListener) {
+    let big = Bytes::from(vec![7_u8; CHUNK]);
+    while let Ok((tcp, _)) = listener.accept().await {
+        if tcp.set_nodelay(true).is_ok() {
+            tokio::spawn(serve(tcp, big.clone()));
+        }
+    }
+}
+
+async fn serve(tcp: TcpStream, big: Bytes) {
+    let mut builder = h2::server::Builder::new();
+    builder.max_concurrent_streams(1_000);
+    let Ok(mut connection) = builder.handshake::<_, Bytes>(tcp).await else {
+        return;
+    };
+    while let Some(Ok((request, respond))) = connection.accept().await {
+        tokio::spawn(answer(request, respond, big.clone()));
+    }
+}
+
+async fn answer(
+    request: http::Request<RecvStream>,
+    mut respond: SendResponse<Bytes>,
+    big: Bytes,
+) -> Result<(), BoxError> {
+    let size = request.uri().path().strip_prefix("/big/");
+    let size = size.map_or(SMALL_BODY, |size| size.parse().unwrap_or(0));
+    let response = http::Response::builder()
+        .header("content-type", "application/octet-stream")
+        .header("content-length", size);
+    let mut stream = respond.send_response(response.body(())?, size == 0)?;
+    let mut left = size;
+    while left > 0 {
+        stream.reserve_capacity(left.min(CHUNK));
+        let granted = std::future::poll_fn(|cx| stream.poll_capacity(cx)).await;
+        let len = granted.ok_or("stream closed")??.min(left).min(CHUNK);
+        left -= len;
+        stream.send_data(big.slice(..len), left == 0)?;
+    }
+    Ok(())
+}
+
+/// The server under load, and its process so its CPU time can be read too.
+pub(crate) struct Target {
+    pub(crate) addr: SocketAddr,
+    pub(crate) authority: Bytes,
+    pub(crate) server_pid: String,
+}
+
+#[derive(Clone)]
+pub(crate) enum Conn {
+    Twinr(twinr_h2::Client),
+    H2(h2::client::SendRequest<Bytes>),
+}
+
+impl Conn {
+    /// Opens a connection. Both clients advertise Chrome's SETTINGS and connection window.
+    pub(crate) async fn open(kind: &str, target: &Target) -> Result<Self, BoxError> {
+        let tcp = TcpStream::connect(target.addr).await?;
+        tcp.set_nodelay(true)?;
+        if kind == "twinr" {
+            let spec: H2Spec =
+                serde_json::from_str(include_str!("../../testdata/chrome_like.json"))?;
+            let (client, driver) = twinr_h2::connect(tcp, &spec);
+            tokio::spawn(driver);
+            return Ok(Self::Twinr(client));
+        }
+        let (send, connection) = h2::client::Builder::new()
+            .header_table_size(65_536)
+            .enable_push(false)
+            .initial_window_size(6_291_456)
+            .initial_connection_window_size(15_728_640)
+            .max_header_list_size(262_144)
+            .handshake::<_, Bytes>(tcp)
+            .await?;
+        tokio::spawn(connection);
+        Ok(Self::H2(send))
+    }
+
+    /// GETs `path` and reads the whole body, returning its length.
+    pub(crate) async fn get(&self, target: &Target, path: &'static str) -> Result<usize, BoxError> {
+        let client = match self {
+            Self::Twinr(client) => client,
+            Self::H2(send) => return h2_get(send.clone(), target, path).await,
+        };
+        let request = Request::new("GET", "http", target.authority.clone(), path)
+            .header("user-agent", "bench")
+            .header("accept", "*/*");
+        let mut response = client.send(request).await?;
+        let mut len = 0;
+        while let Some(chunk) = response.body.chunk().await {
+            len += chunk?.len();
+        }
+        Ok(if response.status == 200 { len } else { 0 })
+    }
+}
+
+async fn h2_get(
+    send: h2::client::SendRequest<Bytes>,
+    target: &Target,
+    path: &str,
+) -> Result<usize, BoxError> {
+    let request = http::Request::get(format!("http://{}{path}", target.addr))
+        .header("user-agent", "bench")
+        .header("accept", "*/*")
+        .body(())?;
+    let (response, _) = send.ready().await?.send_request(request, true)?;
+    let response = response.await?;
+    let ok = response.status() == 200;
+    let mut body = response.into_body();
+    let mut len = 0;
+    while let Some(chunk) = body.data().await {
+        let chunk = chunk?;
+        body.flow_control().release_capacity(chunk.len())?;
+        len += chunk.len();
+    }
+    Ok(if ok { len } else { 0 })
+}

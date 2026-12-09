@@ -65,10 +65,8 @@ const ENTRIES: [(&[u8], &[u8]); 61] = [
     (b"www-authenticate", b""),
 ];
 
-/// How many entries the static table has; dynamic indices start right after.
 pub(crate) const LEN: usize = ENTRIES.len();
 
-/// The entry at a 1-based index.
 pub(crate) fn get(index: usize) -> Option<(&'static [u8], &'static [u8])> {
     ENTRIES.get(index.checked_sub(1)?).copied()
 }

@@ -2,9 +2,10 @@
 
 use bytes::Bytes;
 
-use super::representation::{Literal, LiteralName, Representation};
-use super::table::DynamicTable;
-use super::{DEFAULT_TABLE_SIZE, HpackError, integer, static_table};
+use super::{
+    DEFAULT_TABLE_SIZE, DynamicTable, HpackError, Literal, LiteralName, Representation, decode_int,
+    decode_string, static_table,
+};
 use crate::{Field, Indexing};
 
 /// Decodes the field blocks of one connection, keeping the dynamic table the peer fills.
@@ -18,61 +19,52 @@ pub struct Decoder {
 
 impl Decoder {
     /// A decoder whose peer may grow the dynamic table up to `limit` bytes, the
-    /// `SETTINGS_HEADER_TABLE_SIZE` we advertised. The table starts at 4,096 bytes, the size the
-    /// peer's encoder assumes until it sends a size update. A smaller `limit` obliges the peer
-    /// to open its first block with a size update, as RFC 7541 section 4.2 requires.
+    /// `SETTINGS_HEADER_TABLE_SIZE` we advertised. A `limit` under the starting 4,096 bytes
+    /// obliges the peer to open its first block with a size update (RFC 7541 section 4.2).
     #[must_use]
     pub fn new(limit: u32) -> Self {
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
         Self {
-            table: DynamicTable::new(DEFAULT_TABLE_SIZE),
+            table: DynamicTable::new(),
             limit,
             max_list_size: usize::MAX,
             size_update_owed: limit < DEFAULT_TABLE_SIZE,
         }
     }
 
-    /// Caps what [`Self::decode`] keeps of one block at `max` bytes, counted as
-    /// `SETTINGS_MAX_HEADER_LIST_SIZE` counts them: name, value and 32 bytes per field.
-    #[must_use]
-    pub fn with_max_list_size(mut self, max: u32) -> Self {
+    pub(crate) fn with_max_list_size(mut self, max: u32) -> Self {
         self.max_list_size = usize::try_from(max).unwrap_or(usize::MAX);
         self
     }
 
-    /// Decodes one complete field block, appending its fields to `fields` in order.
-    ///
-    /// # Errors
-    ///
-    /// [`HpackError::ListTooLarge`] when the fields pass the list size cap. The block is still
-    /// decoded to its end, so the table stays in step with the peer's, but nothing past the
-    /// cap is appended. Any other [`HpackError`] means the block is malformed: the dynamic
-    /// table may now be out of step, so the connection must close with `COMPRESSION_ERROR`.
-    pub fn decode(&mut self, block: Bytes, fields: &mut Vec<Field>) -> Result<(), HpackError> {
-        let mut budget = ListBudget {
-            room: self.max_list_size,
-            exceeded: false,
-        };
+    /// Decodes one complete field block, appending its fields to `fields` in order. Past the
+    /// list size cap it still decodes the block to its end, keeping the tables in step, but
+    /// appends nothing more and fails with [`HpackError::ListTooLarge`].
+    pub(crate) fn decode(
+        &mut self,
+        block: Bytes,
+        fields: &mut Vec<Field>,
+    ) -> Result<(), HpackError> {
+        let mut room = Some(self.max_list_size);
         self.walk(block, |representation| {
-            fields.extend(
-                representation
-                    .into_field()
-                    .filter(|field| budget.admits(field)),
-            );
+            let field = representation.into_field();
+            let size = field.as_ref().map_or(0, Field::size);
+            room = room.and_then(|room| room.checked_sub(size));
+            fields.extend(field.filter(|_| room.is_some()));
         })?;
-        if budget.exceeded {
+        if room.is_none() {
             return Err(HpackError::ListTooLarge);
         }
         Ok(())
     }
 
-    /// Decodes one complete field block like [`Self::decode`], appending each representation
-    /// as the peer's encoder chose it, size updates included. It keeps every field, whatever
-    /// the list size cap.
+    /// Decodes one complete field block, appending each representation as the peer's encoder
+    /// chose it, size updates included, whatever the list size cap.
     ///
     /// # Errors
     ///
-    /// [`HpackError`] when the block is malformed, as for [`Self::decode`].
+    /// The block is malformed: the dynamic table may now be out of step, so the connection
+    /// must close with `COMPRESSION_ERROR`.
     pub fn decode_representations(
         &mut self,
         block: Bytes,
@@ -106,93 +98,66 @@ impl Decoder {
         after_field: bool,
     ) -> Result<Representation, HpackError> {
         if first & 0x80 != 0 {
-            let index = integer::decode(src, 7)?;
+            let index = decode_int(src, 7)?;
             let field = self.entry(index)?;
             return Ok(Representation::Indexed { index, field });
         }
-        if first & 0x40 != 0 {
-            let literal = self.literal(src, 6, Indexing::Incremental)?;
-            self.table.insert(literal.field.clone());
-            return Ok(Representation::Literal(literal));
+        if first & 0xe0 == 0x20 {
+            return self.size_update(src, after_field);
         }
-        if first & 0x20 != 0 {
-            return self
-                .size_update(src, after_field)
-                .map(Representation::SizeUpdate);
-        }
-        let indexing = if first & 0x10 == 0 {
-            Indexing::WithoutIndexing
-        } else {
-            Indexing::NeverIndexed
+        let (prefix_bits, indexing) = match first & 0xf0 {
+            0x00 => (4, Indexing::WithoutIndexing),
+            0x10 => (4, Indexing::NeverIndexed),
+            _ => (6, Indexing::Incremental),
         };
-        self.literal(src, 4, indexing).map(Representation::Literal)
-    }
-
-    fn literal(
-        &self,
-        src: &mut Bytes,
-        prefix_bits: u32,
-        indexing: Indexing,
-    ) -> Result<Literal, HpackError> {
-        let index = integer::decode(src, prefix_bits)?;
-        let (name, name_source) = if index == 0 {
-            let (name, huffman) = integer::decode_string(src)?;
+        let index = decode_int(src, prefix_bits)?;
+        let (name, source) = if index == 0 {
+            let (name, huffman) = decode_string(src)?;
             (name, LiteralName::New { huffman })
         } else {
             (self.entry(index)?.name, LiteralName::Indexed(index))
         };
-        let (value, value_huffman) = integer::decode_string(src)?;
-        Ok(Literal {
-            field: Field { name, value },
+        let (value, value_huffman) = decode_string(src)?;
+        let field = Field { name, value };
+        if indexing == Indexing::Incremental {
+            self.table.insert(field.clone());
+        }
+        Ok(Representation::Literal(Literal {
+            field,
             indexing,
-            name: name_source,
+            name: source,
             value_huffman,
-        })
+        }))
+    }
+
+    fn size_update(
+        &mut self,
+        src: &mut Bytes,
+        after_field: bool,
+    ) -> Result<Representation, HpackError> {
+        if after_field {
+            return Err(HpackError::LateTableSizeUpdate);
+        }
+        let size = decode_int(src, 5)?;
+        if size > self.limit {
+            return Err(HpackError::TableSizeTooLarge);
+        }
+        self.table.set_capacity(size);
+        self.size_update_owed = false;
+        Ok(Representation::SizeUpdate(size))
     }
 
     fn entry(&self, index: usize) -> Result<Field, HpackError> {
         if let Some((name, value)) = static_table::get(index) {
             return Ok(Field::new(name, value));
         }
-        index
-            .checked_sub(static_table::LEN + 1)
-            .and_then(|dynamic| self.table.get(dynamic))
-            .cloned()
-            .ok_or(HpackError::InvalidIndex)
-    }
-
-    fn size_update(&mut self, src: &mut Bytes, after_field: bool) -> Result<usize, HpackError> {
-        if after_field {
-            return Err(HpackError::LateTableSizeUpdate);
-        }
-        let size = integer::decode(src, 5)?;
-        if size > self.limit {
-            return Err(HpackError::TableSizeTooLarge);
-        }
-        self.table.set_capacity(size);
-        self.size_update_owed = false;
-        Ok(size)
+        let dynamic = index.checked_sub(static_table::LEN + 1);
+        let entry = dynamic.and_then(|dynamic| self.table.entries.get(dynamic));
+        entry.cloned().ok_or(HpackError::InvalidIndex)
     }
 
     #[cfg(test)]
     pub(crate) const fn table_size(&self) -> usize {
-        self.table.size()
-    }
-}
-
-struct ListBudget {
-    room: usize,
-    exceeded: bool,
-}
-
-impl ListBudget {
-    fn admits(&mut self, field: &Field) -> bool {
-        let left = self
-            .room
-            .checked_sub(field.size())
-            .filter(|_| !self.exceeded);
-        self.room = left.unwrap_or(0);
-        self.exceeded = left.is_none();
-        !self.exceeded
+        self.table.size
     }
 }

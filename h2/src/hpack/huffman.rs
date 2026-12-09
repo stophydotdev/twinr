@@ -16,9 +16,9 @@ pub fn encoded_len(raw: &[u8]) -> usize {
     bits.div_ceil(8)
 }
 
-/// Appends `raw` Huffman coded, padded to a byte boundary with the most significant bits of
-/// EOS, which are all ones.
-pub(crate) fn encode(raw: &[u8], dst: &mut BytesMut) {
+/// Appends `raw` Huffman coded, padded to a byte boundary with the all-ones prefix of EOS.
+pub(super) fn encode(raw: &[u8], dst: &mut BytesMut) {
+    let low_byte = |bits: u64| bits.to_le_bytes().first().copied().unwrap_or(0);
     let mut bits: u64 = 0;
     let mut pending: u32 = 0;
     for &byte in raw {
@@ -36,8 +36,7 @@ pub(crate) fn encode(raw: &[u8], dst: &mut BytesMut) {
     }
 }
 
-/// Decodes a Huffman string, one bit at a time against the canonical code's ranges.
-pub(crate) fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
+pub(super) fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
     let mut out = Vec::with_capacity(coded.len() + coded.len() / 2);
     let mut code: u32 = 0;
     let mut len: usize = 0;
@@ -47,34 +46,22 @@ pub(crate) fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
     {
         code = (code << 1) | u32::from(bit);
         len += 1;
-        if let Some(symbol) = symbol(code, len)? {
-            out.push(symbol);
-            code = 0;
-            len = 0;
-        }
+        let &(first, start, count) = BY_LENGTH.get(len).ok_or(HpackError::Huffman)?;
+        let Some(offset) = code
+            .checked_sub(first)
+            .filter(|&offset| offset < u32::from(count))
+        else {
+            continue;
+        };
+        let index =
+            usize::from(start) + usize::try_from(offset).map_err(|_| HpackError::Huffman)?;
+        let symbol = CANONICAL_ORDER.get(index).ok_or(HpackError::Huffman)?;
+        out.push(u8::try_from(*symbol).map_err(|_| HpackError::Huffman)?);
+        code = 0;
+        len = 0;
     }
     let padding_is_eos_prefix = len <= 7 && code == (1 << len) - 1;
-    if padding_is_eos_prefix {
-        Ok(Bytes::from(out))
-    } else {
-        Err(HpackError::Huffman)
-    }
-}
-
-fn symbol(code: u32, len: usize) -> Result<Option<u8>, HpackError> {
-    let &(first, start, count) = BY_LENGTH.get(len).ok_or(HpackError::Huffman)?;
-    let offset = code.wrapping_sub(first);
-    if code < first || offset >= u32::from(count) {
-        return Ok(None);
-    }
-    let index = usize::from(start) + usize::try_from(offset).map_err(|_| HpackError::Huffman)?;
-    let symbol = CANONICAL_ORDER.get(index).ok_or(HpackError::Huffman)?;
-    u8::try_from(*symbol)
-        .map(Some)
-        .map_err(|_| HpackError::Huffman)
-}
-
-fn low_byte(value: u64) -> u8 {
-    let [low, ..] = value.to_le_bytes();
-    low
+    padding_is_eos_prefix
+        .then(|| Bytes::from(out))
+        .ok_or(HpackError::Huffman)
 }

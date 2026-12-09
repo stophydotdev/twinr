@@ -1,22 +1,136 @@
 //! HTTP/2 for twinr: frames, HPACK and a client connection whose every byte a persona controls.
 //!
-//! An [`H2Spec`] carries every choice a fingerprint sees at this layer: SETTINGS and their
-//! order, the connection `WINDOW_UPDATE`, PRIORITY frames, the HEADERS priority block,
-//! pseudo-header order and HPACK representation choices. [`connect`] runs a client connection
-//! that follows it over any tokio transport, and each [`Request`] carries its header fields in
-//! the exact order they go out.
+//! An [`H2Spec`] carries every choice a fingerprint sees at this layer, and [`connect`] runs a
+//! client connection that follows it over any tokio transport. Each [`Request`] carries its
+//! header fields in the exact order they go out.
 
 mod client;
-mod error;
-mod field;
 pub mod frame;
 pub mod hpack;
 mod spec;
 
+use std::{fmt, io, sync::Arc};
+
+use bytes::Bytes;
+
 pub use client::{Body, Client, Driver, Request, Response, connect};
-pub use error::Error;
-pub use field::Field;
+use frame::ErrorCode;
 pub use spec::{
     Dependency, FieldName, H2Spec, HeadersPriority, HpackPolicy, Huffman, Indexing, IndexingRule,
     PseudoHeader, PseudoOrder,
 };
+
+/// One header field: a lowercase name and a value, as raw bytes.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Field {
+    /// The name, lowercase on HTTP/2.
+    pub name: Bytes,
+    /// The value.
+    pub value: Bytes,
+}
+
+impl Field {
+    /// A field from anything that converts into [`Bytes`], such as `&'static str` or `String`.
+    #[must_use]
+    pub fn new(name: impl Into<Bytes>, value: impl Into<Bytes>) -> Self {
+        Self {
+            name: name.into(),
+            value: value.into(),
+        }
+    }
+
+    /// What RFC 7541 charges this field against a dynamic table: name, value and 32 bytes.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        self.name.len() + self.value.len() + 32
+    }
+}
+
+impl fmt::Debug for Field {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = String::from_utf8_lossy;
+        write!(f, "{}: {}", text(&self.name), text(&self.value))
+    }
+}
+
+/// Why a request or a connection failed. Cheap to clone, so one connection failure can reach
+/// every stream on it.
+#[derive(Clone, Debug)]
+pub enum Error {
+    /// The transport failed; the connection is gone.
+    Io(Arc<io::Error>),
+    /// The peer broke the protocol, so we sent GOAWAY with this code and closed the connection.
+    Protocol {
+        /// The error code we sent.
+        code: ErrorCode,
+        /// What the peer did wrong.
+        reason: &'static str,
+    },
+    /// The peer closed the connection with an error while this stream was in flight.
+    GoAway(ErrorCode),
+    /// The peer reset the stream.
+    Reset(ErrorCode),
+    /// The request was never processed: refused, beyond the peer's GOAWAY, or out of stream
+    /// ids. It is safe to retry on a new connection.
+    Refused,
+    /// The peer broke HTTP/2 on this stream alone, so we reset it and the connection goes on.
+    Malformed(&'static str),
+    /// The request breaks HTTP/2's message rules and was not sent.
+    InvalidRequest(&'static str),
+    /// The connection ended before the stream did.
+    Closed,
+}
+
+impl From<frame::FrameError> for Error {
+    fn from(error: frame::FrameError) -> Self {
+        Self::Protocol {
+            code: error.code,
+            reason: error.reason,
+        }
+    }
+}
+
+impl From<hpack::HpackError> for Error {
+    fn from(_: hpack::HpackError) -> Self {
+        Self::Protocol {
+            code: ErrorCode::COMPRESSION_ERROR,
+            reason: "undecodable field block",
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "connection failed: {error}"),
+            Self::Protocol { code, reason } => write!(f, "peer broke HTTP/2 ({code}): {reason}"),
+            Self::GoAway(code) => write!(f, "peer closed the connection: {code}"),
+            Self::Reset(code) => write!(f, "peer reset the stream: {code}"),
+            Self::Refused => f.write_str("request not processed; safe to retry"),
+            Self::Malformed(reason) => write!(f, "malformed response: {reason}"),
+            Self::InvalidRequest(reason) => write!(f, "invalid request: {reason}"),
+            Self::Closed => f.write_str("connection closed before the stream ended"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Io(error) = self {
+            Some(error.as_ref())
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+fn hex(text: &str) -> Vec<u8> {
+    let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
+    let pairs = digits
+        .chunks(2)
+        .map(|pair| std::str::from_utf8(pair).unwrap());
+    pairs
+        .map(|pair| u8::from_str_radix(pair, 16).unwrap())
+        .collect()
+}

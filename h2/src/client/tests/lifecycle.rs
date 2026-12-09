@@ -1,37 +1,36 @@
+//! Cancellation, connection ends and stream errors, against a scripted peer.
+
 use std::time::Duration;
 
 use bytes::Bytes;
+use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
-use super::peer::{block, get, headers, id, reset, setting, spawn_send, start, within};
-use super::{chrome_like, chrome_like_json, spec};
-use crate::frame::{ErrorCode, Frame, GoAway, PushPromise, SettingId};
+use super::peer::{block, headers, id, reset, send, start};
+use super::{chrome_like, get, spec, within};
+use crate::frame::{ErrorCode, Frame, GoAway, Ping, PushPromise, Setting, SettingId};
 use crate::{Error, connect};
-
-const ZERO_WINDOW_UPDATE_ON_STREAM_1: &[u8] =
-    b"\x00\x00\x04\x08\x00\x00\x00\x00\x01\x00\x00\x00\x00";
 
 fn is_go_away(frame: &Frame, code: ErrorCode) -> bool {
     matches!(frame, Frame::GoAway(go_away) if go_away.code == code)
 }
 
 #[tokio::test]
-async fn cancelled_requests_reset_their_stream_and_free_the_slot() {
-    let one = vec![setting(SettingId::MAX_CONCURRENT_STREAMS, 1)];
-    let (client, mut peer) = start(&chrome_like(), one).await;
-    let first = spawn_send(&client, get("/first"));
+async fn cancelled_requests_reset_their_stream_and_free_the_slot_for_a_queued_one() {
+    let (client, mut peer) = start(&chrome_like(), &[(SettingId::MAX_CONCURRENT_STREAMS, 1)]).await;
+    let first = send(&client, get("/first"));
     peer.expect_headers(1).await;
+    let _queued = send(&client, get("/second"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
     first.abort();
     assert_eq!(peer.next().await, reset(1, ErrorCode::CANCEL));
-    let _second = spawn_send(&client, get("/second"));
     peer.expect_headers(3).await;
 }
 
 #[tokio::test]
 async fn cancelled_queued_requests_let_the_connection_finish() {
-    let none = vec![setting(SettingId::MAX_CONCURRENT_STREAMS, 0)];
-    let (client, mut peer) = start(&chrome_like(), none).await;
-    let queued = spawn_send(&client, get("/"));
+    let (client, mut peer) = start(&chrome_like(), &[(SettingId::MAX_CONCURRENT_STREAMS, 0)]).await;
+    let queued = send(&client, get("/"));
     tokio::time::sleep(Duration::from_millis(20)).await;
     queued.abort();
     drop(client);
@@ -43,7 +42,7 @@ async fn peer_eof_fails_requests_while_writes_are_blocked() {
     let (client_io, mut server) = tokio::io::duplex(4_096);
     let (client, driver) = connect(client_io, &chrome_like());
     tokio::spawn(driver);
-    let upload = spawn_send(&client, get("/upload").with_body(vec![0; 1 << 20]));
+    let upload = send(&client, get("/upload").with_body(vec![0; 1 << 20]));
     tokio::time::sleep(Duration::from_millis(20)).await;
     server.shutdown().await.unwrap();
     let result = within(upload).await.unwrap();
@@ -51,63 +50,78 @@ async fn peer_eof_fails_requests_while_writes_are_blocked() {
 }
 
 #[tokio::test]
-async fn goaway_read_with_a_stream_end_keeps_refused_requests_off_the_wire() {
-    let one = vec![setting(SettingId::MAX_CONCURRENT_STREAMS, 1)];
-    let (client, mut peer) = start(&chrome_like(), one).await;
-    let first = spawn_send(&client, get("/first"));
+async fn goaway_refuses_queued_and_new_requests_and_drains_the_connection() {
+    let (client, mut peer) = start(&chrome_like(), &[(SettingId::MAX_CONCURRENT_STREAMS, 2)]).await;
+    let first = send(&client, get("/first"));
     peer.expect_headers(1).await;
-    let second = spawn_send(&client, get("/second"));
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    let go_away = GoAway {
-        last_stream_id: Some(id(1)),
-        code: ErrorCode::NO_ERROR,
-        debug: Bytes::new(),
-    };
-    peer.write_all(&[
-        headers(1, block(&[(":status", "200")]), true),
-        Frame::GoAway(go_away),
-    ])
-    .await;
-    assert_eq!(within(first).await.unwrap().unwrap().status, 200);
-    assert!(matches!(within(second).await.unwrap(), Err(Error::Refused)));
-    drop(client);
-    let rest = peer.rest().await;
-    assert!(
-        !rest.iter().any(|frame| matches!(frame, Frame::Headers(_))),
-        "a refused request went out: {rest:?}"
-    );
-}
-
-#[tokio::test]
-async fn zero_window_updates_reset_only_their_stream() {
-    let (client, mut peer) = start(&chrome_like(), Vec::new()).await;
-    let first = spawn_send(&client, get("/first"));
-    peer.expect_headers(1).await;
-    peer.write_raw(ZERO_WINDOW_UPDATE_ON_STREAM_1).await;
-    assert_eq!(peer.next().await, reset(1, ErrorCode::PROTOCOL_ERROR));
-    let error = within(first).await.unwrap().unwrap_err();
-    assert!(matches!(error, Error::Malformed(_)), "{error:?}");
-    let _second = spawn_send(&client, get("/second"));
+    let unprocessed = send(&client, get("/second"));
     peer.expect_headers(3).await;
+    let queued = send(&client, get("/third"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let (last_stream_id, code, debug) = (Some(id(1)), ErrorCode::NO_ERROR, Bytes::new());
+    let go_away = Frame::GoAway(GoAway {
+        last_stream_id,
+        code,
+        debug,
+    });
+    peer.write(&[go_away, headers(1, block(&[(":status", "200")]), true)])
+        .await;
+    assert_eq!(within(first).await.unwrap().unwrap().status, 200);
+    for refused in [unprocessed, queued] {
+        assert!(matches!(
+            within(refused).await.unwrap(),
+            Err(Error::Refused)
+        ));
+    }
+    within(&mut peer.driver).await.unwrap().unwrap();
+    assert!(!client.is_open());
+    assert!(matches!(client.send(get("/")).await, Err(Error::Refused)));
+    let rest = peer.rest().await;
+    let leaked = rest.iter().any(|frame| matches!(frame, Frame::Headers(_)));
+    assert!(!leaked, "a refused request went out: {rest:?}");
 }
 
 #[tokio::test]
-async fn frames_on_server_streams_never_promised_are_connection_errors() {
-    let (client, mut peer) = start(&chrome_like(), Vec::new()).await;
-    let pending = spawn_send(&client, get("/"));
+async fn stream_errors_reset_one_stream_and_connection_errors_end_all() {
+    let (client, mut peer) = start(&chrome_like(), &[]).await;
+    let first = send(&client, get("/first"));
     peer.expect_headers(1).await;
-    peer.write(&reset(2, ErrorCode::CANCEL)).await;
+    let zero_window_update = b"\x00\x00\x04\x08\x00\x00\x00\x00\x01\x00\x00\x00\x00";
+    peer.write_raw(zero_window_update).await;
+    assert_eq!(peer.next().await, reset(1, ErrorCode::PROTOCOL_ERROR));
+    let malformed = within(first).await.unwrap().unwrap_err();
+    assert!(matches!(malformed, Error::Malformed(_)), "{malformed:?}");
+
+    let second = send(&client, get("/second"));
+    peer.expect_headers(3).await;
+    peer.write(&[reset(3, ErrorCode::INTERNAL_ERROR)]).await;
+    let reset_by_peer = within(second).await.unwrap().unwrap_err();
+    let internal = matches!(reset_by_peer, Error::Reset(ErrorCode::INTERNAL_ERROR));
+    assert!(internal, "{reset_by_peer:?}");
+
+    let third = send(&client, get("/third"));
+    peer.expect_headers(5).await;
+    peer.write(&[reset(2, ErrorCode::CANCEL)]).await;
     assert!(is_go_away(&peer.next().await, ErrorCode::PROTOCOL_ERROR));
-    let error = within(pending).await.unwrap().unwrap_err();
+    let error = within(third).await.unwrap().unwrap_err();
     assert!(matches!(error, Error::Protocol { .. }), "{error:?}");
 }
 
 #[tokio::test]
-async fn push_promises_must_reserve_a_new_server_stream() {
-    let mut json = chrome_like_json();
-    json["settings"] = serde_json::json!([[1, 65_536], [2, 1], [4, 6_291_456], [6, 262_144]]);
-    let (client, mut peer) = start(&spec(json), Vec::new()).await;
-    let pending = spawn_send(&client, get("/"));
+async fn push_promises_must_reserve_a_new_even_stream() {
+    for second in [2, 1] {
+        assert!(matches!(
+            promise_twice(second).await,
+            Error::Protocol { .. }
+        ));
+    }
+}
+
+/// Promises stream 2, then `second`, which the client must refuse with GOAWAY.
+async fn promise_twice(second: u32) -> Error {
+    let push = spec(|json| json["settings"] = json!([[1, 65_536], [2, 1], [4, 6_291_456]]));
+    let (client, mut peer) = start(&push, &[]).await;
+    let pending = send(&client, get("/"));
     peer.expect_headers(1).await;
     let promise = |promised| {
         Frame::PushPromise(PushPromise {
@@ -118,10 +132,65 @@ async fn push_promises_must_reserve_a_new_server_stream() {
             pad_len: None,
         })
     };
-    peer.write(&promise(2)).await;
+    peer.write(&[promise(2)]).await;
     assert_eq!(peer.next().await, reset(2, ErrorCode::CANCEL));
-    peer.write(&promise(1)).await;
+    peer.write(&[promise(second)]).await;
     assert!(is_go_away(&peer.next().await, ErrorCode::PROTOCOL_ERROR));
-    let error = within(pending).await.unwrap().unwrap_err();
-    assert!(matches!(error, Error::Protocol { .. }), "{error:?}");
+    within(pending).await.unwrap().unwrap_err()
+}
+
+#[tokio::test]
+async fn protocol_violations_end_the_connection() {
+    let mut unfinished = headers(1, block(&[(":status", "200")]), false);
+    if let Frame::Headers(head) = &mut unfinished {
+        head.end_headers = false;
+    }
+    let ping = Frame::Ping(Ping {
+        ack: false,
+        payload: [0; 8],
+    });
+    let push = Setting::new(SettingId::ENABLE_PUSH, 1).unwrap();
+    let promise = Frame::PushPromise(PushPromise {
+        stream_id: id(1),
+        promised: id(2),
+        block: Bytes::from_static(b"\x82"),
+        end_headers: true,
+        pad_len: None,
+    });
+    for frames in [
+        vec![unfinished, ping],
+        vec![Frame::Settings(vec![push])],
+        vec![promise],
+    ] {
+        assert!(
+            matches!(violation(&frames).await, Error::Protocol { .. }),
+            "{frames:?}"
+        );
+    }
+}
+
+/// Sends `frames` while a request waits, and expects GOAWAY with `PROTOCOL_ERROR`.
+async fn violation(frames: &[Frame]) -> Error {
+    let (client, mut peer) = start(&chrome_like(), &[]).await;
+    let pending = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    peer.write(frames).await;
+    assert!(is_go_away(&peer.next().await, ErrorCode::PROTOCOL_ERROR));
+    within(pending).await.unwrap().unwrap_err()
+}
+
+#[tokio::test]
+async fn invalid_requests_are_rejected_before_sending() {
+    let (client, _driver) = connect(tokio::io::duplex(64).0, &chrome_like());
+    for request in [
+        get("/").header("Content-Type", "text/html"),
+        get("/").header("connection", "keep-alive"),
+        get("/").header("te", "gzip"),
+        get("/").header("x-a", "line\r\nbreak"),
+        get("/").header("x-a", " padded"),
+        get(""),
+    ] {
+        let error = client.send(request).await.unwrap_err();
+        assert!(matches!(error, Error::InvalidRequest(_)), "{error:?}");
+    }
 }
