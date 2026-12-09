@@ -70,9 +70,7 @@ pub(crate) fn classify(response: &Response, now: SystemTime) -> Verdict {
     let small = response.body.len() <= MAX_HOLLOW_BYTES;
     match (response.status, asked) {
         (429, retry_after) | (503, retry_after @ Some(_)) => Verdict::Throttled { retry_after },
-        (200, _) if small && page.looks_like_html() && page.visible().shows_nothing() => {
-            Verdict::Hollow
-        }
+        (200, _) if small && page.looks_like_html() && page.shows_nothing() => Verdict::Hollow,
         _ => Verdict::Ok,
     }
 }

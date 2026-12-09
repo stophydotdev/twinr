@@ -31,12 +31,21 @@ pub(super) struct Visible {
 
 impl Visible {
     pub(super) fn of(body: &[u8]) -> Self {
+        Self::until(body, |_| false)
+    }
+
+    /// Whether `body` shows no text and no media, read only up to the first of either.
+    pub(super) fn nothing_in(body: &[u8]) -> bool {
+        Self::until(body, |page| !page.shows_nothing()).shows_nothing()
+    }
+
+    fn until(body: &[u8], enough: impl Fn(&Self) -> bool) -> Self {
         let mut scan = Scan {
             page: Self::default(),
             hidden: None,
         };
         let mut rest = without_byte_order_mark(body);
-        while !rest.is_empty() {
+        while !rest.is_empty() && !enough(&scan.page) {
             let at = rest
                 .iter()
                 .position(|&byte| byte == b'<')

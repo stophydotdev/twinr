@@ -128,7 +128,11 @@ fn check(steps: &[Step], huffman: Huffman, max_table_size: Option<u32>) {
         };
         let expected = hex(&[if number == 0 { update } else { "" }, block].concat());
         let mut wire = BytesMut::new();
-        encoder.encode(&fields(list), &mut wire);
+        let sent = fields(list);
+        encoder.encode(
+            sent.iter().map(|field| (&field.name, &field.value)),
+            &mut wire,
+        );
         assert_eq!(wire[..], expected[..], "encoding step {number}");
         let mut received = Vec::new();
         decoder

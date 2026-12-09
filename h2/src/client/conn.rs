@@ -15,8 +15,7 @@ use crate::frame::{
 };
 use crate::hpack::{Decoder, Encoder};
 use crate::{
-    Dependency, Error, Field, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder,
-    WindowUpdatePercent,
+    Dependency, Error, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder, WindowUpdatePercent,
 };
 use stream::{BlockStart, RecvWindow, Remote, Stream};
 
@@ -168,10 +167,14 @@ impl Conn {
                 PseudoHeader::Scheme => &request.scheme,
                 PseudoHeader::Path => &request.path,
             };
-            Field::new(pseudo.name(), value.clone())
+            (Bytes::from_static(pseudo.name().as_bytes()), value)
         });
-        self.encoder
-            .encode(pseudo.iter().chain(&request.headers), &mut self.block);
+        let pseudo = pseudo.iter().map(|(name, value)| (name, *value));
+        let fields = request
+            .headers
+            .iter()
+            .map(|field| (&field.name, &field.value));
+        self.encoder.encode(pseudo.chain(fields), &mut self.block);
         self.block.split().freeze()
     }
 

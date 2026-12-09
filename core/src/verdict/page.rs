@@ -32,6 +32,7 @@ pub(super) enum Test {
 
 pub(super) struct Page<'r> {
     response: &'r Response,
+    html: OnceCell<bool>,
     bigrams: OnceCell<BigramIndex>,
     visible: OnceCell<Visible>,
 }
@@ -40,6 +41,7 @@ impl<'r> Page<'r> {
     pub(super) const fn new(response: &'r Response) -> Self {
         Self {
             response,
+            html: OnceCell::new(),
             bigrams: OnceCell::new(),
             visible: OnceCell::new(),
         }
@@ -69,7 +71,11 @@ impl<'r> Page<'r> {
             }),
             Test::BlockPageMarker(markers) => self.has_any(self.block_page_body(), markers),
             Test::AnyPageMarker(markers) => self.has_any(self.any_page_body(), markers),
-            Test::BlockPagePhrase(words) => contains_phrase_ci(self.block_page_body(), words),
+            Test::BlockPagePhrase(words) => {
+                let body = self.block_page_body();
+                let possible = || words.iter().all(|word| self.may_contain(word));
+                (body.is_empty() || possible()) && contains_phrase_ci(body, words)
+            }
             Test::BlockPageReference => has_reference_number(self.block_page_body()),
             Test::BodyAtMost(limit) => response.body.len() <= limit,
             Test::TextAtMost(limit) => self.visible().text <= limit,
@@ -78,19 +84,31 @@ impl<'r> Page<'r> {
     }
 
     fn has_any(&self, body: &[u8], markers: &[&str]) -> bool {
-        let bigrams = || BigramIndex::new(self.scanned_body());
         !body.is_empty()
             && markers.iter().any(|marker| {
-                self.bigrams
-                    .get_or_init(bigrams)
-                    .may_contain(marker.as_bytes())
-                    && find_ci(body, marker.as_bytes()).is_some()
+                self.may_contain(marker) && find_ci(body, marker.as_bytes()).is_some()
             })
+    }
+
+    fn may_contain(&self, marker: &str) -> bool {
+        let bigrams = || BigramIndex::new(self.scanned_body());
+        self.bigrams
+            .get_or_init(bigrams)
+            .may_contain(marker.as_bytes())
     }
 
     pub(super) fn visible(&self) -> &Visible {
         self.visible
             .get_or_init(|| Visible::of(self.scanned_body()))
+    }
+
+    /// Whether the page shows no text and no media; without a full scan done already, it reads
+    /// only up to the first of either.
+    pub(super) fn shows_nothing(&self) -> bool {
+        self.visible.get().map_or_else(
+            || Visible::nothing_in(self.scanned_body()),
+            Visible::shows_nothing,
+        )
     }
 
     fn scanned_body(&self) -> &'r [u8] {
@@ -99,6 +117,10 @@ impl<'r> Page<'r> {
     }
 
     pub(super) fn looks_like_html(&self) -> bool {
+        *self.html.get_or_init(|| self.sniff_html())
+    }
+
+    fn sniff_html(&self) -> bool {
         if let Some(kind) = self.response.header("content-type") {
             return find_ci(kind.as_bytes(), b"html").is_some();
         }
