@@ -1,8 +1,9 @@
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -11,7 +12,7 @@ use twinr_h2::frame::{
     WindowIncrement, WindowUpdate,
 };
 
-use super::{CaptureServer, MAX_CONNECTIONS, Slot, provider};
+use super::{CaptureServer, MAX_CONNECTIONS, Slot, capture_within, provider};
 use crate::http2::{PAGE, Priority as Shown, Representation};
 use crate::tls::Hex;
 use crate::{Capture, Error};
@@ -248,4 +249,50 @@ fn concurrent_captures_are_capped() {
     assert!(Slot::take(&open).is_none());
     drop(slots);
     assert!(Slot::take(&open).is_some());
+}
+
+fn trickle(mut sink: impl Write, bytes: &[u8]) {
+    for byte in bytes {
+        if sink.write_all(&[*byte]).is_err() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_client_that_trickles_its_hello_is_cut_off_at_the_deadline() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let client = thread::spawn(move || {
+        let hello = [&[22, 3, 1, 0x40, 0][..], &[0; 25]].concat();
+        trickle(TcpStream::connect(address).unwrap(), &hello);
+    });
+    let (socket, _) = listener.accept().unwrap();
+    let server = CaptureServer::bind("127.0.0.1:0").unwrap();
+    let started = Instant::now();
+    let config = Arc::clone(&server.config);
+    let result = capture_within(socket, config, Duration::from_millis(300));
+    assert!(matches!(result, Err(Error::Hello(_))), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    client.join().unwrap();
+}
+
+#[test]
+fn a_client_that_trickles_its_request_is_cut_off_at_the_deadline() {
+    let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap());
+    let capturing = thread::spawn({
+        let server = Arc::clone(&server);
+        move || {
+            let (socket, _) = server.listener.accept().unwrap();
+            let config = Arc::clone(&server.config);
+            capture_within(socket, config, Duration::from_millis(500))
+        }
+    });
+    let mut client = connect(&server);
+    let started = Instant::now();
+    trickle(&mut client, PREFACE.as_slice());
+    let capture = capturing.join().unwrap().unwrap();
+    assert!(capture.error.is_some());
+    assert!(started.elapsed() < Duration::from_secs(2));
 }

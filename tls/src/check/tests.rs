@@ -213,13 +213,60 @@ fn contradictory_specs_are_invalid() {
             groups.reverse();
         }
     });
+    let repeated_algorithm = each_extension(|extension| {
+        if let Extension::CompressCertificate { algorithms } = extension {
+            algorithms.push(CertCompression::Brotli);
+        }
+    });
+    let repeated_scheme = each_extension(|extension| {
+        if let Extension::SignatureAlgorithms { schemes } = extension {
+            schemes.push(SignatureScheme(0x0403));
+        }
+    });
     for (spec, expected) in [
         (duplicate, Invalid::DuplicateExtension(ExtensionType(0))),
         (unoffered_share, Invalid::KeyShareNotOffered),
+        (
+            repeated_algorithm,
+            Invalid::DuplicateCertCompression(CertCompression::Brotli),
+        ),
+        (
+            repeated_scheme,
+            Invalid::DuplicateSignatureScheme(SignatureScheme(0x0403)),
+        ),
     ] {
         let Err(Error::Invalid(invalid)) = TlsConnector::new(&spec, &Roots::System) else {
             panic!("{expected:?} was accepted");
         };
         assert_eq!(invalid, expected);
     }
+}
+
+#[test]
+fn a_spec_that_starts_no_handshake_is_a_gap_beside_the_others() {
+    let mut tls10 = TlsSpec {
+        min_version: TlsVersion::Tls10,
+        max_version: TlsVersion::Tls10,
+        cipher_suites: vec![CipherSuite(0xc02b), CipherSuite(0xc02f)],
+        ..without(stock_chromium(), &[27, 43, 45, 51, 0xfe0d])
+    };
+    let alone = gaps(&tls10);
+    assert!(
+        matches!(&alone[..], [Gap::NoClientHello(reason)] if reason.contains("NO_CIPHERS_AVAILABLE")),
+        "{alone:?}"
+    );
+    tls10.extensions.push(Extension::CompressCertificate {
+        algorithms: vec![CertCompression::Zstd],
+    });
+    let beside = gaps(&tls10);
+    assert!(
+        matches!(
+            &beside[..],
+            [
+                Gap::CertCompression(CertCompression::Zstd),
+                Gap::NoClientHello(_)
+            ]
+        ),
+        "{beside:?}"
+    );
 }

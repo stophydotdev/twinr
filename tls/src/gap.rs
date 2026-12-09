@@ -35,6 +35,9 @@ pub enum Gap {
     /// post-quantum groups or ML-DSA schemes when TLS 1.3 is off, its own key share choice, or
     /// its defaults for an empty list.
     ExtensionData(ExtensionView),
+    /// Stock BoringSSL starts no handshake with these settings, so there is no ClientHello to
+    /// compare, for this reason: a TLS 1.0 only spec whose suites all need TLS 1.2, for instance.
+    NoClientHello(String),
     /// Stock BoringSSL never pads to 512 bytes. With GREASE off and extensions permuted it adds a
     /// one-byte `padding` extension whenever an empty extension lands last.
     Padding,
@@ -70,6 +73,9 @@ impl fmt::Display for Gap {
             }
             Self::ExtensionData(sent) => {
                 write!(formatter, "sends {} as {:?}", sent.name, sent.body)
+            }
+            Self::NoClientHello(reason) => {
+                write!(formatter, "cannot generate a ClientHello: {reason}")
             }
             Self::Padding => formatter.write_str("cannot follow this padding policy"),
         }

@@ -30,7 +30,9 @@ pub struct Http2Capture {
     pub raw: Hex,
     /// The connection preface as text: `PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n` from every client.
     pub preface: String,
-    /// Every whole frame in [`Http2Capture::raw`], in order.
+    /// The frames [`Http2Capture::raw`] decodes to, in order, through the first request. A frame
+    /// that arrived in part or broke the frame rules is not listed, and neither is any frame after
+    /// the request, whose bytes `raw` keeps when the response could not be written.
     pub frames: Vec<Frame>,
 }
 

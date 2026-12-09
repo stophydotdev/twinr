@@ -4,14 +4,19 @@ use std::fmt;
 
 use boring::error::ErrorStack;
 
-use crate::codepoint::ExtensionType;
+use crate::codepoint::{ExtensionType, SignatureScheme};
 use crate::gap::Gap;
+use crate::protocol::CertCompression;
 
 /// A [`TlsSpec`](crate::TlsSpec) that contradicts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invalid {
     /// The extension is listed twice.
     DuplicateExtension(ExtensionType),
+    /// The certificate compression algorithm is listed twice; BoringSSL registers each once.
+    DuplicateCertCompression(CertCompression),
+    /// The signature scheme is listed twice; BoringSSL refuses a list that repeats one.
+    DuplicateSignatureScheme(SignatureScheme),
     /// `min_version` is newer than `max_version`.
     VersionRange,
     /// A key share group is missing from `supported_groups` or out of its order.

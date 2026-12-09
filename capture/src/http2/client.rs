@@ -5,7 +5,7 @@
 
 use bytes::{Bytes, BytesMut};
 use twinr_h2::frame::{self, MIN_MAX_FRAME_SIZE, PREFACE, StreamId};
-use twinr_h2::hpack;
+use twinr_h2::hpack::{self, HpackError};
 
 use crate::Error;
 use crate::http2::{Body, Frame};
@@ -21,6 +21,11 @@ const HEADER_TABLE_SIZE: u32 = 4_096;
 pub(crate) const MAX_BYTES: usize = 1 << 16;
 
 const MAX_FRAMES: usize = 64;
+
+/// The most a decoded header list may weigh, counted as `SETTINGS_MAX_HEADER_LIST_SIZE` counts
+/// it: name, value and 32 bytes per field. A few indexed bytes can repeat a 4 KiB table entry,
+/// so the 64 KiB the client may send decodes to far more without this cap.
+pub(crate) const MAX_LIST_SIZE: usize = 1 << 18;
 
 /// What the next frame asks of the server.
 pub(crate) enum Step {
@@ -161,6 +166,9 @@ impl ClientFrames {
         let mut representations = Vec::new();
         self.hpack
             .decode_representations(Bytes::from(open.fragments), &mut representations)?;
+        if list_size(&representations) > MAX_LIST_SIZE {
+            return Err(HpackError::ListTooLarge.into());
+        }
         if let Some(Frame {
             body: Body::Headers(block),
             ..
@@ -170,4 +178,15 @@ impl ClientFrames {
         }
         Ok(Step::Request(open.stream_id))
     }
+}
+
+fn list_size(representations: &[hpack::Representation]) -> usize {
+    representations
+        .iter()
+        .map(|representation| match representation {
+            hpack::Representation::Indexed { field, .. }
+            | hpack::Representation::Literal(hpack::Literal { field, .. }) => field.size(),
+            hpack::Representation::SizeUpdate(_) => 0,
+        })
+        .sum()
 }

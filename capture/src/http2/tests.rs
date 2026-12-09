@@ -3,7 +3,7 @@ use twinr_h2::frame::{Continuation, Frame, Headers, PREFACE, Ping, StreamId};
 use twinr_h2::hpack::HpackError;
 
 use super::Http2Capture;
-use super::client::{ClientFrames, MAX_BYTES};
+use super::client::{ClientFrames, MAX_BYTES, MAX_LIST_SIZE};
 use crate::Error;
 
 fn raw(frames: &[Frame]) -> Vec<u8> {
@@ -84,4 +84,18 @@ fn a_client_may_send_at_most_64_kib_before_its_request() {
     let mut client = ClientFrames::new();
     assert!(client.feed(&vec![0; MAX_BYTES]).is_ok());
     assert!(matches!(client.feed(&[0]), Err(Error::Malformed(_))));
+}
+
+#[test]
+fn a_block_that_decodes_past_the_list_cap_is_no_request() {
+    let mut block = vec![0x40, 0x01, b'x', 0x7f, 0xe0, 0x1e];
+    block.extend_from_slice(&[b'a'; 4063]);
+    let references = MAX_LIST_SIZE / 4_096;
+    block.extend(std::iter::repeat_n(0xbe, references));
+    let (capture, verdict) = Http2Capture::decode(raw(&[headers(1, &block, true)]));
+    assert!(
+        matches!(verdict, Err(Error::Hpack(HpackError::ListTooLarge))),
+        "{verdict:?}"
+    );
+    assert_eq!(names(&capture), Vec::<String>::new());
 }

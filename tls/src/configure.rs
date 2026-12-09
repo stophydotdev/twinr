@@ -69,6 +69,16 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
             return Err(Invalid::DuplicateExtension(extension.kind()));
         }
         seen.push(extension.kind());
+        if let Extension::CompressCertificate { algorithms } = extension
+            && let Some(&algorithm) = repeated(algorithms)
+        {
+            return Err(Invalid::DuplicateCertCompression(algorithm));
+        }
+        if let Extension::SignatureAlgorithms { schemes } = extension
+            && let Some(&scheme) = repeated(schemes)
+        {
+            return Err(Invalid::DuplicateSignatureScheme(scheme));
+        }
     }
     let Some((groups, shares)) = groups_and_shares(spec) else {
         return Ok(());
@@ -82,6 +92,16 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
     } else {
         Err(Invalid::KeyShareNotOffered)
     }
+}
+
+fn repeated<T: PartialEq>(items: &[T]) -> Option<&T> {
+    items.iter().enumerate().find_map(|(index, item)| {
+        items
+            .iter()
+            .take(index)
+            .any(|earlier| earlier == item)
+            .then_some(item)
+    })
 }
 
 fn groups_and_shares(spec: &TlsSpec) -> Option<(&[NamedGroup], &[NamedGroup])> {
@@ -171,7 +191,9 @@ fn extension_settings(
     Ok(())
 }
 
-/// Sets the schemes BoringSSL implements, naming each one it refuses on its own.
+/// Sets the schemes BoringSSL implements, naming each one it refuses on its own. The schemes are
+/// distinct, which `validate` guarantees: BoringSSL refuses a list that repeats one, and the list
+/// would stay at the last scheme tried instead of its default.
 fn signature_schemes(
     builder: &mut SslConnectorBuilder,
     schemes: &[SignatureScheme],

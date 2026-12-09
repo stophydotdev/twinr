@@ -8,6 +8,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use crate::check::{self, PROBE_HOST};
 use crate::configure::{PerConnection, configure};
 use crate::error::Error;
+use crate::gap::Gap;
 use crate::probe;
 use crate::protocol::Alpn;
 use crate::roots::Roots;
@@ -35,8 +36,9 @@ impl TlsConnector {
     /// # Errors
     ///
     /// [`Error::Invalid`] if the spec contradicts itself, [`Error::Unsupported`] with every gap if
-    /// stock BoringSSL sends a different ClientHello, [`Error::NoRoots`] if `roots` hold no
-    /// certificate.
+    /// stock BoringSSL sends a different ClientHello or none at all, as for a TLS 1.0 only spec
+    /// whose suites all need TLS 1.2 ([`Gap::NoClientHello`]), [`Error::NoRoots`] if `roots` hold
+    /// no certificate, [`Error::Tls`] if BoringSSL refuses a setting.
     pub fn new(spec: &TlsSpec, roots: &Roots) -> Result<Self, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls())?;
         let (per_connection, mut gaps) = configure(&mut builder, spec)?;
@@ -47,8 +49,7 @@ impl TlsConnector {
         };
         match connector.ssl(PROBE_HOST).and_then(probe::client_hello) {
             Ok(hello) => check::compare(spec, &hello, &mut gaps),
-            Err(error) if gaps.is_empty() => return Err(error),
-            Err(_) => {}
+            Err(error) => gaps.push(Gap::NoClientHello(error.to_string())),
         }
         if gaps.is_empty() {
             Ok(connector)

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -18,10 +18,14 @@ use crate::http2;
 use crate::tls::{ClientHello, read_client_hello};
 use crate::{Capture, Error};
 
+mod deadline;
 #[cfg(test)]
 mod tests;
 
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
+use self::deadline::Deadline;
+
+/// How long a connection has to finish its handshake and send its first request, in all.
+const CONNECTION_DEADLINE: Duration = Duration::from_secs(15);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The most connections [`CaptureServer::serve`] captures at once. A browser opens a few; the
@@ -163,13 +167,22 @@ pub(crate) fn provider() -> Arc<CryptoProvider> {
 /// completes the handshake, and runs HTTP/2 to the first request when the client negotiated h2.
 ///
 /// Once the ClientHello is read, a failed handshake or HTTP/2 exchange still returns the capture,
-/// with what arrived and the reason in [`Capture::error`].
+/// with what arrived and the reason in [`Capture::error`]. All of it must finish within 15 seconds
+/// of the call, so a client that sends a byte at a time cannot hold the connection.
 ///
 /// # Errors
 ///
-/// [`Error::Hello`] if no whole ClientHello arrives.
-pub fn capture(mut socket: TcpStream, config: Arc<ServerConfig>) -> Result<Capture, Error> {
-    socket.set_read_timeout(Some(READ_TIMEOUT))?;
+/// [`Error::Hello`] if no whole ClientHello arrives in time.
+pub fn capture(socket: TcpStream, config: Arc<ServerConfig>) -> Result<Capture, Error> {
+    capture_within(socket, config, CONNECTION_DEADLINE)
+}
+
+fn capture_within(
+    socket: TcpStream,
+    config: Arc<ServerConfig>,
+    limit: Duration,
+) -> Result<Capture, Error> {
+    let mut socket = Deadline::new(socket, limit);
     let records = read_client_hello(&mut socket)?;
     let hello = ClientHello::parse(&records.message)?;
     let replay = Replay {
@@ -205,15 +218,12 @@ fn respond(
 /// receives the response before the socket shuts.
 fn close(stream: &mut StreamOwned<ServerConnection, Replay>) {
     stream.conn.send_close_notify();
-    let ready = stream.flush().is_ok()
-        && stream
-            .sock
-            .socket
-            .set_read_timeout(Some(DRAIN_TIMEOUT))
-            .is_ok();
-    let deadline = Instant::now() + DRAIN_TIMEOUT;
+    if stream.flush().is_err() {
+        return;
+    }
+    stream.sock.socket.restart(DRAIN_TIMEOUT);
     let mut buffer = [0; 4096];
-    while ready && Instant::now() < deadline && matches!(stream.read(&mut buffer), Ok(1..)) {}
+    while matches!(stream.read(&mut buffer), Ok(1..)) {}
 }
 
 fn report(path: &Path, result: Result<Capture, Error>) {
@@ -238,7 +248,7 @@ fn report(path: &Path, result: Result<Capture, Error>) {
 /// The socket with the ClientHello bytes the capture already read put back in front, so rustls reads them first.
 struct Replay {
     prefix: Cursor<Vec<u8>>,
-    socket: TcpStream,
+    socket: Deadline,
 }
 
 impl Read for Replay {
