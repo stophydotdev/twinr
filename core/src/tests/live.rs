@@ -61,7 +61,7 @@ async fn alps_from(host: &str) -> Option<usize> {
     let connector = TlsConnector::new(&chromium().tls, &Roots::System).unwrap();
     let socket = TcpStream::connect((host, 443)).await.unwrap();
     let stream = connector.connect(host, socket).await.unwrap();
-    twinr_ffi::peer_application_settings(stream.ssl()).map(<[u8]>::len)
+    twinr_tls::ffi::peer_application_settings(stream.ssl()).map(<[u8]>::len)
 }
 
 #[tokio::test]

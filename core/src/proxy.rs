@@ -24,12 +24,10 @@ pub(crate) struct Proxy {
 
 impl fmt::Debug for Proxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let authorization = self.authorization.as_ref().map(|_| "<redacted>");
         f.debug_struct("Proxy")
             .field("address", &self.address)
-            .field(
-                "authorization",
-                &self.authorization.as_ref().map(|_| "<redacted>"),
-            )
+            .field("authorization", &authorization)
             .finish()
     }
 }
@@ -71,10 +69,9 @@ impl Proxy {
             TcpStream::connect((self.address.host.as_str(), self.address.port)).await?;
         let authority = target.authority();
         let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
-        let credentials = self
-            .authorization
-            .as_ref()
-            .map_or_default(|credentials| format!("Proxy-Authorization: {credentials}\r\n"));
+        let credentials = self.authorization.as_ref();
+        let credentials =
+            credentials.map_or_default(|basic| format!("Proxy-Authorization: {basic}\r\n"));
         let head = format!(
             "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: keep-alive\r\n\
              {agent}{credentials}\r\n"
@@ -135,7 +132,7 @@ mod tests {
     use crate::Error;
 
     #[test]
-    fn credentials_become_basic_authorization() {
+    fn proxy_urls_give_an_address_and_basic_credentials() {
         let proxy = Proxy::parse("http://us%40er:p%3Ass@de.proxy.example:8000").unwrap();
         assert_eq!(proxy.address.authority(), "de.proxy.example:8000");
         assert_eq!(
@@ -151,6 +148,14 @@ mod tests {
             Proxy::parse("http://proxy.example").unwrap().authorization,
             None
         );
+        for text in [
+            "socks5://proxy.example:1080",
+            "https://proxy.example",
+            "proxy:80",
+        ] {
+            let refused = Proxy::parse(text);
+            assert!(matches!(refused, Err(Error::InvalidProxy(_))), "{text}");
+        }
     }
 
     #[test]
@@ -169,20 +174,6 @@ mod tests {
             "HTTP/2 200 OK",
         ] {
             assert_eq!(code(broken), None, "{broken}");
-        }
-    }
-
-    #[test]
-    fn other_schemes_are_refused() {
-        for text in [
-            "socks5://proxy.example:1080",
-            "https://proxy.example",
-            "proxy:80",
-        ] {
-            assert!(
-                matches!(Proxy::parse(text), Err(Error::InvalidProxy(_))),
-                "{text}"
-            );
         }
     }
 }

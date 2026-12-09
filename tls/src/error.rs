@@ -1,5 +1,3 @@
-//! Why a connector could not be built or a handshake failed.
-
 use std::fmt;
 
 use boring::error::ErrorStack;
@@ -13,29 +11,28 @@ use crate::protocol::{Alpn, CertCompression};
 pub enum Invalid {
     /// The extension is listed twice.
     DuplicateExtension(ExtensionType),
-    /// The certificate compression algorithm is listed twice; BoringSSL registers each once.
+    /// The algorithm is listed twice; BoringSSL registers each once.
     DuplicateCertCompression(CertCompression),
-    /// The signature scheme is listed twice; BoringSSL refuses a list that repeats one.
+    /// The scheme is listed twice; BoringSSL refuses a list that repeats one.
     DuplicateSignatureScheme(SignatureScheme),
     /// `min_version` is newer than `max_version`.
     VersionRange,
     /// A key share group is missing from `supported_groups` or out of its order.
     KeyShareNotOffered,
-    /// The ALPS protocol is missing from ALPN, which BoringSSL requires of every ALPS protocol.
+    /// The ALPS protocol is missing from ALPN, which BoringSSL requires.
     ApplicationSettingsNotOffered(Alpn),
     /// A trust anchor ID is over 255 bytes or the list over 65,535, too long to frame.
     TrustAnchorTooLong,
 }
 
-/// Everything that can go wrong building a [`TlsConnector`](crate::TlsConnector) or connecting.
+/// Why a [`TlsConnector`](crate::TlsConnector) could not be built or a handshake failed.
 #[derive(Debug)]
 pub enum Error {
     /// The spec contradicts itself.
     Invalid(Invalid),
     /// Stock BoringSSL would send a different ClientHello than the spec, in each of these ways.
     Unsupported(Vec<Gap>),
-    /// No root certificate to trust: a PEM bundle held none, or BoringSSL's default verify paths
-    /// hold none.
+    /// No root certificate to trust: a PEM bundle or BoringSSL's default verify paths hold none.
     NoRoots,
     /// BoringSSL refused a setting.
     Tls(ErrorStack),

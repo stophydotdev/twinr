@@ -6,15 +6,15 @@ use std::time::SystemTime;
 
 use bytes::{Bytes, BytesMut};
 use twinr_h2::{Body, Field};
-use twinr_verdict::Verdict;
 use url::Url;
 
 use crate::decode::decode;
 use crate::error::Error;
+use crate::verdict::{self, Verdict};
 
-/// A body without a content coding up to this many bytes is classified on the async worker; a
-/// larger one, or any with a coding to undo, whose decoded size is unknown until it is decoded,
-/// on a blocking thread, so a big decode never stalls other connections.
+/// A body up to this many bytes with no content coding is classified on the async worker; any
+/// other on a blocking thread, since its decoded size is unknown and a big decode would stall
+/// other connections.
 const INLINE: usize = 64 * 1024;
 
 /// The response a navigation ended on, after every redirect.
@@ -34,7 +34,8 @@ pub struct Response {
 }
 
 impl Response {
-    /// Reads `head`'s body, from `url`, up to `limit` bytes, then decodes and classifies it.
+    /// Reads `head`'s body, from `url`, failing as soon as it passes `limit` bytes, then decodes
+    /// and classifies it. Dropping the body on failure resets the stream.
     pub(crate) async fn read(
         url: Url,
         head: twinr_h2::Response,
@@ -43,23 +44,24 @@ impl Response {
         let twinr_h2::Response {
             status,
             headers,
-            body: mut stream,
+            mut body,
         } = head;
-        let raw = read_body(&mut stream, limit).await?;
-        let codings = values(&headers, "content-encoding")
+        let mut response = Self {
+            url,
+            status,
+            headers,
+            body: read_body(&mut body, limit).await?,
+            verdict: Verdict::Ok,
+        };
+        let codings = response
+            .values("content-encoding")
             .collect::<Vec<_>>()
             .join(",");
-        let inline = raw.len() <= INLINE && codings.trim().is_empty();
+        let inline = response.body.len() <= INLINE && codings.trim().is_empty();
         let finish = move || {
-            let body = decode(raw, &codings, limit)?;
-            let verdict = classify(status, &headers, &body);
-            Ok(Self {
-                url,
-                status,
-                headers,
-                body,
-                verdict,
-            })
+            response.body = decode(std::mem::take(&mut response.body), &codings, limit)?;
+            response.verdict = verdict::classify(&response, SystemTime::now());
+            Ok(response)
         };
         if inline {
             return finish();
@@ -72,10 +74,8 @@ impl Response {
     /// The first value of the header `name`, given in lowercase, if it is UTF-8.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .filter(|field| field.name == name)
-            .find_map(|field| std::str::from_utf8(&field.value).ok())
+        let mut named = self.headers.iter().filter(|field| field.name == name);
+        named.find_map(|field| std::str::from_utf8(&field.value).ok())
     }
 
     /// The body as text, with invalid UTF-8 replaced.
@@ -83,10 +83,17 @@ impl Response {
     pub fn text(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(&self.body)
     }
+
+    /// Every UTF-8 value of the header `name`, in order.
+    pub(crate) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        self.headers
+            .iter()
+            .filter(move |field| field.name == name)
+            .filter_map(|field| std::str::from_utf8(&field.value).ok())
+    }
 }
 
-/// Reads `body` to its end, failing as soon as it passes `limit` bytes; dropping the body then
-/// resets the stream.
+/// Reads `body` to its end, failing as soon as it passes `limit` bytes.
 async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
     let mut all = BytesMut::new();
     while let Some(chunk) = body.chunk().await {
@@ -97,32 +104,4 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
         all.extend_from_slice(&chunk);
     }
     Ok(all.freeze())
-}
-
-fn values<'a>(headers: &'a [Field], name: &'a str) -> impl Iterator<Item = &'a str> {
-    headers
-        .iter()
-        .filter(move |field| field.name == name)
-        .filter_map(|field| std::str::from_utf8(&field.value).ok())
-}
-
-fn classify(status: u16, headers: &[Field], body: &[u8]) -> Verdict {
-    let pairs: Vec<(&str, &str)> = headers
-        .iter()
-        .filter_map(|field| {
-            let name = std::str::from_utf8(&field.name).ok()?;
-            Some((name, std::str::from_utf8(&field.value).ok()?))
-        })
-        .collect();
-    let cookies: Vec<&str> = values(headers, "set-cookie")
-        .filter_map(|cookie| cookie.split('=').next())
-        .map(str::trim)
-        .collect();
-    let response = twinr_verdict::Response {
-        status,
-        headers: &pairs,
-        cookies: &cookies,
-        body,
-    };
-    twinr_verdict::classify(&response, SystemTime::now())
 }

@@ -9,13 +9,11 @@ use bytes::{Buf, BytesMut};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::mpsc;
 
-use super::conn::Conn;
-use super::{Command, refuse};
+use super::Command;
+use super::conn::{Conn, refuse};
 use crate::Error;
 
-/// Bytes reserved for each read from the transport.
 const READ_CHUNK: usize = 16 * 1024;
-/// Commands handled before the driver looks at the transport again.
 const COMMAND_BUDGET: usize = 64;
 /// Reading pauses while this much is waiting for the socket, so a peer that floods PINGs
 /// without reading cannot grow our buffer forever.
@@ -68,20 +66,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     /// right after the preface, ahead of any SETTINGS ACK, as Chromium sends it. Slots that
     /// frames free open after the read, once every frame in it applied.
     fn step(&mut self, cx: &mut Context<'_>) -> bool {
-        let commands = self.poll_commands(cx);
-        self.conn.open_queued();
-        let read = self.poll_read(cx);
-        if self.closing.is_some() {
-            return true;
-        }
-        self.conn.open_queued();
-        self.conn.flush_bodies();
-        let written = self.poll_write(cx);
-        self.check_finished();
-        commands || read || written
-    }
-
-    fn poll_commands(&mut self, cx: &mut Context<'_>) -> bool {
         let mut handled = 0;
         while handled < COMMAND_BUDGET
             && !self.commands_closed
@@ -93,7 +77,25 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
                 None => self.commands_closed = true,
             }
         }
-        handled > 0
+        self.conn.open_queued();
+        let read = self.poll_read(cx);
+        if self.closing.is_some() {
+            return true;
+        }
+        self.conn.open_queued();
+        self.conn.flush_bodies();
+        let written = match self.write_out(cx) {
+            Ok(progress) => progress,
+            Err(error) => {
+                self.peer_gone(Some(Error::Io(error.into())));
+                return true;
+            }
+        };
+        let unwanted = self.commands_closed || self.conn.is_draining();
+        if unwanted && self.conn.is_idle() {
+            self.close(Ok(()));
+        }
+        handled > 0 || read || written
     }
 
     fn poll_read(&mut self, cx: &mut Context<'_>) -> bool {
@@ -105,21 +107,17 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             return false;
         };
         match read {
-            Ok(0) => self.peer_gone(self.eof_error()),
-            Ok(_) => self
-                .conn
-                .on_bytes(&mut self.read_buf)
-                .unwrap_or_else(|error| self.fail(error)),
-            Err(error) => self.peer_gone(Some(Error::io(error))),
+            Ok(0) if self.conn.is_idle() => self.peer_gone(None),
+            Ok(0) => self.peer_gone(Some(
+                self.conn.peer_go_away.map_or(Error::Closed, Error::GoAway),
+            )),
+            Ok(_) => {
+                let applied = self.conn.on_bytes(&mut self.read_buf);
+                applied.unwrap_or_else(|error| self.fail(error));
+            }
+            Err(error) => self.peer_gone(Some(Error::Io(error.into()))),
         }
         true
-    }
-
-    fn eof_error(&self) -> Option<Error> {
-        if self.conn.is_idle() {
-            return None;
-        }
-        Some(self.conn.peer_go_away.map_or(Error::Closed, Error::GoAway))
     }
 
     /// The transport closed or failed, so nothing still queued for it can arrive.
@@ -129,8 +127,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     }
 
     fn fail(&mut self, error: Error) {
-        if let Error::Protocol { code, .. } = &error {
-            self.conn.go_away(*code);
+        if let Error::Protocol { code, .. } = error {
+            self.conn.go_away(code);
         }
         self.close(Err(error));
     }
@@ -147,22 +145,15 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         self.closing = Some(result);
     }
 
-    fn poll_write(&mut self, cx: &mut Context<'_>) -> bool {
-        match self.write_out(cx) {
-            Ok(progress) => progress,
-            Err(error) => {
-                self.peer_gone(Some(Error::io(error)));
-                true
-            }
-        }
-    }
-
     fn write_out(&mut self, cx: &mut Context<'_>) -> io::Result<bool> {
         let mut progress = false;
         while !self.conn.out.is_empty()
             && let Poll::Ready(written) = Pin::new(&mut self.io).poll_write(cx, &self.conn.out)
         {
-            self.conn.out.advance(nonzero(written)?);
+            match written? {
+                0 => return Err(io::ErrorKind::WriteZero.into()),
+                written => self.conn.out.advance(written),
+            }
             self.unflushed = true;
             progress = true;
         }
@@ -176,14 +167,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         Ok(progress)
     }
 
-    fn check_finished(&mut self) {
-        let unwanted = self.commands_closed || self.conn.draining;
-        if self.closing.is_none() && unwanted && self.conn.is_idle() {
-            self.close(Ok(()));
-        }
-    }
-
-    /// Writes what is left, such as a GOAWAY, then shuts the transport down.
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
         let Some(result) = self.closing.clone() else {
             return Poll::Pending;
@@ -202,12 +185,5 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
 fn reject(command: Command) {
     if let Command::Open(open) = command {
         refuse(open.respond);
-    }
-}
-
-fn nonzero(written: io::Result<usize>) -> io::Result<usize> {
-    match written {
-        Ok(0) => Err(io::ErrorKind::WriteZero.into()),
-        other => other,
     }
 }

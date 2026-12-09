@@ -1,73 +1,53 @@
-use std::io::Write;
-
 use bytes::Bytes;
-use flate2::Compression;
-use flate2::write::GzEncoder;
+use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use super::decode;
 use crate::Error;
-use crate::tests::{PAGE, encoded};
+use crate::tests::{PAGE, encoded, gzip};
 
 const LIMIT: usize = 1024 * 1024;
 
-fn gzip(raw: &[u8]) -> Vec<u8> {
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
-    encoder.write_all(raw).unwrap();
-    encoder.finish().unwrap()
+fn decoded(body: impl Into<Bytes>, codings: &str) -> Result<Bytes, Error> {
+    decode(body.into(), codings, LIMIT)
 }
 
 #[test]
-fn every_advertised_coding_decodes() {
+fn every_advertised_coding_decodes_and_stacks_last_first() {
     for coding in ["gzip", "deflate", "br", "zstd", "identity"] {
-        let body = Bytes::from(encoded(coding));
-        assert_eq!(decode(body, coding, LIMIT).unwrap(), PAGE, "{coding}");
+        assert_eq!(decoded(encoded(coding), coding).unwrap(), PAGE, "{coding}");
     }
-    let raw = Bytes::from(encoded("raw-deflate"));
-    assert_eq!(decode(raw, "deflate", LIMIT).unwrap(), PAGE);
-}
-
-#[test]
-fn stacked_codings_decode_last_first_and_unknown_ones_pass_through() {
-    let gzip_then_zstd = Bytes::from(ruzstd::encoding::compress_to_vec(
-        &encoded("gzip")[..],
-        ruzstd::encoding::CompressionLevel::Fastest,
-    ));
-    assert_eq!(decode(gzip_then_zstd, "gzip, zstd", LIMIT).unwrap(), PAGE);
-    let unknown = Bytes::from(encoded("gzip"));
-    assert_eq!(
-        decode(unknown.clone(), "gzip, sdch", LIMIT).unwrap(),
-        unknown
+    assert_eq!(decoded(encoded("raw-deflate"), "deflate").unwrap(), PAGE);
+    let gzip_then_zstd = compress_to_vec(&encoded("gzip")[..], CompressionLevel::Fastest);
+    assert_eq!(decoded(gzip_then_zstd, "gzip, zstd").unwrap(), PAGE);
+    let broken = decoded(&b"not gzip"[..], "gzip");
+    assert!(
+        matches!(broken, Err(Error::Decode { coding: "gzip", .. })),
+        "{broken:?}"
     );
-    assert!(matches!(
-        decode(Bytes::from_static(b"not gzip"), "gzip", LIMIT),
-        Err(Error::Decode { coding: "gzip", .. })
-    ));
 }
 
 #[test]
-fn an_unknown_inner_coding_keeps_the_body_even_when_the_outer_one_is_malformed() {
+fn an_unknown_coding_anywhere_keeps_the_body_as_it_arrived() {
+    let gzipped = Bytes::from(encoded("gzip"));
+    assert_eq!(decoded(gzipped.clone(), "gzip, sdch").unwrap(), gzipped);
     let body = Bytes::from_static(b"not gzip at all");
-    assert_eq!(decode(body.clone(), "sdch, gzip", LIMIT).unwrap(), body);
-    assert_eq!(decode(body.clone(), "gzip, identity", LIMIT).unwrap(), body);
+    assert_eq!(decoded(body.clone(), "sdch, gzip").unwrap(), body);
+    assert_eq!(decoded(body.clone(), "gzip, identity").unwrap(), body);
 }
 
 #[test]
-fn two_zstd_frames_decode_back_to_back() {
+fn zstd_frames_decode_back_to_back_and_skippable_ones_are_skipped() {
     let frame = encoded("zstd");
-    let body = Bytes::from([frame.clone(), frame].concat());
-    assert_eq!(decode(body, "zstd", LIMIT).unwrap(), [PAGE, PAGE].concat());
-}
-
-#[test]
-fn zstd_skippable_frames_are_skipped() {
+    let twice = [frame.clone(), frame.clone()].concat();
+    assert_eq!(decoded(twice, "zstd").unwrap(), [PAGE, PAGE].concat());
     let skippable = [
         &0x184D_2A53_u32.to_le_bytes()[..],
         &3_u32.to_le_bytes(),
         b"abc",
     ]
     .concat();
-    let body = Bytes::from([skippable.clone(), encoded("zstd"), skippable].concat());
-    assert_eq!(decode(body, "zstd", LIMIT).unwrap(), PAGE);
+    let body = [skippable.clone(), frame, skippable].concat();
+    assert_eq!(decoded(body, "zstd").unwrap(), PAGE);
 }
 
 #[test]
@@ -75,45 +55,35 @@ fn a_zip_bomb_stops_at_the_limit_in_every_layer() {
     let zeros = vec![0_u8; 8 * LIMIT];
     let bomb = gzip(&zeros);
     assert!(bomb.len() < LIMIT / 16, "{}", bomb.len());
-    assert!(matches!(
-        decode(Bytes::from(bomb.clone()), "gzip", LIMIT),
-        Err(Error::BodyTooLarge { limit: LIMIT })
-    ));
-    let nested = Bytes::from(gzip(&bomb));
-    assert!(matches!(
-        decode(nested, "gzip, gzip", LIMIT),
-        Err(Error::BodyTooLarge { limit: LIMIT })
-    ));
-    let zstd_bomb =
-        ruzstd::encoding::compress_to_vec(&zeros[..], ruzstd::encoding::CompressionLevel::Fastest);
-    assert!(matches!(
-        decode(Bytes::from(zstd_bomb), "zstd", LIMIT),
-        Err(Error::BodyTooLarge { limit: LIMIT })
-    ));
-    let exact = Bytes::from(gzip(&zeros[..LIMIT]));
-    assert_eq!(decode(exact, "gzip", LIMIT).unwrap().len(), LIMIT);
-}
-
-/// One zstd frame holding `a` in a raw block, its header asking for a `2^window_log` byte window.
-fn zstd_frame(window_log: u8) -> Bytes {
-    let window_descriptor = (window_log - 10) << 3;
-    let last_raw_block_of_one = [0x09, 0x00, 0x00];
-    Bytes::from(
-        [
-            &0xFD2F_B528_u32.to_le_bytes()[..],
-            &[0x00, window_descriptor],
-            &last_raw_block_of_one,
-            b"a",
-        ]
-        .concat(),
-    )
+    let nested = gzip(&bomb);
+    let zstd_bomb = compress_to_vec(&zeros[..], CompressionLevel::Fastest);
+    for (body, codings) in [(bomb, "gzip"), (nested, "gzip, gzip"), (zstd_bomb, "zstd")] {
+        let refused = decoded(body, codings);
+        assert!(
+            matches!(refused, Err(Error::BodyTooLarge { limit: LIMIT })),
+            "{codings}"
+        );
+    }
+    assert_eq!(decoded(gzip(&zeros[..LIMIT]), "gzip").unwrap().len(), LIMIT);
 }
 
 #[test]
 fn a_zstd_window_past_8_mib_is_refused() {
-    assert_eq!(decode(zstd_frame(23), "zstd", LIMIT).unwrap(), "a");
-    assert!(matches!(
-        decode(zstd_frame(24), "zstd", LIMIT),
-        Err(Error::Decode { coding: "zstd", .. })
-    ));
+    let frame = |window_log: u8| {
+        let raw_block_of_one = [0x09, 0x00, 0x00];
+        let header = [0x00, (window_log - 10) << 3];
+        [
+            &0xFD2F_B528_u32.to_le_bytes()[..],
+            &header,
+            &raw_block_of_one,
+            b"a",
+        ]
+        .concat()
+    };
+    assert_eq!(decoded(frame(23), "zstd").unwrap(), "a");
+    let refused = decoded(frame(24), "zstd");
+    assert!(
+        matches!(refused, Err(Error::Decode { coding: "zstd", .. })),
+        "{refused:?}"
+    );
 }

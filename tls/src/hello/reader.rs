@@ -1,39 +1,32 @@
-//! Big-endian reading and writing for ClientHello fields.
-
 use crate::hello::ParseError;
 
-const TOO_LONG: &str = "a field is longer than its length prefix allows";
+const TOO_LONG: ParseError =
+    ParseError::Malformed("a field is longer than its length prefix allows");
 
 /// A cursor that reads big-endian fields off the front of a byte slice.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Reader<'a> {
-    bytes: &'a [u8],
-}
+pub(crate) struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
     pub(crate) const fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
+        Self(bytes)
     }
 
     pub(crate) const fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
+        self.0.is_empty()
     }
 
     pub(crate) fn take(&mut self, count: usize) -> Result<&'a [u8], ParseError> {
         let (head, tail) = self
-            .bytes
+            .0
             .split_at_checked(count)
             .ok_or(ParseError::Truncated)?;
-        self.bytes = tail;
+        self.0 = tail;
         Ok(head)
     }
 
     pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], ParseError> {
-        let (head, tail) = self
-            .bytes
-            .split_first_chunk::<N>()
-            .ok_or(ParseError::Truncated)?;
-        self.bytes = tail;
+        let (head, tail) = self.0.split_first_chunk().ok_or(ParseError::Truncated)?;
+        self.0 = tail;
         Ok(*head)
     }
 
@@ -62,27 +55,27 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn rest(&mut self) -> &'a [u8] {
-        std::mem::take(&mut self.bytes)
+        std::mem::take(&mut self.0)
+    }
+
+    /// Reads items with `item` until the bytes run out.
+    pub(crate) fn items<T>(
+        mut self,
+        mut item: impl FnMut(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<Vec<T>, ParseError> {
+        let mut items = Vec::new();
+        while !self.is_empty() {
+            items.push(item(&mut self)?);
+        }
+        Ok(items)
     }
 
     pub(crate) fn finish(self) -> Result<(), ParseError> {
-        if self.bytes.is_empty() {
+        if self.0.is_empty() {
             Ok(())
         } else {
             Err(ParseError::Malformed("trailing bytes after the last field"))
         }
-    }
-}
-
-/// Reads a whole field as big-endian 16-bit values.
-pub(crate) fn u16_list(bytes: &[u8]) -> Result<Vec<u16>, ParseError> {
-    let (pairs, rest) = bytes.as_chunks::<2>();
-    if rest.is_empty() {
-        Ok(pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect())
-    } else {
-        Err(ParseError::Malformed(
-            "odd length in a list of 16-bit values",
-        ))
     }
 }
 
@@ -91,14 +84,12 @@ pub(crate) fn put_prefixed<const N: usize>(
     out: &mut Vec<u8>,
     bytes: &[u8],
 ) -> Result<(), ParseError> {
-    let length = u32::try_from(bytes.len())
-        .map_err(|_| ParseError::Malformed(TOO_LONG))?
-        .to_be_bytes();
+    let length = bytes.len().to_be_bytes();
     let (high, low) = length
         .split_at_checked(length.len().saturating_sub(N))
-        .ok_or(ParseError::Malformed(TOO_LONG))?;
+        .ok_or(TOO_LONG)?;
     if high.iter().any(|byte| *byte != 0) {
-        return Err(ParseError::Malformed(TOO_LONG));
+        return Err(TOO_LONG);
     }
     out.extend_from_slice(low);
     out.extend_from_slice(bytes);

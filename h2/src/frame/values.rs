@@ -1,27 +1,14 @@
-//! Typed values carried in frames, each validated so an impossible one cannot be built.
+//! The typed values frames carry, each validated so an impossible one cannot be built.
 
 use std::fmt;
 use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
-/// A value outside the range HTTP/2 allows for its field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutOfRange(pub &'static str);
+use super::{MAX_31_BIT, MAX_MAX_FRAME_SIZE, MIN_MAX_FRAME_SIZE};
 
-impl fmt::Display for OutOfRange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} is out of range", self.0)
-    }
-}
-
-impl std::error::Error for OutOfRange {}
-
-/// The largest 31-bit value: the top stream identifier and the largest flow-control window.
-pub const MAX_31_BIT: u32 = 0x7fff_ffff;
-
-/// A stream identifier: 31 bits and never zero. The connection itself, stream zero, is `None`
-/// wherever a field may name it.
+/// A stream identifier: 31 bits and never zero. Fields that may name the connection, stream
+/// zero, hold `None` instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub struct StreamId(NonZeroU32);
@@ -43,10 +30,10 @@ impl StreamId {
 }
 
 impl TryFrom<u32> for StreamId {
-    type Error = OutOfRange;
+    type Error = &'static str;
 
-    fn try_from(id: u32) -> Result<Self, OutOfRange> {
-        Self::new(id).ok_or(OutOfRange("stream id"))
+    fn try_from(id: u32) -> Result<Self, Self::Error> {
+        Self::new(id).ok_or("stream id out of range")
     }
 }
 
@@ -66,7 +53,7 @@ impl WindowIncrement {
     #[must_use]
     pub fn new(increment: u32) -> Option<Self> {
         NonZeroU32::new(increment)
-            .filter(|increment| increment.get() <= MAX_31_BIT)
+            .filter(|n| n.get() <= MAX_31_BIT)
             .map(Self)
     }
 
@@ -78,10 +65,10 @@ impl WindowIncrement {
 }
 
 impl TryFrom<u32> for WindowIncrement {
-    type Error = OutOfRange;
+    type Error = &'static str;
 
-    fn try_from(increment: u32) -> Result<Self, OutOfRange> {
-        Self::new(increment).ok_or(OutOfRange("window increment"))
+    fn try_from(increment: u32) -> Result<Self, Self::Error> {
+        Self::new(increment).ok_or("window increment out of range")
     }
 }
 
@@ -95,31 +82,18 @@ impl From<WindowIncrement> for u32 {
 /// browser's "weight 256" goes out as `0xff`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u16", into = "u16")]
-pub struct Weight(u8);
+pub struct Weight(pub(super) u8);
 
 impl Weight {
-    /// The weight a stream gets when nothing says otherwise: 16.
-    pub const DEFAULT: Self = Self(15);
-
-    /// `Some` when `weight` is between 1 and 256.
-    #[must_use]
-    pub fn new(weight: u16) -> Option<Self> {
-        weight
-            .checked_sub(1)
-            .and_then(|wire| u8::try_from(wire).ok())
-            .map(Self)
+    pub(crate) fn new(weight: u16) -> Option<Self> {
+        let wire = weight.checked_sub(1)?;
+        u8::try_from(wire).ok().map(Self)
     }
 
     /// The weight a wire byte encodes.
     #[must_use]
     pub const fn from_wire(byte: u8) -> Self {
         Self(byte)
-    }
-
-    /// The byte that carries this weight on the wire.
-    #[must_use]
-    pub const fn wire(self) -> u8 {
-        self.0
     }
 
     /// The weight, from 1 to 256.
@@ -130,10 +104,10 @@ impl Weight {
 }
 
 impl TryFrom<u16> for Weight {
-    type Error = OutOfRange;
+    type Error = &'static str;
 
-    fn try_from(weight: u16) -> Result<Self, OutOfRange> {
-        Self::new(weight).ok_or(OutOfRange("weight"))
+    fn try_from(weight: u16) -> Result<Self, Self::Error> {
+        Self::new(weight).ok_or("weight must be from 1 to 256")
     }
 }
 
@@ -155,13 +129,12 @@ pub struct Priority {
     pub weight: Weight,
 }
 
-/// An RFC 9113 error code, as carried by `RST_STREAM` and GOAWAY. Unknown codes stay
-/// representable because a peer may send any 32-bit value.
+/// An RFC 9113 error code. Unknown codes stay representable because a peer may send any value.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ErrorCode(pub u32);
 
 impl ErrorCode {
-    /// Graceful shutdown; no error.
+    /// Graceful shutdown.
     pub const NO_ERROR: Self = Self(0x0);
     /// An unspecific protocol error.
     pub const PROTOCOL_ERROR: Self = Self(0x1);
@@ -169,8 +142,6 @@ impl ErrorCode {
     pub const INTERNAL_ERROR: Self = Self(0x2);
     /// Flow control was violated.
     pub const FLOW_CONTROL_ERROR: Self = Self(0x3);
-    /// SETTINGS were not acknowledged in time.
-    pub const SETTINGS_TIMEOUT: Self = Self(0x4);
     /// A frame arrived after the stream was half-closed.
     pub const STREAM_CLOSED: Self = Self(0x5);
     /// A frame had an invalid size.
@@ -181,16 +152,12 @@ impl ErrorCode {
     pub const CANCEL: Self = Self(0x8);
     /// The HPACK state could not be maintained.
     pub const COMPRESSION_ERROR: Self = Self(0x9);
-    /// A CONNECT tunnel failed.
-    pub const CONNECT_ERROR: Self = Self(0xa);
     /// The peer is generating excessive load.
     pub const ENHANCE_YOUR_CALM: Self = Self(0xb);
-    /// The transport does not meet the security requirements.
-    pub const INADEQUATE_SECURITY: Self = Self(0xc);
-    /// HTTP/1.1 is required instead.
-    pub const HTTP_1_1_REQUIRED: Self = Self(0xd);
+}
 
-    fn name(self) -> Option<&'static str> {
+impl fmt::Debug for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         const NAMES: [&str; 14] = [
             "NO_ERROR",
             "PROTOCOL_ERROR",
@@ -207,13 +174,10 @@ impl ErrorCode {
             "INADEQUATE_SECURITY",
             "HTTP_1_1_REQUIRED",
         ];
-        NAMES.get(usize::try_from(self.0).ok()?).copied()
-    }
-}
-
-impl fmt::Debug for ErrorCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.name() {
+        let name = usize::try_from(self.0)
+            .ok()
+            .and_then(|code| NAMES.get(code));
+        match name {
             Some(name) => f.write_str(name),
             None => write!(f, "ErrorCode({:#x})", self.0),
         }
@@ -223,5 +187,92 @@ impl fmt::Debug for ErrorCode {
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self, f)
+    }
+}
+
+/// A SETTINGS identifier. Any 16-bit value is valid, because peers must ignore ids they do
+/// not know and browsers send reserved ids on purpose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SettingId(pub u16);
+
+impl SettingId {
+    /// `SETTINGS_HEADER_TABLE_SIZE` (1): the HPACK table the sender's decoder allows.
+    pub const HEADER_TABLE_SIZE: Self = Self(0x1);
+    /// `SETTINGS_ENABLE_PUSH` (2): whether server push is allowed, 0 or 1.
+    pub const ENABLE_PUSH: Self = Self(0x2);
+    /// `SETTINGS_MAX_CONCURRENT_STREAMS` (3): streams the sender lets its peer open.
+    pub const MAX_CONCURRENT_STREAMS: Self = Self(0x3);
+    /// `SETTINGS_INITIAL_WINDOW_SIZE` (4): each stream's starting receive window.
+    pub const INITIAL_WINDOW_SIZE: Self = Self(0x4);
+    /// `SETTINGS_MAX_FRAME_SIZE` (5): the largest frame payload the sender accepts.
+    pub const MAX_FRAME_SIZE: Self = Self(0x5);
+    /// `SETTINGS_MAX_HEADER_LIST_SIZE` (6): the advisory limit on a decoded field list.
+    pub const MAX_HEADER_LIST_SIZE: Self = Self(0x6);
+    /// `SETTINGS_ENABLE_CONNECT_PROTOCOL` (8, RFC 8441): extended CONNECT, 0 or 1.
+    pub const ENABLE_CONNECT_PROTOCOL: Self = Self(0x8);
+    /// `SETTINGS_NO_RFC7540_PRIORITIES` (9, RFC 9218): 1 drops RFC 7540 priorities.
+    pub const NO_RFC7540_PRIORITIES: Self = Self(0x9);
+}
+
+/// One SETTINGS entry, serialized as `[id, value]`. Known ids only hold values RFC 9113 allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "(SettingId, u32)", into = "(SettingId, u32)")]
+pub struct Setting {
+    id: SettingId,
+    value: u32,
+}
+
+impl Setting {
+    /// A setting, checked against the range its id allows.
+    ///
+    /// # Errors
+    ///
+    /// The connection error code a peer must answer an out-of-range value with.
+    pub fn new(id: SettingId, value: u32) -> Result<Self, ErrorCode> {
+        match id {
+            SettingId::ENABLE_PUSH
+            | SettingId::ENABLE_CONNECT_PROTOCOL
+            | SettingId::NO_RFC7540_PRIORITIES
+                if value > 1 =>
+            {
+                Err(ErrorCode::PROTOCOL_ERROR)
+            }
+            SettingId::INITIAL_WINDOW_SIZE if value > MAX_31_BIT => {
+                Err(ErrorCode::FLOW_CONTROL_ERROR)
+            }
+            SettingId::MAX_FRAME_SIZE
+                if !(MIN_MAX_FRAME_SIZE..=MAX_MAX_FRAME_SIZE).contains(&value) =>
+            {
+                Err(ErrorCode::PROTOCOL_ERROR)
+            }
+            _ => Ok(Self { id, value }),
+        }
+    }
+
+    /// The identifier.
+    #[must_use]
+    pub const fn id(self) -> SettingId {
+        self.id
+    }
+
+    /// The value.
+    #[must_use]
+    pub const fn value(self) -> u32 {
+        self.value
+    }
+}
+
+impl TryFrom<(SettingId, u32)> for Setting {
+    type Error = &'static str;
+
+    fn try_from((id, value): (SettingId, u32)) -> Result<Self, Self::Error> {
+        Self::new(id, value).map_err(|_| "setting value out of range for its id")
+    }
+}
+
+impl From<Setting> for (SettingId, u32) {
+    fn from(setting: Setting) -> Self {
+        (setting.id, setting.value)
     }
 }

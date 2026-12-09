@@ -1,264 +1,162 @@
-mod data;
-
-use crate::connector::tests::wire::listed;
-use crate::hello::Codepoint;
+use crate::check::{PROBE_HOST, compare};
 use crate::spec::Extension;
-use crate::testing::{ALPS, chromium_156, gaps, without};
+use crate::testing::{alps_at, chromium_156, gaps, hello, replaced, without};
 use crate::{
-    Alpn, CertCompression, CipherSuite, Error, ExtensionType, Gap, Invalid, NamedGroup, Padding,
-    PskMode, Roots, SignatureScheme, TlsConnector, TlsSpec, TlsVersion, TrustAnchorId,
+    Alpn, AlpsCodepoint, CertCompression, CipherSuite, Error, ExtensionOrder, ExtensionType, Gap,
+    Invalid, Roots, SignatureScheme, TlsConnector, TlsSpec, TlsVersion,
 };
 
-fn changed(change: impl FnOnce(&mut TlsSpec)) -> TlsSpec {
-    let mut spec = chromium_156();
-    change(&mut spec);
-    spec
-}
+const SUPPORTED_GROUPS: &str = r#"["0x11ec", "0x001d", "0x0017", "0x0018"]"#;
+const KEY_SHARES: &str = r#"["0x11ec", "0x001d"]"#;
+const SCHEMES: &str = r#""0x0904", "0x0905", "0x0906", "0x0403", "0x0804", "0x0401", "0x0503", "0x0805", "0x0501", "0x0806", "0x0601""#;
 
-fn each_extension(change: impl Fn(&mut Extension)) -> TlsSpec {
-    changed(|spec| spec.extensions.iter_mut().for_each(change))
-}
+const CHROMIUM_SUITES: &str = "sends cipher suites GREASE 0x1301 0x1302 0x1303 0xc02b 0xc02f 0xc02c 0xc030 0xcca9 0xcca8 0xc013 0xc014 0x009c 0x009d 0x002f 0x0035";
 
-fn greased_suites(spec: &TlsSpec) -> Vec<Codepoint> {
-    std::iter::once(Codepoint::Grease)
-        .chain(
-            spec.cipher_suites
-                .iter()
-                .map(|suite| Codepoint::Value(suite.0)),
-        )
-        .collect()
-}
-
-/// The kinds of the extensions each gap says went out with other data.
-fn data_kinds(gaps: &[Gap]) -> Vec<Codepoint> {
-    gaps.iter()
-        .filter_map(|gap| {
-            if let Gap::ExtensionData(view) = gap {
-                Some(view.kind)
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-#[test]
-fn chromium_156_alps_and_trust_anchors_included_has_no_gaps() {
-    assert_eq!(gaps(&chromium_156()), []);
-}
-
-#[test]
-fn listed_order_boringssl_cannot_produce_is_a_gap() {
-    let mut spec = listed(chromium_156());
-    spec.extensions.swap(0, 1);
-    assert_eq!(gaps(&spec), [Gap::ExtensionOrder]);
-}
-
-#[test]
-fn permuting_without_grease_pads_only_when_an_extension_is_empty() {
-    let with_empty = TlsSpec {
-        grease: false,
-        ..chromium_156()
+/// Each gap's message, a data gap's shortened to the extension it names.
+fn named(gaps: &[Gap]) -> Vec<String> {
+    let name = |gap: &Gap| {
+        if let Gap::ExtensionData(view) = gap {
+            format!("sends other {}", view.name)
+        } else {
+            gap.to_string()
+        }
     };
-    assert_eq!(gaps(&with_empty), [Gap::Padding]);
+    gaps.iter().map(name).collect()
+}
+
+/// Chromium 156 without GREASE, its extensions listed in the order stock BoringSSL sends them.
+fn listed() -> TlsSpec {
+    let mut spec = without(chromium_156(), &[0xfe0d]);
+    spec.extensions.insert(1, Extension::EncryptedClientHello);
+    TlsSpec {
+        grease: false,
+        extension_order: ExtensionOrder::Listed,
+        ..spec
+    }
+}
+
+#[test]
+fn what_stock_boringssl_sends_otherwise_is_named() {
     let mut all_non_empty = TlsSpec {
         min_version: TlsVersion::Tls13,
         grease: false,
         ..without(chromium_156(), &[23, 0xff01, 11, 35, 18])
     };
     all_non_empty.cipher_suites.truncate(3);
-    assert_eq!(gaps(&all_non_empty), []);
+    let mut reordered = listed();
+    reordered.extensions.swap(0, 1);
+    let tls12_only = TlsSpec {
+        max_version: TlsVersion::Tls12,
+        ..without(chromium_156(), &[51, 43, 45])
+    };
+    for (spec, expected) in [
+        (chromium_156(), vec![]),
+        (alps_at(AlpsCodepoint::Old), vec![]),
+        (listed(), vec![]),
+        (all_non_empty, vec![]),
+        (
+            replaced(&[(
+                r#""0x1301", "0x1302", "0x1303""#,
+                r#""0x1303", "0x1302", "0x1301""#,
+            )]),
+            vec![CHROMIUM_SUITES],
+        ),
+        (
+            replaced(&[(r#""0x0035"]"#, r#""0x0035", "0x008c"]"#)]),
+            vec![CHROMIUM_SUITES],
+        ),
+        (reordered, vec!["cannot send extensions in this order"]),
+        (
+            replaced(&[(r#""grease": true"#, r#""grease": false"#)]),
+            vec!["cannot follow this padding policy"],
+        ),
+        (
+            replaced(&[(r#"["h2", "http/1.1"]"#, "[]"), (r#"["h2"]"#, "[]")]),
+            vec![
+                "cannot send application_layer_protocol_negotiation (0x0010)",
+                "cannot send application_settings (0x44cd)",
+            ],
+        ),
+        (
+            replaced(&[(r#"["brotli"]"#, "[]")]),
+            vec!["cannot send compress_certificate (0x001b)"],
+        ),
+        (
+            replaced(&[(SCHEMES, "")]),
+            vec!["sends other signature_algorithms"],
+        ),
+        (
+            replaced(&[(r#""0x0018"]"#, r#""0x0018", "0x0100"]"#)]),
+            vec!["unknown group 0x0100"],
+        ),
+        (
+            replaced(&[
+                (SUPPORTED_GROUPS, r#"["0x0100"]"#),
+                (KEY_SHARES, r#"["0x0100"]"#),
+            ]),
+            vec![
+                "unknown group 0x0100",
+                "sends other supported_groups",
+                "sends other key_share",
+            ],
+        ),
+        (
+            replaced(&[(r#""0x0904", "#, r#""0x0904", "0x0101", "#)]),
+            vec!["unknown signature scheme 0x0101"],
+        ),
+        (
+            tls12_only,
+            vec![
+                "sends cipher suites GREASE 0xc02b 0xc02f 0xc02c 0xc030 0xcca9 0xcca8 0xc013 0xc014 0x009c 0x009d 0x002f 0x0035",
+                "sends other supported_groups",
+                "sends other signature_algorithms",
+                "cannot send application_settings (0x44cd)",
+                "cannot send encrypted_client_hello (0xfe0d)",
+            ],
+        ),
+    ] {
+        assert_eq!(named(&gaps(&spec)), expected, "{spec:?}");
+    }
 }
 
 #[test]
-fn tls13_suites_in_another_order_are_a_gap() {
-    let spec = changed(|spec| spec.cipher_suites.swap(0, 2));
-    assert_eq!(
-        gaps(&spec),
-        [Gap::CipherSuites(greased_suites(&chromium_156()))]
-    );
-}
-
-#[test]
-fn boringssl_defaults_and_dropped_psk_suites_are_gaps() {
-    let defaults = gaps(&changed(|spec| spec.cipher_suites.truncate(3)));
+fn boringssl_sends_its_default_suites_when_the_spec_has_none_below_tls13() {
+    let mut tls13_only = chromium_156();
+    tls13_only.cipher_suites.truncate(3);
+    let defaults = gaps(&tls13_only);
     assert!(
         matches!(&defaults[..], [Gap::CipherSuites(sent)] if sent.len() > 4),
         "{defaults:?}"
     );
-    let psk = changed(|spec| spec.cipher_suites.push(CipherSuite(0x008c)));
-    assert_eq!(
-        gaps(&psk),
-        [Gap::CipherSuites(greased_suites(&chromium_156()))]
-    );
-}
-
-#[test]
-fn a_tls12_only_spec_shows_what_boringssl_drops() {
-    let spec = TlsSpec {
-        max_version: TlsVersion::Tls12,
-        ..without(chromium_156(), &[51, 43, 45])
-    };
-    let found = gaps(&spec);
-    assert!(
-        matches!(&found[0], Gap::CipherSuites(sent) if !sent.contains(&Codepoint::Value(0x1301)))
-    );
-    assert!(
-        found.contains(&Gap::MissingExtension(ExtensionType(0xfe0d))),
-        "{found:?}"
-    );
-    assert_eq!(
-        data_kinds(&found),
-        [Codepoint::Value(10), Codepoint::Value(13)]
-    );
-}
-
-#[test]
-fn empty_lists_are_gaps_rather_than_defaults() {
-    let no_alpn = each_extension(|extension| {
-        if let Extension::Alpn { protocols } | Extension::ApplicationSettings { protocols, .. } =
-            extension
-        {
-            protocols.clear();
-        }
-    });
-    assert_eq!(
-        gaps(&no_alpn),
-        [
-            Gap::MissingExtension(ExtensionType(16)),
-            Gap::MissingExtension(ExtensionType(ALPS)),
-        ]
-    );
-    let no_compression = each_extension(|extension| {
-        if let Extension::CompressCertificate { algorithms } = extension {
-            algorithms.clear();
-        }
-    });
-    assert_eq!(
-        gaps(&no_compression),
-        [Gap::MissingExtension(ExtensionType(27))]
-    );
-    let no_schemes = each_extension(|extension| {
-        if let Extension::SignatureAlgorithms { schemes } = extension {
-            schemes.clear();
-        }
-    });
-    assert_eq!(data_kinds(&gaps(&no_schemes)), [Codepoint::Value(13)]);
-}
-
-#[test]
-fn unknown_groups_and_schemes_are_named_not_hidden_behind_an_error() {
-    let unknown = NamedGroup(0x0100);
-    let one_unknown = each_extension(|extension| {
-        if let Extension::SupportedGroups { groups } = extension {
-            groups.push(unknown);
-        }
-    });
-    assert_eq!(gaps(&one_unknown), [Gap::Group(unknown)]);
-    let only_unknown = each_extension(|extension| {
-        if let Extension::SupportedGroups { groups } | Extension::KeyShare { groups } = extension {
-            *groups = vec![unknown];
-        }
-    });
-    assert_eq!(gaps(&only_unknown).first(), Some(&Gap::Group(unknown)));
-    let scheme = SignatureScheme(0x0101);
-    let unknown_scheme = each_extension(|extension| {
-        if let Extension::SignatureAlgorithms { schemes } = extension {
-            schemes.insert(1, scheme);
-        }
-    });
-    assert_eq!(gaps(&unknown_scheme), [Gap::SignatureScheme(scheme)]);
 }
 
 #[test]
 fn settings_only_a_patched_boringssl_can_send_are_gaps() {
-    let mut spec = chromium_156();
-    spec.cipher_suites.push(CipherSuite(0xc008));
-    spec.padding = Padding::To512;
-    spec.extensions.retain(|extension| extension.kind().0 != 23);
-    spec.extensions
-        .push(Extension::RecordSizeLimit { limit: 0x4001 });
-    spec.extensions.push(Extension::DelegatedCredentials {
-        schemes: vec![SignatureScheme(0x0403)],
-    });
-    for extension in &mut spec.extensions {
-        if let Extension::KeyShare { groups } = extension {
-            groups.push(NamedGroup(0x0017));
-        } else if let Extension::PskKeyExchangeModes { modes } = extension {
-            modes.insert(0, PskMode::PskKe);
-        } else if let Extension::CompressCertificate { algorithms } = extension {
-            algorithms.push(CertCompression::Zstd);
-        }
-    }
-    let found = gaps(&spec);
+    let spec = replaced(&[
+        (r#""0x0035"]"#, r#""0x0035", "0xc008"]"#),
+        (r#""never""#, r#""to512""#),
+        (
+            r#"{ "type": "extended_master_secret" },"#,
+            r#"{ "type": "record_size_limit", "limit": 16385 },
+            { "type": "delegated_credentials", "schemes": ["0x0403"] },"#,
+        ),
+        (KEY_SHARES, r#"["0x11ec", "0x001d", "0x0017"]"#),
+        (r#"["psk_dhe_ke"]"#, r#"["psk_ke", "psk_dhe_ke"]"#),
+        (r#"["brotli"]"#, r#"["brotli", "zstd"]"#),
+    ]);
     assert_eq!(
-        found[..6],
+        named(&gaps(&spec)),
         [
-            Gap::CipherSuite(CipherSuite(0xc008)),
-            Gap::CertCompression(CertCompression::Zstd),
-            Gap::Padding,
-            Gap::MissingExtension(ExtensionType(28)),
-            Gap::MissingExtension(ExtensionType(34)),
-            Gap::ExtraExtension(ExtensionType(23)),
+            "unknown cipher suite 0xc008",
+            "cannot offer Zstd certificate compression",
+            "cannot follow this padding policy",
+            "cannot send record_size_limit (0x001c)",
+            "cannot send delegated_credentials (0x0022)",
+            "sends other key_share",
+            "sends other psk_key_exchange_modes",
+            "cannot leave out extended_master_secret (0x0017)",
         ]
     );
-    assert_eq!(
-        data_kinds(&found[6..]),
-        [Codepoint::Value(51), Codepoint::Value(45)]
-    );
-}
-
-#[test]
-fn contradictory_specs_are_invalid() {
-    let mut duplicate = chromium_156();
-    duplicate.extensions.push(Extension::ServerName);
-    let unoffered_share = each_extension(|extension| {
-        if let Extension::KeyShare { groups } = extension {
-            groups.reverse();
-        }
-    });
-    let repeated_algorithm = each_extension(|extension| {
-        if let Extension::CompressCertificate { algorithms } = extension {
-            algorithms.push(CertCompression::Brotli);
-        }
-    });
-    let repeated_scheme = each_extension(|extension| {
-        if let Extension::SignatureAlgorithms { schemes } = extension {
-            schemes.push(SignatureScheme(0x0403));
-        }
-    });
-    let alps_without_alpn = each_extension(|extension| {
-        if let Extension::Alpn { protocols } = extension {
-            protocols.retain(|protocol| *protocol != Alpn::H2);
-        }
-    });
-    let oversized_trust_anchor = each_extension(|extension| {
-        if let Extension::TrustAnchors { ids } = extension {
-            ids.push(TrustAnchorId(vec![1; 256]));
-        }
-    });
-    for (spec, expected) in [
-        (duplicate, Invalid::DuplicateExtension(ExtensionType(0))),
-        (unoffered_share, Invalid::KeyShareNotOffered),
-        (
-            repeated_algorithm,
-            Invalid::DuplicateCertCompression(CertCompression::Brotli),
-        ),
-        (
-            repeated_scheme,
-            Invalid::DuplicateSignatureScheme(SignatureScheme(0x0403)),
-        ),
-        (
-            alps_without_alpn,
-            Invalid::ApplicationSettingsNotOffered(Alpn::H2),
-        ),
-        (oversized_trust_anchor, Invalid::TrustAnchorTooLong),
-    ] {
-        let Err(Error::Invalid(invalid)) = TlsConnector::new(&spec, &Roots::System) else {
-            panic!("{expected:?} was accepted");
-        };
-        assert_eq!(invalid, expected);
-    }
 }
 
 #[test]
@@ -287,5 +185,97 @@ fn a_spec_that_starts_no_handshake_is_a_gap_beside_the_others() {
             ]
         ),
         "{beside:?}"
+    );
+}
+
+#[test]
+fn other_trust_anchors_or_alps_than_were_sent_are_gaps() {
+    let connector = TlsConnector::new(&chromium_156(), &Roots::System).unwrap();
+    let sent = hello(&connector, PROBE_HOST);
+    let other_anchors = vec!["sends other trust_anchors"];
+    for (listed, expected) in [
+        (
+            replaced(&[(
+                r#""82df130201", "82df130206""#,
+                r#""82df130206", "82df130201""#,
+            )]),
+            other_anchors.clone(),
+        ),
+        (
+            replaced(&[(r#", "d679090f"]"#, "]")]),
+            other_anchors.clone(),
+        ),
+        (
+            replaced(&[(r#""d679090f"]"#, r#""d679090f", "2a"]"#)]),
+            other_anchors,
+        ),
+        (
+            replaced(&[(r#"["h2"]"#, r#"["h2", "http/1.1"]"#)]),
+            vec!["sends other application_settings"],
+        ),
+        (
+            alps_at(AlpsCodepoint::Old),
+            vec![
+                "cannot send application_settings_old (0x4469)",
+                "cannot leave out application_settings (0x44cd)",
+            ],
+        ),
+    ] {
+        assert_eq!(named(&compare(&listed, &sent, &[])), expected);
+    }
+}
+
+#[test]
+fn contradictory_specs_are_invalid() {
+    let server_name = r#"{ "type": "server_name" },"#;
+    let oversized_trust_anchor = format!(r#""d679090f", "{}"]"#, "01".repeat(256));
+    for (spec, expected) in [
+        (
+            replaced(&[(server_name, &server_name.repeat(2))]),
+            Invalid::DuplicateExtension(ExtensionType(0)),
+        ),
+        (
+            replaced(&[(KEY_SHARES, r#"["0x001d", "0x11ec"]"#)]),
+            Invalid::KeyShareNotOffered,
+        ),
+        (
+            replaced(&[(r#"["brotli"]"#, r#"["brotli", "brotli"]"#)]),
+            Invalid::DuplicateCertCompression(CertCompression::Brotli),
+        ),
+        (
+            replaced(&[(r#""0x0601"]"#, r#""0x0601", "0x0403"]"#)]),
+            Invalid::DuplicateSignatureScheme(SignatureScheme(0x0403)),
+        ),
+        (
+            replaced(&[(r#"["h2", "http/1.1"]"#, r#"["http/1.1"]"#)]),
+            Invalid::ApplicationSettingsNotOffered(Alpn::H2),
+        ),
+        (
+            replaced(&[(r#""d679090f"]"#, &oversized_trust_anchor)]),
+            Invalid::TrustAnchorTooLong,
+        ),
+        (
+            replaced(&[
+                (r#""min_version": "TLSv1.2""#, r#""min_version": "TLSv1.3""#),
+                (r#""max_version": "TLSv1.3""#, r#""max_version": "TLSv1.2""#),
+            ]),
+            Invalid::VersionRange,
+        ),
+    ] {
+        let Err(Error::Invalid(invalid)) = TlsConnector::new(&spec, &Roots::System) else {
+            panic!("{expected:?} was accepted");
+        };
+        assert_eq!(invalid, expected);
+    }
+}
+
+#[test]
+fn a_trust_anchor_id_boringssl_refuses_fails_the_build() {
+    let spec = replaced(&[(r#""d679090f"]"#, r#""d679090f", "82"]"#)]);
+    let result = TlsConnector::new(&spec, &Roots::System);
+    assert!(
+        matches!(&result, Err(Error::Tls(stack)) if stack.to_string().contains("INVALID_TRUST_ANCHOR_LIST")),
+        "{:?}",
+        result.err()
     );
 }

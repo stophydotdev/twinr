@@ -1,32 +1,16 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use twinr_h2::Field;
 use url::Url;
 
 use super::{Context, Cookie, Jar, SameSite};
-
-mod rules;
+use crate::Error;
 
 /// A navigation the user started: no initiator, a safe method.
-pub(super) const TYPED: Context = Context {
+const TYPED: Context = Context {
     same_site: true,
     safe: true,
 };
-
-pub(super) fn url(text: &str) -> Url {
-    Url::parse(text).unwrap()
-}
-
-/// `jar` after every `set-cookie` in `lines` arrived from `from`, in order.
-pub(super) fn jar_from(from: &str, lines: &[&str]) -> Jar {
-    let jar = Jar::default();
-    for line in lines {
-        jar.remember(&url(from), &[Field::new("set-cookie", (*line).to_owned())]);
-    }
-    jar
-}
-
-pub(super) fn sent(jar: &Jar, to: &str) -> Option<String> {
-    jar.header(&url(to), TYPED)
-}
 
 /// Two cookies as Playwright's `context.cookies()` writes them, with a field twinr ignores.
 const EXPORTED: &str = r#"[
@@ -36,124 +20,226 @@ const EXPORTED: &str = r#"[
    "httpOnly": false, "secure": true, "sameSite": "Lax"}
 ]"#;
 
-#[test]
-fn browser_exports_load_with_domain_and_host_only_scope() {
+fn url(text: &str) -> Url {
+    Url::parse(text).unwrap()
+}
+
+/// A jar after every `set-cookie` in `lines` arrived from `from`, in order.
+fn jar_from(from: &str, lines: &[&str]) -> Jar {
     let jar = Jar::default();
-    let cookies: Vec<Cookie> = serde_json::from_str(EXPORTED).unwrap();
-    jar.import(cookies).unwrap();
-    assert_eq!(
-        sent(&jar, "https://example.com/").as_deref(),
-        Some("cf_clearance=abc; host=1")
-    );
-    assert_eq!(
-        sent(&jar, "https://www.example.com/").as_deref(),
-        Some("cf_clearance=abc")
-    );
-    assert_eq!(sent(&jar, "https://example.org/"), None);
+    for line in lines {
+        let header = [Field::new("set-cookie", (*line).to_owned())];
+        jar.remember(&url(from), &header, SystemTime::now());
+    }
+    jar
+}
+
+/// The `cookie` header a typed navigation to `to` sends, or `-`.
+fn sent(jar: &Jar, to: &str) -> String {
+    let header = jar.header(&url(to), TYPED, SystemTime::now());
+    header.unwrap_or_else(|| "-".to_owned())
+}
+
+fn cookie(name: &str, domain: &str) -> Cookie {
+    Cookie {
+        name: name.to_owned(),
+        value: "1".to_owned(),
+        domain: domain.to_owned(),
+        path: "/".to_owned(),
+        expires: -1.0,
+        http_only: false,
+        secure: true,
+        same_site: None,
+    }
 }
 
 #[test]
-fn export_round_trips_through_json() {
+fn browser_exports_load_with_their_scope_and_round_trip() {
     let jar = Jar::default();
-    jar.import(serde_json::from_str::<Vec<Cookie>>(EXPORTED).unwrap())
-        .unwrap();
-    let exported = jar.export();
-    let clearance = exported
-        .iter()
-        .find(|cookie| cookie.name == "cf_clearance")
-        .unwrap();
-    assert_eq!(clearance.domain, ".example.com");
-    assert!((clearance.expires - 4_102_444_800.5).abs() < 1e-3);
-    assert!(clearance.http_only && clearance.secure);
-    assert_eq!(clearance.same_site, Some(SameSite::None));
-    let host = exported
-        .iter()
-        .find(|cookie| cookie.name == "host")
-        .unwrap();
-    assert_eq!((host.domain.as_str(), host.expires), ("example.com", -1.0));
-
+    let cookies: Vec<Cookie> = serde_json::from_str(EXPORTED).unwrap();
+    jar.import(cookies.clone()).unwrap();
+    let both = sent(&jar, "https://example.com/");
+    assert_eq!(both, "cf_clearance=abc; host=1");
+    let sub = sent(&jar, "https://www.example.com/");
+    assert_eq!(sub, "cf_clearance=abc");
+    assert_eq!(sent(&jar, "https://example.org/"), "-");
+    assert_eq!(jar.export(), cookies);
     let again = Jar::default();
-    let json = serde_json::to_string(&exported).unwrap();
+    let json = serde_json::to_string(&jar.export()).unwrap();
     again
         .import(serde_json::from_str::<Vec<Cookie>>(&json).unwrap())
         .unwrap();
-    let mut first = jar.export();
-    let mut second = again.export();
-    first.sort_by(|a, b| a.name.cmp(&b.name));
-    second.sort_by(|a, b| a.name.cmp(&b.name));
-    assert_eq!(first, second);
+    assert_eq!(again.export(), cookies);
 }
 
 #[test]
-fn set_cookie_is_kept_and_longer_paths_go_first() {
-    let jar = Jar::default();
+fn set_cookie_is_sent_longer_paths_first_then_oldest_first() {
     let page = url("https://example.com/shop/cart");
-    jar.remember(
-        &page,
-        &[
-            Field::new("set-cookie", "a=1; Path=/"),
-            Field::new("content-type", "text/html"),
-            Field::new("set-cookie", "b=2; Path=/shop"),
-            Field::new("set-cookie", "c=3; Path=/; Max-Age=0"),
-            Field::new("set-cookie", "d=4; Domain=other.com"),
-        ],
-    );
-    assert_eq!(jar.header(&page, TYPED).as_deref(), Some("b=2; a=1"));
-    assert_eq!(sent(&jar, "https://example.com/").as_deref(), Some("a=1"));
-}
-
-#[test]
-fn cookies_go_out_longer_paths_first_then_oldest_first_across_domains() {
-    let jar = jar_from(
-        "https://www.example.com/a/b",
-        &[
-            "h1=1",
-            "d1=1; Domain=example.com; Path=/",
-            "h2=1; Path=/",
-            "d2=1; Domain=example.com; Path=/a",
-        ],
-    );
-    assert_eq!(
-        sent(&jar, "https://www.example.com/a/b").as_deref(),
-        Some("h1=1; d2=1; d1=1; h2=1")
-    );
-}
-
-#[test]
-fn host_only_and_domain_cookies_of_one_name_live_side_by_side() {
-    let jar = jar_from(
-        "https://example.com/",
-        &["x=host", "x=domain; Domain=example.com", "y=1", "x=again"],
-    );
-    assert_eq!(
-        sent(&jar, "https://example.com/").as_deref(),
-        Some("x=again; x=domain; y=1")
-    );
-    assert_eq!(
-        sent(&jar, "https://www.example.com/").as_deref(),
-        Some("x=domain")
-    );
-    assert_eq!(jar.export().len(), 3);
-}
-
-#[test]
-fn expired_imports_are_skipped_and_bad_domains_refused() {
+    let lines = [
+        Field::new("set-cookie", "a=1; Path=/"),
+        Field::new("content-type", "text/html"),
+        Field::new("set-cookie", "b=2; Path=/shop"),
+        Field::new("set-cookie", "c=3; Path=/; Max-Age=0"),
+        Field::new("set-cookie", "d=4; Domain=other.com"),
+    ];
     let jar = Jar::default();
-    let expired = Cookie {
-        name: "old".to_owned(),
-        value: "1".to_owned(),
-        domain: "example.com".to_owned(),
-        path: "/".to_owned(),
+    jar.remember(&page, &lines, SystemTime::now());
+    assert_eq!(sent(&jar, "https://example.com/shop/cart"), "b=2; a=1");
+    assert_eq!(sent(&jar, "https://example.com/"), "a=1");
+    let domains = [
+        "h1=1",
+        "d1=1; Domain=example.com; Path=/",
+        "h2=1; Path=/",
+        "d2=1; Domain=example.com; Path=/a",
+    ];
+    let mixed = jar_from("https://www.example.com/a/b", &domains);
+    let order = sent(&mixed, "https://www.example.com/a/b");
+    assert_eq!(order, "h1=1; d2=1; d1=1; h2=1");
+    let names = ["x=host", "x=domain; Domain=example.com", "y=1", "x=again"];
+    let side = jar_from("https://example.com/", &names);
+    let host = sent(&side, "https://example.com/");
+    assert_eq!(host, "x=again; x=domain; y=1");
+    assert_eq!(sent(&side, "https://www.example.com/"), "x=domain");
+    assert_eq!(side.export().len(), 3);
+}
+
+#[test]
+fn domains_on_a_public_suffix_and_broken_prefixes_are_refused() {
+    let lines = [
+        "a=1; Domain=co.uk",
+        "b=2; Domain=example.co.uk",
+        "c=3; Domain=.CO.UK",
+    ];
+    let jar = jar_from("https://www.example.co.uk/", &lines);
+    assert_eq!(sent(&jar, "https://www.example.co.uk/"), "b=2");
+    assert_eq!(sent(&jar, "https://other.co.uk/"), "-");
+    let pages = jar_from("https://alice.github.io/", &["d=4; Domain=github.io"]);
+    assert_eq!(sent(&pages, "https://alice.github.io/"), "-");
+    let local = jar_from("https://localhost/", &["e=5; Domain=localhost"]);
+    assert_eq!(sent(&local, "https://localhost/"), "e=5");
+    assert_eq!(sent(&local, "https://a.localhost/"), "-");
+    let prefixed = jar_from(
+        "https://example.com/x/y",
+        &[
+            "__Host-ok=1; Secure; Path=/",
+            "__Host-domain=1; Secure; Path=/; Domain=example.com",
+            "__Host-path=1; Secure; Path=/x",
+            "__Host-nopath=1; Secure",
+            "__Host-insecure=1; Path=/",
+            "__host-lower=1; Path=/",
+            "__Secure-ok=1; Secure; Path=/",
+            "__Secure-insecure=1; Path=/",
+            "lax=1; SameSite=None; Path=/",
+            "none=1; SameSite=None; Secure; Path=/",
+        ],
+    );
+    let kept = sent(&prefixed, "https://example.com/x/y");
+    assert_eq!(kept, "__Host-ok=1; __Secure-ok=1; none=1");
+}
+
+#[test]
+fn same_site_rules_follow_the_navigation() {
+    let lines = [
+        "strict=1; SameSite=Strict",
+        "lax=1; SameSite=Lax",
+        "none=1; SameSite=None; Secure",
+        "plain=1",
+    ];
+    let jar = jar_from("https://example.com/", &lines);
+    let now = SystemTime::now();
+    let at = |same_site, safe, when| {
+        let header = jar.header(
+            &url("https://example.com/"),
+            Context { same_site, safe },
+            when,
+        );
+        header.unwrap_or_default()
+    };
+    assert_eq!(at(true, true, now), "strict=1; lax=1; none=1; plain=1");
+    assert_eq!(at(true, false, now), "strict=1; lax=1; none=1; plain=1");
+    assert_eq!(at(false, true, now), "lax=1; none=1; plain=1");
+    assert_eq!(at(false, false, now), "none=1; plain=1");
+    assert_eq!(at(false, false, now + Duration::from_secs(121)), "none=1");
+}
+
+#[test]
+fn imports_are_checked_all_or_nothing_and_expired_ones_skipped() {
+    let jar = Jar::default();
+    let bad = [
+        Cookie {
+            path: "x".to_owned(),
+            ..cookie("path", "example.com")
+        },
+        cookie("suffix", ".co.uk"),
+        cookie("ip", ".127.0.0.1"),
+        cookie("space", "exa mple.com"),
+        cookie("__Host-scoped", ".example.com"),
+        Cookie {
+            expires: f64::NAN,
+            ..cookie("nan", "example.com")
+        },
+        Cookie {
+            secure: false,
+            same_site: Some(SameSite::None),
+            ..cookie("none", "example.com")
+        },
+        Cookie {
+            secure: false,
+            ..cookie("__Secure-plain", "example.com")
+        },
+    ];
+    for refused in bad {
+        let name = refused.name.clone();
+        let imported = jar.import([cookie("good", "example.com"), refused]);
+        assert!(matches!(imported, Err(Error::Cookie(_))), "{name}");
+    }
+    assert_eq!(sent(&jar, "https://example.com/"), "-");
+    jar.import([cookie("a", "example.com")]).unwrap();
+    let stale = Cookie {
+        value: "old".to_owned(),
         expires: 1.0,
-        http_only: false,
-        secure: false,
-        same_site: None,
+        ..cookie("a", "example.com")
     };
-    jar.import([expired.clone()]).unwrap();
-    assert_eq!(sent(&jar, "https://example.com/"), None);
-    let nowhere = Cookie {
-        domain: "exa mple.com".to_owned(),
-        ..expired
+    jar.import([
+        stale.clone(),
+        Cookie {
+            name: "old".to_owned(),
+            ..stale
+        },
+    ])
+    .unwrap();
+    assert_eq!(sent(&jar, "https://example.com/"), "a=1");
+}
+
+#[test]
+fn expired_cookies_delete_lifetimes_cap_and_crowds_lose_their_oldest() {
+    let lines = ["gone=1", "kept=1; Max-Age=999999999", "gone=1; Max-Age=0"];
+    let jar = jar_from("https://example.com/", &lines);
+    assert_eq!(sent(&jar, "https://example.com/"), "kept=1");
+    let kept = jar.export().into_iter().next().unwrap();
+    let cap = SystemTime::now() + Duration::from_hours(400 * 24);
+    let cap = cap.duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+    assert!(kept.expires <= cap + 1.0, "{}", kept.expires);
+
+    let crowd = Jar::default();
+    let page = url("https://example.com/");
+    let now = SystemTime::now();
+    let set = |index: usize, when| {
+        let lifetime = if index == 5 { "; Max-Age=1" } else { "" };
+        let line = Field::new("set-cookie", format!("c{index}=1{lifetime}"));
+        crowd.remember(&page, &[line], when);
     };
-    assert!(jar.import([nowhere]).is_err());
+    (0..180).for_each(|index| set(index, now));
+    set(180, now + Duration::from_secs(2));
+    assert_eq!(crowd.lock().len(), 180, "the expired one went first");
+    set(181, now + Duration::from_secs(2));
+    let names: Vec<String> = crowd
+        .export()
+        .into_iter()
+        .map(|cookie| cookie.name)
+        .collect();
+    assert_eq!(
+        (names.len(), names.first().map(String::as_str)),
+        (150, Some("c32"))
+    );
 }

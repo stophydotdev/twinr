@@ -17,7 +17,7 @@ const BROTLI_BUFFER: usize = 4096;
 const ZSTD_MAX_WINDOW: u64 = 8 * 1024 * 1024;
 
 /// A content coding Chrome decodes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 enum Coding {
     Gzip,
     Deflate,
@@ -25,67 +25,52 @@ enum Coding {
     Zstd,
 }
 
-/// Undoes `content_encoding`, a comma-separated list of codings applied in order, last first.
-/// No layer may decode to more than `limit` bytes.
+/// Undoes `content_encoding`, a comma-separated list of codings applied in order, last first. No
+/// layer may decode to more than `limit` bytes.
 ///
 /// When any listed coding is not one of the four, `identity` included, the body stays as it
-/// arrived, as Chromium's `URLRequestHttpJob` passes it through untouched; empty list elements are
-/// skipped. An empty body stays empty.
+/// arrived, as Chromium's `URLRequestHttpJob` passes it through; empty list elements are skipped.
 pub(crate) fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
     let codings: Option<Vec<Coding>> = content_encoding
         .split(',')
         .map(str::trim)
         .filter(|coding| !coding.is_empty())
-        .map(Coding::parse)
+        .map(|coding| match coding.to_ascii_lowercase().as_str() {
+            "gzip" | "x-gzip" => Some(Coding::Gzip),
+            "deflate" => Some(Coding::Deflate),
+            "br" => Some(Coding::Brotli),
+            "zstd" => Some(Coding::Zstd),
+            _ => None,
+        })
         .collect();
-    let Some(codings) = codings else {
-        return Ok(body);
-    };
-    if body.is_empty() {
-        return Ok(body);
+    match codings {
+        Some(codings) if !body.is_empty() => {
+            let undo = |layer: Bytes, coding: &Coding| coding.undo(&layer, limit);
+            codings.iter().rev().try_fold(body, undo)
+        }
+        _ => Ok(body),
     }
-    codings
-        .iter()
-        .rev()
-        .try_fold(body, |layer, coding| coding.undo(&layer, limit))
 }
 
 impl Coding {
-    fn parse(name: &str) -> Option<Self> {
-        match name.to_ascii_lowercase().as_str() {
-            "gzip" | "x-gzip" => Some(Self::Gzip),
-            "deflate" => Some(Self::Deflate),
-            "br" => Some(Self::Brotli),
-            "zstd" => Some(Self::Zstd),
-            _ => None,
-        }
-    }
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Gzip => "gzip",
-            Self::Deflate => "deflate",
-            Self::Brotli => "br",
-            Self::Zstd => "zstd",
-        }
-    }
-
     fn undo(self, body: &[u8], limit: usize) -> Result<Bytes, Error> {
         match self {
-            Self::Gzip => read(self, MultiGzDecoder::new(body), limit),
-            Self::Deflate => inflate(body, limit),
-            Self::Brotli => read(
-                self,
-                brotli_decompressor::Decompressor::new(body, BROTLI_BUFFER),
-                limit,
-            ),
+            Self::Gzip => read("gzip", MultiGzDecoder::new(body), limit),
+            Self::Deflate => match read("deflate", ZlibDecoder::new(body), limit) {
+                Err(Error::Decode { .. }) => read("deflate", DeflateDecoder::new(body), limit),
+                decoded => decoded,
+            },
+            Self::Brotli => {
+                let reader = brotli_decompressor::Decompressor::new(body, BROTLI_BUFFER);
+                read("br", reader, limit)
+            }
             Self::Zstd => zstd(body, limit),
         }
     }
 }
 
 /// Reads `reader` to its end, failing once it yields more than `limit` bytes.
-fn read(coding: Coding, reader: impl Read, limit: usize) -> Result<Bytes, Error> {
+fn read(coding: &'static str, reader: impl Read, limit: usize) -> Result<Bytes, Error> {
     let mut out = Vec::new();
     reader
         .take(past(limit))
@@ -106,14 +91,6 @@ fn within(out: Vec<u8>, limit: usize) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// `deflate` is zlib-wrapped by the standard, but some servers send a raw stream; Chrome takes both.
-fn inflate(body: &[u8], limit: usize) -> Result<Bytes, Error> {
-    match read(Coding::Deflate, ZlibDecoder::new(body), limit) {
-        Err(Error::Decode { .. }) => read(Coding::Deflate, DeflateDecoder::new(body), limit),
-        decoded => decoded,
-    }
-}
-
 /// A zstd body may hold several frames back to back, and skippable frames among them.
 fn zstd(mut body: &[u8], limit: usize) -> Result<Bytes, Error> {
     let mut out = Vec::new();
@@ -124,7 +101,7 @@ fn zstd(mut body: &[u8], limit: usize) -> Result<Bytes, Error> {
                 frame
                     .take(past(room))
                     .read_to_end(&mut out)
-                    .map_err(|error| failed(Coding::Zstd, &error))?;
+                    .map_err(|error| failed("zstd", &error))?;
                 out = within(out, limit)?;
             }
             Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame {
@@ -134,17 +111,17 @@ fn zstd(mut body: &[u8], limit: usize) -> Result<Bytes, Error> {
                 body = usize::try_from(length)
                     .ok()
                     .and_then(|length| body.get(length..))
-                    .ok_or_else(|| failed(Coding::Zstd, &"a skippable frame runs past the body"))?;
+                    .ok_or_else(|| failed("zstd", &"a skippable frame runs past the body"))?;
             }
-            Err(error) => return Err(failed(Coding::Zstd, &error)),
+            Err(error) => return Err(failed("zstd", &error)),
         }
     }
     Ok(out.into())
 }
 
-fn failed(coding: Coding, error: &dyn std::fmt::Display) -> Error {
+fn failed(coding: &'static str, error: &dyn std::fmt::Display) -> Error {
     Error::Decode {
-        coding: coding.name(),
+        coding,
         reason: error.to_string(),
     }
 }

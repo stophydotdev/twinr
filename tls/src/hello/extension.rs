@@ -1,12 +1,10 @@
-//! Each ClientHello extension as a view shows it: decoded where the format is known, raw otherwise.
-
 use serde::{Deserialize, Serialize};
 
 use crate::hello::codepoint::{Codepoint, extension_name, kind};
-use crate::hello::reader::{Reader, u16_list};
+use crate::hello::reader::Reader;
 use crate::hello::{Extension, Hex, ParseError};
 
-/// One extension in wire order: type, name, data length, and the data decoded.
+/// One extension as a view shows it: decoded where the format is known, raw otherwise.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionView {
     /// The extension type, or `"GREASE"`.
@@ -16,12 +14,12 @@ pub struct ExtensionView {
     pub name: String,
     /// Length of the extension data in bytes.
     pub length: usize,
-    /// The data, as one JSON key named for the variant, such as `"groups": [...]`.
+    /// The data, as one JSON key named for the variant, such as `"groups"`.
     #[serde(flatten)]
     pub body: ExtensionBody,
 }
 
-/// An extension's data, decoded. Random bytes are reduced to lengths; the raw records keep them.
+/// An extension's data, with random bytes reduced to lengths; the raw records keep them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtensionBody {
@@ -31,11 +29,11 @@ pub enum ExtensionBody {
     Groups(Vec<Codepoint>),
     /// `key_share`: one entry per group the client sent a key for.
     KeyShares(Vec<KeyShare>),
-    /// `signature_algorithms`, `delegated_credentials` or `compress_certificate`: algorithms in order.
+    /// `signature_algorithms`, `delegated_credentials` or `compress_certificate`.
     Algorithms(Vec<Codepoint>),
-    /// ALPN, or ALPS under either codepoint (17513, 17613): protocol names in order.
+    /// ALPN, or ALPS at either codepoint: protocol names.
     Protocols(Vec<String>),
-    /// `supported_versions`, in order.
+    /// `supported_versions`.
     Versions(Vec<Codepoint>),
     /// `psk_key_exchange_modes`.
     Modes(Vec<u8>),
@@ -47,17 +45,17 @@ pub enum ExtensionBody {
     StatusRequest(StatusRequest),
     /// `record_size_limit`.
     Limit(u16),
-    /// `padding`: whether every byte was zero. The padding length is the extension length.
+    /// `padding`: whether every byte was zero.
     Zeros(bool),
-    /// `renegotiation_info`: the `renegotiated_connection` field, empty on a first handshake.
+    /// `renegotiation_info`: the `renegotiated_connection` field.
     RenegotiatedConnection(Hex),
-    /// `session_ticket`: the ticket, empty when the client holds none.
+    /// `session_ticket`: the ticket.
     Ticket(Hex),
     /// Any other extension, or one whose data did not parse: the raw data.
     Data(Hex),
 }
 
-/// One `key_share` entry: the group and the length of its key share.
+/// One `key_share` entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyShare {
     /// The named group.
@@ -66,9 +64,7 @@ pub struct KeyShare {
     pub length: usize,
 }
 
-/// The `encrypted_client_hello` extension.
-///
-/// An outer ECH looks the same whether it is GREASE or real.
+/// The `encrypted_client_hello` extension; an outer ECH looks the same whether GREASE or real.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Ech {
@@ -101,7 +97,7 @@ pub struct StatusRequest {
 }
 
 impl ExtensionView {
-    /// Shows `extension`, decoding its data when the format is known and keeping the raw data otherwise.
+    /// Shows `extension`.
     #[must_use]
     pub fn new(extension: &Extension) -> Self {
         let body = decode(extension.kind, &extension.data)
@@ -146,37 +142,26 @@ fn decode(kind: u16, data: &[u8]) -> Result<ExtensionBody, ParseError> {
 }
 
 fn codepoints(bytes: &[u8]) -> Result<Vec<Codepoint>, ParseError> {
-    Ok(u16_list(bytes)?.into_iter().map(Codepoint::from).collect())
+    Reader::new(bytes).items(|reader| reader.u16().map(Codepoint::from))
 }
 
 fn protocols(bytes: &[u8]) -> Result<Vec<String>, ParseError> {
-    let mut reader = Reader::new(bytes);
-    let mut names = Vec::new();
-    while !reader.is_empty() {
-        names.push(String::from_utf8_lossy(reader.vec8()?).into_owned());
-    }
-    Ok(names)
+    Reader::new(bytes).items(|reader| Ok(String::from_utf8_lossy(reader.vec8()?).into_owned()))
 }
 
 fn server_names(bytes: &[u8]) -> Result<Vec<String>, ParseError> {
-    let mut reader = Reader::new(bytes);
-    let mut names = Vec::new();
-    while !reader.is_empty() {
+    Reader::new(bytes).items(|reader| {
         reader.u8()?;
-        names.push(String::from_utf8_lossy(reader.vec16()?).into_owned());
-    }
-    Ok(names)
+        Ok(String::from_utf8_lossy(reader.vec16()?).into_owned())
+    })
 }
 
 fn key_shares(bytes: &[u8]) -> Result<Vec<KeyShare>, ParseError> {
-    let mut reader = Reader::new(bytes);
-    let mut shares = Vec::new();
-    while !reader.is_empty() {
+    Reader::new(bytes).items(|reader| {
         let group = Codepoint::from(reader.u16()?);
         let length = reader.vec16()?.len();
-        shares.push(KeyShare { group, length });
-    }
-    Ok(shares)
+        Ok(KeyShare { group, length })
+    })
 }
 
 fn status_request(reader: &mut Reader<'_>) -> Result<StatusRequest, ParseError> {

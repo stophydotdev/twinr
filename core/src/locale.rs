@@ -50,21 +50,24 @@ impl Locale {
     /// not with `q=0`, which marks a language as not acceptable at all.
     #[must_use]
     pub fn leads(&self, accept_language: &str) -> bool {
-        accept_language
-            .split(',')
-            .next()
-            .is_some_and(|first| range(first).eq_ignore_ascii_case(&self.0) && !refused(first))
+        let first = accept_language.split(',').next().unwrap_or_default();
+        let range = first.split(';').next().unwrap_or_default().trim();
+        range.eq_ignore_ascii_case(&self.0) && !first.split(';').skip(1).any(zero_quality)
     }
 
-    /// The `accept-language` this locale sends, shaped like `template`, the value the persona sends
-    /// for `persona`: each range naming the persona's locale or its language is swapped for this
-    /// locale's, keeping every parameter and the order, and a range that then repeats is dropped.
+    /// The `accept-language` this locale sends, shaped like `template`, which the persona sends for
+    /// `persona`: each range naming the persona's locale or language becomes this locale's, keeping
+    /// every parameter and the order, and a range that then repeats is dropped.
     pub(crate) fn accept_language(&self, template: &str, persona: &Self) -> String {
         let mut entries: Vec<(&str, &str)> = Vec::new();
         for entry in template.split(',') {
-            let name = range(entry);
+            let name = entry.split(';').next().unwrap_or_default().trim();
             let parameters = entry.trim().get(name.len()..).unwrap_or_default();
-            let swapped = swap(name, persona, self);
+            let swapped = match name {
+                _ if name.eq_ignore_ascii_case(&persona.0) => &self.0,
+                _ if name.eq_ignore_ascii_case(persona.language()) => self.language(),
+                _ => name,
+            };
             let repeated = entries
                 .iter()
                 .any(|(done, _)| done.eq_ignore_ascii_case(swapped));
@@ -72,41 +75,20 @@ impl Locale {
         }
         let entries: Vec<String> = entries
             .iter()
-            .map(|(name, parameters)| format!("{name}{parameters}"))
+            .map(|(name, rest)| format!("{name}{rest}"))
             .collect();
         entries.join(",")
     }
 }
 
-/// `name` with `from`'s tag or language replaced by `to`'s.
-fn swap<'a>(name: &'a str, from: &Locale, to: &'a Locale) -> &'a str {
-    if name.eq_ignore_ascii_case(&from.0) {
-        &to.0
-    } else if name.eq_ignore_ascii_case(from.language()) {
-        to.language()
-    } else {
-        name
-    }
-}
-
-/// Whether an `accept-language` entry carries a zero `q`: `0`, `0.`, `0.0` up to `0.000`.
-fn refused(entry: &str) -> bool {
-    entry.split(';').skip(1).any(|parameter| {
-        let Some((name, value)) = parameter.split_once('=') else {
-            return false;
-        };
-        let zero = value.trim().strip_prefix('0').is_some_and(|rest| {
-            rest.is_empty()
-                || rest
-                    .strip_prefix('.')
-                    .is_some_and(|digits| digits.bytes().all(|digit| digit == b'0'))
-        });
-        name.trim().eq_ignore_ascii_case("q") && zero
-    })
-}
-
-fn range(entry: &str) -> &str {
-    entry.split(';').next().unwrap_or_default().trim()
+/// Whether an `accept-language` parameter is a zero `q`: `0`, `0.`, `0.0` up to `0.000`.
+fn zero_quality(parameter: &str) -> bool {
+    let (name, value) = parameter.split_once('=').unwrap_or_default();
+    let zero = value.trim().strip_prefix('0').is_some_and(|rest| {
+        let fraction = rest.strip_prefix('.');
+        rest.is_empty() || fraction.is_some_and(|digits| digits.bytes().all(|digit| digit == b'0'))
+    });
+    name.trim().eq_ignore_ascii_case("q") && zero
 }
 
 impl fmt::Display for Locale {
@@ -156,20 +138,26 @@ mod tests {
             "de-DE,de;q=0.9"
         );
         assert_eq!(locale("de").accept_language(chrome, &us), "de");
+        let three = "en-US,en;q=0.9,es;q=0.8";
         assert_eq!(
-            locale("fr-CA").accept_language("en-US,en;q=0.9,es;q=0.8", &us),
+            locale("fr-CA").accept_language(three, &us),
             "fr-CA,fr;q=0.9,es;q=0.8"
         );
     }
 
     #[test]
     fn leads_reads_the_first_range() {
-        assert!(locale("de-DE").leads("de-DE,de;q=0.9"));
-        assert!(locale("de-DE").leads("DE-de;q=1"));
-        assert!(!locale("de-DE").leads("en-US,de-DE;q=0.9"));
-        for refused in ["de-DE;q=0,de;q=0.9", "de-DE; q=0.000", "de-DE;Q=0.0"] {
-            assert!(!locale("de-DE").leads(refused), "{refused}");
+        let german = locale("de-DE");
+        for leading in ["de-DE,de;q=0.9", "DE-de;q=1", "de-DE;q=0.001"] {
+            assert!(german.leads(leading), "{leading}");
         }
-        assert!(locale("de-DE").leads("de-DE;q=0.001"));
+        for other in [
+            "en-US,de-DE;q=0.9",
+            "de-DE;q=0,de;q=0.9",
+            "de-DE; q=0.000",
+            "de-DE;Q=0.0",
+        ] {
+            assert!(!german.leads(other), "{other}");
+        }
     }
 }

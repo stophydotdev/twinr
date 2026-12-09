@@ -1165,19 +1165,19 @@ dependencies = [
  "flate2",
  "h2",
  "http",
+ "httpdate",
  "percent-encoding",
  "psl",
  "rcgen",
  "ruzstd",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "tokio-boring",
  "twinr-capture",
- "twinr-ffi",
  "twinr-h2",
  "twinr-tls",
- "twinr-verdict",
  "url",
 ]
 
@@ -1185,23 +1185,15 @@ dependencies = [
 name = "twinr-capture"
 version = "0.1.0"
 dependencies = [
+ "boring",
  "bytes",
  "rcgen",
- "ring",
  "rustls",
  "serde",
  "serde_json",
+ "thiserror",
  "twinr-h2",
  "twinr-tls",
-]
-
-[[package]]
-name = "twinr-ffi"
-version = "0.1.0"
-dependencies = [
- "boring",
- "boring-sys",
- "foreign-types",
 ]
 
 [[package]]
@@ -1221,21 +1213,16 @@ name = "twinr-tls"
 version = "0.1.0"
 dependencies = [
  "boring",
+ "boring-sys",
  "brotli",
  "brotli-decompressor",
+ "foreign-types",
  "miniz_oxide",
+ "rcgen",
  "serde",
  "serde_json",
  "tokio",
  "tokio-boring",
- "twinr-ffi",
-]
-
-[[package]]
-name = "twinr-verdict"
-version = "0.1.0"
-dependencies = [
- "httpdate",
 ]
 
 [[package]]

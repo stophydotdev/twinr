@@ -1,10 +1,8 @@
-//! TLS for twinr: a BoringSSL connector that sends the ClientHello a persona describes.
+//! TLS for twinr: a BoringSSL connector that sends the ClientHello a [`TlsSpec`] describes.
 //!
-//! A [`TlsSpec`] is the ClientHello as data. [`TlsConnector::new`] builds it with stock BoringSSL
-//! through the safe `boring` API, and `twinr-ffi` for ALPS and `trust_anchors`, generates one
-//! ClientHello in memory and compares it with the spec, and returns [`Error::Unsupported`] listing
-//! every [`Gap`] where the wire differs. It never sends a ClientHello that silently differs.
-//! [`hello`] is the parser that comparison reads with.
+//! [`TlsConnector::new`] configures stock BoringSSL, generates one ClientHello in memory, parses
+//! it with [`hello`] and compares it with the spec. It returns [`Error::Unsupported`] with every
+//! [`Gap`] where the wire differs, so it never sends a ClientHello that silently differs.
 
 mod check;
 mod codepoint;
@@ -12,10 +10,9 @@ mod compress;
 mod configure;
 mod connector;
 mod error;
+pub mod ffi;
 mod gap;
 pub mod hello;
-mod per_connection;
-mod probe;
 mod protocol;
 mod roots;
 mod spec;

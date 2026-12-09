@@ -1,5 +1,5 @@
-//! Checks that no lint expresses: file size, the `AGENTS.md` budget, plain comments, and unsafe
-//! code outside `ffi/`.
+//! Checks no lint expresses: file size, the `AGENTS.md` budget, plain comments, and unsafe code
+//! outside `tls/src/ffi.rs`.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -11,42 +11,26 @@ use crate::Problems;
 const MAX_TOKENS: usize = 3_000;
 const AGENTS_MAX_TOKENS: usize = 1_000;
 const BYTES_PER_TOKEN: usize = 4;
-const SKIPPED: &[&str] = &["Cargo.lock"];
-const UNSAFE_HOME: &str = "ffi/";
+const UNSAFE_HOME: &str = "tls/src/ffi.rs";
 
 pub(crate) fn check() -> Result<(), Problems> {
-    let files = files().map_err(|problem| vec![problem])?;
-    let problems: Problems = files
-        .iter()
-        .filter(|path| !SKIPPED.contains(&path.as_str()))
-        .flat_map(|path| check_file(path))
+    let listed = Command::new("git")
+        .args("ls-files -z --cached --others --exclude-standard".split(' '))
+        .output()
+        .map_err(|error| vec![format!("git ls-files: {error}")])?;
+    if !listed.status.success() {
+        return Err(vec!["git ls-files failed".to_owned()]);
+    }
+    let problems: Problems = String::from_utf8_lossy(&listed.stdout)
+        .split('\0')
+        .filter(|path| !path.is_empty() && *path != "Cargo.lock")
+        .flat_map(check_file)
         .collect();
     if problems.is_empty() {
         Ok(())
     } else {
         Err(problems)
     }
-}
-
-fn files() -> Result<Vec<String>, String> {
-    let output = Command::new("git")
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .output()
-        .map_err(|error| format!("git ls-files: {error}"))?;
-    if !output.status.success() {
-        return Err("git ls-files failed".to_owned());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .map(str::to_owned)
-        .collect())
 }
 
 fn check_file(path: &str) -> Problems {
@@ -56,121 +40,92 @@ fn check_file(path: &str) -> Problems {
         Err(error) => return vec![format!("{path}: {error}")],
     };
     let mut problems: Problems = oversized(path, bytes.len()).into_iter().collect();
-    if Path::new(path)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
-    {
+    let extension = Path::new(path).extension();
+    if extension.is_some_and(|extension| extension.eq_ignore_ascii_case("rs")) {
         let source = String::from_utf8_lossy(&bytes);
-        problems.extend(plain_comments(path, &source));
-        problems.extend(unsafe_allowances(path, &source));
+        problems.extend(line_problems(path, &source));
     }
     problems
 }
 
 fn oversized(path: &str, bytes: usize) -> Option<String> {
     let tokens = bytes / BYTES_PER_TOKEN;
-    if path == "AGENTS.md" {
-        return (tokens > AGENTS_MAX_TOKENS).then(|| {
-            format!(
-                "{path}: {tokens} tokens, over {AGENTS_MAX_TOKENS}. Every agent loads it on every turn: move detail into a doc it points to."
-            )
-        });
-    }
-    (tokens > MAX_TOKENS).then(|| {
-        format!(
-            "{path}: {tokens} tokens, over {MAX_TOKENS}. Split it into files named for each job."
+    let (limit, advice) = if path == "AGENTS.md" {
+        (
+            AGENTS_MAX_TOKENS,
+            "Every agent loads it on every turn: move detail into a doc it points to.",
         )
-    })
+    } else {
+        (MAX_TOKENS, "Split it into files named for each job.")
+    };
+    (tokens > limit).then(|| format!("{path}: {tokens} tokens, over {limit}. {advice}"))
 }
 
-fn plain_comments(path: &str, source: &str) -> Problems {
-    source
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| is_plain_comment(line))
-        .map(|(index, _)| {
-            format!(
-                "{path}:{}: plain comment. Name the code so it explains itself, or write /// docs on a public item.",
-                index + 1
-            )
-        })
-        .collect()
+/// Each plain comment, and each attribute outside `tls/src/ffi.rs` that allows `unsafe_code`.
+fn line_problems(path: &str, source: &str) -> Problems {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut problems = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let number = index + 1;
+        if is_plain_comment(line) {
+            problems.push(format!("{path}:{number}: plain comment. Name the code so it explains itself, or write /// docs on a public item."));
+        }
+        if path != UNSAFE_HOME && lines.get(index..).is_some_and(allows_unsafe) {
+            problems.push(format!("{path}:{number}: allows unsafe_code. Unsafe code lives only in {UNSAFE_HOME}: add a safe wrapper there."));
+        }
+    }
+    problems
 }
 
 fn is_plain_comment(line: &str) -> bool {
-    let line = line.trim_start();
-    let line_comment =
-        line.starts_with("//") && !line.starts_with("///") && !line.starts_with("//!");
-    let block_comment =
-        line.starts_with("/*") && !line.starts_with("/**") && !line.starts_with("/*!");
-    line_comment || block_comment
-}
-
-/// Each `allow` or `expect` of `unsafe_code` outside `ffi/`, the one crate unsafe code may live in.
-fn unsafe_allowances(path: &str, source: &str) -> Problems {
-    if path.starts_with(UNSAFE_HOME) {
-        return Vec::new();
-    }
-    let lines: Vec<&str> = source.lines().collect();
-    (0..lines.len())
-        .filter(|&index| lines.get(index..).is_some_and(allows_unsafe))
-        .map(|index| {
-            format!(
-                "{path}:{}: allows unsafe_code. Unsafe code lives only in {UNSAFE_HOME}: add a safe wrapper there.",
-                index + 1
-            )
-        })
-        .collect()
+    let starts = |prefixes: &[&str]| {
+        prefixes
+            .iter()
+            .any(|prefix| line.trim_start().starts_with(prefix))
+    };
+    starts(&["//", "/*"]) && !starts(&["///", "//!", "/**", "/*!"])
 }
 
 /// Whether `lines` start with an attribute, possibly spanning lines, that allows or expects
 /// `unsafe_code`.
 fn allows_unsafe(lines: &[&str]) -> bool {
-    let Some(first) = lines.first().map(|line| line.trim_start()) else {
-        return false;
-    };
-    if !first.starts_with("#[") && !first.starts_with("#![") {
+    let first = lines.first().map(|line| line.trim_start());
+    if !first.is_some_and(|line| line.starts_with("#[") || line.starts_with("#![")) {
         return false;
     }
-    let mut attribute = String::new();
     let mut depth = 0_usize;
-    for character in lines.iter().flat_map(|line| line.chars()) {
-        if !character.is_whitespace() {
-            attribute.push(character);
-        }
-        match character {
-            '[' => depth += 1,
-            ']' if depth == 1 => break,
-            ']' => depth -= 1,
-            _ => {}
-        }
-    }
+    let attribute: String = (lines.iter().flat_map(|line| line.chars()))
+        .filter(|character| !character.is_whitespace())
+        .skip_while(|character| *character != '[')
+        .take_while(|character| {
+            match character {
+                '[' => depth += 1,
+                ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth > 0
+        })
+        .collect();
     (attribute.contains("allow(") || attribute.contains("expect("))
         && attribute.contains("unsafe_code")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_plain_comment, oversized, plain_comments, unsafe_allowances};
+    use super::{line_problems, oversized};
 
     #[test]
-    fn docs_pass_and_plain_comments_fail() {
-        assert!(!is_plain_comment("/// Launches Chromium."));
-        assert!(!is_plain_comment("//! The crate."));
-        assert!(!is_plain_comment("let url = \"https://example.com\";"));
-        assert!(is_plain_comment("    // increment the counter"));
-        assert!(is_plain_comment("/* disabled */"));
+    fn plain_comments_fail_on_their_line_and_docs_pass() {
+        let source =
+            "/// Launches.\n//! The crate.\nlet url = \"https://a\";\n    // why\n/* off */";
+        let problems = line_problems("a.rs", source);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].starts_with("a.rs:4:"));
+        assert!(problems[1].starts_with("a.rs:5:"));
     }
 
     #[test]
-    fn plain_comments_report_their_line() {
-        let problems = plain_comments("a.rs", "fn a() {}\n// why\nfn b() {}\n");
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].starts_with("a.rs:2:"));
-    }
-
-    #[test]
-    fn unsafe_code_may_be_allowed_only_in_ffi() {
+    fn unsafe_code_may_be_allowed_only_in_tls_ffi() {
         let source = [
             "#![allow(unsafe_code)]",
             "#[expect(clippy::cast_possible_truncation, reason = \"bytes\")]",
@@ -182,24 +137,20 @@ mod tests {
             "fn b() {}",
         ]
         .join("\n");
-        let problems = unsafe_allowances("tls/src/lib.rs", &source);
+        let problems = line_problems("tls/src/lib.rs", &source);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].starts_with("tls/src/lib.rs:1:"));
         assert!(problems[1].starts_with("tls/src/lib.rs:4:"));
         assert_eq!(
-            unsafe_allowances("ffi/src/lib.rs", &source),
+            line_problems("tls/src/ffi.rs", &source),
             Vec::<String>::new()
         );
     }
 
     #[test]
-    fn size_limit_is_three_thousand_tokens() {
+    fn files_stay_under_three_thousand_tokens_and_agents_md_under_one_thousand() {
         assert!(oversized("a.rs", 12_000).is_none());
         assert!(oversized("a.rs", 12_004).is_some());
-    }
-
-    #[test]
-    fn agents_md_limit_is_one_thousand_tokens() {
         assert!(oversized("AGENTS.md", 4_000).is_none());
         assert!(oversized("AGENTS.md", 4_004).is_some());
     }

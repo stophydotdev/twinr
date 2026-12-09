@@ -1,0 +1,291 @@
+//! One stream's state inside the driver: what the peer still owes it, its windows, and the
+//! message rules its response head and trailers must follow (RFC 9113 section 8).
+
+use bytes::Bytes;
+use tokio::sync::mpsc;
+
+use super::super::{Body, BodyEvent, CONNECTION_SPECIFIC, Command, Request, Responder, Response};
+use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
+use crate::{Error, Field};
+
+/// The code a stream is reset with and the error its consumer sees.
+pub(super) type StreamError = (ErrorCode, Error);
+
+const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
+
+pub(super) const fn malformed(reason: &'static str) -> StreamError {
+    (ErrorCode::PROTOCOL_ERROR, Error::Malformed(reason))
+}
+
+const fn closed(reason: &'static str) -> StreamError {
+    (ErrorCode::STREAM_CLOSED, Error::Malformed(reason))
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BlockStart {
+    pub(super) stream_id: StreamId,
+    pub(super) end_stream: bool,
+    pub(super) promised: Option<StreamId>,
+}
+
+pub(super) enum Remote {
+    AwaitingHead(Responder),
+    Streaming(Inbound),
+    Closed,
+}
+
+pub(super) struct Inbound {
+    events: mpsc::UnboundedSender<BodyEvent>,
+    /// Bytes still due under `content-length`; `None` when it gives none or the response has
+    /// no content (RFC 9113 section 8.1.1).
+    remaining: Option<u64>,
+}
+
+impl Inbound {
+    fn count(&mut self, len: usize, end: bool) -> Result<(), StreamError> {
+        let Some(remaining) = &mut self.remaining else {
+            return Ok(());
+        };
+        let left = u64::try_from(len)
+            .ok()
+            .and_then(|len| remaining.checked_sub(len));
+        *remaining = left.ok_or(malformed("DATA beyond content-length"))?;
+        if end && *remaining > 0 {
+            return Err(malformed("body shorter than content-length"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Stream {
+    pub(super) remote: Remote,
+    /// The request body still to send; the local side is closed once it is empty.
+    pub(super) pending: Bytes,
+    pub(super) send_window: i64,
+    pub(super) recv_window: RecvWindow,
+    head_request: bool,
+}
+
+impl Stream {
+    pub(super) fn new(request: Request, respond: Responder, (send, recv): (u32, u32)) -> Self {
+        Self {
+            remote: Remote::AwaitingHead(respond),
+            head_request: request.method == "HEAD",
+            pending: request.body,
+            send_window: i64::from(send),
+            recv_window: RecvWindow::new(recv),
+        }
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        matches!(&self.remote, Remote::AwaitingHead(respond) if respond.is_closed())
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        self.pending.is_empty() && matches!(self.remote, Remote::Closed)
+    }
+
+    pub(super) fn send_data(
+        &mut self,
+        stream_id: StreamId,
+        window: &mut i64,
+        max_frame_size: u32,
+    ) -> Option<Data> {
+        let allowed = self.send_window.min(*window).min(i64::from(max_frame_size));
+        let len = usize::try_from(allowed)
+            .unwrap_or(0)
+            .min(self.pending.len());
+        if len == 0 {
+            return None;
+        }
+        let payload = self.pending.split_to(len);
+        let sent = i64::try_from(len).unwrap_or(i64::MAX);
+        self.send_window -= sent;
+        *window -= sent;
+        let end_stream = self.pending.is_empty();
+        Some(Data {
+            stream_id,
+            payload,
+            end_stream,
+            pad_len: None,
+        })
+    }
+
+    pub(super) fn fail(self, error: Error) {
+        match self.remote {
+            Remote::AwaitingHead(respond) => drop(respond.send(Err(error))),
+            Remote::Streaming(inbound) => drop(inbound.events.send(BodyEvent::Failed(error))),
+            Remote::Closed => {}
+        }
+    }
+
+    pub(super) fn on_data(&mut self, data: Data) -> Result<(), StreamError> {
+        let inbound = match &mut self.remote {
+            Remote::Streaming(inbound) => inbound,
+            Remote::AwaitingHead(_) => return Err(malformed("DATA before the response head")),
+            Remote::Closed => return Err(closed("DATA after END_STREAM")),
+        };
+        inbound.count(data.payload.len(), data.end_stream)?;
+        let sent = inbound.events.send(BodyEvent::Data(data.payload));
+        sent.map_err(|_| CANCELLED)?;
+        if data.end_stream {
+            self.end(None);
+        }
+        Ok(())
+    }
+
+    pub(super) fn on_block(
+        &mut self,
+        start: BlockStart,
+        fields: Vec<Field>,
+        commands: &mpsc::WeakUnboundedSender<Command>,
+    ) -> Result<(), StreamError> {
+        let inbound = match &mut self.remote {
+            Remote::AwaitingHead(_) => return self.on_head(start, fields, commands),
+            Remote::Streaming(inbound) => inbound,
+            Remote::Closed => return Err(closed("HEADERS after END_STREAM")),
+        };
+        if !start.end_stream {
+            return Err(malformed("trailers without END_STREAM"));
+        }
+        inbound.count(0, true)?;
+        check_regular(&fields)?;
+        self.end(Some(fields));
+        Ok(())
+    }
+
+    fn on_head(
+        &mut self,
+        start: BlockStart,
+        mut fields: Vec<Field>,
+        commands: &mpsc::WeakUnboundedSender<Command>,
+    ) -> Result<(), StreamError> {
+        let status = fields.first().filter(|first| first.name == ":status");
+        let status = status.ok_or(malformed("response head must start with :status"))?;
+        let status = match status.value.as_ref() {
+            [
+                hundreds @ b'1'..=b'9',
+                tens @ b'0'..=b'9',
+                units @ b'0'..=b'9',
+            ] => {
+                let digit = |byte: &u8| u16::from(byte - b'0');
+                digit(hundreds) * 100 + digit(tens) * 10 + digit(units)
+            }
+            _ => return Err(malformed("status must be three digits from 100")),
+        };
+        if status == 101 {
+            return Err(malformed(
+                "101 Switching Protocols is not allowed in HTTP/2",
+            ));
+        }
+        let headers = fields.split_off(1);
+        check_regular(&headers)?;
+        if (100..200).contains(&status) && start.end_stream {
+            return Err(malformed("informational response ends the stream"));
+        }
+        if (100..200).contains(&status) {
+            return Ok(());
+        }
+        let length = content_length(&headers)?;
+        let no_content = self.head_request || matches!(status, 204 | 304);
+        let remaining = length.filter(|_| !no_content);
+        let (events, listener) = mpsc::unbounded_channel();
+        let mut inbound = Inbound { events, remaining };
+        inbound.count(0, start.end_stream)?;
+        let body = Body {
+            stream_id: start.stream_id,
+            events: Some(listener),
+            commands: commands.upgrade().ok_or(CANCELLED)?,
+            trailers: None,
+        };
+        let response = Response {
+            status,
+            headers,
+            body,
+        };
+        let remote = std::mem::replace(&mut self.remote, Remote::Streaming(inbound));
+        if let Remote::AwaitingHead(respond) = remote {
+            respond.send(Ok(response)).map_err(|_| CANCELLED)?;
+        }
+        if start.end_stream {
+            self.end(None);
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, trailers: Option<Vec<Field>>) {
+        if let Remote::Streaming(inbound) = std::mem::replace(&mut self.remote, Remote::Closed) {
+            inbound.events.send(BodyEvent::End(trailers)).ok();
+        }
+    }
+}
+
+/// The body length the `content-length` fields promise; when there are several, they agree.
+fn content_length(headers: &[Field]) -> Result<Option<u64>, StreamError> {
+    let mut length = None;
+    for field in headers
+        .iter()
+        .filter(|field| field.name == "content-length")
+    {
+        let digits = field.value.iter().all(u8::is_ascii_digit);
+        let text = std::str::from_utf8(&field.value).ok().filter(|_| digits);
+        let value = text.and_then(|text| text.parse().ok());
+        let value = value.ok_or(malformed("invalid content-length"))?;
+        if length.is_some_and(|seen| seen != value) {
+            return Err(malformed("conflicting content-length"));
+        }
+        length = Some(value);
+    }
+    Ok(length)
+}
+
+fn check_regular(fields: &[Field]) -> Result<(), StreamError> {
+    for Field { name, .. } in fields {
+        if name.first() == Some(&b':') {
+            return Err(malformed("pseudo-header out of place"));
+        }
+        if name.iter().any(u8::is_ascii_uppercase) {
+            return Err(malformed("uppercase field name"));
+        }
+        if CONNECTION_SPECIFIC.contains(&name.as_ref()) {
+            return Err(malformed("connection-specific field"));
+        }
+    }
+    Ok(())
+}
+
+/// A receive window: what the peer may still send, and what was consumed but not given back.
+/// Consumed bytes go back in one `WINDOW_UPDATE` once more than half the window is owed, the
+/// threshold Chromium uses for both stream and connection windows.
+pub(super) struct RecvWindow {
+    available: i64,
+    owed: i64,
+    size: i64,
+}
+
+impl RecvWindow {
+    pub(super) fn new(size: u32) -> Self {
+        let size = i64::from(size);
+        Self {
+            available: size,
+            owed: 0,
+            size,
+        }
+    }
+
+    pub(super) fn take(&mut self, len: usize) -> bool {
+        self.available -= i64::try_from(len).unwrap_or(i64::MAX);
+        self.available >= 0
+    }
+
+    pub(super) fn release(&mut self, len: usize) -> Option<WindowIncrement> {
+        self.owed += i64::try_from(len).unwrap_or(0);
+        if self.owed <= self.size / 2 {
+            return None;
+        }
+        let increment = u32::try_from(self.owed.min(i64::from(MAX_31_BIT))).ok()?;
+        self.owed -= i64::from(increment);
+        self.available += i64::from(increment);
+        WindowIncrement::new(increment)
+    }
+}

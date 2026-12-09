@@ -10,8 +10,7 @@ use url::{Host, Url};
 
 use crate::error::Error;
 
-/// Where a request goes: the key its connection is pooled under. A session has one proxy for
-/// life, so the proxy is part of every key.
+/// Where a request goes, and the key its connection is pooled under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Origin {
     /// The host as TLS verifies it: a DNS name, or an IP address without brackets.
@@ -47,14 +46,10 @@ impl Origin {
 /// The connection to each origin.
 ///
 /// One request dials an origin while the others wait, each only as long as its own deadline
-/// allows; no lock is held across the dial. When the dial fails or its request gives up, a
-/// waiting request dials next. A connection the peer closed, with GOAWAY or by failing, is
-/// replaced by the next request. Past `max` connections the least recently used one leaves the
-/// pool, and so does one unused for `idle`; a connection that left closes once its requests end.
-///
-/// Every origin gets its own connection: Chrome's coalescing of origins that share an IP address
-/// and a certificate is not modelled, so a page across such origins opens more connections than
-/// Chrome would.
+/// allows, and no lock is held across the dial. When the dial fails or its request gives up, a
+/// waiting request dials next. A connection the peer closed is replaced by the next request. Past
+/// `max` connections the least recently used one leaves the pool, and so does one unused for
+/// `idle`; a connection that left closes once its requests end.
 #[derive(Debug)]
 pub(crate) struct Pool(Arc<Shared>);
 
@@ -83,7 +78,6 @@ enum Entry {
 
 /// What a request does to reach its origin.
 pub(crate) enum Checkout<'pool> {
-    /// Use this open connection.
     Reuse(Client),
     /// Wait for the request dialing the origin, then check out again.
     Wait(watch::Receiver<()>),
@@ -100,11 +94,8 @@ pub(crate) struct Dialing<'pool> {
 
 impl Pool {
     pub(crate) fn new(max: usize, idle: Duration) -> Self {
-        Self(Arc::new(Shared {
-            state: Mutex::default(),
-            max,
-            idle,
-        }))
+        let state = Mutex::default();
+        Self(Arc::new(Shared { state, max, idle }))
     }
 
     pub(crate) fn checkout(&self, origin: &Origin) -> Checkout<'_> {
@@ -123,9 +114,10 @@ impl Pool {
         state
             .entries
             .insert(origin.clone(), Entry::Dialing(waiting));
+        let origin = origin.clone();
         Checkout::Dial(Dialing {
             pool: self,
-            origin: origin.clone(),
+            origin,
             _done: done,
         })
     }
@@ -172,15 +164,20 @@ impl State {
         });
     }
 
+    fn open(&self) -> impl Iterator<Item = (&Origin, Instant)> {
+        self.entries
+            .iter()
+            .filter_map(|(origin, entry)| match entry {
+                Entry::Open { used, .. } => Some((origin, *used)),
+                Entry::Dialing(_) => None,
+            })
+    }
+
     /// Drops the least recently used connections past `max`.
     fn evict(&mut self, max: usize) {
         let mut open: Vec<(Instant, Origin)> = self
-            .entries
-            .iter()
-            .filter_map(|(origin, entry)| match entry {
-                Entry::Open { used, .. } => Some((*used, origin.clone())),
-                Entry::Dialing(_) => None,
-            })
+            .open()
+            .map(|(origin, used)| (used, origin.clone()))
             .collect();
         open.sort_by_key(|(used, _)| *used);
         let surplus = open.len().saturating_sub(max);
@@ -192,12 +189,8 @@ impl State {
     /// When the next connection would go idle, or `None`, which ends the sweeping.
     fn next_idle(&mut self, idle: Duration) -> Option<Instant> {
         let next = self
-            .entries
-            .values()
-            .filter_map(|entry| match entry {
-                Entry::Open { used, .. } => used.checked_add(idle),
-                Entry::Dialing(_) => None,
-            })
+            .open()
+            .filter_map(|(_, used)| used.checked_add(idle))
             .min();
         self.sweeping = next.is_some();
         next
@@ -207,10 +200,9 @@ impl State {
 /// Closes idle connections as they go idle, for as long as the pool lives and holds any.
 async fn sweep(pool: Weak<Shared>) {
     loop {
-        let next = match pool.upgrade() {
-            Some(shared) => shared.lock().next_idle(shared.idle),
-            None => None,
-        };
+        let next = pool
+            .upgrade()
+            .and_then(|shared| shared.lock().next_idle(shared.idle));
         let Some(next) = next else {
             return;
         };
