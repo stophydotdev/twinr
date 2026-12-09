@@ -1,11 +1,12 @@
-//! Certificate decompression, so a server that compresses its chain (RFC 8879) still verifies.
-//!
-//! BoringSSL hands each callback a buffer sized to the length the server declared, so a server cannot
-//! make a callback write more than that.
+//! Certificate decompression (RFC 8879). BoringSSL sizes each output buffer to the length the
+//! server declared, so a server cannot make a callback write more than that.
 
 use std::io::{self, Write};
 
 use boring::ssl::{CertificateCompressionAlgorithm, CertificateCompressor};
+
+/// Caps the inflated chain held in memory before BoringSSL's own length check.
+const MAX_INFLATED_BYTES: usize = 1 << 20;
 
 pub(crate) struct Brotli;
 
@@ -21,9 +22,6 @@ impl CertificateCompressor for Brotli {
 }
 
 pub(crate) struct Zlib;
-
-/// Caps the inflated chain held in memory before BoringSSL's own length check.
-const MAX_INFLATED_BYTES: usize = 1 << 20;
 
 impl CertificateCompressor for Zlib {
     const ALGORITHM: CertificateCompressionAlgorithm = CertificateCompressionAlgorithm::ZLIB;

@@ -1,18 +1,21 @@
-//! [`TlsConnector`]: dials TLS over any tokio stream with the ClientHello a [`TlsSpec`] describes.
-
 use boring::ssl::{Ssl, SslConnector, SslMethod, SslRef};
 use boring::x509::X509VerifyError;
+use boring::x509::verify::X509CheckFlags;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::check::{self, PROBE_HOST};
+use crate::codepoint::{ExtensionType, TrustAnchorId};
 use crate::configure::configure;
 use crate::error::Error;
+use crate::ffi;
 use crate::gap::Gap;
-use crate::per_connection::PerConnection;
-use crate::probe;
-use crate::protocol::Alpn;
+use crate::protocol::{Alpn, AlpsCodepoint};
 use crate::roots::Roots;
-use crate::spec::TlsSpec;
+use crate::spec::{Extension, TlsSpec};
+
+/// The settings ALPS sends for each protocol a server negotiates it for: none, as Chromium sends
+/// for HTTP/2. They travel encrypted, so no ClientHello capture shows them.
+const ALPS_SETTINGS: &[u8] = &[];
 
 /// A TLS client stream over `S`.
 pub type TlsStream<S> = tokio_boring::SslStream<S>;
@@ -20,35 +23,31 @@ pub type TlsStream<S> = tokio_boring::SslStream<S>;
 /// Opens TLS connections that send the ClientHello a [`TlsSpec`] describes.
 ///
 /// Certificates are always verified, and host names only against the subject alternative names,
-/// as browsers do. Build one per persona and reuse it: the BoringSSL context it holds is shared
-/// by every connection.
+/// as browsers do. Build one per persona and reuse it: every connection shares its context.
 pub struct TlsConnector {
     connector: SslConnector,
-    per_connection: PerConnection,
+    spec: TlsSpec,
 }
 
 impl TlsConnector {
-    /// Builds a connector for `spec` that trusts `roots`.
-    ///
-    /// It proves its own ClientHello: it runs the first flight of a handshake in memory and
-    /// compares the ClientHello field by field with `spec`, apart from what varies per connection.
+    /// Builds a connector for `spec` that trusts `roots`, after generating its ClientHello in
+    /// memory and comparing it field by field with `spec`, apart from what varies per connection.
     ///
     /// # Errors
     ///
     /// [`Error::Invalid`] if the spec contradicts itself, [`Error::Unsupported`] with every gap if
-    /// stock BoringSSL sends a different ClientHello or none at all, as for a TLS 1.0 only spec
-    /// whose suites all need TLS 1.2 ([`Gap::NoClientHello`]), [`Error::NoRoots`] if `roots` hold
+    /// stock BoringSSL sends a different ClientHello or none, [`Error::NoRoots`] if `roots` hold
     /// no certificate, [`Error::Tls`] if BoringSSL refuses a setting.
     pub fn new(spec: &TlsSpec, roots: &Roots) -> Result<Self, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls())?;
-        let (per_connection, mut gaps) = configure(&mut builder, spec)?;
+        let mut gaps = configure(&mut builder, spec)?;
         roots.install(&mut builder)?;
         let connector = Self {
             connector: builder.build(),
-            per_connection,
+            spec: spec.clone(),
         };
-        match probe::client_hello(connector.ssl(PROBE_HOST)?) {
-            Ok(hello) => check::compare(spec, &hello, &mut gaps),
+        match check::client_hello(connector.ssl(PROBE_HOST)?) {
+            Ok(hello) => gaps.extend(check::compare(spec, &hello, &gaps)),
             Err(error) => gaps.push(Gap::NoClientHello(error.to_string())),
         }
         if gaps.is_empty() {
@@ -61,19 +60,17 @@ impl TlsConnector {
     /// Runs the TLS handshake for `server_name` over `stream`.
     ///
     /// `server_name` is verified against the certificate, and sent as SNI when the spec lists
-    /// `server_name` and it is a DNS name. An IP address goes out without SNI, as browsers send
-    /// it, because RFC 6066 allows only host names there.
+    /// `server_name` and it is a DNS name: RFC 6066 allows no IP address there, so browsers
+    /// send none.
     ///
     /// # Errors
     ///
-    /// [`Error::Certificate`] if verification fails, [`Error::Handshake`] for any other failure,
-    /// such as the peer closing the connection.
+    /// [`Error::Certificate`] if verification fails, [`Error::Handshake`] for any other failure.
     pub async fn connect<S>(&self, server_name: &str, stream: S) -> Result<TlsStream<S>, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        let ssl = self.ssl(server_name)?;
-        tokio_boring::SslStreamBuilder::new(ssl, stream)
+        tokio_boring::SslStreamBuilder::new(self.ssl(server_name)?, stream)
             .connect()
             .await
             .map_err(|error| match error.ssl().map(SslRef::verify_result) {
@@ -84,22 +81,47 @@ impl TlsConnector {
             })
     }
 
-    /// An `SSL` for one handshake with `server_name`, set up the way every connection is, the
-    /// self-check's included.
-    fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
-        let config = self.connector.configure()?;
-        Ok(self.per_connection.ssl(config, server_name)?)
+    /// The `SSL` for one handshake with `server_name`, with the settings BoringSSL takes only
+    /// per connection.
+    pub(crate) fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
+        let mut config = self.connector.configure()?;
+        config.set_use_server_name_indication(self.spec.extension(ExtensionType(0)).is_some());
+        config.set_enable_ech_grease(self.spec.extension(ExtensionType(0xfe0d)).is_some());
+        let mut ssl = config.into_ssl(server_name)?;
+        ssl.param_mut().set_hostflags(
+            X509CheckFlags::NO_PARTIAL_WILDCARDS | X509CheckFlags::NEVER_CHECK_SUBJECT,
+        );
+        (self.spec.extensions.iter())
+            .try_for_each(|extension| per_connection(&mut ssl, extension))?;
+        Ok(ssl)
     }
+}
+
+/// Applies what BoringSSL takes only per connection: ALPS and `trust_anchors`.
+fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> {
+    if let Extension::ApplicationSettings {
+        codepoint,
+        protocols,
+    } = extension
+    {
+        ffi::set_alps_use_new_codepoint(ssl, *codepoint == AlpsCodepoint::New);
+        for protocol in protocols {
+            ffi::add_application_settings(ssl, protocol.id(), ALPS_SETTINGS)?;
+        }
+    } else if let Extension::TrustAnchors { ids } = extension {
+        ffi::set_requested_trust_anchors(ssl, &TrustAnchorId::wire_list(ids)?)?;
+    }
+    Ok(())
 }
 
 /// The ALPN protocol the server chose, if it chose one this crate knows.
 #[must_use]
 pub fn negotiated_alpn<S>(stream: &TlsStream<S>) -> Option<Alpn> {
-    stream
-        .ssl()
-        .selected_alpn_protocol()
-        .and_then(Alpn::from_id)
+    let chosen = stream.ssl().selected_alpn_protocol()?;
+    [Alpn::H2, Alpn::Http11]
+        .into_iter()
+        .find(|protocol| protocol.id() == chosen)
 }
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;

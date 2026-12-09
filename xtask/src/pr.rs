@@ -13,24 +13,17 @@ pub(crate) fn check() -> Result<(), Problems> {
         .filter(|base| !base.is_empty());
     let base = pull_request_base.as_deref().unwrap_or("main");
     let range = format!("origin/{base}...HEAD");
-    match git_numstat(&range) {
-        Ok(numstat) => within_limit(changed_lines(&numstat), base),
-        Err(problem) if pull_request_base.is_some() => Err(vec![problem]),
-        Err(_) => Ok(()),
-    }
-}
-
-fn git_numstat(range: &str) -> Result<String, String> {
-    let output = Command::new("git")
-        .args(["diff", "--numstat", "--find-renames", range])
-        .output()
-        .map_err(|error| format!("git diff: {error}"))?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(format!(
+    let diff = Command::new("git")
+        .args(["diff", "--numstat", "--find-renames", &range])
+        .output();
+    match diff {
+        Ok(diff) if diff.status.success() => {
+            within_limit(changed_lines(&String::from_utf8_lossy(&diff.stdout)), base)
+        }
+        _ if pull_request_base.is_none() => Ok(()),
+        _ => Err(vec![format!(
             "git diff {range} failed. CI needs the full history: actions/checkout with fetch-depth: 0."
-        ))
+        )]),
     }
 }
 
@@ -51,13 +44,9 @@ fn changed_lines(numstat: &str) -> usize {
             let mut fields = line.splitn(3, '\t');
             let added = fields.next()?.parse::<usize>().ok()?;
             let deleted = fields.next()?.parse::<usize>().ok()?;
-            counted(fields.next()?).then_some(added + deleted)
+            (!SKIPPED.contains(&fields.next()?)).then_some(added + deleted)
         })
         .sum()
-}
-
-fn counted(path: &str) -> bool {
-    !SKIPPED.contains(&path)
 }
 
 #[cfg(test)]
@@ -65,14 +54,10 @@ mod tests {
     use super::{changed_lines, within_limit};
 
     #[test]
-    fn lockfiles_and_binaries_do_not_count() {
+    fn lockfiles_and_binaries_do_not_count_toward_fifteen_hundred_lines() {
         let numstat =
             "10\t5\tcore/src/lib.rs\n900\t0\tCargo.lock\n-\t-\tassets/icon.png\n2\t1\tREADME.md\n";
         assert_eq!(changed_lines(numstat), 18);
-    }
-
-    #[test]
-    fn limit_is_fifteen_hundred_lines() {
         assert!(within_limit(1_500, "main").is_ok());
         assert!(within_limit(1_501, "main").is_err());
     }

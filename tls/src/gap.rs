@@ -1,16 +1,11 @@
-//! What stock BoringSSL, through `boring` and `twinr-ffi`, does not send: the gap a patched build
-//! closes.
-
 use std::fmt;
 
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme};
 use crate::hello::{Codepoint, ExtensionView, extension_name};
 use crate::protocol::CertCompression;
 
-/// One way the ClientHello stock BoringSSL sends differs from the [`TlsSpec`](crate::TlsSpec).
-///
-/// [`TlsConnector::new`](crate::TlsConnector::new) finds these by generating a real ClientHello
-/// and comparing it with the spec, so each names what actually went out on this machine.
+/// One way the ClientHello stock BoringSSL sends differs from the [`TlsSpec`](crate::TlsSpec),
+/// found by generating a real one on this machine; a patched BoringSSL closes the gap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gap {
     /// The spec lists this extension; stock BoringSSL does not send it with these settings.
@@ -22,9 +17,8 @@ pub enum Gap {
     /// BoringSSL does not implement this cipher suite.
     CipherSuite(CipherSuite),
     /// Stock BoringSSL sends these cipher suites instead. It fixes the TLS 1.3 suites and their
-    /// order, putting `ChaCha20` first on CPUs without AES instructions, drops suites it will not
-    /// offer, such as PSK suites without a PSK, and falls back to its default list when the spec
-    /// leaves none for TLS 1.2.
+    /// order, drops suites it will not offer, such as PSK suites without a PSK, and falls back
+    /// to its default list when the spec leaves none for TLS 1.2.
     CipherSuites(Vec<Codepoint>),
     /// BoringSSL does not implement this group.
     Group(NamedGroup),
@@ -32,12 +26,11 @@ pub enum Gap {
     SignatureScheme(SignatureScheme),
     /// The safe `boring` API has no constant for this algorithm.
     CertCompression(CertCompression),
-    /// Stock BoringSSL sends this extension with other data than the spec lists, such as no
-    /// post-quantum groups or ML-DSA schemes when TLS 1.3 is off, its own key share choice, or
-    /// its defaults for an empty list.
+    /// Stock BoringSSL sends this extension with other data, such as its own key share choice,
+    /// or its defaults for an empty list.
     ExtensionData(ExtensionView),
-    /// Stock BoringSSL starts no handshake with these settings, so there is no ClientHello to
-    /// compare, for this reason: a TLS 1.0 only spec whose suites all need TLS 1.2, for instance.
+    /// Stock BoringSSL starts no handshake with these settings, for this reason: a TLS 1.0 only
+    /// spec whose suites all need TLS 1.2, for instance.
     NoClientHello(String),
     /// Stock BoringSSL never pads to 512 bytes. With GREASE off and extensions permuted it adds a
     /// one-byte `padding` extension whenever an empty extension lands last.
@@ -51,11 +44,8 @@ impl fmt::Display for Gap {
                 write!(formatter, "cannot send {} ({kind})", extension_name(kind.0))
             }
             Self::ExtraExtension(kind) => {
-                write!(
-                    formatter,
-                    "cannot leave out {} ({kind})",
-                    extension_name(kind.0)
-                )
+                let name = extension_name(kind.0);
+                write!(formatter, "cannot leave out {name} ({kind})")
             }
             Self::ExtensionOrder => formatter.write_str("cannot send extensions in this order"),
             Self::CipherSuite(suite) => write!(formatter, "unknown cipher suite {suite}"),

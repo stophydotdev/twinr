@@ -1,12 +1,9 @@
-//! The ClientHello message parsed field by field, losslessly.
-
 use crate::hello::ParseError;
-use crate::hello::reader::{Reader, put_prefixed, u16_list};
+use crate::hello::reader::{Reader, put_prefixed};
 
 const CLIENT_HELLO: u8 = 1;
 
-/// A ClientHello handshake message with every field kept, so [`ClientHello::to_bytes`] rebuilds
-/// it exactly.
+/// A ClientHello handshake message with every field kept, so [`ClientHello::to_bytes`] rebuilds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientHello {
     /// `legacy_version`: `0x0303` from every TLS 1.3 client.
@@ -19,17 +16,16 @@ pub struct ClientHello {
     pub cipher_suites: Vec<u16>,
     /// Compression methods: `[0]` from every modern client.
     pub compression_methods: Vec<u8>,
-    /// Extensions in wire order, GREASE included, or `None` when the message ends before the
-    /// extensions block, as a TLS 1.2 client without extensions may send it.
+    /// Extensions in wire order, GREASE included; `None` when the message ends before them.
     pub extensions: Option<Vec<Extension>>,
 }
 
-/// One ClientHello extension: its type and its data.
+/// One ClientHello extension.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extension {
     /// The extension type.
     pub kind: u16,
-    /// The extension data, after the type and length.
+    /// The data after the type and length.
     pub data: Vec<u8>,
 }
 
@@ -38,8 +34,7 @@ impl ClientHello {
     ///
     /// # Errors
     ///
-    /// [`ParseError::Truncated`] or [`ParseError::Malformed`] unless `message` is exactly one
-    /// well-formed ClientHello.
+    /// Unless `message` is exactly one well-formed ClientHello.
     pub fn parse(message: &[u8]) -> Result<Self, ParseError> {
         let mut reader = Reader::new(message);
         if reader.u8()? != CLIENT_HELLO {
@@ -54,7 +49,7 @@ impl ClientHello {
             legacy_version: body.u16()?,
             random: body.array()?,
             session_id: body.vec8()?.to_vec(),
-            cipher_suites: u16_list(body.vec16()?)?,
+            cipher_suites: Reader::new(body.vec16()?).items(Reader::u16)?,
             compression_methods: body.vec8()?.to_vec(),
             extensions: if body.is_empty() {
                 None
@@ -70,7 +65,7 @@ impl ClientHello {
     ///
     /// # Errors
     ///
-    /// [`ParseError::Malformed`] if a field is longer than its length prefix allows.
+    /// If a field is longer than its length prefix allows.
     pub fn to_bytes(&self) -> Result<Vec<u8>, ParseError> {
         let mut body = Vec::new();
         body.extend_from_slice(&self.legacy_version.to_be_bytes());
@@ -91,7 +86,7 @@ impl ClientHello {
         Ok(message)
     }
 
-    /// Every extension in wire order; empty when the message has no extensions block.
+    /// Every extension in wire order.
     #[must_use]
     pub fn extensions(&self) -> &[Extension] {
         self.extensions.as_deref().unwrap_or_default()
@@ -117,14 +112,11 @@ fn extension_block(listed: &[Extension]) -> Result<Vec<u8>, ParseError> {
 }
 
 fn extensions(bytes: &[u8]) -> Result<Vec<Extension>, ParseError> {
-    let mut reader = Reader::new(bytes);
-    let mut extensions = Vec::new();
-    while !reader.is_empty() {
+    Reader::new(bytes).items(|reader| {
         let kind = reader.u16()?;
         let data = reader.vec16()?.to_vec();
-        extensions.push(Extension { kind, data });
-    }
-    Ok(extensions)
+        Ok(Extension { kind, data })
+    })
 }
 
 #[cfg(test)]

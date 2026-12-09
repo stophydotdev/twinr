@@ -1,5 +1,3 @@
-//! Closed sets a ClientHello chooses from, as enums so a persona typo fails to load.
-
 use boring::ssl::SslVersion;
 use serde::{Deserialize, Serialize};
 
@@ -52,19 +50,13 @@ pub enum Alpn {
 }
 
 impl Alpn {
-    /// The protocol ID as it appears on the wire.
+    /// The protocol ID on the wire.
     #[must_use]
     pub fn id(self) -> &'static [u8] {
         match self {
             Self::H2 => b"h2",
             Self::Http11 => b"http/1.1",
         }
-    }
-
-    pub(crate) fn from_id(id: &[u8]) -> Option<Self> {
-        [Self::H2, Self::Http11]
-            .into_iter()
-            .find(|protocol| protocol.id() == id)
     }
 }
 

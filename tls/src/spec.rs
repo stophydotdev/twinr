@@ -1,5 +1,3 @@
-//! [`TlsSpec`]: everything a persona says about its ClientHello.
-
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
@@ -7,8 +5,8 @@ use crate::protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion}
 
 /// A browser's ClientHello as data: what it offers, in what order.
 ///
-/// Record and handshake framing, the random, the 32-byte session ID, key share bytes and GREASE values
-/// are generated per connection the way BoringSSL generates them, which is how Chrome generates them.
+/// Framing, the random, the session ID, key share bytes and GREASE values are generated per
+/// connection the way BoringSSL, and so Chrome, generates them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TlsSpec {
@@ -18,8 +16,8 @@ pub struct TlsSpec {
     pub min_version: TlsVersion,
     /// Newest version offered.
     pub max_version: TlsVersion,
-    /// RFC 8701 GREASE the way BoringSSL places it: first cipher suite, first group, first key
-    /// share, first signature scheme, first version, an empty first extension and a one-byte last one.
+    /// RFC 8701 GREASE where BoringSSL places it: first suite, group, key share, scheme and
+    /// version, an empty first extension and a one-byte last one.
     pub grease: bool,
     /// Whether [`extensions`](Self::extensions) go out as listed or shuffled per connection.
     pub extension_order: ExtensionOrder,
@@ -33,7 +31,7 @@ pub struct TlsSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtensionOrder {
-    /// In the order [`TlsSpec::extensions`] lists them, as Firefox and Safari send them.
+    /// As listed, as Firefox and Safari send them.
     Listed,
     /// Shuffled per connection with BoringSSL's permutation, as Chrome sends them.
     Permuted,
@@ -45,8 +43,7 @@ pub enum ExtensionOrder {
 pub enum Padding {
     /// Never, as Chrome sends.
     Never,
-    /// Pads a ClientHello of 256 to 511 bytes up to 512, the RFC 7685 workaround for F5 servers that
-    /// NSS and older BoringSSL apply.
+    /// Pads a ClientHello of 256 to 511 bytes to 512, as NSS and older BoringSSL do (RFC 7685).
     To512,
 }
 
@@ -54,8 +51,7 @@ pub enum Padding {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Extension {
-    /// `server_name` (0), filled with the host being dialled, and left out when that host is an IP
-    /// address, as browsers leave it out.
+    /// `server_name` (0) with the host dialled, left out for an IP address as browsers do.
     #[serde(deserialize_with = "no_fields")]
     ServerName,
     /// `extended_master_secret` (23).
@@ -93,7 +89,7 @@ pub enum Extension {
     SignedCertificateTimestamp,
     /// `key_share` (51).
     KeyShare {
-        /// Groups that get a key share, in order, without GREASE. Each must be in `supported_groups`.
+        /// Groups that get a key share, in `supported_groups` order, without GREASE.
         groups: Vec<NamedGroup>,
     },
     /// `psk_key_exchange_modes` (45).
@@ -101,8 +97,7 @@ pub enum Extension {
         /// Modes in wire order.
         modes: Vec<PskMode>,
     },
-    /// `supported_versions` (43): every version from [`TlsSpec::max_version`] down to
-    /// [`TlsSpec::min_version`].
+    /// `supported_versions` (43): every version from `max_version` down to `min_version`.
     #[serde(deserialize_with = "no_fields")]
     SupportedVersions,
     /// `compress_certificate` (27).
@@ -110,14 +105,14 @@ pub enum Extension {
         /// Algorithms in preference order.
         algorithms: Vec<CertCompression>,
     },
-    /// `application_settings` (ALPS), at either codepoint.
+    /// `application_settings` (ALPS).
     ApplicationSettings {
         /// Which codepoint.
         codepoint: AlpsCodepoint,
-        /// Protocols with settings. Each must also be offered in ALPN.
+        /// Protocols with settings, each also offered in ALPN.
         protocols: Vec<Alpn>,
     },
-    /// `encrypted_client_hello` (65037) carrying a GREASE payload, as Chrome sends with no ECH config.
+    /// `encrypted_client_hello` (65037) with a GREASE payload, as Chrome sends without an ECH config.
     #[serde(deserialize_with = "no_fields")]
     EncryptedClientHello,
     /// `trust_anchors` (`0xca34`).
@@ -137,8 +132,8 @@ pub enum Extension {
     },
 }
 
-/// Reads a unit variant's map, which holds nothing but its tag. Without this, serde ignores
-/// extra properties on internally tagged unit variants despite `deny_unknown_fields`.
+/// Refuses properties beside the tag, which serde ignores on internally tagged unit variants
+/// despite `deny_unknown_fields`.
 fn no_fields<'de, D: Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -208,10 +203,7 @@ mod tests {
         for (from, to) in [
             ("\"grease\"", "\"greese\""),
             ("\"groups\": [\"0x11ec\"", "\"group\": [\"0x11ec\""),
-            (
-                "\"type\": \"session_ticket\"",
-                "\"type\": \"session_tickets\"",
-            ),
+            ("\"session_ticket\"", "\"session_tickets\""),
             ("\"http/1.1\"", "\"http1.1\""),
             (
                 "{ \"type\": \"server_name\" }",
