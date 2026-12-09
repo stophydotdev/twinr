@@ -1,5 +1,5 @@
 [workspace]
-members = ["capture", "core", "ffi", "h2", "tls", "verdict", "xtask"]
+members = ["capture", "core", "h2", "tls", "xtask"]
 resolver = "3"
 
 [workspace.package]

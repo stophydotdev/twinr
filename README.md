@@ -74,11 +74,9 @@ println!("{} {:?}", page.status, page.verdict);
 
 | Crate | What it does |
 |---|---|
-| `twinr` (`core/`) | Personas, sessions, cookies, redirects, decoding, the connection pool |
-| `twinr-tls` (`tls/`) | BoringSSL connector driven by a `TlsSpec`, and the `ClientHello` parser |
-| `twinr-ffi` (`ffi/`) | Safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
+| `twinr` (`core/`) | Personas, sessions, cookies, redirects, decoding, the connection pool, and verdicts: ok, hollow, walled or throttled |
+| `twinr-tls` (`tls/`) | BoringSSL connector driven by a `TlsSpec`, the `ClientHello` parser, and safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
 | `twinr-h2` (`h2/`) | HTTP/2 frames, HPACK and a client connection, written from scratch |
-| `twinr-verdict` (`verdict/`) | Classifies a response as ok, hollow, walled or throttled |
 | `twinr-capture` (`capture/`) | Records the TLS and HTTP/2 bytes a real browser sends |
 
 ## Contributing
