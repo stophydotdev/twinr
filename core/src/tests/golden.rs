@@ -6,163 +6,71 @@
 //! accepted gaps, ALPS and `trust_anchors`; it sends `Chrome/` where headless Chromium sent
 //! `HeadlessChrome/`, and the capture's port differs.
 
+mod http2;
+mod tls;
+
 use std::io::Write;
 use std::sync::Arc;
 use std::thread;
 
 use boring::x509::X509;
 use twinr_capture::Capture;
-use twinr_capture::http2::{Body, Frame, HeaderBlock, HeaderField};
+use twinr_capture::http2::{HeaderField, Representation};
 use twinr_capture::server::CaptureServer;
-use twinr_capture::tls::{Codepoint, Ech, ExtensionBody, ExtensionView, TlsCapture};
+use twinr_h2::hpack::huffman_len;
 use twinr_tls::Roots;
 
 use super::chromium_session;
 use crate::{Cookie, RequestBuilder, Session};
 
 const GOLDEN: &str = include_str!("../../../personas/captures/chromium-156-linux-1.json");
-const GAP_EXTENSIONS: [u16; 2] = [0x44cd, 0xca34];
-const VARIES: [&str; 2] = [":authority", "user-agent"];
 
-/// Runs `request` against a fresh capture server and returns what it recorded.
-async fn capture(request: impl FnOnce(&Session, &str) -> RequestBuilder) -> Capture {
-    let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap());
-    let url = format!("https://localhost:{}/", server.local_addr().unwrap().port());
-    let pem = X509::from_der(server.certificate())
-        .unwrap()
-        .to_pem()
-        .unwrap();
-    let capturing = thread::spawn({
-        let server = Arc::clone(&server);
-        move || server.capture_next()
-    });
-    let session = chromium_session(Roots::Pem(pem)).build().unwrap();
-    let page = request(&session, &url).send().await.unwrap();
-    assert_eq!(page.status, 200);
-    capturing.join().unwrap().unwrap()
+/// A capture server, a session that trusts it, and the URL that reaches it.
+struct Capturing {
+    server: Arc<CaptureServer>,
+    session: Session,
+    url: String,
+    port: u16,
 }
 
-fn kinds(tls: &TlsCapture) -> Vec<Codepoint> {
-    let mut kinds: Vec<Codepoint> = tls
-        .extensions
-        .iter()
-        .map(|extension| extension.kind)
-        .filter(|kind| !GAP_EXTENSIONS.map(Codepoint::Value).contains(kind))
-        .collect();
-    kinds.sort_by_key(|kind| format!("{kind:?}"));
-    kinds
-}
-
-/// The view with what varies per connection zeroed: the ECH GREASE config id and payload length.
-fn stable(view: &ExtensionView) -> ExtensionView {
-    let mut view = view.clone();
-    if let ExtensionBody::Ech(Ech::Outer {
-        config_id,
-        payload_length,
-        ..
-    }) = &mut view.body
-    {
-        *config_id = 0;
-        *payload_length = 0;
-        view.length = 0;
-    }
-    view
-}
-
-fn compare_tls(ours: &TlsCapture, golden: &TlsCapture) {
-    assert_eq!(ours.record_version, golden.record_version);
-    assert_eq!(ours.legacy_version, golden.legacy_version);
-    assert_eq!(ours.session_id_length, golden.session_id_length);
-    assert_eq!(ours.cipher_suites, golden.cipher_suites);
-    assert_eq!(ours.compression_methods, golden.compression_methods);
-    assert_eq!(kinds(ours), kinds(golden), "extension set minus the gaps");
-    let named = golden
-        .extensions
-        .iter()
-        .filter(|view| view.kind != Codepoint::Grease);
-    for expected in named {
-        let found = ours
-            .extensions
-            .iter()
-            .find(|sent| sent.kind == expected.kind);
-        match expected.kind {
-            Codepoint::Value(kind) if GAP_EXTENSIONS.contains(&kind) => assert!(found.is_none()),
-            Codepoint::Value(_) | Codepoint::Grease => {
-                assert_eq!(
-                    found.map(stable),
-                    Some(stable(expected)),
-                    "{}",
-                    expected.name
-                );
-            }
+impl Capturing {
+    fn start() -> Self {
+        let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap());
+        let port = server.local_addr().unwrap().port();
+        let pem = X509::from_der(server.certificate())
+            .unwrap()
+            .to_pem()
+            .unwrap();
+        let session = chromium_session(Roots::Pem(pem)).build().unwrap();
+        Self {
+            server,
+            session,
+            url: format!("https://localhost:{port}/"),
+            port,
         }
     }
-    let grease_ends = |tls: &TlsCapture| {
-        let first = tls.extensions.first().map(|view| (view.kind, view.length));
-        (first, tls.extensions.last().cloned())
-    };
-    assert_eq!(grease_ends(ours), grease_ends(golden));
-}
 
-fn header_block(frame: &Frame) -> Option<&HeaderBlock> {
-    match &frame.body {
-        Body::Headers(block) => Some(block),
-        Body::Settings(_) | Body::Increment(_) | Body::Priority(_) | Body::Payload(_) => None,
+    /// Sends `request` on a fresh connection and returns what the server recorded of it. The
+    /// server closes each connection after one request, so each capture is a new handshake.
+    async fn capture(&self, request: impl FnOnce(&Session, &str) -> RequestBuilder) -> Capture {
+        let capturing = thread::spawn({
+            let server = Arc::clone(&self.server);
+            move || server.capture_next()
+        });
+        let page = request(&self.session, &self.url).send().await.unwrap();
+        assert_eq!(page.status, 200);
+        capturing.join().unwrap().unwrap()
     }
-}
-
-fn compare_http2(ours: &Capture, golden: &Capture) {
-    let (ours, golden) = (ours.http2.as_ref().unwrap(), golden.http2.as_ref().unwrap());
-    assert_eq!(ours.preface, golden.preface);
-    let names = |frames: &[Frame]| -> Vec<String> {
-        frames
-            .iter()
-            .map(|frame| {
-                format!(
-                    "{} flags={} stream={}",
-                    frame.name, frame.flags, frame.stream_id
-                )
-            })
-            .collect()
-    };
-    assert_eq!(names(&ours.frames), names(&golden.frames));
-    for (sent, expected) in ours.frames.iter().zip(&golden.frames) {
-        let head = |frame: &Frame| (frame.kind, frame.name.clone(), frame.flags, frame.stream_id);
-        assert_eq!(head(sent), head(expected));
-        let (Some(sent), Some(expected)) = (header_block(sent), header_block(expected)) else {
-            assert_eq!(sent, expected, "{}", expected.name);
-            continue;
-        };
-        assert_eq!(sent.priority, expected.priority);
-        assert_eq!(sent.pad_length, expected.pad_length);
-        assert_eq!(sent.table_size_updates, expected.table_size_updates);
-        let fields: Vec<HeaderField> = sent
-            .fields
-            .iter()
-            .zip(&expected.fields)
-            .map(|(field, expected_field)| stable_field(field, expected_field))
-            .collect();
-        assert_eq!(fields, expected.fields);
-    }
-}
-
-/// `field` with the golden value where the session differs by design: the port in `:authority`,
-/// and `Chrome/` for `HeadlessChrome/` in `user-agent`.
-fn stable_field(field: &HeaderField, golden: &HeaderField) -> HeaderField {
-    let mut field = field.clone();
-    if VARIES.contains(&field.name.as_str()) {
-        field.value.clone_from(&golden.value);
-    }
-    field
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chromium_session_sends_what_chromium_sent() {
-    let ours = capture(Session::get).await;
+    let capturing = Capturing::start();
+    let ours = capturing.capture(Session::get).await;
     let golden = Capture::from_json(GOLDEN).unwrap();
     assert_eq!(ours.error, None);
-    compare_tls(&ours.tls, &golden.tls);
-    compare_http2(&ours, &golden);
+    tls::compare(&ours.tls, &golden.tls);
+    http2::compare(&ours, &golden, capturing.port);
     assert_eq!(ours.fingerprints.akamai, golden.fingerprints.akamai);
     assert_eq!(
         ours.header("user-agent"),
@@ -185,44 +93,78 @@ async fn a_chromium_session_sends_what_chromium_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn each_connection_permutes_the_extensions_anew() {
+    let capturing = Capturing::start();
+    let golden = Capture::from_json(GOLDEN).unwrap();
+    let mut orders = Vec::new();
+    for _ in 0..4 {
+        let ours = capturing.capture(Session::get).await;
+        tls::compare(&ours.tls, &golden.tls);
+        orders.push(tls::order(&ours.tls));
+    }
+    let first = orders.first().unwrap();
+    assert!(
+        orders.iter().any(|order| order != first),
+        "four connections, one extension order"
+    );
+}
+
+/// The field a header block sends for `name: value` under the Chromium persona's HPACK policy: a
+/// literal with incremental indexing, its name from the static table at `index` or else literal,
+/// Huffman-coded when that is shorter.
+fn literal(name: &str, value: &str, index: Option<usize>) -> HeaderField {
+    let shorter = |text: &str| huffman_len(text.as_bytes()) < text.len();
+    HeaderField {
+        name: name.to_owned(),
+        value: value.to_owned(),
+        hpack: Representation::IncrementalIndexing,
+        index,
+        name_huffman: index.is_none().then(|| shorter(name)),
+        value_huffman: Some(shorter(value)),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn extra_headers_and_cookies_take_their_template_slots() {
-    let ours = capture(|session, url| {
-        let jar = [("a", "1"), ("b", "2")].map(|(name, value)| Cookie {
-            name: name.to_owned(),
-            value: value.to_owned(),
-            domain: "localhost".to_owned(),
-            path: "/".to_owned(),
-            expires: -1.0,
-            http_only: false,
-            secure: true,
-            same_site: None,
-        });
-        session.import_cookies(jar).unwrap();
-        session
-            .get(url)
-            .header("x-extra", "1")
-            .header("Referer", "https://example.com/")
-    })
-    .await;
+    let capturing = Capturing::start();
+    let ours = capturing
+        .capture(|session, url| {
+            let jar = [("a", "1"), ("b", "2")].map(|(name, value)| Cookie {
+                name: name.to_owned(),
+                value: value.to_owned(),
+                domain: "localhost".to_owned(),
+                path: "/".to_owned(),
+                expires: -1.0,
+                http_only: false,
+                secure: true,
+                same_site: None,
+            });
+            session.import_cookies(jar).unwrap();
+            session
+                .get(url)
+                .header("x-extra", "1")
+                .header("Referer", "https://example.com/")
+        })
+        .await;
     let request = ours.http2.as_ref().unwrap().request().unwrap();
-    let names: Vec<&str> = request
+    let tail = &request.fields[request.fields.len() - 8..];
+    let site = request
         .fields
         .iter()
-        .map(|field| field.name.as_str())
-        .collect();
-    let tail = &names[names.len() - 8..];
+        .find(|field| field.name == "sec-fetch-site")
+        .unwrap();
+    assert_eq!(site.value, "cross-site");
     assert_eq!(
         tail,
         [
-            "sec-fetch-dest",
-            "referer",
-            "accept-encoding",
-            "accept-language",
-            "cookie",
-            "cookie",
-            "priority",
-            "x-extra"
+            literal("sec-fetch-dest", "document", None),
+            literal("referer", "https://example.com/", Some(51)),
+            literal("accept-encoding", "gzip, deflate, br, zstd", Some(16)),
+            literal("accept-language", "en-US,en;q=0.9", Some(17)),
+            literal("cookie", "a=1", Some(32)),
+            literal("cookie", "b=2", Some(32)),
+            literal("priority", "u=0, i", None),
+            literal("x-extra", "1", None),
         ]
     );
-    assert_eq!(ours.header("referer"), Some("https://example.com/"));
 }

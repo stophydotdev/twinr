@@ -35,12 +35,24 @@ pub struct Persona {
     pub headers: HeaderTemplates,
 }
 
+/// Template headers that carry credentials: a persona may place them but never send a default.
+const CREDENTIALS: [&str; 3] = ["cookie", "authorization", "proxy-authorization"];
+
 /// The headers the browser sends, per kind of request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeaderTemplates {
     /// A top-level navigation: every header the browser may send, in the order it sends them.
     pub navigation: Vec<HeaderSlot>,
+    /// The high-entropy client hints a server can ask for with `Accept-CH`, such as
+    /// `sec-ch-ua-arch`, each with the value the browser sends. Each has a `null` slot in the
+    /// navigation template, which places it.
+    #[serde(default)]
+    pub client_hints: Vec<(FieldName, String)>,
+    /// Headers a form submission with `POST` adds, such as Chrome's `cache-control: max-age=0`,
+    /// each with its value. Each has a `null` slot in the navigation template, which places it.
+    #[serde(default)]
+    pub post: Vec<(FieldName, String)>,
 }
 
 /// One header in a template, written `["name", "value"]`, or `["name", null]` for a header the
@@ -75,7 +87,8 @@ impl Persona {
     /// # Errors
     ///
     /// [`Error::PersonaJson`] if `text` is not persona JSON, [`Error::InvalidPersona`] if a
-    /// template names a header twice or its `accept-language` does not prefer the locale.
+    /// template names a header twice, sends a `cookie` or `authorization` by default, lacks a slot
+    /// for a client hint or a form header, or its `accept-language` does not prefer the locale.
     pub fn from_json(text: &str) -> Result<Self, Error> {
         let persona: Self = serde_json::from_str(text).map_err(Error::PersonaJson)?;
         persona.check()?;
@@ -92,8 +105,43 @@ impl Persona {
             .and_then(|slot| slot.value.as_deref())
     }
 
+    /// The value the persona sends for the client hint `name`, once a server asks for it.
+    pub(crate) fn client_hint(&self, name: &[u8]) -> Option<&str> {
+        self.headers
+            .client_hints
+            .iter()
+            .find(|(hint, _)| hint.as_str().as_bytes() == name)
+            .map(|(_, value)| value.as_str())
+    }
+
     fn check(&self) -> Result<(), Error> {
         let template = &self.headers.navigation;
+        let invalid = |reason: String| Err(Error::InvalidPersona(reason));
+        if let Some(slot) = template
+            .iter()
+            .find(|slot| slot.value.is_some() && CREDENTIALS.contains(&slot.name.as_str()))
+        {
+            return invalid(format!(
+                "the navigation template sends {} by default",
+                slot.name.as_str()
+            ));
+        }
+        let headers = &self.headers;
+        let unplaced = headers
+            .client_hints
+            .iter()
+            .chain(&headers.post)
+            .find(|(name, _)| {
+                !template
+                    .iter()
+                    .any(|slot| slot.name == *name && slot.value.is_none())
+            });
+        if let Some((name, _)) = unplaced {
+            return invalid(format!(
+                "{} has no null slot in the navigation template",
+                name.as_str()
+            ));
+        }
         let repeated = template.iter().enumerate().find(|(index, slot)| {
             template
                 .iter()
@@ -148,5 +196,34 @@ mod tests {
             Persona::from_json(&twice),
             Err(Error::InvalidPersona(_))
         ));
+        let refused = CHROMIUM_156.replacen(
+            "\"accept-language\", \"en-US",
+            "\"accept-language\", \"en-US;q=0",
+            1,
+        );
+        assert!(matches!(
+            Persona::from_json(&refused),
+            Err(Error::InvalidPersona(_))
+        ));
+    }
+
+    #[test]
+    fn personas_never_default_credentials() {
+        let defaults = [
+            ("[\"cookie\", null]", "[\"cookie\", \"a=1\"]"),
+            ("[\"origin\", null]", "[\"authorization\", \"Basic eA==\"]"),
+            (
+                "[\"origin\", null]",
+                "[\"proxy-authorization\", \"Basic eA==\"]",
+            ),
+        ];
+        for (slot, default) in defaults {
+            let persona = CHROMIUM_156.replacen(slot, default, 1);
+            assert_ne!(persona, CHROMIUM_156);
+            assert!(
+                matches!(Persona::from_json(&persona), Err(Error::InvalidPersona(_))),
+                "{default}"
+            );
+        }
     }
 }

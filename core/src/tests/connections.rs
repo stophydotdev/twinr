@@ -1,12 +1,14 @@
 //! Connection reuse, reconnecting, HTTP/1.1 refusal and the `CONNECT` proxy, end to end.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::chromium_session;
-use super::server::{H2, HTTP11, Options, Reply, Server};
+use super::server::{HTTP11, Options, Reply, Server, Then};
 use crate::Error;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -29,8 +31,8 @@ async fn fifty_concurrent_gets_share_one_connection() {
 #[tokio::test]
 async fn a_closed_connection_is_replaced() {
     let options = Options {
-        alpn: H2,
         requests_per_connection: Some(1),
+        ..Options::default()
     };
     let server = Server::start_with(options, |_| Reply::ok("ok")).await;
     let session = chromium_session(server.roots.clone()).build().unwrap();
@@ -45,7 +47,7 @@ async fn a_closed_connection_is_replaced() {
 async fn a_server_that_picks_http1_is_a_typed_error() {
     let options = Options {
         alpn: HTTP11,
-        requests_per_connection: None,
+        ..Options::default()
     };
     let server = Server::start_with(options, |_| Reply::ok("never")).await;
     let session = chromium_session(server.roots.clone()).build().unwrap();
@@ -121,7 +123,82 @@ async fn connections_tunnel_through_an_authenticating_proxy() {
         .unwrap();
     let refused = wrong.get(&server.url("/")).send().await;
     assert!(
-        matches!(&refused, Err(Error::ProxyRefused(status)) if status.contains(" 407 ")),
+        matches!(&refused, Err(Error::ProxyRefused(407))),
         "{refused:?}"
     );
+}
+
+#[tokio::test]
+async fn a_refused_stream_is_retried_on_the_same_connection() {
+    let answered = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&answered);
+    let server = Server::start(move |_| match counted.fetch_add(1, Ordering::SeqCst) {
+        0 => Reply::ok("").then(Then::Refuse),
+        _ => Reply::ok("second try"),
+    })
+    .await;
+    let session = chromium_session(server.roots.clone()).build().unwrap();
+    let page = session.get(&server.url("/")).send().await.unwrap();
+    assert_eq!(page.text(), "second try");
+    assert_eq!(
+        (server.connections(), answered.load(Ordering::SeqCst)),
+        (1, 2)
+    );
+}
+
+#[tokio::test]
+async fn a_reused_connection_that_died_is_retried_on_a_fresh_one() {
+    let options = Options {
+        abort_at: Some(2),
+        ..Options::default()
+    };
+    let server = Server::start_with(options, |_| Reply::ok("ok")).await;
+    let session = chromium_session(server.roots.clone()).build().unwrap();
+    for _ in 0..2 {
+        let page = session.get(&server.url("/")).send().await;
+        assert_eq!(page.unwrap().text(), "ok");
+    }
+    assert_eq!(server.connections(), 2);
+}
+
+/// Waits up to two seconds for `server` to hold no open connection.
+async fn all_closed(server: &Server) -> bool {
+    for _ in 0..200 {
+        if server.open() == 0 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn past_the_limit_the_least_recently_used_connection_closes() {
+    let first = Server::start(|_| Reply::ok("first")).await;
+    let second = Server::start(|_| Reply::ok("second")).await;
+    let session = chromium_session(first.roots.clone())
+        .max_connections(1)
+        .build()
+        .unwrap();
+    for server in [&first, &second, &first] {
+        session.get(&server.url("/")).send().await.unwrap();
+    }
+    assert_eq!((first.connections(), second.connections()), (2, 1));
+    assert!(
+        all_closed(&second).await,
+        "the evicted connection stayed open"
+    );
+}
+
+#[tokio::test]
+async fn an_idle_connection_closes_after_the_idle_timeout() {
+    let server = Server::start(|_| Reply::ok("ok")).await;
+    let session = chromium_session(server.roots.clone())
+        .idle_timeout(Duration::from_millis(100))
+        .build()
+        .unwrap();
+    session.get(&server.url("/")).send().await.unwrap();
+    assert!(all_closed(&server).await, "the idle connection stayed open");
+    session.get(&server.url("/")).send().await.unwrap();
+    assert_eq!(server.connections(), 2);
 }

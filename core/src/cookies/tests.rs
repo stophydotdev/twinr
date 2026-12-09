@@ -1,10 +1,31 @@
 use twinr_h2::Field;
 use url::Url;
 
-use super::{Cookie, Jar, SameSite};
+use super::{Context, Cookie, Jar, SameSite};
 
-fn url(text: &str) -> Url {
+mod rules;
+
+/// A navigation the user started: no initiator, a safe method.
+pub(super) const TYPED: Context = Context {
+    same_site: true,
+    safe: true,
+};
+
+pub(super) fn url(text: &str) -> Url {
     Url::parse(text).unwrap()
+}
+
+/// `jar` after every `set-cookie` in `lines` arrived from `from`, in order.
+pub(super) fn jar_from(from: &str, lines: &[&str]) -> Jar {
+    let jar = Jar::default();
+    for line in lines {
+        jar.remember(&url(from), &[Field::new("set-cookie", (*line).to_owned())]);
+    }
+    jar
+}
+
+pub(super) fn sent(jar: &Jar, to: &str) -> Option<String> {
+    jar.header(&url(to), TYPED)
 }
 
 /// Two cookies as Playwright's `context.cookies()` writes them, with a field twinr ignores.
@@ -21,14 +42,14 @@ fn browser_exports_load_with_domain_and_host_only_scope() {
     let cookies: Vec<Cookie> = serde_json::from_str(EXPORTED).unwrap();
     jar.import(cookies).unwrap();
     assert_eq!(
-        jar.header(&url("https://example.com/")).as_deref(),
+        sent(&jar, "https://example.com/").as_deref(),
         Some("cf_clearance=abc; host=1")
     );
     assert_eq!(
-        jar.header(&url("https://www.example.com/")).as_deref(),
+        sent(&jar, "https://www.example.com/").as_deref(),
         Some("cf_clearance=abc")
     );
-    assert_eq!(jar.header(&url("https://example.org/")), None);
+    assert_eq!(sent(&jar, "https://example.org/"), None);
 }
 
 #[test]
@@ -42,7 +63,7 @@ fn export_round_trips_through_json() {
         .find(|cookie| cookie.name == "cf_clearance")
         .unwrap();
     assert_eq!(clearance.domain, ".example.com");
-    assert_eq!(clearance.expires, 4_102_444_800.0);
+    assert!((clearance.expires - 4_102_444_800.5).abs() < 1e-3);
     assert!(clearance.http_only && clearance.secure);
     assert_eq!(clearance.same_site, Some(SameSite::None));
     let host = exported
@@ -77,11 +98,42 @@ fn set_cookie_is_kept_and_longer_paths_go_first() {
             Field::new("set-cookie", "d=4; Domain=other.com"),
         ],
     );
-    assert_eq!(jar.header(&page).as_deref(), Some("b=2; a=1"));
-    assert_eq!(
-        jar.header(&url("https://example.com/")).as_deref(),
-        Some("a=1")
+    assert_eq!(jar.header(&page, TYPED).as_deref(), Some("b=2; a=1"));
+    assert_eq!(sent(&jar, "https://example.com/").as_deref(), Some("a=1"));
+}
+
+#[test]
+fn cookies_go_out_longer_paths_first_then_oldest_first_across_domains() {
+    let jar = jar_from(
+        "https://www.example.com/a/b",
+        &[
+            "h1=1",
+            "d1=1; Domain=example.com; Path=/",
+            "h2=1; Path=/",
+            "d2=1; Domain=example.com; Path=/a",
+        ],
     );
+    assert_eq!(
+        sent(&jar, "https://www.example.com/a/b").as_deref(),
+        Some("h1=1; d2=1; d1=1; h2=1")
+    );
+}
+
+#[test]
+fn host_only_and_domain_cookies_of_one_name_live_side_by_side() {
+    let jar = jar_from(
+        "https://example.com/",
+        &["x=host", "x=domain; Domain=example.com", "y=1", "x=again"],
+    );
+    assert_eq!(
+        sent(&jar, "https://example.com/").as_deref(),
+        Some("x=again; x=domain; y=1")
+    );
+    assert_eq!(
+        sent(&jar, "https://www.example.com/").as_deref(),
+        Some("x=domain")
+    );
+    assert_eq!(jar.export().len(), 3);
 }
 
 #[test]
@@ -98,7 +150,7 @@ fn expired_imports_are_skipped_and_bad_domains_refused() {
         same_site: None,
     };
     jar.import([expired.clone()]).unwrap();
-    assert_eq!(jar.header(&url("https://example.com/")), None);
+    assert_eq!(sent(&jar, "https://example.com/"), None);
     let nowhere = Cookie {
         domain: "exa mple.com".to_owned(),
         ..expired
