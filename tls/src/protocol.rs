@@ -1,0 +1,92 @@
+//! Closed sets a ClientHello chooses from, as enums so a persona typo fails to load.
+
+use boring::ssl::SslVersion;
+use serde::{Deserialize, Serialize};
+
+/// A TLS protocol version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TlsVersion {
+    /// TLS 1.0, which Safari still lists in `supported_versions`.
+    #[serde(rename = "TLSv1.0")]
+    Tls10,
+    /// TLS 1.1.
+    #[serde(rename = "TLSv1.1")]
+    Tls11,
+    /// TLS 1.2.
+    #[serde(rename = "TLSv1.2")]
+    Tls12,
+    /// TLS 1.3.
+    #[serde(rename = "TLSv1.3")]
+    Tls13,
+}
+
+impl TlsVersion {
+    pub(crate) fn boring(self) -> SslVersion {
+        match self {
+            Self::Tls10 => SslVersion::TLS1,
+            Self::Tls11 => SslVersion::TLS1_1,
+            Self::Tls12 => SslVersion::TLS1_2,
+            Self::Tls13 => SslVersion::TLS1_3,
+        }
+    }
+}
+
+/// An ALPN protocol a browser offers over TCP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Alpn {
+    /// HTTP/2.
+    #[serde(rename = "h2")]
+    H2,
+    /// HTTP/1.1.
+    #[serde(rename = "http/1.1")]
+    Http11,
+}
+
+impl Alpn {
+    /// The protocol ID as it appears on the wire.
+    #[must_use]
+    pub fn id(self) -> &'static [u8] {
+        match self {
+            Self::H2 => b"h2",
+            Self::Http11 => b"http/1.1",
+        }
+    }
+
+    pub(crate) fn from_id(id: &[u8]) -> Option<Self> {
+        [Self::H2, Self::Http11]
+            .into_iter()
+            .find(|protocol| protocol.id() == id)
+    }
+}
+
+/// A certificate compression algorithm from RFC 8879.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CertCompression {
+    /// zlib, codepoint 1.
+    Zlib,
+    /// Brotli, codepoint 2.
+    Brotli,
+    /// Zstandard, codepoint 3.
+    Zstd,
+}
+
+/// A TLS 1.3 PSK key exchange mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PskMode {
+    /// PSK-only key establishment, mode 0.
+    PskKe,
+    /// PSK with (EC)DHE key establishment, mode 1.
+    PskDheKe,
+}
+
+/// Which codepoint the ALPS (`application_settings`) extension uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlpsCodepoint {
+    /// 17513 (`0x4469`), the first draft codepoint.
+    Old,
+    /// 17613 (`0x44cd`), the codepoint Chromium 156 sends.
+    New,
+}
