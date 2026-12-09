@@ -1,57 +1,178 @@
-//! Connection reuse, reconnecting, HTTP/1.1 refusal and the `CONNECT` proxy, end to end.
+//! Connections end to end: reuse, retries, the pool's limits, deadlines, body limits, HTTP/1.1
+//! refusal and the `CONNECT` proxy.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::chromium_session;
-use super::server::{HTTP11, Options, Reply, Server, Then};
+use super::server::{Quirk, Reply, Server, Then};
+use super::{chromium_session, gzip};
 use crate::Error;
+
+const MIB: usize = 1024 * 1024;
+
+/// `future`'s output, or a failure when it runs past every deadline twinr should keep.
+async fn bounded<T>(future: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(5), future)
+        .await
+        .expect("ran past every deadline")
+}
+
+/// Waits up to two seconds for `server` to hold no open connection.
+async fn all_closed(server: &Server) -> bool {
+    for _ in 0..200 {
+        if server.open() == 0 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// The bodies of `requests` GETs to `server`, one after another on one session.
+async fn texts(server: &Server, requests: usize) -> Vec<String> {
+    let session = server.session();
+    let mut texts = Vec::new();
+    for _ in 0..requests {
+        let page = session.get(&server.url("/")).send().await.unwrap();
+        texts.push(page.text().into_owned());
+    }
+    texts
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fifty_concurrent_gets_share_one_connection() {
-    let server = Server::start(|seen| Reply::ok(seen.path)).await;
-    let session = chromium_session(server.roots.clone()).build().unwrap();
+    let server = Server::start(|seen| Reply::ok(seen.path.clone())).await;
+    let session = server.session();
     let gets: Vec<_> = (0..50)
-        .map(|index| {
-            let request = session.get(&server.url(&format!("/{index}")));
-            tokio::spawn(request.send())
-        })
+        .map(|index| tokio::spawn(session.get(&server.url(&format!("/{index}"))).send()))
         .collect();
     for (index, get) in gets.into_iter().enumerate() {
-        let page = get.await.unwrap().unwrap();
-        assert_eq!(page.text(), format!("/{index}"));
+        assert_eq!(get.await.unwrap().unwrap().text(), format!("/{index}"));
     }
     assert_eq!(server.connections(), 1);
 }
 
 #[tokio::test]
-async fn a_closed_connection_is_replaced() {
-    let options = Options {
-        requests_per_connection: Some(1),
-        ..Options::default()
-    };
-    let server = Server::start_with(options, |_| Reply::ok("ok")).await;
-    let session = chromium_session(server.roots.clone()).build().unwrap();
-    for _ in 0..3 {
-        let page = session.get(&server.url("/")).send().await.unwrap();
-        assert_eq!(page.status, 200);
+async fn refused_streams_and_dead_or_closed_connections_are_retried_or_replaced() {
+    let answered = AtomicUsize::new(0);
+    let refusing = Server::start(move |_| match answered.fetch_add(1, SeqCst) {
+        0 => Reply::ok("").then(Then::Refuse),
+        _ => Reply::ok("second try"),
+    })
+    .await;
+    let page = refusing
+        .session()
+        .get(&refusing.url("/"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.text(), "second try");
+    assert_eq!((refusing.connections(), refusing.seen().len()), (1, 2));
+
+    for (quirk, requests) in [(Quirk::AbortSecond, 2), (Quirk::GoAway, 3)] {
+        let server = Server::start_with(quirk, |_| Reply::ok("ok")).await;
+        assert_eq!(texts(&server, requests).await, vec!["ok"; requests]);
+        assert_eq!(server.connections(), requests);
     }
-    assert_eq!(server.connections(), 3);
+}
+
+#[tokio::test]
+async fn the_least_recently_used_and_idle_connections_close() {
+    let first = Server::start(|_| Reply::ok("first")).await;
+    let second = Server::start(|_| Reply::ok("second")).await;
+    let limited = chromium_session(first.roots.clone())
+        .max_connections(1)
+        .build()
+        .unwrap();
+    for server in [&first, &second, &first] {
+        limited.get(&server.url("/")).send().await.unwrap();
+    }
+    assert_eq!((first.connections(), second.connections()), (2, 1));
+    assert!(
+        all_closed(&second).await,
+        "the evicted connection stayed open"
+    );
+
+    let idle = Duration::from_millis(100);
+    let idling = chromium_session(first.roots.clone())
+        .idle_timeout(idle)
+        .build()
+        .unwrap();
+    idling.get(&second.url("/")).send().await.unwrap();
+    assert!(all_closed(&second).await, "the idle connection stayed open");
+    idling.get(&second.url("/")).send().await.unwrap();
+    assert_eq!(second.connections(), 3);
+}
+
+#[tokio::test]
+async fn a_stalled_dial_or_body_fails_at_its_deadline_and_a_waiter_dials_again() {
+    let silent = Server::start_with(Quirk::SilentFirst, |_| Reply::ok("never")).await;
+    let dial = Duration::from_millis(200);
+    let impatient = chromium_session(silent.roots.clone())
+        .connect_timeout(dial)
+        .build()
+        .unwrap();
+    let started = Instant::now();
+    let dialed = bounded(impatient.get(&silent.url("/")).send()).await;
+    let origin = format!("localhost:{}", silent.port);
+    let timed_out = matches!(&dialed, Err(Error::ConnectTimeout { origin: at }) if *at == origin);
+    assert!(timed_out, "{dialed:?}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    let stalled = Server::start_with(Quirk::SilentFirst, |_| Reply::ok("second")).await;
+    let waiting = chromium_session(stalled.roots.clone())
+        .connect_timeout(Duration::from_secs(60))
+        .timeout(Duration::from_millis(300))
+        .build()
+        .unwrap();
+    let first = tokio::spawn(waiting.get(&stalled.url("/")).send());
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let second = tokio::spawn(waiting.get(&stalled.url("/")).send());
+    let first = bounded(first).await.unwrap();
+    assert!(matches!(first, Err(Error::Timeout)), "{first:?}");
+    assert_eq!(bounded(second).await.unwrap().unwrap().text(), "second");
+    assert_eq!(stalled.connections(), 2);
+
+    let stalling = Server::start(|_| Reply::ok("never").then(Then::Stall)).await;
+    let body = bounded(waiting.get(&stalling.url("/")).send()).await;
+    assert!(matches!(body, Err(Error::Timeout)), "{body:?}");
+}
+
+#[tokio::test]
+async fn bodies_stop_at_the_limit_as_they_arrive_and_as_they_decode() {
+    let server = Server::start(|seen| match seen.path.as_str() {
+        "/raw" => Reply::ok(vec![b'a'; 2 * MIB]),
+        "/bomb" => Reply::ok(gzip(&vec![0; 8 * MIB])).with("content-encoding", "gzip"),
+        _ => Reply::ok(gzip(&vec![b'z'; MIB / 2])).with("content-encoding", "gzip"),
+    })
+    .await;
+    let session = chromium_session(server.roots.clone())
+        .max_body_size(MIB)
+        .build()
+        .unwrap();
+    for path in ["/raw", "/bomb"] {
+        let refused = session.get(&server.url(path)).send().await;
+        assert!(
+            matches!(refused, Err(Error::BodyTooLarge { limit: MIB })),
+            "{path}: {refused:?}"
+        );
+    }
+    let fits = session.get(&server.url("/fits")).send().await.unwrap();
+    assert_eq!(
+        (fits.body.len(), fits.header("content-encoding")),
+        (MIB / 2, Some("gzip"))
+    );
 }
 
 #[tokio::test]
 async fn a_server_that_picks_http1_is_a_typed_error() {
-    let options = Options {
-        alpn: HTTP11,
-        ..Options::default()
-    };
-    let server = Server::start_with(options, |_| Reply::ok("never")).await;
-    let session = chromium_session(server.roots.clone()).build().unwrap();
-    let refused = session.get(&server.url("/")).send().await;
+    let server = Server::start_with(Quirk::Http1, |_| Reply::ok("never")).await;
+    let refused = server.session().get(&server.url("/")).send().await;
     let expected = format!("localhost:{}", server.port);
     assert!(
         matches!(&refused, Err(Error::Http1 { origin }) if *origin == expected),
@@ -86,8 +207,9 @@ async fn tunnel(mut client: TcpStream, credentials: &str, heads: Arc<Mutex<Vec<S
         client.write_all(refusal).await.unwrap();
         return;
     }
-    let target = head.split(' ').nth(1).unwrap().to_owned();
-    let mut upstream = TcpStream::connect(target).await.unwrap();
+    let mut upstream = TcpStream::connect(head.split(' ').nth(1).unwrap())
+        .await
+        .unwrap();
     client
         .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
         .await
@@ -101,14 +223,20 @@ async fn tunnel(mut client: TcpStream, credentials: &str, heads: Arc<Mutex<Vec<S
 async fn connections_tunnel_through_an_authenticating_proxy() {
     let server = Server::start(|_| Reply::ok("through")).await;
     let (port, heads) = proxy("dXNlcjpwQHNz").await;
-    let session = chromium_session(server.roots.clone())
-        .proxy(format!("http://user:p%40ss@127.0.0.1:{port}"))
-        .build()
-        .unwrap();
-    let page = session.get(&server.url("/")).send().await.unwrap();
-    assert_eq!(page.text(), "through");
+    let through = |password: &str| {
+        let proxy = format!("http://user:{password}@127.0.0.1:{port}");
+        let session = chromium_session(server.roots.clone())
+            .proxy(proxy)
+            .build()
+            .unwrap();
+        session.get(&server.url("/")).send()
+    };
+    assert_eq!(through("p%40ss").await.unwrap().text(), "through");
     let authority = format!("localhost:{}", server.port);
-    let agent = session.persona().navigation_header("user-agent").unwrap();
+    let agent = super::chromium()
+        .navigation_header("user-agent")
+        .unwrap()
+        .to_owned();
     assert_eq!(
         heads.lock().unwrap().first().unwrap(),
         &format!(
@@ -116,89 +244,9 @@ async fn connections_tunnel_through_an_authenticating_proxy() {
              User-Agent: {agent}\r\nProxy-Authorization: Basic dXNlcjpwQHNz\r\n\r\n"
         )
     );
-
-    let wrong = chromium_session(server.roots.clone())
-        .proxy(format!("http://user:nope@127.0.0.1:{port}"))
-        .build()
-        .unwrap();
-    let refused = wrong.get(&server.url("/")).send().await;
+    let refused = through("nope").await;
     assert!(
         matches!(&refused, Err(Error::ProxyRefused(407))),
         "{refused:?}"
     );
-}
-
-#[tokio::test]
-async fn a_refused_stream_is_retried_on_the_same_connection() {
-    let answered = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&answered);
-    let server = Server::start(move |_| match counted.fetch_add(1, Ordering::SeqCst) {
-        0 => Reply::ok("").then(Then::Refuse),
-        _ => Reply::ok("second try"),
-    })
-    .await;
-    let session = chromium_session(server.roots.clone()).build().unwrap();
-    let page = session.get(&server.url("/")).send().await.unwrap();
-    assert_eq!(page.text(), "second try");
-    assert_eq!(
-        (server.connections(), answered.load(Ordering::SeqCst)),
-        (1, 2)
-    );
-}
-
-#[tokio::test]
-async fn a_reused_connection_that_died_is_retried_on_a_fresh_one() {
-    let options = Options {
-        abort_at: Some(2),
-        ..Options::default()
-    };
-    let server = Server::start_with(options, |_| Reply::ok("ok")).await;
-    let session = chromium_session(server.roots.clone()).build().unwrap();
-    for _ in 0..2 {
-        let page = session.get(&server.url("/")).send().await;
-        assert_eq!(page.unwrap().text(), "ok");
-    }
-    assert_eq!(server.connections(), 2);
-}
-
-/// Waits up to two seconds for `server` to hold no open connection.
-async fn all_closed(server: &Server) -> bool {
-    for _ in 0..200 {
-        if server.open() == 0 {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    false
-}
-
-#[tokio::test]
-async fn past_the_limit_the_least_recently_used_connection_closes() {
-    let first = Server::start(|_| Reply::ok("first")).await;
-    let second = Server::start(|_| Reply::ok("second")).await;
-    let session = chromium_session(first.roots.clone())
-        .max_connections(1)
-        .build()
-        .unwrap();
-    for server in [&first, &second, &first] {
-        session.get(&server.url("/")).send().await.unwrap();
-    }
-    assert_eq!((first.connections(), second.connections()), (2, 1));
-    assert!(
-        all_closed(&second).await,
-        "the evicted connection stayed open"
-    );
-}
-
-#[tokio::test]
-async fn an_idle_connection_closes_after_the_idle_timeout() {
-    let server = Server::start(|_| Reply::ok("ok")).await;
-    let session = chromium_session(server.roots.clone())
-        .idle_timeout(Duration::from_millis(100))
-        .build()
-        .unwrap();
-    session.get(&server.url("/")).send().await.unwrap();
-    assert!(all_closed(&server).await, "the idle connection stayed open");
-    session.get(&server.url("/")).send().await.unwrap();
-    assert_eq!(server.connections(), 2);
 }

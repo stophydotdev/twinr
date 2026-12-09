@@ -1,27 +1,34 @@
 //! [`SessionBuilder`]: one persona, and the few settings that may differ from it without
 //! contradicting it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use twinr_tls::{Gap, Roots, TlsConnector, TlsSpec};
 
+use crate::cookies::Jar;
 use crate::error::Error;
-use crate::headers::Slot;
-use crate::limits::Limits;
 use crate::locale::Locale;
-use crate::persona::{HeaderSlot, Persona};
+use crate::navigation::AcceptCh;
+use crate::persona::Persona;
+use crate::pool::Pool;
 use crate::proxy::Proxy;
-use crate::session::{Session, Settings};
+use crate::session::{Inner, Session, Template};
 
-/// The Fetch standard's redirect limit, which Chrome and Firefox both keep.
-const FETCH_REDIRECT_LIMIT: usize = 20;
+/// How long a session waits and how much it holds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    pub(crate) max_redirects: usize,
+    pub(crate) max_body: usize,
+    pub(crate) connect_timeout: Duration,
+    pub(crate) timeout: Duration,
+    pub(crate) max_connections: usize,
+    pub(crate) idle_timeout: Duration,
+}
 
-const ACCEPT_LANGUAGE: &str = "accept-language";
-
-/// Builds a [`Session`]. Every setting must agree with the persona: a contradiction fails
-/// [`build`](Self::build) instead of being fixed silently. Its `Debug` output never shows proxy
-/// credentials.
+/// Builds a [`Session`]. A setting that contradicts the persona fails [`build`](Self::build)
+/// instead of being fixed silently. Its `Debug` output never shows proxy credentials.
 #[derive(Debug)]
 pub struct SessionBuilder {
     persona: Persona,
@@ -30,7 +37,6 @@ pub struct SessionBuilder {
     locale: Option<String>,
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
-    max_redirects: usize,
     limits: Limits,
 }
 
@@ -43,14 +49,19 @@ impl SessionBuilder {
             locale: None,
             accept_language: None,
             accepted_gaps: Vec::new(),
-            max_redirects: FETCH_REDIRECT_LIMIT,
-            limits: Limits::default(),
+            limits: Limits {
+                max_redirects: 20,
+                max_body: 64 * 1024 * 1024,
+                connect_timeout: Duration::from_secs(30),
+                timeout: Duration::from_secs(120),
+                max_connections: 256,
+                idle_timeout: Duration::from_secs(300),
+            },
         }
     }
 
     /// Sends every connection through an `http://[user:password@]host:port` proxy with `CONNECT`.
-    /// The URL is read here and only its host and port are kept in the clear; a URL twinr cannot
-    /// use fails [`build`](Self::build).
+    /// A URL twinr cannot use fails [`build`](Self::build).
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
         self.proxy = Proxy::parse(url.as_ref()).map(Some);
@@ -72,70 +83,65 @@ impl SessionBuilder {
         self
     }
 
-    /// An exact `accept-language`. It must prefer the session's locale, so set
-    /// [`locale`](Self::locale) too when it is not the persona's.
+    /// An exact `accept-language`, which must prefer the session's locale.
     #[must_use]
     pub fn accept_language(mut self, value: impl Into<String>) -> Self {
         self.accept_language = Some(value.into());
         self
     }
 
-    /// Lets the session run although stock BoringSSL cannot send these parts of the persona's
-    /// ClientHello. Only [`Gap::MissingExtension`] can be accepted: the session leaves that
-    /// extension out and sends the rest exactly. Any gap not listed still fails the build.
+    /// Lets the session leave out ClientHello extensions stock BoringSSL cannot send
+    /// ([`Gap::MissingExtension`]); any other gap, or one not listed, still fails the build.
     ///
-    /// The ClientHello then differs from the browser's, and so do the fingerprints taken from it:
-    /// JA4 counts one extension fewer, its extension hash and JA3 change, and a server that
-    /// checks for the extension can tell. The bundled Chromium persona needs no gap accepted.
+    /// The ClientHello then differs from the browser's: JA4 counts one extension fewer, its
+    /// extension hash and JA3 change, and a server that checks for the extension can tell.
     #[must_use]
     pub fn accept_tls_gaps(mut self, gaps: impl IntoIterator<Item = Gap>) -> Self {
         self.accepted_gaps.extend(gaps);
         self
     }
 
-    /// How many redirects one request follows before failing; 20 by default.
+    /// How many redirects one request follows; 20 by default, the Fetch standard's limit.
     #[must_use]
     pub const fn max_redirects(mut self, max: usize) -> Self {
-        self.max_redirects = max;
+        self.limits.max_redirects = max;
         self
     }
 
-    /// The most bytes a response body may take, both as it arrives and after each content coding
-    /// is undone; 64 MiB by default. A larger body fails with [`Error::BodyTooLarge`].
+    /// The most bytes a body may take, as it arrives and after each content coding; 64 MiB by
+    /// default. A larger body fails with [`Error::BodyTooLarge`].
     #[must_use]
     pub const fn max_body_size(mut self, bytes: usize) -> Self {
         self.limits.max_body = bytes;
         self
     }
 
-    /// How long TCP, the proxy's `CONNECT` and the TLS handshake may take together; 30 seconds
-    /// by default. A slower dial fails with [`Error::ConnectTimeout`].
+    /// How long TCP, the proxy's `CONNECT` and the TLS handshake may take together; 30 seconds by
+    /// default. A slower dial fails with [`Error::ConnectTimeout`].
     #[must_use]
     pub const fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.limits.connect_timeout = timeout;
         self
     }
 
-    /// How long one [`send`](crate::RequestBuilder::send) may take, from the first byte to the
-    /// decoded final body, waiting for a connection and every redirect included; 120 seconds by
-    /// default. A slower request fails with [`Error::Timeout`].
+    /// How long one [`send`](crate::RequestBuilder::send) may take, every redirect and the decoded
+    /// body included; 120 seconds by default. A slower request fails with [`Error::Timeout`].
     #[must_use]
     pub const fn timeout(mut self, timeout: Duration) -> Self {
         self.limits.timeout = timeout;
         self
     }
 
-    /// How many connections the session keeps open for reuse, one per origin; 256 by default.
-    /// Past it, the least recently used one closes once its requests finish.
+    /// How many connections the session keeps open, one per origin; 256 by default. Past it, the
+    /// least recently used one closes once its requests finish.
     #[must_use]
     pub const fn max_connections(mut self, connections: usize) -> Self {
         self.limits.max_connections = connections;
         self
     }
 
-    /// How long a connection may go unused before the session closes it; 5 minutes by default.
-    /// A connection counts as used when a request takes it, so one request that outlasts this,
-    /// with a longer [`timeout`](Self::timeout), leaves the pool and the next request dials anew.
+    /// How long a connection may go unused before it closes; 5 minutes by default. A request
+    /// that outlasts it, under a longer [`timeout`](Self::timeout), leaves its connection unpooled.
     #[must_use]
     pub const fn idle_timeout(mut self, timeout: Duration) -> Self {
         self.limits.idle_timeout = timeout;
@@ -152,58 +158,56 @@ impl SessionBuilder {
     pub fn build(self) -> Result<Session, Error> {
         let (locale, template) = self.template()?;
         let connector = connector(&self.persona.tls, &self.roots, &self.accepted_gaps)?;
-        Ok(Session::new(Settings {
-            persona: self.persona,
-            locale,
-            template,
-            connector,
-            proxy: self.proxy?,
-            max_redirects: self.max_redirects,
-            limits: self.limits,
-        }))
+        let limits = self.limits;
+        Ok(Session {
+            inner: Arc::new(Inner {
+                persona: self.persona,
+                locale,
+                template,
+                connector,
+                proxy: self.proxy?,
+                limits,
+                pool: Pool::new(limits.max_connections, limits.idle_timeout),
+                jar: Jar::default(),
+                hints: AcceptCh::default(),
+            }),
+        })
     }
 
-    fn template(&self) -> Result<(Locale, Vec<Slot>), Error> {
-        let persona_locale = &self.persona.locale;
+    /// The session's locale, and the navigation template with its `accept-language` in place.
+    fn template(&self) -> Result<(Locale, Template), Error> {
+        let persona = &self.persona;
         let locale = match &self.locale {
             Some(tag) => Locale::new(tag.clone())?,
-            None => persona_locale.clone(),
+            None => persona.locale.clone(),
         };
-        let sent = self.persona.navigation_header(ACCEPT_LANGUAGE);
+        let sent = persona.navigation_header("accept-language");
         let accept_language = match (&self.accept_language, sent) {
             (Some(given), _) if !locale.leads(given) => {
-                return Err(Error::Conflict(format!(
-                    "accept-language {given:?} does not prefer the locale {locale}"
-                )));
+                let reason =
+                    format!("accept-language {given:?} does not prefer the locale {locale}");
+                return Err(Error::Conflict(reason));
             }
             (Some(_), None) => {
-                return Err(Error::Conflict(format!(
-                    "persona {} never sends accept-language",
-                    self.persona.name
-                )));
+                let reason = format!("persona {} never sends accept-language", persona.name);
+                return Err(Error::Conflict(reason));
             }
             (Some(given), Some(_)) => Some(given.clone()),
-            (None, Some(template)) => Some(locale.accept_language(template, persona_locale)),
+            (None, Some(template)) => Some(locale.accept_language(template, &persona.locale)),
             (None, None) => None,
         };
-        let template = self
-            .persona
-            .headers
-            .navigation
-            .iter()
-            .map(|header| slot(header, accept_language.as_deref()))
-            .collect();
-        Ok((locale, template))
+        let template = persona.headers.navigation.iter().map(|(name, value)| {
+            let value = match name.as_str() {
+                "accept-language" => accept_language.clone(),
+                _ => value.clone(),
+            };
+            (
+                Bytes::from(name.as_str().to_owned()),
+                value.map(Bytes::from),
+            )
+        });
+        Ok((locale, template.collect()))
     }
-}
-
-/// The session's slot for a template header, with its `accept-language` in place.
-fn slot(header: &HeaderSlot, accept_language: Option<&str>) -> Slot {
-    let mut slot = Slot::from(header);
-    if header.name.as_str() == ACCEPT_LANGUAGE {
-        slot.value = accept_language.map(|value| Bytes::copy_from_slice(value.as_bytes()));
-    }
-    slot
 }
 
 /// The connector for `spec`, leaving out each extension that is an accepted gap.
@@ -223,9 +227,8 @@ fn connector(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConne
     let mut sendable = spec.clone();
     for gap in &gaps {
         let Gap::MissingExtension(kind) = gap else {
-            return Err(Error::Conflict(format!(
-                "a session can only leave an extension out, not accept: {gap}"
-            )));
+            let reason = format!("a session can only leave an extension out, not accept: {gap}");
+            return Err(Error::Conflict(reason));
         };
         sendable
             .extensions

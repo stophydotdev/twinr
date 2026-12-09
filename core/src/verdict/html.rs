@@ -1,6 +1,6 @@
 //! What a reader would see in an HTML page, found in one pass without allocating.
 
-use crate::ascii::{find_ci, starts_with_ci};
+use super::text::{find_ci, starts_with_ci};
 
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 const BLANKS: [&[u8]; 4] = [b"&nbsp;", b"&#160;", b"&#xa0;", b"\xC2\xA0"];
@@ -20,29 +20,23 @@ const VOID: [&[u8]; 14] = [
     b"source", b"track", b"wbr",
 ];
 
-pub(crate) fn without_byte_order_mark(body: &[u8]) -> &[u8] {
+pub(super) fn without_byte_order_mark(body: &[u8]) -> &[u8] {
     body.strip_prefix(BYTE_ORDER_MARK).unwrap_or(body)
 }
 
-/// The element a hidden subtree opened with, and how many of its kind are open inside it.
-struct Hidden<'a> {
-    name: &'a [u8],
-    depth: usize,
-}
-
-/// What one page shows. Markup inside a hidden element, a script, a style or a comment shows nothing.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Visible {
+/// What one page shows; markup inside a hidden element, script, style or comment shows nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Visible {
     /// Bytes of text, not counting white space or non-breaking spaces.
-    pub(crate) text: usize,
+    pub(super) text: usize,
     /// An image, frame or media element, which shows itself without text.
-    pub(crate) media: bool,
+    pub(super) media: bool,
     /// A form is present.
-    pub(crate) form: bool,
+    pub(super) form: bool,
 }
 
 impl Visible {
-    pub(crate) fn of(body: &[u8]) -> Self {
+    pub(super) fn of(body: &[u8]) -> Self {
         let mut scan = Scan {
             page: Self::default(),
             hidden: None,
@@ -60,20 +54,28 @@ impl Visible {
         scan.page
     }
 
-    pub(crate) fn shows_nothing(&self) -> bool {
+    pub(super) const fn shows_nothing(&self) -> bool {
         self.text == 0 && !self.media
     }
 }
 
 struct Scan<'a> {
     page: Visible,
-    hidden: Option<Hidden<'a>>,
+    /// The element a hidden subtree opened with, and how many of its kind are open inside it.
+    hidden: Option<(&'a [u8], usize)>,
 }
 
 impl<'a> Scan<'a> {
-    fn text(&mut self, text: &[u8]) {
-        if self.hidden.is_none() {
-            self.page.text += visible_bytes(text);
+    fn text(&mut self, mut text: &[u8]) {
+        if self.hidden.is_some() {
+            return;
+        }
+        while let Some((&byte, tail)) = text.split_first() {
+            let blank = matches!(byte, b'&' | 0xC2)
+                .then(|| BLANKS.iter().find(|blank| starts_with_ci(text, blank)))
+                .flatten();
+            self.page.text += usize::from(blank.is_none() && !byte.is_ascii_whitespace());
+            text = blank.map_or(tail, |blank| text.get(blank.len()..).unwrap_or_default());
         }
     }
 
@@ -112,10 +114,10 @@ impl<'a> Scan<'a> {
         self.page.form |= name.eq_ignore_ascii_case(b"form");
         let raw = is(&RAW_TEXT);
         let closes = !(raw || is(&VOID) || attrs.last() == Some(&b'/'));
-        if let Some(open) = self.hidden.as_mut() {
-            open.depth += usize::from(closes && open.name.eq_ignore_ascii_case(name));
+        if let Some((open, depth)) = self.hidden.as_mut() {
+            *depth += usize::from(closes && open.eq_ignore_ascii_case(name));
         } else if hides(attrs) {
-            self.hidden = closes.then_some(Hidden { name, depth: 1 });
+            self.hidden = closes.then_some((name, 1));
         } else {
             self.page.media |= is(&MEDIA);
         }
@@ -127,33 +129,15 @@ impl<'a> Scan<'a> {
     }
 
     fn close(&mut self, name: &[u8]) {
-        if let Some(open) = self
-            .hidden
-            .as_mut()
-            .filter(|open| open.name.eq_ignore_ascii_case(name))
+        if let Some((open, depth)) = self.hidden.as_mut()
+            && open.eq_ignore_ascii_case(name)
         {
-            open.depth -= 1;
+            *depth -= 1;
         }
-        if self.hidden.as_ref().is_some_and(|open| open.depth == 0) {
+        if self.hidden.is_some_and(|(_, depth)| depth == 0) {
             self.hidden = None;
         }
     }
-}
-
-fn visible_bytes(mut text: &[u8]) -> usize {
-    let mut count = 0;
-    while let Some((&byte, tail)) = text.split_first() {
-        let blank = matches!(byte, b'&' | 0xC2)
-            .then(|| BLANKS.iter().find(|blank| starts_with_ci(text, blank)))
-            .flatten();
-        if let Some(blank) = blank {
-            text = text.get(blank.len()..).unwrap_or_default();
-        } else {
-            count += usize::from(!byte.is_ascii_whitespace());
-            text = tail;
-        }
-    }
-    count
 }
 
 fn tag_name(bytes: &[u8]) -> &[u8] {
@@ -164,7 +148,7 @@ fn tag_name(bytes: &[u8]) -> &[u8] {
     bytes.get(..end).unwrap_or_default()
 }
 
-/// Splits `bytes`, which start inside a tag, at the `>` that ends it, skipping `>` in quoted values.
+/// Splits `bytes`, inside a tag, at the `>` that ends it, skipping `>` in quoted values.
 fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
     let mut open_quote = None;
     for (index, &byte) in bytes.iter().enumerate() {
@@ -203,7 +187,7 @@ fn hides(attrs: &[u8]) -> bool {
     })
 }
 
-fn declares(style: &[u8], property: &[u8], value: &[u8]) -> bool {
+pub(super) fn declares(style: &[u8], property: &[u8], value: &[u8]) -> bool {
     style.split(|&byte| byte == b';').any(|declaration| {
         let Some(colon) = declaration.iter().position(|&byte| byte == b':') else {
             return false;
@@ -215,7 +199,7 @@ fn declares(style: &[u8], property: &[u8], value: &[u8]) -> bool {
 }
 
 /// The name and value of each attribute in a tag; a value-less attribute has an empty value.
-fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+pub(super) fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     std::iter::from_fn(move || -> Option<(&[u8], &[u8])> {
         attrs = attrs.trim_ascii_start();
         if attrs.is_empty() {
@@ -223,7 +207,7 @@ fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
         }
         let name_end = attrs
             .iter()
-            .position(|&byte| byte.is_ascii_whitespace() || matches!(byte, b'=' | b'/'))
+            .position(|byte| byte.is_ascii_whitespace() || matches!(byte, b'=' | b'/'))
             .unwrap_or(attrs.len())
             .max(1);
         let (name, rest) = attrs.split_at(name_end);
@@ -232,17 +216,12 @@ fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
             return Some((name, &[]));
         };
         let value = value.trim_ascii_start();
-        let (value, after) = match value.first() {
-            Some(&quote @ (b'"' | b'\'')) => {
-                let quoted = value.get(1..).unwrap_or_default();
+        let (value, after) = match value.split_first() {
+            Some((&quote @ (b'"' | b'\''), quoted)) => {
                 let end = quoted.iter().position(|&byte| byte == quote);
-                (
-                    quoted
-                        .get(..end.unwrap_or(quoted.len()))
-                        .unwrap_or_default(),
-                    end.and_then(|end| quoted.get(end + 1..))
-                        .unwrap_or_default(),
-                )
+                let inside = quoted.get(..end.unwrap_or(quoted.len()));
+                let after = end.and_then(|end| quoted.get(end + 1..));
+                (inside.unwrap_or_default(), after.unwrap_or_default())
             }
             _ => value.split_at(
                 value
@@ -254,40 +233,4 @@ fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
         attrs = after;
         Some((name, value))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Visible, attributes, declares};
-
-    #[test]
-    fn attributes_are_read_with_quotes_bare_values_and_no_values() {
-        let found: Vec<_> = attributes(br#" id=a class = "b c" hidden data-x='1>2' /"#).collect();
-        let expected: [(&[u8], &[u8]); 5] = [
-            (b"id", b"a"),
-            (b"class", b"b c"),
-            (b"hidden", b""),
-            (b"data-x", b"1>2"),
-            (b"/", b""),
-        ];
-        assert_eq!(found, expected);
-    }
-
-    #[test]
-    fn a_declaration_must_name_the_property_and_start_with_the_value() {
-        assert!(declares(
-            b"color: red; Display : NONE !important",
-            b"display",
-            b"none"
-        ));
-        assert!(!declares(b"display: block", b"display", b"none"));
-        assert!(!declares(b"x-display: none", b"display", b"none"));
-    }
-
-    #[test]
-    fn text_forms_and_media_are_counted_outside_hidden_markup() {
-        let page = Visible::of(b"<form><p>a b</p><div hidden>cd</div><img src=x></form>1 < 2");
-        assert_eq!((page.text, page.media, page.form), (5, true, true));
-        assert!(Visible::of(b"<p hidden>never closed <b>x").shows_nothing());
-    }
 }

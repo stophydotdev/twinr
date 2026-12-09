@@ -39,7 +39,6 @@ impl Relation {
         }
     }
 
-    /// The `sec-fetch-site` value.
     pub(crate) const fn header(self) -> &'static str {
         match self {
             Self::SameOrigin => "same-origin",
@@ -87,32 +86,26 @@ mod tests {
 
     #[test]
     fn relations_compare_origins_then_schemeful_sites() {
-        let relation = |from: &str, to: &str| {
-            let from = Url::parse(from).unwrap().origin();
-            Relation::between(&from, &Url::parse(to).unwrap())
-        };
         let page = "https://www.example.com/page";
-        assert_eq!(
-            relation(page, "https://www.example.com/x"),
-            Relation::SameOrigin
-        );
-        assert_eq!(
-            relation(page, "https://shop.example.com/"),
-            Relation::SameSite
-        );
-        assert_eq!(
-            relation(page, "https://www.example.com:8443/"),
-            Relation::SameSite
-        );
-        assert_eq!(relation(page, "https://example.org/"), Relation::CrossSite);
-        assert_eq!(
-            relation("http://www.example.com/", page),
-            Relation::CrossSite
-        );
-        assert_eq!(
-            relation("https://a.github.io/", "https://b.github.io/"),
-            Relation::CrossSite
-        );
-        assert_eq!(relation("data:,x", page), Relation::CrossSite);
+        for (from, to, relation) in [
+            (page, "https://www.example.com/x", Relation::SameOrigin),
+            (page, "https://shop.example.com/", Relation::SameSite),
+            (page, "https://www.example.com:8443/", Relation::SameSite),
+            (page, "https://example.org/", Relation::CrossSite),
+            ("http://www.example.com/", page, Relation::CrossSite),
+            (
+                "https://a.github.io/",
+                "https://b.github.io/",
+                Relation::CrossSite,
+            ),
+            ("data:,x", page, Relation::CrossSite),
+        ] {
+            let initiator = Url::parse(from).unwrap().origin();
+            assert_eq!(
+                Relation::between(&initiator, &Url::parse(to).unwrap()),
+                relation,
+                "{from} {to}"
+            );
+        }
     }
 }

@@ -33,37 +33,33 @@
 //! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 
 mod builder;
-mod client_hints;
 mod cookies;
 mod decode;
 mod error;
-mod exchange;
-mod headers;
-mod limits;
 mod locale;
 mod navigation;
 mod persona;
 mod pool;
 mod proxy;
 mod redirect;
-mod referrer;
 mod request;
 mod response;
 mod session;
 mod site;
+mod verdict;
 
 pub use builder::SessionBuilder;
 pub use cookies::{Cookie, SameSite};
 pub use error::Error;
 pub use locale::Locale;
-pub use persona::{HeaderSlot, HeaderTemplates, Persona};
+pub use persona::{HeaderTemplates, Persona};
 pub use request::RequestBuilder;
 pub use response::Response;
 pub use session::Session;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};
-pub use twinr_verdict::{Vendor, Verdict};
 pub use url::Url;
+pub use verdict::{Vendor, Verdict};
 
 #[cfg(test)]
 mod tests;

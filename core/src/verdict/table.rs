@@ -5,39 +5,39 @@
 //! small one. A cookie or header set alone is never a wall when the vendor sets it on ordinary
 //! pages too: `__cf_bm`, `bm_sz`, `_px3`, `datadome`, `x-datadome` and Akamai's sensor cookie.
 
-use crate::rule::Rule;
-use crate::rule::Test::{
+use super::Vendor::{Akamai, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other};
+use super::page::Rule;
+use super::page::Test::{
     Body, BodyAtMost, Cookie, Header, HeaderPrefix, NoForm, Phrase, Reference, Status, Strong,
     TextAtMost,
 };
-use crate::types::Vendor::{Akamai, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other};
 
 const TURNSTILE_GATE_TEXT_BYTES: usize = 500;
 const IMPERVA_SENSOR_BYTES: usize = 4096;
 const IMPERVA_SENSOR_TEXT_BYTES: usize = 20;
 
-pub(crate) const WALLS: &[Rule] = &[
-    Rule::new(
+pub(super) const WALLS: &[Rule] = &[
+    (
         Cloudflare,
         "cf-mitigated",
         &[Header("cf-mitigated", "challenge")],
     ),
-    Rule::new(
+    (
         AwsWaf,
         "x-amzn-waf-action",
         &[Header("x-amzn-waf-action", "")],
     ),
-    Rule::new(
+    (
         Other,
         "x-vercel-mitigated",
         &[Header("x-vercel-mitigated", "challenge")],
     ),
-    Rule::new(
+    (
         Kasada,
         "x-kasada-challenge",
         &[Header("x-kasada-challenge", "")],
     ),
-    Rule::new(
+    (
         Cloudflare,
         "challenge-page",
         &[
@@ -46,7 +46,7 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["<title>just a moment", "cf_chl", "cf-chl"]),
         ],
     ),
-    Rule::new(
+    (
         Cloudflare,
         "challenge-platform",
         &[
@@ -54,7 +54,7 @@ pub(crate) const WALLS: &[Rule] = &[
             Strong(&["orchestrate"]),
         ],
     ),
-    Rule::new(
+    (
         Cloudflare,
         "error-page",
         &[
@@ -62,7 +62,7 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["class=\"cf-error-code\"", "class='cf-error-code'"]),
         ],
     ),
-    Rule::new(
+    (
         Cloudflare,
         "turnstile-gate",
         &[
@@ -72,12 +72,12 @@ pub(crate) const WALLS: &[Rule] = &[
             TextAtMost(TURNSTILE_GATE_TEXT_BYTES),
         ],
     ),
-    Rule::new(
+    (
         AwsWaf,
         "challenge-script",
         &[Status(&[202, 403, 405]), Body(&["gokuprops"])],
     ),
-    Rule::new(
+    (
         AwsWaf,
         "challenge-js",
         &[
@@ -86,12 +86,12 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["/challenge.js"]),
         ],
     ),
-    Rule::new(
+    (
         DataDome,
         "captcha-delivery",
         &[Strong(&[".captcha-delivery.com/", "initialcid="])],
     ),
-    Rule::new(
+    (
         DataDome,
         "x-datadome-cid",
         &[
@@ -100,12 +100,12 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["/interstitial/", "/captcha/"]),
         ],
     ),
-    Rule::new(
+    (
         Akamai,
         "akamaighost-denied",
         &[Header("server", "akamaighost"), Status(&[403])],
     ),
-    Rule::new(
+    (
         Akamai,
         "edgesuite-reference",
         &[
@@ -113,8 +113,8 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["reference&#32;&#35;", "errors.edgesuite.net"]),
         ],
     ),
-    Rule::new(Akamai, "reference-number", &[Status(&[403]), Reference]),
-    Rule::new(
+    (Akamai, "reference-number", &[Status(&[403]), Reference]),
+    (
         Akamai,
         "sec-if-cpt-container",
         &[Strong(&[
@@ -122,7 +122,7 @@ pub(crate) const WALLS: &[Rule] = &[
             "id='sec-if-cpt-container'",
         ])],
     ),
-    Rule::new(
+    (
         Human,
         "px-captcha",
         &[Strong(&[
@@ -131,7 +131,7 @@ pub(crate) const WALLS: &[Rule] = &[
             "captcha.px-cdn.net/",
         ])],
     ),
-    Rule::new(
+    (
         Human,
         "px-cookie-block-page",
         &[
@@ -144,7 +144,7 @@ pub(crate) const WALLS: &[Rule] = &[
             ]),
         ],
     ),
-    Rule::new(
+    (
         Human,
         "px-block-page",
         &[
@@ -153,12 +153,12 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["press &amp; hold", "press & hold"]),
         ],
     ),
-    Rule::new(
+    (
         Kasada,
         "x-kpsdk",
         &[Status(&[429]), HeaderPrefix("x-kpsdk-")],
     ),
-    Rule::new(
+    (
         Kasada,
         "ips-js",
         &[Strong(&[
@@ -169,8 +169,8 @@ pub(crate) const WALLS: &[Rule] = &[
             "kpsdk.now=",
         ])],
     ),
-    Rule::new(Kasada, "kpsdk", &[Status(&[429]), Body(&["kpsdk"])]),
-    Rule::new(
+    (Kasada, "kpsdk", &[Status(&[429]), Body(&["kpsdk"])]),
+    (
         Imperva,
         "incap-resource",
         &[
@@ -179,12 +179,12 @@ pub(crate) const WALLS: &[Rule] = &[
             TextAtMost(IMPERVA_SENSOR_TEXT_BYTES),
         ],
     ),
-    Rule::new(
+    (
         Imperva,
         "incident-id",
         &[Phrase(&["incapsula", "incident", "id"])],
     ),
-    Rule::new(
+    (
         Imperva,
         "pardon-our-interruption",
         &[
@@ -192,7 +192,7 @@ pub(crate) const WALLS: &[Rule] = &[
             Body(&["made us think you were a bot"]),
         ],
     ),
-    Rule::new(
+    (
         Other,
         "anubis",
         &[Strong(&[
@@ -200,7 +200,7 @@ pub(crate) const WALLS: &[Rule] = &[
             "/.within.website/x/cmd/anubis/",
         ])],
     ),
-    Rule::new(
+    (
         Other,
         "sucuri-firewall",
         &[Status(&[403]), Body(&["sucuri website firewall"])],
