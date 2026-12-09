@@ -1,53 +1,61 @@
-//! The HTTP/2 half of a capture: the client's raw bytes up to its first request, and the frames
-//! decoded from them with `twinr-h2`.
+//! The HTTP/2 half of a capture: the client's bytes up to its first request, decoded frame by
+//! frame with `twinr-h2`.
 
-mod client;
 mod view;
 
 use std::io::{Read, Write};
 
-use bytes::{Bytes, BytesMut};
+use bytes::{Buf, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
-use twinr_h2::frame::{self, Data, ErrorCode, GoAway, Headers, StreamId};
+use twinr_h2::frame::{
+    self, Data, ErrorCode, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, StreamId,
+};
+use twinr_h2::hpack::{self, HpackError};
 pub use view::{Body, Frame, HeaderBlock, HeaderField, Priority, Representation, Setting};
 
-use self::client::{ClientFrames, Step};
 use crate::Error;
 use crate::tls::Hex;
 
 /// The response header block: `:status: 200` from the static table, then `content-type` as a
 /// literal without indexing whose name is static entry 31.
 const RESPONSE_HEADERS: &[u8] = b"\x88\x0f\x10\x18text/html; charset=utf-8";
-
 pub(crate) const PAGE: &[u8] = b"<!doctype html><title>twinr capture</title><p>Captured.</p>\n";
+
+/// The most bytes a client may send before its first request is complete.
+const MAX_BYTES: usize = 1 << 16;
+const MAX_FRAMES: usize = 64;
+/// The most a decoded header list may weigh, counted as `SETTINGS_MAX_HEADER_LIST_SIZE` counts
+/// it. A few indexed bytes can repeat a 4 KiB table entry, so the 64 KiB a client may send
+/// decodes to far more without this cap.
+const MAX_LIST_SIZE: usize = 1 << 18;
 
 /// The HTTP/2 half of a capture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Http2Capture {
-    /// Every byte the client sent after the handshake, from its preface through the frame that
-    /// completed its first header block; everything that arrived when the exchange failed first.
-    /// The fields below are decoded from these bytes.
+    /// Every byte the client sent after the handshake through the frame that completed its first
+    /// header block, or all that arrived when the exchange failed first.
     pub raw: Hex,
     /// The connection preface as text: `PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n` from every client.
     pub preface: String,
-    /// The frames [`Http2Capture::raw`] decodes to, in order, through the first request. A frame
-    /// that arrived in part or broke the frame rules is not listed, and neither is any frame after
-    /// the request, whose bytes `raw` keeps when the response could not be written.
+    /// The frames [`Http2Capture::raw`] decodes to, through the first request. A frame that
+    /// arrived in part or broke the frame rules is not listed, nor is any frame after the request.
     pub frames: Vec<Frame>,
 }
 
 impl Http2Capture {
-    /// Decodes `raw`, a client's bytes after the handshake, as the capture server read them.
-    ///
-    /// The result holds every frame that decoded. The verdict is `Ok` when they end with a whole,
-    /// decoded first request, and otherwise names the first broken rule or says the bytes end
-    /// before a request.
+    /// Decodes `raw`, a client's bytes after the handshake, as the capture server read them. The
+    /// verdict is `Ok` when the frames end with a whole, decoded first request, and otherwise
+    /// names the first broken rule.
     pub fn decode(raw: Vec<u8>) -> (Self, Result<(), Error>) {
-        let mut client = ClientFrames::new();
-        let verdict = client.feed(&raw).and_then(|()| request(&mut client));
+        let mut client = Client::new();
+        let verdict = first_request(&mut client, &mut raw.as_slice());
+        let preface = client
+            .received
+            .get(..PREFACE.len())
+            .unwrap_or(&client.received);
         let capture = Self {
+            preface: String::from_utf8_lossy(preface).into_owned(),
             raw: Hex(raw),
-            preface: client.preface(),
             frames: client.frames,
         };
         (capture, verdict)
@@ -62,44 +70,78 @@ impl Http2Capture {
     }
 }
 
-fn request(client: &mut ClientFrames) -> Result<(), Error> {
-    while let Some(step) = client.step()? {
-        if let Step::Request(_) = step {
-            return Ok(());
-        }
-    }
-    Err(Error::Malformed("the bytes end before the first request"))
-}
-
-/// Runs the server side of HTTP/2 on a finished TLS stream: sends an empty SETTINGS, acknowledges
-/// each client SETTINGS as it arrives, reads up to the client's first request, then answers it
-/// with a small page and a GOAWAY.
-///
-/// Returns the client's raw bytes for [`Http2Capture::raw`] with the outcome: through the request
-/// when it succeeds, everything that arrived when it fails, such as an idle preconnect's SETTINGS.
+/// Serves HTTP/2 to the first request and returns the client's bytes through it, or all that
+/// arrived when the exchange failed, such as an idle preconnect's SETTINGS.
 pub(crate) fn exchange(stream: &mut (impl Read + Write)) -> (Vec<u8>, Result<(), Error>) {
-    let mut client = ClientFrames::new();
+    let mut client = Client::new();
     let outcome = serve(stream, &mut client);
     let raw = if outcome.is_ok() {
         client.consumed()
     } else {
-        client.received()
+        &client.received
     };
     (raw.to_vec(), outcome)
 }
 
-fn serve(stream: &mut (impl Read + Write), client: &mut ClientFrames) -> Result<(), Error> {
-    send(stream, &frame::Frame::Settings(Vec::new()))?;
+fn serve(stream: &mut (impl Read + Write), client: &mut Client) -> Result<(), Error> {
+    send(stream, [frame::Frame::Settings(Vec::new())])?;
     loop {
-        match next_step(stream, client)? {
-            Step::Frame => (),
-            Step::Settings => send(stream, &frame::Frame::SettingsAck)?,
-            Step::Request(stream_id) => return answer(stream, stream_id),
+        match next_step(client, stream)? {
+            Step::Frame => {}
+            Step::Settings => send(stream, [frame::Frame::SettingsAck])?,
+            Step::Request(stream_id) => {
+                let headers = Headers {
+                    stream_id,
+                    priority: None,
+                    block: Bytes::from_static(RESPONSE_HEADERS),
+                    end_stream: false,
+                    end_headers: true,
+                    pad_len: None,
+                };
+                let page = Data {
+                    stream_id,
+                    payload: Bytes::from_static(PAGE),
+                    end_stream: true,
+                    pad_len: None,
+                };
+                let goaway = GoAway {
+                    last_stream_id: Some(stream_id),
+                    code: ErrorCode::NO_ERROR,
+                    debug: Bytes::new(),
+                };
+                let answer = [
+                    frame::Frame::Headers(headers),
+                    frame::Frame::Data(page),
+                    frame::Frame::GoAway(goaway),
+                ];
+                return send(stream, answer);
+            }
         }
     }
 }
 
-fn next_step(source: &mut impl Read, client: &mut ClientFrames) -> Result<Step, Error> {
+fn send(
+    sink: &mut impl Write,
+    frames: impl IntoIterator<Item = frame::Frame>,
+) -> Result<(), Error> {
+    let mut bytes = BytesMut::new();
+    for frame in frames {
+        frame.encode(&mut bytes);
+    }
+    sink.write_all(&bytes)?;
+    sink.flush()?;
+    Ok(())
+}
+
+fn first_request(client: &mut Client, source: &mut impl Read) -> Result<(), Error> {
+    loop {
+        if let Step::Request(_) = next_step(client, source)? {
+            return Ok(());
+        }
+    }
+}
+
+fn next_step(client: &mut Client, source: &mut impl Read) -> Result<Step, Error> {
     let mut chunk = [0; 4096];
     loop {
         if let Some(step) = client.step()? {
@@ -115,45 +157,144 @@ fn next_step(source: &mut impl Read, client: &mut ClientFrames) -> Result<Step, 
     }
 }
 
-fn send(sink: &mut impl Write, frame: &frame::Frame) -> Result<(), Error> {
-    let mut bytes = BytesMut::new();
-    frame.encode(&mut bytes);
-    sink.write_all(&bytes)?;
-    sink.flush()?;
-    Ok(())
+enum Step {
+    /// Nothing: keep reading.
+    Frame,
+    /// Acknowledge: the client sent a SETTINGS frame with values.
+    Settings,
+    /// Answer: this frame completed the first request's header block, on this stream.
+    Request(StreamId),
 }
 
-fn answer(sink: &mut impl Write, stream_id: StreamId) -> Result<(), Error> {
-    let mut bytes = BytesMut::new();
-    let headers = Headers {
-        stream_id,
-        priority: None,
-        block: Bytes::from_static(RESPONSE_HEADERS),
-        end_stream: false,
-        end_headers: true,
-        pad_len: None,
-    };
-    let page = Data {
-        stream_id,
-        payload: Bytes::from_static(PAGE),
-        end_stream: true,
-        pad_len: None,
-    };
-    let goaway = GoAway {
-        last_stream_id: Some(stream_id),
-        code: ErrorCode::NO_ERROR,
-        debug: Bytes::new(),
-    };
-    for frame in [
-        frame::Frame::Headers(headers),
-        frame::Frame::Data(page),
-        frame::Frame::GoAway(goaway),
-    ] {
-        frame.encode(&mut bytes);
+/// The client's side of the connection, decoded frame by frame up to its first request. The
+/// server's SETTINGS is empty, so the client must keep to the protocol defaults: 16 KiB frames,
+/// refused from the header before the payload is buffered, and a 4 KiB HPACK table.
+struct Client {
+    received: Vec<u8>,
+    unread: BytesMut,
+    frames: Vec<Frame>,
+    hpack: hpack::Decoder,
+    open_block: Option<(StreamId, Vec<u8>)>,
+}
+
+impl Client {
+    fn new() -> Self {
+        Self {
+            received: Vec::new(),
+            unread: BytesMut::new(),
+            frames: Vec::new(),
+            hpack: hpack::Decoder::new(4_096),
+            open_block: None,
+        }
     }
-    sink.write_all(&bytes)?;
-    sink.flush()?;
-    Ok(())
+
+    fn consumed(&self) -> &[u8] {
+        let decoded = self.received.len() - self.unread.len();
+        self.received.get(..decoded).unwrap_or_default()
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if self.received.len() + bytes.len() > MAX_BYTES {
+            return Err(Error::Malformed(
+                "the client sent over 64 KiB before its first request",
+            ));
+        }
+        self.received.extend_from_slice(bytes);
+        self.unread.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn step(&mut self) -> Result<Option<Step>, Error> {
+        if self.consumed().is_empty() && !self.take_preface()? {
+            return Ok(None);
+        }
+        if self.frames.len() == MAX_FRAMES {
+            return Err(Error::Malformed(
+                "no request in the client's first 64 frames",
+            ));
+        }
+        let Some((head, payload)) = frame::Frame::split(&mut self.unread, MIN_MAX_FRAME_SIZE)?
+        else {
+            return Ok(None);
+        };
+        let decoded = frame::Frame::decode(head, payload.clone())?;
+        self.frames.push(Frame::new(head, &payload, &decoded));
+        self.follow(decoded).map(Some)
+    }
+
+    fn take_preface(&mut self) -> Result<bool, Error> {
+        let Some(preface) = self.unread.get(..PREFACE.len()) else {
+            return Ok(false);
+        };
+        if preface != PREFACE {
+            return Err(Error::Malformed(
+                "the client did not send the HTTP/2 preface",
+            ));
+        }
+        self.unread.advance(PREFACE.len());
+        Ok(true)
+    }
+
+    /// Keeps header blocks whole: a block's CONTINUATION frames must follow it at once, on its
+    /// stream, and the block decodes when its last fragment arrives.
+    fn follow(&mut self, decoded: frame::Frame) -> Result<Step, Error> {
+        let (stream_id, block, end_headers) = match (decoded, self.open_block.take()) {
+            (frame::Frame::Headers(headers), None) => (
+                headers.stream_id,
+                headers.block.to_vec(),
+                headers.end_headers,
+            ),
+            (frame::Frame::Continuation(continuation), Some((stream_id, mut block)))
+                if continuation.stream_id == stream_id =>
+            {
+                block.extend_from_slice(&continuation.block);
+                (stream_id, block, continuation.end_headers)
+            }
+            (frame::Frame::Continuation(_), None) => {
+                return Err(Error::Malformed(
+                    "CONTINUATION without an open header block",
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(Error::Malformed(
+                    "a header block was not continued on its stream at once",
+                ));
+            }
+            (frame::Frame::Settings(_), None) => return Ok(Step::Settings),
+            (_, None) => return Ok(Step::Frame),
+        };
+        if !end_headers {
+            self.open_block = Some((stream_id, block));
+            return Ok(Step::Frame);
+        }
+        let mut representations = Vec::new();
+        self.hpack
+            .decode_representations(Bytes::from(block), &mut representations)?;
+        let list_size: usize = representations
+            .iter()
+            .map(|representation| match representation {
+                hpack::Representation::Indexed { field, .. }
+                | hpack::Representation::Literal(hpack::Literal { field, .. }) => field.size(),
+                hpack::Representation::SizeUpdate(_) => 0,
+            })
+            .sum();
+        if list_size > MAX_LIST_SIZE {
+            return Err(HpackError::ListTooLarge.into());
+        }
+        let request = self
+            .frames
+            .iter_mut()
+            .find_map(|frame| match &mut frame.body {
+                Body::Headers(request) => Some(request),
+                Body::Settings(_) | Body::Increment(_) | Body::Priority(_) | Body::Payload(_) => {
+                    None
+                }
+            });
+        if let Some(request) = request {
+            request.fill(representations);
+        }
+        Ok(Step::Request(stream_id))
+    }
 }
 
 #[cfg(test)]

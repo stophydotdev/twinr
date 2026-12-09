@@ -15,8 +15,7 @@ pub struct Frame {
     pub kind: u8,
     /// The frame type's RFC 9113 name, or `"UNKNOWN"`.
     pub name: String,
-    /// The flags byte: for HEADERS, `0x1` `END_STREAM`, `0x4` `END_HEADERS`, `0x8` `PADDED`,
-    /// `0x20` `PRIORITY`.
+    /// The flags byte, such as `0x4` `END_HEADERS`.
     pub flags: u8,
     /// The stream id, reserved bit cleared.
     pub stream_id: u32,
@@ -46,7 +45,7 @@ pub enum Body {
 /// One SETTINGS entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setting {
-    /// The setting identifier, such as 1 for `HEADER_TABLE_SIZE` or 4 for `INITIAL_WINDOW_SIZE`.
+    /// The identifier, such as 1 for `HEADER_TABLE_SIZE`.
     pub id: u16,
     /// The value.
     pub value: u32,
@@ -74,8 +73,7 @@ pub struct HeaderBlock {
     /// Dynamic table size updates at the start of the block, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_size_updates: Vec<usize>,
-    /// The header fields in wire order, with how HPACK encoded each. Empty until the whole block
-    /// has arrived and decoded.
+    /// The header fields in wire order; empty until the whole block has arrived and decoded.
     pub fields: Vec<HeaderField>,
 }
 
@@ -88,8 +86,7 @@ pub struct HeaderField {
     pub value: String,
     /// The HPACK representation.
     pub hpack: Representation,
-    /// The table index: of the whole field when `indexed`, of the name for a literal with an
-    /// indexed name. 1 to 61 is the static table, 62 and up the dynamic table.
+    /// The table index of the field when `indexed`, else of a literal's indexed name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<usize>,
     /// Whether the literal name was Huffman-coded; absent when the name came from a table.
@@ -118,32 +115,35 @@ impl Body {
     /// The header block, if this is a HEADERS frame.
     #[must_use]
     pub const fn header_block(&self) -> Option<&HeaderBlock> {
-        match self {
-            Self::Headers(block) => Some(block),
-            Self::Settings(_) | Self::Increment(_) | Self::Priority(_) | Self::Payload(_) => None,
+        if let Self::Headers(block) = self {
+            Some(block)
+        } else {
+            None
         }
     }
 }
 
 impl Frame {
-    /// Shows `decoded`, read from `head` and its raw `payload`.
     pub(crate) fn new(head: FrameHead, payload: &[u8], decoded: &frame::Frame) -> Self {
+        let shown = |priority: frame::Priority| Priority {
+            exclusive: priority.exclusive,
+            depends_on: priority.dependency.map_or(0, StreamId::get),
+            weight: priority.weight.get(),
+        };
         let body = match decoded {
-            frame::Frame::Settings(settings) => Body::Settings(
-                settings
-                    .iter()
-                    .map(|setting| Setting {
-                        id: setting.id().0,
-                        value: setting.value(),
-                    })
-                    .collect(),
-            ),
+            frame::Frame::Settings(settings) => {
+                let values = settings.iter().map(|setting| Setting {
+                    id: setting.id().0,
+                    value: setting.value(),
+                });
+                Body::Settings(values.collect())
+            }
             frame::Frame::SettingsAck => Body::Settings(Vec::new()),
             frame::Frame::WindowUpdate(update) => Body::Increment(update.increment.get()),
-            frame::Frame::Priority(priority) => Body::Priority(priority.priority.into()),
+            frame::Frame::Priority(priority) => Body::Priority(shown(priority.priority)),
             frame::Frame::Headers(headers) => Body::Headers(HeaderBlock {
                 pad_length: headers.pad_len,
-                priority: headers.priority.map(Priority::from),
+                priority: headers.priority.map(shown),
                 ..HeaderBlock::default()
             }),
             frame::Frame::Data(_)
@@ -165,18 +165,7 @@ impl Frame {
     }
 }
 
-impl From<frame::Priority> for Priority {
-    fn from(priority: frame::Priority) -> Self {
-        Self {
-            exclusive: priority.exclusive,
-            depends_on: priority.dependency.map_or(0, StreamId::get),
-            weight: priority.weight.get(),
-        }
-    }
-}
-
 impl HeaderBlock {
-    /// Fills the block with what HPACK decoded from it, representation by representation.
     pub(crate) fn fill(&mut self, representations: Vec<hpack::Representation>) {
         for representation in representations {
             match representation {
