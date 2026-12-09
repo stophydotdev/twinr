@@ -1,10 +1,8 @@
-//! The rules a cookie must pass to be kept, and the ones that decide where it goes.
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use url::{Host, Url};
 
-use super::{Context, Cookie, SameSite, alive, session_end};
+use super::{Context, Cookie, SameSite, Stored, alive, session_end};
 use crate::error::Error;
 use crate::site::registrable;
 
@@ -15,17 +13,12 @@ const MAX_LIFETIME: Duration = Duration::from_hours(400 * 24);
 /// Chrome's "Lax-allowing-unsafe" two minutes.
 const LAX_ALLOWING_UNSAFE: Duration = Duration::from_secs(120);
 
-/// Whether `cookie`, set at `since`, goes out on a navigation to `url` at `now`.
-pub(super) fn goes_to(
-    (cookie, since): &(Cookie, SystemTime),
-    url: &Url,
-    context: Context,
-    now: SystemTime,
-) -> bool {
+pub(super) fn goes_to(stored: &Stored, url: &Url, context: Context, now: SystemTime) -> bool {
+    let cookie = &stored.cookie;
     let host = url.host_str().unwrap_or_default();
     let lax = context.same_site || context.safe;
     let young = now
-        .duration_since(*since)
+        .duration_since(stored.created)
         .is_ok_and(|age| age < LAX_ALLOWING_UNSAFE);
     let same_site = match cookie.same_site {
         Some(SameSite::Strict) => context.same_site,
@@ -99,8 +92,6 @@ pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
     Some(cookie)
 }
 
-/// `cookie` checked as an import: `.example.com` for a domain cookie, which needs a registrable
-/// domain, or a host name or IP address for a host-only one.
 pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
     let name = cookie.name.clone();
     let refuse = |reason: &str| Error::Cookie(format!("{name}: {reason}"));

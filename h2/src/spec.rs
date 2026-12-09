@@ -1,5 +1,3 @@
-//! The HTTP/2 half of a persona: every choice a fingerprint can see at this layer, as data.
-
 use serde::{Deserialize, Serialize};
 
 use crate::frame::{PriorityFrame, Setting, SettingId, StreamId, Weight, WindowIncrement};
@@ -27,10 +25,14 @@ pub struct H2Spec {
     pub pseudo_order: PseudoOrder,
     /// How header fields are compressed.
     pub hpack: HpackPolicy,
+    /// How many streams may be open at once while the peer has not set
+    /// `SETTINGS_MAX_CONCURRENT_STREAMS`, which RFC 9113 leaves unlimited.
+    pub assumed_max_concurrent_streams: u32,
+    /// When each stream and the connection return the bytes read with `WINDOW_UPDATE`.
+    pub window_update_percent: WindowUpdatePercent,
 }
 
 impl H2Spec {
-    /// The value this spec's SETTINGS give `id`: its last entry, as a receiver applies them.
     pub(crate) fn setting(&self, id: SettingId) -> Option<u32> {
         let last = self
             .settings
@@ -40,13 +42,43 @@ impl H2Spec {
         last.map(|setting| setting.value())
     }
 
-    /// The stream the first request opens: 1, or the next odd id after the PRIORITY frames.
     pub(crate) fn first_stream_id(&self) -> u32 {
         let streams = self
             .priority_frames
             .iter()
             .map(|frame| frame.stream_id.get());
         streams.max().map_or(1, |highest| (highest + 2) | 1)
+    }
+}
+
+/// The share of a receive window, in percent, that the bytes read but not yet returned must
+/// exceed before one `WINDOW_UPDATE` returns them all. Below 100, since a peer never sends more
+/// than the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct WindowUpdatePercent(u8);
+
+impl WindowUpdatePercent {
+    /// The share, from 0 to 99.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl TryFrom<u8> for WindowUpdatePercent {
+    type Error = &'static str;
+
+    fn try_from(percent: u8) -> Result<Self, Self::Error> {
+        (percent < 100)
+            .then_some(Self(percent))
+            .ok_or("window_update_percent must be below 100")
+    }
+}
+
+impl From<WindowUpdatePercent> for u8 {
+    fn from(percent: WindowUpdatePercent) -> Self {
+        percent.0
     }
 }
 

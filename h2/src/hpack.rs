@@ -4,6 +4,7 @@
 mod decoder;
 mod encoder;
 mod huffman;
+mod huffman_decode_table;
 mod huffman_table;
 mod static_table;
 
@@ -23,11 +24,10 @@ pub use huffman::encoded_len as huffman_len;
 
 use crate::{Field, Indexing};
 
-/// The dynamic table size both sides start with, before any SETTINGS.
 const DEFAULT_TABLE_SIZE: usize = 4_096;
 
 /// A field block HPACK cannot decode. Every one but [`Self::ListTooLarge`] is a connection
-/// error of type `COMPRESSION_ERROR`, because the two dynamic tables may now disagree.
+/// error of type `COMPRESSION_ERROR`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HpackError {
     /// The block ended inside a representation.
@@ -118,7 +118,6 @@ pub enum LiteralName {
     },
 }
 
-/// The dynamic table (RFC 7541 section 4): newest entry first, oldest evicted first.
 #[derive(Debug)]
 struct DynamicTable {
     entries: VecDeque<Field>,
@@ -175,8 +174,6 @@ fn encode_int(value: usize, prefix_bits: u32, flags: u8, dst: &mut BytesMut) {
     dst.put_u8(low_byte(rest));
 }
 
-/// Reads an integer with an N-bit prefix. It follows at most five continuation bytes, enough
-/// for any size a sane peer sends and few enough that the value cannot overflow.
 fn decode_int(src: &mut Bytes, prefix_bits: u32) -> Result<usize, HpackError> {
     let max_prefix = (1 << prefix_bits) - 1;
     let mut next = || src.try_get_u8().map_err(|_| HpackError::Truncated);

@@ -1,5 +1,3 @@
-//! [`RequestBuilder`]: a navigation sent with the persona's headers and followed through redirects.
-
 use std::fmt;
 
 use bytes::Bytes;
@@ -11,11 +9,8 @@ use crate::navigation::{Hop, follow};
 use crate::response::Response;
 use crate::session::{Inner, Session};
 
-/// Headers the session sets itself: `cookie` from the jar, `content-length` from the body.
 const SET_BY_SESSION: [&str; 2] = ["cookie", "content-length"];
 
-/// Headers of one HTTP/1.1 hop, which HTTP/2 cannot carry. Chrome never sends `te` on a
-/// navigation, so `te: trailers` is refused too.
 const CONNECTION_SPECIFIC: [&str; 5] = [
     "connection",
     "keep-alive",
@@ -24,11 +19,8 @@ const CONNECTION_SPECIFIC: [&str; 5] = [
     "te",
 ];
 
-/// Headers meant for a proxy, which must never reach the origin.
 const FOR_THE_PROXY: [&str; 2] = ["proxy-authorization", "proxy-connection"];
 
-/// Headers that state the browser's identity, along with `sec-ch-ua*`: a request may repeat what
-/// the session sends, never contradict it.
 const IDENTITY: [&str; 3] = ["user-agent", "accept-language", "priority"];
 
 /// A navigation about to be sent, from [`Session::get`] or [`Session::request`]. Its `Debug`
@@ -123,7 +115,6 @@ impl RequestBuilder {
     }
 }
 
-/// The request's own headers, with every one meant for a proxy dropped.
 fn checked(headers: Vec<Field>, inner: &Inner) -> Result<Vec<Field>, Error> {
     let mut kept = Vec::with_capacity(headers.len());
     for field in headers {

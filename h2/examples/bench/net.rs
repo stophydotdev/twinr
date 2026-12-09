@@ -1,5 +1,3 @@
-//! The `h2` server both clients talk to, and one GET through either client.
-
 use std::io::{BufRead, Write};
 use std::net::SocketAddr;
 
@@ -14,8 +12,6 @@ use crate::{BoxError, runtime};
 pub(crate) const SMALL_BODY: usize = 64;
 const CHUNK: usize = 1 << 20;
 
-/// Serves `/small` (64 bytes) and `/big/<n>` (n bytes) on an ephemeral port, prints the port,
-/// and stops when stdin closes.
 pub(crate) fn server() -> Result<(), BoxError> {
     let runtime = runtime()?;
     let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0"))?;
@@ -74,7 +70,6 @@ async fn answer(
     Ok(())
 }
 
-/// The server under load, and its process so its CPU time can be read too.
 pub(crate) struct Target {
     pub(crate) addr: SocketAddr,
     pub(crate) authority: Bytes,
@@ -88,7 +83,6 @@ pub(crate) enum Conn {
 }
 
 impl Conn {
-    /// Opens a connection. Both clients advertise Chrome's SETTINGS and connection window.
     pub(crate) async fn open(kind: &str, target: &Target) -> Result<Self, BoxError> {
         let tcp = TcpStream::connect(target.addr).await?;
         tcp.set_nodelay(true)?;
@@ -111,7 +105,6 @@ impl Conn {
         Ok(Self::H2(send))
     }
 
-    /// GETs `path` and reads the whole body, returning its length.
     pub(crate) async fn get(&self, target: &Target, path: &'static str) -> Result<usize, BoxError> {
         let client = match self {
             Self::Twinr(client) => client,

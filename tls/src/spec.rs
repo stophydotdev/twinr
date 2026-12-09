@@ -1,6 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
+use crate::hello::Hex;
 use crate::protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
 
 /// A browser's ClientHello as data: what it offers, in what order.
@@ -109,8 +110,8 @@ pub enum Extension {
     ApplicationSettings {
         /// Which codepoint.
         codepoint: AlpsCodepoint,
-        /// Protocols with settings, each also offered in ALPN.
-        protocols: Vec<Alpn>,
+        /// Protocols in wire order, each also offered in ALPN, with the settings sent for it.
+        protocols: Vec<AlpsProtocol>,
     },
     /// `encrypted_client_hello` (65037) with a GREASE payload, as Chrome sends without an ECH config.
     #[serde(deserialize_with = "no_fields")]
@@ -130,6 +131,18 @@ pub enum Extension {
         /// Schemes accepted for delegated credentials, in preference order.
         schemes: Vec<SignatureScheme>,
     },
+}
+
+/// A protocol the ALPS extension offers, and the settings the client sends for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlpsProtocol {
+    /// The protocol.
+    pub protocol: Alpn,
+    /// The settings the client sends once the server accepts ALPS for this protocol. They travel
+    /// encrypted after the ClientHello, so the self-check cannot compare them: this field alone
+    /// decides them.
+    pub settings: Hex,
 }
 
 /// Refuses properties beside the tag, which serde ignores on internally tagged unit variants

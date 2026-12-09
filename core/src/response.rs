@@ -1,5 +1,3 @@
-//! [`Response`]: the final response of a navigation, decoded and classified.
-
 use std::borrow::Cow;
 use std::io;
 use std::time::SystemTime;
@@ -12,10 +10,7 @@ use crate::decode::decode;
 use crate::error::Error;
 use crate::verdict::{self, Verdict};
 
-/// A body up to this many bytes with no content coding is classified on the async worker; any
-/// other on a blocking thread, since its decoded size is unknown and a big decode would stall
-/// other connections.
-const INLINE: usize = 64 * 1024;
+const MAX_BODY_ON_ASYNC_WORKER: usize = 64 * 1024;
 
 /// The response a navigation ended on, after every redirect.
 #[derive(Clone, Debug)]
@@ -28,14 +23,11 @@ pub struct Response {
     pub headers: Vec<Field>,
     /// The body with its content codings undone.
     pub body: Bytes,
-    /// Whether the response is a wall, a throttle or an empty shell. It reports; what to do next
-    /// is the caller's call.
+    /// Whether the response is a wall, a throttle or an empty shell.
     pub verdict: Verdict,
 }
 
 impl Response {
-    /// Reads `head`'s body, from `url`, failing as soon as it passes `limit` bytes, then decodes
-    /// and classifies it. Dropping the body on failure resets the stream.
     pub(crate) async fn read(
         url: Url,
         head: twinr_h2::Response,
@@ -57,13 +49,14 @@ impl Response {
             .values("content-encoding")
             .collect::<Vec<_>>()
             .join(",");
-        let inline = response.body.len() <= INLINE && codings.trim().is_empty();
+        let on_async_worker =
+            response.body.len() <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
         let finish = move || {
             response.body = decode(std::mem::take(&mut response.body), &codings, limit)?;
             response.verdict = verdict::classify(&response, SystemTime::now());
             Ok(response)
         };
-        if inline {
+        if on_async_worker {
             return finish();
         }
         tokio::task::spawn_blocking(finish)
@@ -84,7 +77,6 @@ impl Response {
         String::from_utf8_lossy(&self.body)
     }
 
-    /// Every UTF-8 value of the header `name`, in order.
     pub(crate) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
         self.headers
             .iter()
@@ -93,7 +85,6 @@ impl Response {
     }
 }
 
-/// Reads `body` to its end, failing as soon as it passes `limit` bytes.
 async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
     let mut all = BytesMut::new();
     while let Some(chunk) = body.chunk().await {

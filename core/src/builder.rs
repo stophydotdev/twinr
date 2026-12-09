@@ -1,6 +1,3 @@
-//! [`SessionBuilder`]: one persona, and the few settings that may differ from it without
-//! contradicting it.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +13,6 @@ use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::session::{Inner, Session, Template};
 
-/// How long a session waits and how much it holds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
     pub(crate) max_redirects: usize,
@@ -62,6 +58,10 @@ impl SessionBuilder {
 
     /// Sends every connection through an `http://[user:password@]host:port` proxy with `CONNECT`.
     /// A URL twinr cannot use fails [`build`](Self::build).
+    ///
+    /// The user and password go out as `Proxy-Authorization: Basic` on every `CONNECT`, before the
+    /// proxy asks for them; Chrome sends its first `CONNECT` without them and adds them after the
+    /// proxy answers 407. Only the proxy sees the difference, never the origin.
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
         self.proxy = Proxy::parse(url.as_ref()).map(Some);
@@ -174,7 +174,6 @@ impl SessionBuilder {
         })
     }
 
-    /// The session's locale, and the navigation template with its `accept-language` in place.
     fn template(&self) -> Result<(Locale, Template), Error> {
         let persona = &self.persona;
         let locale = match &self.locale {
@@ -210,7 +209,6 @@ impl SessionBuilder {
     }
 }
 
-/// The connector for `spec`, leaving out each extension that is an accepted gap.
 fn connector(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConnector, Error> {
     let gaps = match TlsConnector::new(spec, roots) {
         Err(twinr_tls::Error::Unsupported(gaps)) => gaps,

@@ -1,5 +1,3 @@
-//! Throttling: `Retry-After` as seconds or a date, and which statuses it applies to.
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{at, get, page, throttled, walled};

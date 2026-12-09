@@ -2,7 +2,6 @@ use std::io::Read;
 
 use crate::hello::ParseError;
 
-/// The largest ClientHello read, header included: 64 KiB of message, however many records carry it.
 const MAX_MESSAGE_BYTES: usize = 1 << 16;
 
 const TOO_BIG: ParseError = ParseError::Malformed("the ClientHello passes 64 KiB");
@@ -75,7 +74,6 @@ mod tests {
     use super::{MAX_MESSAGE_BYTES, read_client_hello};
     use crate::hello::ParseError;
 
-    /// A handshake message of `length` bytes, header included, in records of at most 16 KiB.
     fn records(length: usize) -> Vec<u8> {
         let body = u32::try_from(length - 4).unwrap().to_be_bytes();
         let mut message = vec![1, body[1], body[2], body[3]];

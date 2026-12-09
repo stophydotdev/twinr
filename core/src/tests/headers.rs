@@ -1,6 +1,3 @@
-//! Headers end to end: the client hints an origin asks for, what a request may set itself, and
-//! the verdict that comes back.
-
 use std::time::Duration;
 
 use super::chromium_session;

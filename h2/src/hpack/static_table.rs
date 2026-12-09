@@ -1,5 +1,3 @@
-//! The HPACK static table of RFC 7541 Appendix A, generated from the RFC text.
-
 /// The 61 static entries; index 1 is the first.
 const ENTRIES: [(&[u8], &[u8]); 61] = [
     (b":authority", b""),
@@ -71,8 +69,6 @@ pub(crate) fn get(index: usize) -> Option<(&'static [u8], &'static [u8])> {
     ENTRIES.get(index.checked_sub(1)?).copied()
 }
 
-/// The best static match for a field: `(index, whole field matched)`. A whole match wins;
-/// otherwise the lowest index with the same name.
 pub(crate) fn find(name: &[u8], value: &[u8]) -> Option<(usize, bool)> {
     let mut name_match = None;
     for (index, (entry_name, entry_value)) in (1..).zip(ENTRIES) {

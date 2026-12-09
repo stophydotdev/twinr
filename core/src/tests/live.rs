@@ -1,5 +1,3 @@
-//! Requests to public sites, run by hand: they need the network.
-
 use std::io::Write;
 
 use tokio::net::TcpStream;
@@ -10,11 +8,8 @@ use super::{chromium, chromium_session};
 
 const GOLDEN: &str = include_str!("../../../personas/captures/chromium-156-linux-1.json");
 
-/// Chromium 156's JA4: TLS 1.3, SNI, 15 ciphers, 17 extensions, h2, then the hashes of its sorted
-/// ciphers and of its sorted extensions with its signature schemes.
 const CHROME_JA4: &str = "t13d1517h2_8daaf6152771_cb7bf5808d99";
 
-/// What tls.peet.ws reported as `peetprint_hash` for real Chromium 156 on Linux.
 const CHROME_PEETPRINT: &str = "fc97c1cdfb1409c9a9326c1b726d1dee";
 
 #[tokio::test]
@@ -55,8 +50,6 @@ async fn live_fingerprints_from_tls_peet_ws() {
     );
 }
 
-/// The length of the ALPS settings `host` sent the Chromium persona's handshake, if it
-/// negotiated ALPS.
 async fn alps_from(host: &str) -> Option<usize> {
     let connector = TlsConnector::new(&chromium().tls, &Roots::System).unwrap();
     let socket = TcpStream::connect((host, 443)).await.unwrap();

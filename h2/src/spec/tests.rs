@@ -52,7 +52,7 @@ fn a_persona_spec_parses_and_round_trips() {
 
 #[test]
 fn impossible_values_and_unknown_fields_are_rejected_at_parse_time() {
-    let edits: [(&str, Value); 7] = [
+    let edits: [(&str, Value); 8] = [
         ("/settings/1/1", 2.into()),
         ("/settings/2/1", 2_147_483_648_u64.into()),
         ("/connection_window_increment", 0.into()),
@@ -60,6 +60,7 @@ fn impossible_values_and_unknown_fields_are_rejected_at_parse_time() {
         ("/headers_priority/weight", 257.into()),
         ("/pseudo_order/3", ":method".into()),
         ("/hpack/rules/0/name", ":Method".into()),
+        ("/window_update_percent", 100.into()),
     ];
     for (pointer, value) in edits {
         let mut json = chrome_like();

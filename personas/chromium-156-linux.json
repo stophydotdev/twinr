@@ -48,7 +48,7 @@
       {
         "type": "application_settings",
         "codepoint": "new",
-        "protocols": ["h2"]
+        "protocols": [{ "protocol": "h2", "settings": "" }]
       },
       { "type": "encrypted_client_hello" },
       {
@@ -72,7 +72,9 @@
       ],
       "huffman": "when_shorter",
       "split_cookies": true
-    }
+    },
+    "assumed_max_concurrent_streams": 100,
+    "window_update_percent": 50
   },
   "headers": {
     "navigation": [

@@ -7,6 +7,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -19,11 +20,8 @@ use twinr_tls::hello::read_client_hello;
 use crate::tls::ClientHello;
 use crate::{Capture, Error, http2};
 
-/// How long a connection has to finish its handshake and send its first request, in all.
 const DEADLINE: Duration = Duration::from_secs(15);
-/// How long the server reads after `close_notify`, so the client receives the response.
 const DRAIN: Duration = Duration::from_secs(2);
-/// The most connections [`CaptureServer::serve`] captures at once. A browser opens a few.
 const MAX_CONNECTIONS: usize = 16;
 
 /// A TLS server on a local port that captures every connection.
@@ -80,12 +78,12 @@ impl CaptureServer {
 
     /// Accepts one connection and captures it on this thread. Once the ClientHello is read, a
     /// failed handshake or HTTP/2 exchange still returns the capture, with the reason in
-    /// [`Capture::error`]. All of it must finish within 15 seconds, so a client that sends a byte
-    /// at a time cannot hold the connection.
+    /// [`Capture::error`]. All of it must finish within 15 seconds.
     ///
     /// # Errors
     ///
-    /// [`Error::Io`] if accepting fails, [`Error::Hello`] if no whole ClientHello arrives in time.
+    /// [`Error::Io`] if accepting fails, [`Error::Hello`] if no whole ClientHello arrives in time,
+    /// [`Error::Fingerprint`] if hashing its fingerprints fails.
     pub fn capture_next(&self) -> Result<Capture, Error> {
         let (socket, _) = self.listener.accept()?;
         capture(socket, Arc::clone(&self.config), self.deadline)
@@ -103,7 +101,7 @@ impl CaptureServer {
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis());
-        let open = Arc::new(());
+        let open = Arc::default();
         for (sequence, socket) in self.listener.incoming().enumerate() {
             let path = directory.join(format!("capture-{started}-{sequence}.json"));
             self.accept(socket?, path, &open);
@@ -111,7 +109,7 @@ impl CaptureServer {
         Ok(())
     }
 
-    fn accept(&self, socket: TcpStream, path: PathBuf, open: &Arc<()>) {
+    fn accept(&self, socket: TcpStream, path: PathBuf, open: &Arc<AtomicUsize>) {
         let Some(slot) = slot(open) else {
             let busy = format!("{MAX_CONNECTIONS} connections already open");
             writeln!(
@@ -133,10 +131,19 @@ impl CaptureServer {
     }
 }
 
-/// A token each running capture holds, or `None` while [`MAX_CONNECTIONS`] hold one. Only the
-/// accepting thread takes tokens, so the count cannot pass the cap between check and take.
-fn slot(open: &Arc<()>) -> Option<Arc<()>> {
-    (Arc::strong_count(open) <= MAX_CONNECTIONS).then(|| Arc::clone(open))
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
+fn slot(open: &Arc<AtomicUsize>) -> Option<Slot> {
+    let below_cap = |count| (count < MAX_CONNECTIONS).then_some(count + 1);
+    open.try_update(Ordering::Acquire, Ordering::Acquire, below_cap)
+        .ok()?;
+    Some(Slot(Arc::clone(open)))
 }
 
 #[expect(
@@ -162,7 +169,7 @@ fn capture(
     socket.replay.extend(&records.bytes);
     let mut http2 = None;
     let outcome = respond(socket, config, &mut http2);
-    Ok(Capture::new(&records, &hello, http2, outcome.err()))
+    Capture::new(&records, &hello, http2, outcome.err())
 }
 
 fn respond(
@@ -207,9 +214,6 @@ fn report(path: &Path, result: Result<Capture, Error>) {
     .ok();
 }
 
-/// The client's socket, with the ClientHello bytes the capture already read put back in front
-/// for rustls, and every read ending by one deadline. A timeout per read cannot do that: a client
-/// that sends a byte before each timeout never trips it.
 struct Socket {
     tcp: TcpStream,
     ends: Instant,

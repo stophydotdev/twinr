@@ -1,5 +1,3 @@
-//! The HPACK encoder: one field block at a time, every representation chosen by policy.
-
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 use super::{DEFAULT_TABLE_SIZE, DynamicTable, encode_int, encode_string, static_table};
@@ -11,7 +9,6 @@ use crate::{Field, HpackPolicy, Indexing};
 pub(crate) struct Encoder {
     table: DynamicTable,
     policy: HpackPolicy,
-    /// The smallest and the latest table size since the last block, owed to the peer.
     owed_update: Option<(usize, usize)>,
 }
 
@@ -26,8 +23,6 @@ impl Encoder {
         encoder
     }
 
-    /// Applies the peer's `SETTINGS_HEADER_TABLE_SIZE`, capped by the policy. A change is
-    /// announced at the start of the next block.
     pub(crate) fn set_peer_table_size(&mut self, peer_size: u32) {
         let capped = self
             .policy
@@ -88,8 +83,6 @@ impl Encoder {
         }
     }
 
-    /// The index of the whole field, if a table holds it, and the best index for its name: the
-    /// static table's lowest, else the dynamic table's newest.
     fn find(&self, name: &[u8], value: &[u8]) -> (Option<usize>, Option<usize>) {
         let in_static = static_table::find(name, value);
         if let Some((index, true)) = in_static {
@@ -108,8 +101,6 @@ impl Encoder {
     }
 }
 
-/// The values `field` goes out as: its own, or with `split_cookies` a cookie's crumbs, trimmed
-/// of outer spaces and tabs, split at each `;` with one space after it dropped.
 fn sent_values(field: &Field, split_cookies: bool) -> impl Iterator<Item = Bytes> {
     let split = split_cookies && field.name == "cookie";
     let is_blank = |byte: &u8| *byte == b' ' || *byte == b'\t';

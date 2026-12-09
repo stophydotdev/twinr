@@ -1,5 +1,3 @@
-//! Byte-exact connections, written as hex.
-
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -7,7 +5,6 @@ use super::peer::send;
 use super::{chrome_like, spec, within};
 use crate::{Error, H2Spec, Request, connect, hex};
 
-/// The preface, SETTINGS and connection `WINDOW_UPDATE` Chromium opens with.
 const OPENING: &str = "505249202a20485454502f322e300d0a0d0a534d0d0a0d0a
     000018 04 00 00000000  0001 00010000  0002 00000000  0004 00600000  0006 00040000
     000004 08 00 00000000  00ef0001";
@@ -23,7 +20,6 @@ async fn send_hex(server: &mut DuplexStream, frames: &str) {
     server.write_all(&hex(frames)).await.unwrap();
 }
 
-/// Connects without running the driver yet.
 fn idle_connect(spec: &H2Spec) -> (crate::Client, crate::Driver<DuplexStream>, DuplexStream) {
     let (client_io, server) = tokio::io::duplex(1 << 16);
     let (client, driver) = connect(client_io, spec);

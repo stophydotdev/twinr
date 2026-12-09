@@ -1,10 +1,12 @@
 //! JA3, JA4 and Akamai fingerprints of a capture.
 
+use boring::error::ErrorStack;
 use boring::hash::{MessageDigest, hash};
 use boring::sha::sha256;
 use serde::{Deserialize, Serialize};
 use twinr_tls::hello::{is_grease, kind};
 
+use crate::Error;
 use crate::http2::{Body, Frame};
 use crate::tls::{ClientHello, Codepoint, ExtensionBody, ExtensionView, Hex};
 
@@ -29,24 +31,27 @@ pub struct Fingerprints {
 
 impl Fingerprints {
     /// Fingerprints `hello` and, when the client sent a whole request that decoded, its frames.
-    #[must_use]
-    pub fn new(hello: &ClientHello, request: Option<&[Frame]>) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Fingerprint`] if BoringSSL fails to compute a JA3 MD5.
+    pub fn new(hello: &ClientHello, request: Option<&[Frame]>) -> Result<Self, Error> {
         let (ja3, ja3_sorted) = (ja3(hello, false), ja3(hello, true));
-        Self {
-            ja3_hash: md5(&ja3),
-            ja3_sorted_hash: md5(&ja3_sorted),
+        Ok(Self {
+            ja3_hash: md5(&ja3)?,
+            ja3_sorted_hash: md5(&ja3_sorted)?,
             ja3,
             ja3_sorted,
             ja4: ja4(hello),
             akamai: request.and_then(akamai),
-        }
+        })
     }
 }
 
-/// JA3 is defined as MD5, never relied on for security. BoringSSL fails only to allocate.
-fn md5(text: &str) -> String {
-    let digest = hash(MessageDigest::md5(), text.as_bytes());
-    digest.map_or_else(|_| String::new(), |digest| Hex(digest.to_vec()).to_string())
+/// JA3 is defined as MD5, never relied on for security.
+fn md5(text: &str) -> Result<String, ErrorStack> {
+    let digest = hash(MessageDigest::md5(), text.as_bytes())?;
+    Ok(Hex(digest.to_vec()).to_string())
 }
 
 fn without_grease(values: impl IntoIterator<Item = u16>) -> Vec<u16> {
@@ -64,7 +69,6 @@ fn ciphers_and_extensions(hello: &ClientHello) -> (Vec<u16>, Vec<u16>) {
     )
 }
 
-/// The non-GREASE values of the client's `kind` list extension, when all of it parsed.
 fn list(hello: &ClientHello, kind: u16) -> Vec<u16> {
     let extension = hello
         .extensions()
@@ -87,7 +91,6 @@ fn list(hello: &ClientHello, kind: u16) -> Vec<u16> {
     }
 }
 
-/// `sorted` orders the extensions by type, undoing the per-connection permutation Chrome applies.
 fn ja3(hello: &ClientHello, sorted: bool) -> String {
     let (ciphers, mut extensions) = ciphers_and_extensions(hello);
     if sorted {
@@ -129,7 +132,6 @@ fn ja4(hello: &ClientHello) -> String {
     format!("{head}_{cipher_hash}_{extension_hash}")
 }
 
-/// The highest version in a fully valid `supported_versions`, else `legacy_version`.
 fn version(hello: &ClientHello) -> &'static str {
     let versions = list(hello, kind::SUPPORTED_VERSIONS);
     match versions.into_iter().max().unwrap_or(hello.legacy_version) {
@@ -147,7 +149,7 @@ fn version(hello: &ClientHello) -> &'static str {
 }
 
 /// The first and last characters of the first ALPN protocol, or of its hex when either is not
-/// alphanumeric. The extension holds the list's 16-bit length, then each protocol's 8-bit length.
+/// alphanumeric.
 fn alpn(hello: &ClientHello) -> String {
     let first = hello.extension(kind::ALPN).and_then(|data| {
         let (&[_, _, length], protocols) = data.split_first_chunk::<3>()?;
@@ -164,8 +166,6 @@ fn alpn(hello: &ClientHello) -> String {
     }
 }
 
-/// The first 12 hex digits of the SHA-256 of `values` sorted, as comma-separated hex, then `_` and
-/// `algorithms` in wire order when there are any; twelve zeros without values.
 fn truncated_hash(mut values: Vec<u16>, algorithms: &[u16]) -> String {
     if values.is_empty() {
         return "000000000000".to_owned();

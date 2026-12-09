@@ -1,6 +1,3 @@
-//! Test support shared by the unit tests and the end-to-end tests below: the Chromium persona,
-//! body encoders, and in-process servers.
-
 mod connections;
 mod golden;
 mod headers;
@@ -25,7 +22,6 @@ pub(crate) fn chromium() -> Persona {
     Persona::from_json(CHROMIUM_156).unwrap()
 }
 
-/// A Chromium 156 session that trusts `roots`.
 pub(crate) fn chromium_session(roots: Roots) -> SessionBuilder {
     Session::builder(chromium()).roots(roots)
 }
@@ -40,7 +36,6 @@ pub(crate) fn gzip(raw: &[u8]) -> Vec<u8> {
     read_all(GzEncoder::new(raw, Compression::default()))
 }
 
-/// [`PAGE`] encoded with `coding`; `raw-deflate` is deflate without the zlib wrapper.
 pub(crate) fn encoded(coding: &str) -> Vec<u8> {
     let level = Compression::default();
     match coding {

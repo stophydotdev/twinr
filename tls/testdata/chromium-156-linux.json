@@ -41,7 +41,7 @@
     {
       "type": "application_settings",
       "codepoint": "new",
-      "protocols": ["h2"]
+      "protocols": [{ "protocol": "h2", "settings": "" }]
     },
     { "type": "encrypted_client_hello" },
     {

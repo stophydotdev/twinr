@@ -8,11 +8,11 @@ use crate::{
 
 const SUPPORTED_GROUPS: &str = r#"["0x11ec", "0x001d", "0x0017", "0x0018"]"#;
 const KEY_SHARES: &str = r#"["0x11ec", "0x001d"]"#;
+const ALPS_H2: &str = r#"{ "protocol": "h2", "settings": "" }"#;
 const SCHEMES: &str = r#""0x0904", "0x0905", "0x0906", "0x0403", "0x0804", "0x0401", "0x0503", "0x0805", "0x0501", "0x0806", "0x0601""#;
 
 const CHROMIUM_SUITES: &str = "sends cipher suites GREASE 0x1301 0x1302 0x1303 0xc02b 0xc02f 0xc02c 0xc030 0xcca9 0xcca8 0xc013 0xc014 0x009c 0x009d 0x002f 0x0035";
 
-/// Each gap's message, a data gap's shortened to the extension it names.
 fn named(gaps: &[Gap]) -> Vec<String> {
     let name = |gap: &Gap| {
         if let Gap::ExtensionData(view) = gap {
@@ -24,7 +24,6 @@ fn named(gaps: &[Gap]) -> Vec<String> {
     gaps.iter().map(name).collect()
 }
 
-/// Chromium 156 without GREASE, its extensions listed in the order stock BoringSSL sends them.
 fn listed() -> TlsSpec {
     let mut spec = without(chromium_156(), &[0xfe0d]);
     spec.extensions.insert(1, Extension::EncryptedClientHello);
@@ -71,7 +70,7 @@ fn what_stock_boringssl_sends_otherwise_is_named() {
             vec!["cannot follow this padding policy"],
         ),
         (
-            replaced(&[(r#"["h2", "http/1.1"]"#, "[]"), (r#"["h2"]"#, "[]")]),
+            replaced(&[(r#"["h2", "http/1.1"]"#, "[]"), (ALPS_H2, "")]),
             vec![
                 "cannot send application_layer_protocol_negotiation (0x0010)",
                 "cannot send application_settings (0x44cd)",
@@ -210,7 +209,10 @@ fn other_trust_anchors_or_alps_than_were_sent_are_gaps() {
             other_anchors,
         ),
         (
-            replaced(&[(r#"["h2"]"#, r#"["h2", "http/1.1"]"#)]),
+            replaced(&[(
+                ALPS_H2,
+                r#"{ "protocol": "h2", "settings": "" }, { "protocol": "http/1.1", "settings": "" }"#,
+            )]),
             vec!["sends other application_settings"],
         ),
         (

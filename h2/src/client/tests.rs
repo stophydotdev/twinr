@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use crate::{H2Spec, Request};
 
-/// The Chrome-like persona spec after `edit`.
 fn spec(edit: impl FnOnce(&mut Value)) -> H2Spec {
     let mut json = serde_json::from_str(include_str!("../../testdata/chrome_like.json")).unwrap();
     edit(&mut json);

@@ -1,6 +1,3 @@
-//! Checks no lint expresses: file size, the `AGENTS.md` budget, plain comments, and unsafe code
-//! outside `tls/src/ffi.rs`.
-
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -61,7 +58,6 @@ fn oversized(path: &str, bytes: usize) -> Option<String> {
     (tokens > limit).then(|| format!("{path}: {tokens} tokens, over {limit}. {advice}"))
 }
 
-/// Each plain comment, and each attribute outside `tls/src/ffi.rs` that allows `unsafe_code`.
 fn line_problems(path: &str, source: &str) -> Problems {
     let lines: Vec<&str> = source.lines().collect();
     let mut problems = Vec::new();
@@ -86,8 +82,6 @@ fn is_plain_comment(line: &str) -> bool {
     starts(&["//", "/*"]) && !starts(&["///", "//!", "/**", "/*!"])
 }
 
-/// Whether `lines` start with an attribute, possibly spanning lines, that allows or expects
-/// `unsafe_code`.
 fn allows_unsafe(lines: &[&str]) -> bool {
     let first = lines.first().map(|line| line.trim_start());
     if !first.is_some_and(|line| line.starts_with("#[") || line.starts_with("#![")) {

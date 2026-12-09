@@ -1,8 +1,4 @@
 //! Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's personas.
-//!
-//! [`server::CaptureServer`] keeps a browser's raw ClientHello records and HTTP/2 bytes up to its
-//! first request. [`Capture`] decodes them with twinr's own parsers from `twinr-tls` and
-//! `twinr-h2`, so a golden test reads twinr's bytes and a browser's the same way.
 
 mod capture;
 pub mod fingerprint;
@@ -41,6 +37,9 @@ pub enum Error {
     /// Generating the self-signed certificate failed.
     #[error("certificate: {0}")]
     Certificate(#[from] rcgen::Error),
+    /// BoringSSL failed to hash a fingerprint.
+    #[error("fingerprint: {0}")]
+    Fingerprint(#[from] boring::error::ErrorStack),
     /// Reading or writing capture JSON failed.
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),

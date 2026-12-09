@@ -1,22 +1,37 @@
-//! Case-insensitive byte searches that never copy the body, and the prefilter in front of them.
-
 use std::ops::RangeInclusive;
 
 const SLOTS: usize = 1 << 14;
 
-/// A field of Akamai's reference number: the separator before it, its bytes and its length.
-type Field = (&'static [u8], fn(&u8) -> bool, RangeInclusive<usize>);
+struct Field {
+    separator: &'static [u8],
+    accepts: fn(&u8) -> bool,
+    length: RangeInclusive<usize>,
+}
 
 /// Akamai's reference number: a version, a hex id, a timestamp and a hex id, dot-separated.
 const REFERENCE_FIELDS: [Field; 4] = [
-    (b"", u8::is_ascii_digit, 1..=3),
-    (b".", u8::is_ascii_hexdigit, 6..=8),
-    (b".", u8::is_ascii_digit, 8..=10),
-    (b".", u8::is_ascii_hexdigit, 5..=8),
+    Field {
+        separator: b"",
+        accepts: u8::is_ascii_digit,
+        length: 1..=3,
+    },
+    Field {
+        separator: b".",
+        accepts: u8::is_ascii_hexdigit,
+        length: 6..=8,
+    },
+    Field {
+        separator: b".",
+        accepts: u8::is_ascii_digit,
+        length: 8..=10,
+    },
+    Field {
+        separator: b".",
+        accepts: u8::is_ascii_hexdigit,
+        length: 5..=8,
+    },
 ];
 
-/// Which case-folded byte pairs occur in a body. A marker whose pairs do not all occur cannot be in
-/// the body; one whose pairs all occur may still be absent, so a hit needs a real search.
 pub(super) struct BigramIndex([bool; SLOTS]);
 
 impl BigramIndex {
@@ -74,7 +89,6 @@ pub(super) fn starts_with_ci(text: &[u8], prefix: impl AsRef<[u8]>) -> bool {
         .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
 }
 
-/// Whether `words` occur in order, each pair separated by white space or tags and nothing else.
 pub(super) fn contains_phrase_ci(haystack: &[u8], words: &[&str]) -> bool {
     let Some((first, rest)) = words.split_first() else {
         return true;
@@ -98,16 +112,15 @@ pub(super) fn has_reference_number(body: &[u8]) -> bool {
         };
         REFERENCE_FIELDS
             .iter()
-            .try_fold(rest, |rest, (separator, accepts, lengths)| {
-                let rest = rest.strip_prefix(*separator)?;
-                let run = rest.iter().take_while(|byte| accepts(byte)).count();
-                lengths.contains(&run).then(|| rest.get(run..))?
+            .try_fold(rest, |rest, field| {
+                let rest = rest.strip_prefix(field.separator)?;
+                let run = rest.iter().take_while(|byte| (field.accepts)(byte)).count();
+                field.length.contains(&run).then(|| rest.get(run..))?
             })
             .is_some()
     })
 }
 
-/// Whether `found` holds for the text after any occurrence of `needle`.
 fn each_after(haystack: &[u8], needle: &[u8], found: impl Fn(&[u8]) -> bool) -> bool {
     let mut from = 0;
     while let Some(offset) = haystack.get(from..).and_then(|tail| find_ci(tail, needle)) {

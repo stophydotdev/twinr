@@ -1,6 +1,3 @@
-//! An in-process HTTPS server: BoringSSL with one certificate for `localhost` that every server
-//! shares, and the `h2` crate, recording each request and answering it with a handler.
-
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -18,7 +15,6 @@ use crate::Session;
 
 static CERTIFIED: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
 
-/// What the server saw of one request.
 #[derive(Clone, Debug)]
 pub(crate) struct Seen {
     pub(crate) method: String,
@@ -28,13 +24,11 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    /// The first value of the header `name`, or `-`.
     pub(crate) fn header(&self, name: &str) -> &str {
         let found = self.headers.iter().find(|(sent, _)| sent == name);
         found.map_or("-", |(_, value)| value)
     }
 
-    /// Every `cookie` field joined, as HTTP/2 splits the header into crumbs; `-` for none.
     pub(crate) fn cookies(&self) -> String {
         let crumbs = self.headers.iter().filter(|(name, _)| name == "cookie");
         let crumbs: Vec<&str> = crumbs.map(|(_, value)| value.as_str()).collect();
@@ -53,13 +47,10 @@ pub(crate) struct Reply {
     pub(crate) then: Then,
 }
 
-/// How the server answers a request.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Then {
     Answer,
-    /// With `RST_STREAM` `REFUSED_STREAM`, unprocessed.
     Refuse,
-    /// With the reply's head, then never a byte of its body.
     Stall,
 }
 
@@ -92,17 +83,12 @@ impl Reply {
     }
 }
 
-/// How the server behaves on top of answering requests.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Quirk {
     None,
-    /// Picks HTTP/1.1 over ALPN.
     Http1,
-    /// Sends GOAWAY after each request.
     GoAway,
-    /// Drops a connection, without a word, when its second request arrives.
     AbortSecond,
-    /// Holds its first TCP connection open without ever speaking TLS.
     SilentFirst,
 }
 
@@ -174,22 +160,18 @@ impl Server {
         format!("https://localhost:{}{path}", self.port)
     }
 
-    /// A Chromium session that trusts every server.
     pub(crate) fn session(&self) -> Session {
         chromium_session(self.roots.clone()).build().unwrap()
     }
 
-    /// Every request answered so far, in order.
     pub(crate) fn seen(&self) -> Vec<Seen> {
         self.shared.seen.lock().unwrap().clone()
     }
 
-    /// Connections accepted so far.
     pub(crate) fn connections(&self) -> usize {
         self.shared.connections.load(SeqCst)
     }
 
-    /// Connections still being served.
     pub(crate) fn open(&self) -> usize {
         self.shared.open.load(SeqCst)
     }

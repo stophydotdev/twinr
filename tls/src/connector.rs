@@ -13,10 +13,6 @@ use crate::protocol::{Alpn, AlpsCodepoint};
 use crate::roots::Roots;
 use crate::spec::{Extension, TlsSpec};
 
-/// The settings ALPS sends for each protocol a server negotiates it for: none, as Chromium sends
-/// for HTTP/2. They travel encrypted, so no ClientHello capture shows them.
-const ALPS_SETTINGS: &[u8] = &[];
-
 /// A TLS client stream over `S`.
 pub type TlsStream<S> = tokio_boring::SslStream<S>;
 
@@ -81,8 +77,6 @@ impl TlsConnector {
             })
     }
 
-    /// The `SSL` for one handshake with `server_name`, with the settings BoringSSL takes only
-    /// per connection.
     pub(crate) fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
         let mut config = self.connector.configure()?;
         config.set_use_server_name_indication(self.spec.extension(ExtensionType(0)).is_some());
@@ -105,8 +99,8 @@ fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> 
     } = extension
     {
         ffi::set_alps_use_new_codepoint(ssl, *codepoint == AlpsCodepoint::New);
-        for protocol in protocols {
-            ffi::add_application_settings(ssl, protocol.id(), ALPS_SETTINGS)?;
+        for alps in protocols {
+            ffi::add_application_settings(ssl, alps.protocol.id(), &alps.settings.0)?;
         }
     } else if let Extension::TrustAnchors { ids } = extension {
         ffi::set_requested_trust_anchors(ssl, &TrustAnchorId::wire_list(ids)?)?;

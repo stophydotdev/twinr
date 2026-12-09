@@ -1,6 +1,3 @@
-//! Navigations end to end: every hop's method, body, `origin`, `referer`, fetch metadata and
-//! cookies, and cookies that round-trip through export and import.
-
 use super::chromium;
 use super::server::{Reply, Seen, Server};
 use crate::{Cookie, Error, Session};
@@ -32,7 +29,6 @@ pub(super) fn route(seen: &Seen) -> Reply {
     }
 }
 
-/// What changes across a navigation, one line per request, with `-` for a header not sent.
 fn transcript(server: &Server) -> String {
     let line = |seen: &Seen| {
         let header = |name| seen.header(name);

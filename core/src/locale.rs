@@ -1,5 +1,3 @@
-//! [`Locale`] and the `accept-language` value that follows it.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -55,9 +53,6 @@ impl Locale {
         range.eq_ignore_ascii_case(&self.0) && !first.split(';').skip(1).any(zero_quality)
     }
 
-    /// The `accept-language` this locale sends, shaped like `template`, which the persona sends for
-    /// `persona`: each range naming the persona's locale or language becomes this locale's, keeping
-    /// every parameter and the order, and a range that then repeats is dropped.
     pub(crate) fn accept_language(&self, template: &str, persona: &Self) -> String {
         let mut entries: Vec<(&str, &str)> = Vec::new();
         for entry in template.split(',') {
@@ -81,7 +76,6 @@ impl Locale {
     }
 }
 
-/// Whether an `accept-language` parameter is a zero `q`: `0`, `0.`, `0.0` up to `0.000`.
 fn zero_quality(parameter: &str) -> bool {
     let (name, value) = parameter.split_once('=').unwrap_or_default();
     let zero = value.trim().strip_prefix('0').is_some_and(|rest| {

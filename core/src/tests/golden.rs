@@ -1,10 +1,3 @@
-//! What a Chromium 156 session sends, captured in-process and compared with what real Chromium
-//! 156 sent to the same capture server.
-//!
-//! Per-connection variance is not a mismatch: GREASE values, the extension permutation, randoms,
-//! key share bytes and the ECH GREASE config id and payload length. The session sends `Chrome/`
-//! where headless Chromium sent `HeadlessChrome/`, and the capture's port differs.
-
 mod http2;
 mod tls;
 
@@ -24,7 +17,6 @@ use crate::{Cookie, RequestBuilder, Session};
 
 const GOLDEN: &str = include_str!("../../../personas/captures/chromium-156-linux-1.json");
 
-/// A capture server, a session that trusts it, and the URL that reaches it.
 struct Capturing {
     server: Arc<CaptureServer>,
     session: Session,
@@ -49,8 +41,6 @@ impl Capturing {
         }
     }
 
-    /// Sends `request` on a fresh connection and returns what the server recorded of it. The
-    /// server closes each connection after one request, so each capture is a new handshake.
     async fn capture(&self, request: impl FnOnce(&Session, &str) -> RequestBuilder) -> Capture {
         let capturing = thread::spawn({
             let server = Arc::clone(&self.server);
@@ -115,9 +105,6 @@ async fn each_connection_permutes_the_extensions_anew() {
     );
 }
 
-/// The field a header block sends for `name: value` under the Chromium persona's HPACK policy: a
-/// literal with incremental indexing, its name from the static table at `index` or else literal,
-/// Huffman-coded when that is shorter.
 fn literal(name: &str, value: &str, index: Option<usize>) -> HeaderField {
     let shorter = |text: &str| huffman_len(text.as_bytes()) < text.len();
     HeaderField {

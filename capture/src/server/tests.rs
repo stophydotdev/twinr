@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -93,9 +94,20 @@ fn acknowledges_each_settings_as_it_arrives_then_captures_and_answers_the_reques
 }
 
 #[test]
-fn concurrent_captures_are_capped() {
-    let open = Arc::new(());
-    let slots: Vec<_> = (0..MAX_CONNECTIONS).map(|_| slot(&open).unwrap()).collect();
+fn concurrent_captures_are_capped_whichever_threads_take_the_slots() {
+    let open = Arc::<AtomicUsize>::default();
+    let (racers, taken) = (Barrier::new(4 * MAX_CONNECTIONS), Mutex::new(Vec::new()));
+    let race = || {
+        racers.wait();
+        taken.lock().unwrap().extend(slot(&open));
+    };
+    thread::scope(|scope| {
+        for _ in 0..4 * MAX_CONNECTIONS {
+            scope.spawn(race);
+        }
+    });
+    let slots = taken.into_inner().unwrap();
+    assert_eq!(slots.len(), MAX_CONNECTIONS);
     assert!(slot(&open).is_none());
     drop(slots);
     assert!(slot(&open).is_some());

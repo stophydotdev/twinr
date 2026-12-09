@@ -1,11 +1,3 @@
-//! The client connection.
-//!
-//! One [`Driver`] task owns the transport and every piece of HTTP/2 state: streams, windows and
-//! both HPACK tables, so nothing is shared behind a lock. Any number of [`Client`] clones, on
-//! any threads, hand it requests over a channel; each response comes back on its own channel,
-//! and each body streams through another. A process keeps every core busy by running many
-//! connections, one driver task each.
-
 mod conn;
 mod driver;
 
@@ -82,7 +74,6 @@ impl Client {
     }
 }
 
-/// Tells the driver when a caller stops waiting for its response head.
 struct Waiting<'a>(Option<&'a mpsc::UnboundedSender<Command>>);
 
 impl Drop for Waiting<'_> {
@@ -269,8 +260,6 @@ impl Body {
 }
 
 impl Drop for Body {
-    /// Hands the unread events to the driver, the only sender, which can count every byte in
-    /// them; a count taken here could miss a chunk still being sent.
     fn drop(&mut self) {
         if let Some(events) = self.events.take() {
             self.commands

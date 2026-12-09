@@ -1,5 +1,3 @@
-//! Frames from the peer, applied to the connection state.
-
 use bytes::{Bytes, BytesMut};
 
 use super::stream::{BlockStart, Remote, StreamError, malformed};
@@ -29,8 +27,6 @@ fn window_fits(window: i64, reason: &'static str) -> Result<(), Error> {
 }
 
 impl Conn {
-    /// Applies every whole frame in `buf`. Queued requests wait until the caller has applied
-    /// them all, so a GOAWAY read alongside a stream's end refuses them before any goes out.
     pub(crate) fn on_bytes(&mut self, buf: &mut BytesMut) -> Result<(), Error> {
         loop {
             match Frame::parse(buf, self.local_max_frame_size) {
@@ -58,8 +54,6 @@ impl Conn {
         Ok(())
     }
 
-    /// Enforces the frame order: SETTINGS first, and CONTINUATION right after an unfinished
-    /// field block and nowhere else. A stream error passes no frame.
     fn admit(&mut self, frame: Option<&Frame>) -> Result<(), Error> {
         if !self.settings_received && !matches!(frame, Some(Frame::Settings(_))) {
             return Err(protocol("server preface must start with SETTINGS"));
@@ -71,8 +65,6 @@ impl Conn {
         Ok(())
     }
 
-    /// Rejects frames on streams that were never opened: odd ones we have not used yet and
-    /// even ones no `PUSH_PROMISE` reserved.
     fn check_not_idle(&self, stream_id: StreamId) -> Result<(), Error> {
         let id = stream_id.get();
         let idle = if id % 2 == 1 {

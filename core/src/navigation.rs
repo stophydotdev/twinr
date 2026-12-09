@@ -1,6 +1,3 @@
-//! A navigation: its first request and every redirect after it, each with the headers Chrome
-//! derives from where the navigation came from.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -17,46 +14,26 @@ use crate::response::Response;
 use crate::session::Inner;
 use crate::site::Relation;
 
-/// One request of a navigation: the first, or one a redirect made.
 #[derive(Clone, Debug)]
 pub(crate) struct Hop {
     pub(crate) method: String,
     pub(crate) url: Url,
-    /// The request's own headers, with what the navigation added and its redirects changed.
     pub(crate) headers: Vec<Field>,
     pub(crate) body: Bytes,
 }
 
-/// Where a navigation came from, and what that makes of each hop.
-///
-/// A request that names no page with `origin` or `referer` is one the user typed: `sec-fetch-site:
-/// none` on every hop, and every cookie may go. One that names a page is a link or form on it:
-/// `sec-fetch-site` is the furthest any hop so far is from that page, `SameSite` cookies go by how
-/// each hop relates to it, and every hop sends the `referer` its referrer policy allows.
 struct Navigation {
     initiator: Option<Origin>,
     relation: Relation,
     policy: ReferrerPolicy,
 }
 
-/// The client hints each origin asked for with `Accept-CH`.
-///
 /// A response's `accept-ch` replaces what its origin asked for before, an empty one clears it, and
 /// a response without one leaves it, as Chromium's `ParseAndPersistAcceptCHForNavigation` persists
-/// hints from every response of a navigation, redirects included. Only hints the persona has
-/// values for go out: `Critical-CH`, Permissions Policy and hints such as `DPR` are not modelled.
+/// hints from every response of a navigation, redirects included.
 #[derive(Debug, Default)]
 pub(crate) struct AcceptCh(Mutex<HashMap<String, Vec<String>>>);
 
-/// Sends `first` and every redirect after it, keeping each response's cookies and client hints,
-/// and returns the final response with its body read and decoded.
-///
-/// When `first` names its page, a method other than `GET` or `HEAD` sends that page's `origin`,
-/// as Chrome sends a form submission, and a `POST` sends the persona's form headers.
-///
-/// # Errors
-///
-/// [`Error::InvalidHeader`] when `origin` or `referer` is not a URL, and any error of a hop.
 pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Error> {
     let initiator = initiator(&hop.headers)?;
     let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
@@ -96,8 +73,6 @@ pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Erro
 }
 
 impl Navigation {
-    /// The headers `hop` sends besides the template's: its own, then `sec-fetch-site`, `cookie`
-    /// and the client hints its origin asked for. A header the request set itself wins.
     fn fields(&mut self, inner: &Inner, hop: &Hop) -> Vec<Field> {
         let mut fields = hop.headers.clone();
         let here = self
@@ -105,7 +80,7 @@ impl Navigation {
             .as_ref()
             .map(|page| Relation::between(page, &hop.url));
         if let Some(here) = here {
-            self.relation = self.relation.max(here);
+            self.relation = self.relation.widen(here);
             add(
                 &mut fields,
                 Field::new("sec-fetch-site", self.relation.header()),
@@ -147,7 +122,6 @@ impl Navigation {
 }
 
 impl AcceptCh {
-    /// Keeps the hints `headers`, a response from `url`, ask for.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field]) {
         let values = headers.iter().filter(|field| field.name == "accept-ch");
         let mut values = values.peekable();
@@ -164,7 +138,6 @@ impl AcceptCh {
         asked.insert(url.origin().ascii_serialization(), hints);
     }
 
-    /// Each hint `url`'s origin asked for that `persona` has a value for.
     fn fields(&self, url: &Url, persona: &Persona) -> Vec<Field> {
         let asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(hints) = asked.get(&url.origin().ascii_serialization()) else {
@@ -180,7 +153,6 @@ impl AcceptCh {
     }
 }
 
-/// The page a request names with `origin`, else `referer`; `null` is an opaque origin.
 fn initiator(headers: &[Field]) -> Result<Option<Origin>, Error> {
     let named = ["origin", "referer"]
         .into_iter()
@@ -199,7 +171,6 @@ fn initiator(headers: &[Field]) -> Result<Option<Origin>, Error> {
     Ok(Some(page.origin()))
 }
 
-/// Adds `field` unless the request set its name itself.
 fn add(fields: &mut Vec<Field>, field: Field) {
     if !fields.iter().any(|set| set.name == field.name) {
         fields.push(field);

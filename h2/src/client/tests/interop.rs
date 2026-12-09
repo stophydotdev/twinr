@@ -1,5 +1,3 @@
-//! The client against the `h2` crate's server.
-
 use bytes::Bytes;
 use h2::RecvStream;
 use h2::server::{self, SendResponse};
@@ -9,7 +7,6 @@ use tokio::io::DuplexStream;
 use super::{chrome_like, get, spec, within};
 use crate::{Client, H2Spec, connect};
 
-/// Connects a client following `spec` to an `h2` server.
 fn start(spec: &H2Spec) -> Client {
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     tokio::spawn(serve(server_io));
@@ -25,7 +22,6 @@ async fn serve(io: DuplexStream) {
     }
 }
 
-/// `/big` sends 3 MiB; any other path answers with itself and the size of the body it got.
 async fn answer(request: http::Request<RecvStream>, mut respond: SendResponse<Bytes>) {
     let path = request.uri().path().to_owned();
     let size = read_body(request).await;

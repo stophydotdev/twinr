@@ -1,5 +1,3 @@
-//! Cancellation, connection ends and stream errors, against a scripted peer.
-
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -17,7 +15,8 @@ fn is_go_away(frame: &Frame, code: ErrorCode) -> bool {
 
 #[tokio::test]
 async fn cancelled_requests_reset_their_stream_and_free_the_slot_for_a_queued_one() {
-    let (client, mut peer) = start(&chrome_like(), &[(SettingId::MAX_CONCURRENT_STREAMS, 1)]).await;
+    let one_stream = spec(|json| json["assumed_max_concurrent_streams"] = 1.into());
+    let (client, mut peer) = start(&one_stream, &[]).await;
     let first = send(&client, get("/first"));
     peer.expect_headers(1).await;
     let _queued = send(&client, get("/second"));
@@ -117,7 +116,6 @@ async fn push_promises_must_reserve_a_new_even_stream() {
     }
 }
 
-/// Promises stream 2, then `second`, which the client must refuse with GOAWAY.
 async fn promise_twice(second: u32) -> Error {
     let push = spec(|json| json["settings"] = json!([[1, 65_536], [2, 1], [4, 6_291_456]]));
     let (client, mut peer) = start(&push, &[]).await;
@@ -169,7 +167,6 @@ async fn protocol_violations_end_the_connection() {
     }
 }
 
-/// Sends `frames` while a request waits, and expects GOAWAY with `PROTOCOL_ERROR`.
 async fn violation(frames: &[Frame]) -> Error {
     let (client, mut peer) = start(&chrome_like(), &[]).await;
     let pending = send(&client, get("/"));

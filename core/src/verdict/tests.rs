@@ -1,4 +1,5 @@
 mod pages;
+mod precedence;
 mod scans;
 mod throttle;
 
@@ -26,10 +27,9 @@ const INCAPSULA: &str = "set-cookie: visid_incap_2=1\nset-cookie: incap_ses_1=1"
 const JSON: &str = "content-type: application/json";
 const EARLY_BYTES: usize = 16 * 1024;
 
-/// The verdict at `now` on a response with `headers`, one `name: value` per line.
-fn at(now: SystemTime, status: u16, headers: &str, body: &[u8]) -> Verdict {
+fn response(status: u16, headers: &str, body: &[u8]) -> Response {
     let fields = headers.lines().filter_map(|line| line.split_once(": "));
-    let response = Response {
+    Response {
         url: Url::parse("https://example.com/").unwrap(),
         status,
         headers: fields
@@ -37,8 +37,11 @@ fn at(now: SystemTime, status: u16, headers: &str, body: &[u8]) -> Verdict {
             .collect(),
         body: body.to_vec().into(),
         verdict: Verdict::Ok,
-    };
-    classify(&response, now)
+    }
+}
+
+fn at(now: SystemTime, status: u16, headers: &str, body: &[u8]) -> Verdict {
+    classify(&response(status, headers, body), now)
 }
 
 fn get(status: u16, headers: &str, body: impl AsRef<[u8]>) -> Verdict {
@@ -63,7 +66,6 @@ fn throttled(seconds: Option<u64>) -> Verdict {
     }
 }
 
-/// `head`, then `x` up to `total` bytes.
 fn padded(head: &str, total: usize) -> String {
     format!("{head}{}", "x".repeat(total - head.len()))
 }
@@ -232,7 +234,7 @@ fn vendor_cookies_headers_and_mentions_on_ordinary_pages_are_ok() {
 }
 
 #[test]
-fn strong_markers_are_read_from_the_first_16_kib_of_any_html_page() {
+fn any_page_markers_are_read_from_the_first_16_kib_of_any_html_page() {
     let wall = walled(DataDome, "captcha-delivery");
     for total in [EARLY_BYTES - 1, EARLY_BYTES, EARLY_BYTES + 1, 200_000] {
         assert_eq!(html(200, padded(FRAME, total)), wall, "{total} bytes");

@@ -1,6 +1,3 @@
-//! Sites: a scheme and a registrable domain, the unit `SameSite` cookies and `sec-fetch-site`
-//! compare, read from the public suffix list.
-
 use url::{Host, Origin, Url};
 
 /// The registrable domain of `host`: its public suffix and one label more, such as
@@ -15,9 +12,7 @@ pub(crate) fn registrable(host: &str) -> Option<&str> {
     std::str::from_utf8(domain.trim().as_bytes()).ok()
 }
 
-/// How a request's initiator relates to its URL, the value of `sec-fetch-site`. Later variants
-/// are further apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
     SameOrigin,
     SameSite,
@@ -25,7 +20,6 @@ pub(crate) enum Relation {
 }
 
 impl Relation {
-    /// How `initiator` relates to `url`. An opaque initiator is cross-site to everything.
     pub(crate) fn between(initiator: &Origin, url: &Url) -> Self {
         let target = url.origin();
         if !initiator.is_tuple() {
@@ -39,6 +33,16 @@ impl Relation {
         }
     }
 
+    /// The relation of a redirect chain: its least related hop, as Chromium's
+    /// `SetSecFetchSiteHeader` takes the most cross-site URL of the chain.
+    pub(crate) const fn widen(self, hop: Self) -> Self {
+        match (self, hop) {
+            (Self::CrossSite, _) | (_, Self::CrossSite) => Self::CrossSite,
+            (Self::SameSite, _) | (_, Self::SameSite) => Self::SameSite,
+            (Self::SameOrigin, Self::SameOrigin) => Self::SameOrigin,
+        }
+    }
+
     pub(crate) const fn header(self) -> &'static str {
         match self {
             Self::SameOrigin => "same-origin",
@@ -48,8 +52,6 @@ impl Relation {
     }
 }
 
-/// The schemeful site of `origin`: its scheme and registrable domain, or its whole host when it
-/// has none. `None` for an opaque origin.
 fn site(origin: &Origin) -> Option<(&str, String)> {
     let Origin::Tuple(scheme, host, _) = origin else {
         return None;

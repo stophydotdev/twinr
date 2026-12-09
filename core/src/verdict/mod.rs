@@ -1,7 +1,3 @@
-//! Block verdicts: whether a response is ok, hollow, walled or throttled.
-//!
-//! Walls are plain data in `table.rs`. Walls are checked first, then throttling, then hollow pages.
-
 mod html;
 mod page;
 mod table;
@@ -38,8 +34,7 @@ pub enum Vendor {
     Other,
 }
 
-/// What a response says about being blocked. It reports and never instructs: [`Verdict::Ok`]
-/// means no wall signal fired, not that the request succeeded.
+/// What a response says about being blocked. [`Verdict::Ok`] means no wall signal fired, not that the request succeeded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     /// No wall, throttle or empty shell was found.
@@ -53,20 +48,21 @@ pub enum Verdict {
         /// The name of the rule that fired, stable enough to log and group by.
         signal: &'static str,
     },
-    /// The server asked the client to slow down.
+    /// A 429, or a 503 whose `Retry-After` parses; a bare 503 is an outage.
     Throttled {
         /// How long the server asked to wait, when its `Retry-After` parses.
         retry_after: Option<Duration>,
     },
 }
 
-/// Classifies `response`; `now` turns a `Retry-After` date into a wait. A 429 is throttled with or
-/// without `Retry-After`, a 503 only when it parses, since a bare 503 is an outage.
 pub(crate) fn classify(response: &Response, now: SystemTime) -> Verdict {
     let page = Page::new(response);
-    let wall = table::WALLS.iter().find(|(_, _, tests)| page.passes(tests));
-    if let Some(&(vendor, signal, _)) = wall {
-        return Verdict::Walled { vendor, signal };
+    let wall = table::WALLS.iter().find(|rule| page.passes(rule.requires));
+    if let Some(rule) = wall {
+        return Verdict::Walled {
+            vendor: rule.vendor,
+            signal: rule.signal,
+        };
     }
     let asked = response
         .header("retry-after")
@@ -81,8 +77,6 @@ pub(crate) fn classify(response: &Response, now: SystemTime) -> Verdict {
     }
 }
 
-/// Delay seconds, or an HTTP date in any of RFC 9110's three formats; a date already past is a
-/// wait of zero.
 fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
     let value = value.trim();
     if value.bytes().all(|byte| byte.is_ascii_digit()) {

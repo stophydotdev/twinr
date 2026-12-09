@@ -1,5 +1,3 @@
-//! A scripted server that reads and writes raw frames.
-
 use bytes::{BufMut, Bytes, BytesMut};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::task::JoinHandle;
@@ -17,7 +15,6 @@ pub(super) struct Peer {
     pub(super) driver: JoinHandle<Result<(), Error>>,
 }
 
-/// Connects a client following `spec` and answers its preface with `settings`.
 pub(super) async fn start(spec: &H2Spec, settings: &[(SettingId, u32)]) -> (Client, Peer) {
     let (client_io, io) = tokio::io::duplex(1 << 16);
     let (client, driver) = connect(client_io, spec);
@@ -49,7 +46,6 @@ impl Peer {
         parsed.unwrap()
     }
 
-    /// The next frame that is not a `WINDOW_UPDATE`.
     pub(super) async fn next(&mut self) -> Frame {
         let mut frame = self.frame().await;
         while matches!(frame, Frame::WindowUpdate(_)) {
@@ -58,7 +54,6 @@ impl Peer {
         frame
     }
 
-    /// Every frame until the client closes the connection.
     pub(super) async fn rest(&mut self) -> Vec<Frame> {
         within(self.read_to_end()).await
     }
@@ -100,7 +95,6 @@ pub(super) fn send(client: &Client, request: Request) -> JoinHandle<Result<Respo
     tokio::spawn(async move { client.send(request).await })
 }
 
-/// A field block of literals without indexing, nothing Huffman coded.
 pub(super) fn block(fields: &[(&str, &str)]) -> Bytes {
     let mut block = BytesMut::new();
     for (name, value) in fields {

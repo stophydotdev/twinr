@@ -6,13 +6,11 @@ use url::Url;
 use super::{Context, Cookie, Jar, SameSite};
 use crate::Error;
 
-/// A navigation the user started: no initiator, a safe method.
 const TYPED: Context = Context {
     same_site: true,
     safe: true,
 };
 
-/// Two cookies as Playwright's `context.cookies()` writes them, with a field twinr ignores.
 const EXPORTED: &str = r#"[
   {"name": "cf_clearance", "value": "abc", "domain": ".example.com", "path": "/", "expires": 4102444800.5,
    "httpOnly": true, "secure": true, "sameSite": "None", "size": 15},
@@ -24,7 +22,6 @@ fn url(text: &str) -> Url {
     Url::parse(text).unwrap()
 }
 
-/// A jar after every `set-cookie` in `lines` arrived from `from`, in order.
 fn jar_from(from: &str, lines: &[&str]) -> Jar {
     let jar = Jar::default();
     for line in lines {
@@ -34,7 +31,6 @@ fn jar_from(from: &str, lines: &[&str]) -> Jar {
     jar
 }
 
-/// The `cookie` header a typed navigation to `to` sends, or `-`.
 fn sent(jar: &Jar, to: &str) -> String {
     let header = jar.header(&url(to), TYPED, SystemTime::now());
     header.unwrap_or_else(|| "-".to_owned())
@@ -242,4 +238,28 @@ fn expired_cookies_delete_lifetimes_cap_and_crowds_lose_their_oldest() {
         (names.len(), names.first().map(String::as_str)),
         (150, Some("c32"))
     );
+}
+
+#[test]
+fn crowds_lose_the_cookies_set_or_sent_least_recently() {
+    let crowd = Jar::default();
+    let page = url("https://example.com/");
+    let now = SystemTime::now();
+    let set = |index: usize, when| {
+        let path = if index < 30 { "/sent" } else { "/unsent" };
+        let line = Field::new("set-cookie", format!("c{index}=1; Path={path}"));
+        crowd.remember(&page, &[line], when);
+    };
+    (0..180).for_each(|index| set(index, now));
+    let later = now + Duration::from_secs(1);
+    let accessed = crowd.header(&url("https://example.com/sent"), TYPED, later);
+    assert_eq!(accessed.map(|header| header.split("; ").count()), Some(30));
+    set(180, now + Duration::from_secs(2));
+    let names: Vec<String> = crowd
+        .export()
+        .into_iter()
+        .map(|cookie| cookie.name)
+        .collect();
+    let survivors = (0..30).chain(61..=180).map(|index| format!("c{index}"));
+    assert_eq!(names, survivors.collect::<Vec<_>>());
 }

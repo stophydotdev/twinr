@@ -1,5 +1,3 @@
-//! [`Persona`]: one browser identity as data, loaded from a persona JSON file.
-
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +7,6 @@ use twinr_tls::TlsSpec;
 use crate::error::Error;
 use crate::locale::Locale;
 
-/// Template headers that carry credentials: a persona may place them but never send a default.
 const CREDENTIALS: [&str; 3] = ["cookie", "authorization", "proxy-authorization"];
 
 /// One browser identity, as the files in `personas/` record what a real browser release sent.
@@ -75,7 +72,6 @@ impl Persona {
         value.as_deref()
     }
 
-    /// The value the persona sends for the client hint `name`, once a server asks for it.
     pub(crate) fn client_hint(&self, name: &[u8]) -> Option<&str> {
         let hints = &self.headers.client_hints;
         let (_, value) = hints

@@ -1,11 +1,7 @@
-//! The HTTP/2 connection preface, frames and first request against the golden ones.
-
 use twinr_capture::Capture;
 use twinr_capture::http2::{Frame, HeaderBlock, HeaderField};
 use twinr_h2::hpack::huffman_len;
 
-/// The golden `field` with the value the session sends by design: its own port in `:authority`,
-/// and `Chrome/` for `HeadlessChrome/` in `user-agent`. Anything else is expected as captured.
 fn expected(field: &HeaderField, port: u16) -> HeaderField {
     let mut field = field.clone();
     match field.name.as_str() {
@@ -16,8 +12,6 @@ fn expected(field: &HeaderField, port: u16) -> HeaderField {
     field
 }
 
-/// How much longer the HEADERS payload is for `ours` than for `golden`: each Huffman-coded value
-/// that differs by design, in bytes. Both lengths stay under 127, so each prefix stays one byte.
 fn grown(ours: &[HeaderField], golden: &[HeaderField]) -> isize {
     let coded = |field: &HeaderField| {
         let length = huffman_len(field.value.as_bytes());

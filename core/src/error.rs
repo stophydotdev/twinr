@@ -1,5 +1,3 @@
-//! Everything that can go wrong building a session or sending a request.
-
 use std::io;
 
 /// Why a persona failed to load, a session failed to build, or a request failed.
@@ -14,7 +12,7 @@ pub enum Error {
     /// A locale is not a language tag such as `en-US` or `de`.
     #[error("not a language tag: {0:?}")]
     InvalidLocale(String),
-    /// Two settings contradict each other or the persona; twinr refuses rather than picking one.
+    /// Two settings contradict each other or the persona.
     #[error("contradictory settings: {0}")]
     Conflict(String),
     /// The TLS connector could not be built, or a handshake failed.

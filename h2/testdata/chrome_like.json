@@ -13,5 +13,7 @@
     ],
     "huffman": "when_shorter",
     "split_cookies": true
-  }
+  },
+  "assumed_max_concurrent_streams": 100,
+  "window_update_percent": 50
 }

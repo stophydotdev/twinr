@@ -1,5 +1,3 @@
-//! Test helpers: the Chromium 156 spec, edits of it, and what building a connector for one finds.
-
 use crate::hello::ClientHello;
 use crate::{AlpsCodepoint, Error, Gap, Roots, TlsConnector, TlsSpec, check};
 
@@ -9,7 +7,6 @@ pub(crate) fn chromium_156() -> TlsSpec {
     serde_json::from_str(CHROMIUM_156).unwrap()
 }
 
-/// Chromium 156 with each `(from, to)` replaced once in its JSON, in order.
 pub(crate) fn replaced(edits: &[(&str, &str)]) -> TlsSpec {
     let json = edits
         .iter()
@@ -31,7 +28,6 @@ pub(crate) fn without(mut spec: TlsSpec, kinds: &[u16]) -> TlsSpec {
     spec
 }
 
-/// The gaps building a connector for `spec` reports; empty when it builds.
 pub(crate) fn gaps(spec: &TlsSpec) -> Vec<Gap> {
     match TlsConnector::new(spec, &Roots::System) {
         Err(Error::Unsupported(gaps)) => gaps,
@@ -40,7 +36,6 @@ pub(crate) fn gaps(spec: &TlsSpec) -> Vec<Gap> {
     }
 }
 
-/// The ClientHello `connector` sends `host`, generated in memory as the self-check does.
 pub(crate) fn hello(connector: &TlsConnector, host: &str) -> ClientHello {
     check::client_hello(connector.ssl(host).unwrap()).unwrap()
 }

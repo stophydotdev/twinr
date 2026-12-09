@@ -1,5 +1,3 @@
-//! The HPACK decoder, strict about everything RFC 7541 lets a decoder reject.
-
 use bytes::Bytes;
 
 use super::{
@@ -37,9 +35,6 @@ impl Decoder {
         self
     }
 
-    /// Decodes one complete field block, appending its fields to `fields` in order. Past the
-    /// list size cap it still decodes the block to its end, keeping the tables in step, but
-    /// appends nothing more and fails with [`HpackError::ListTooLarge`].
     pub(crate) fn decode(
         &mut self,
         block: Bytes,
