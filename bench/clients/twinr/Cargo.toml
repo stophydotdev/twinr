@@ -1,0 +1,13 @@
+[package]
+name = "twinr-bench"
+description = "twinr's side of the benchmark: the scenarios every client runs, through the Rust API."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { version = "1.54.1", features = ["io-std", "io-util", "rt-multi-thread", "time"] }
+twinr = { path = "../../../core" }
+
+[lints]
+workspace = true
