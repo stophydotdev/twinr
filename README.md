@@ -37,9 +37,10 @@ Chromium 156 measured by [tls.peet.ws](https://tls.peet.ws/api/all):
 | | Real Chromium 156 | twinr |
 |---|---|---|
 | Akamai HTTP/2 | `1:65536;2:0;4:6291456;6:262144\|15663105\|0\|m,a,s,p` | identical |
-| JA4 | `t13d1517h2_8daaf6152771_cb7bf5808d99` | `t13d1515h2_8daaf6152771_e4c2b8c727f2` |
+| JA4 | `t13d1517h2_8daaf6152771_cb7bf5808d99` | identical |
+| peetprint | `fc97c1cdfb1409c9a9326c1b726d1dee` | identical |
 
-The JA4 is two extensions short: ALPS and `trust_anchors`. BoringSSL can send both, but the `boring` crate has no safe API for them yet, so a Chromium session must accept those two gaps explicitly. Closing them is the next step.
+All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The plain JA3 hash changes with every connection for both, because Chrome shuffles its extension order each time.
 
 `twinr-h2` against the `h2` crate, same server, median of 5 runs (`cargo run --release -p twinr-h2 --example bench`):
 
@@ -57,16 +58,12 @@ twinr does not run JavaScript. Vendors that score a page with a JS sensor, like 
 ## Try it
 
 ```rust
-use twinr::{ExtensionType, Gap, Persona, Session};
+use twinr::{Persona, Session};
 
 let persona = Persona::from_json(&std::fs::read_to_string("personas/chromium-156-linux.json")?)?;
 let session = Session::builder(persona)
     .proxy("http://user:pass@de.proxy.example:8000")
     .locale("de-DE")
-    .accept_tls_gaps([
-        Gap::MissingExtension(ExtensionType(0x44cd)),
-        Gap::MissingExtension(ExtensionType(0xca34)),
-    ])
     .build()?;
 
 let page = session.get("https://example.com").send().await?;
@@ -79,6 +76,7 @@ println!("{} {:?}", page.status, page.verdict);
 |---|---|
 | `twinr` (`core/`) | Personas, sessions, cookies, redirects, decoding, the connection pool |
 | `twinr-tls` (`tls/`) | BoringSSL connector driven by a `TlsSpec`, and the `ClientHello` parser |
+| `twinr-ffi` (`ffi/`) | Safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
 | `twinr-h2` (`h2/`) | HTTP/2 frames, HPACK and a client connection, written from scratch |
 | `twinr-verdict` (`verdict/`) | Classifies a response as ok, hollow, walled or throttled |
 | `twinr-capture` (`capture/`) | Records the TLS and HTTP/2 bytes a real browser sends |

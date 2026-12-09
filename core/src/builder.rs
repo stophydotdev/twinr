@@ -84,11 +84,9 @@ impl SessionBuilder {
     /// ClientHello. Only [`Gap::MissingExtension`] can be accepted: the session leaves that
     /// extension out and sends the rest exactly. Any gap not listed still fails the build.
     ///
-    /// The ClientHello then differs from the browser's, and so do the fingerprints taken from it.
-    /// Chromium 156 needs ALPS (`0x44cd`) and `trust_anchors` (`0xca34`) accepted, which stock
-    /// BoringSSL cannot send, so its JA4 starts `t13d1515h2` where Chrome's starts `t13d1517h2`,
-    /// its extension hash and JA3 differ too, and a server that checks for either extension can
-    /// tell. Sending them needs a patched BoringSSL; until then this is a known, visible gap.
+    /// The ClientHello then differs from the browser's, and so do the fingerprints taken from it:
+    /// JA4 counts one extension fewer, its extension hash and JA3 change, and a server that
+    /// checks for the extension can tell. The bundled Chromium persona needs no gap accepted.
     #[must_use]
     pub fn accept_tls_gaps(mut self, gaps: impl IntoIterator<Item = Gap>) -> Self {
         self.accepted_gaps.extend(gaps);

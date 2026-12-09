@@ -15,17 +15,11 @@ use std::io::Write;
 
 use flate2::Compression;
 use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
-use twinr_tls::{ExtensionType, Gap, Roots};
+use twinr_tls::Roots;
 
 use crate::{Persona, Session, SessionBuilder};
 
 pub(crate) const CHROMIUM_156: &str = include_str!("../../personas/chromium-156-linux.json");
-
-/// ALPS and `trust_anchors`: what stock BoringSSL cannot send of Chromium 156's ClientHello.
-pub(crate) const CHROMIUM_GAPS: [Gap; 2] = [
-    Gap::MissingExtension(ExtensionType(0x44cd)),
-    Gap::MissingExtension(ExtensionType(0xca34)),
-];
 
 pub(crate) const PAGE: &[u8] =
     b"<!doctype html><title>twinr</title><p>decoded, decoded, decoded</p>";
@@ -34,11 +28,9 @@ pub(crate) fn chromium() -> Persona {
     Persona::from_json(CHROMIUM_156).unwrap()
 }
 
-/// A Chromium 156 session that trusts `roots` and accepts exactly its two gaps.
+/// A Chromium 156 session that trusts `roots`.
 pub(crate) fn chromium_session(roots: Roots) -> SessionBuilder {
-    Session::builder(chromium())
-        .accept_tls_gaps(CHROMIUM_GAPS)
-        .roots(roots)
+    Session::builder(chromium()).roots(roots)
 }
 
 /// [`PAGE`] encoded with `coding`; `raw-deflate` is deflate without the zlib wrapper.

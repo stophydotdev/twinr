@@ -2,9 +2,6 @@
 
 use twinr_capture::tls::{Codepoint, Ech, ExtensionBody, ExtensionView, TlsCapture};
 
-/// ALPS and `trust_anchors`, which the session leaves out.
-const GAP_EXTENSIONS: [u16; 2] = [0x44cd, 0xca34];
-
 /// The extensions in the order sent, GREASE included.
 pub(super) fn order(tls: &TlsCapture) -> Vec<Codepoint> {
     tls.extensions
@@ -13,13 +10,10 @@ pub(super) fn order(tls: &TlsCapture) -> Vec<Codepoint> {
         .collect()
 }
 
-/// The extensions sent, minus the gaps, as a sorted multiset: the order is permuted per
-/// connection, which `each_connection_permutes_the_extensions_anew` checks.
+/// The extensions sent as a sorted multiset: the order is permuted per connection, which
+/// `each_connection_permutes_the_extensions_anew` checks.
 fn kinds(tls: &TlsCapture) -> Vec<Codepoint> {
-    let mut kinds: Vec<Codepoint> = order(tls)
-        .into_iter()
-        .filter(|kind| !GAP_EXTENSIONS.map(Codepoint::Value).contains(kind))
-        .collect();
+    let mut kinds = order(tls);
     kinds.sort_by_key(|kind| format!("{kind:?}"));
     kinds
 }
@@ -46,7 +40,7 @@ pub(super) fn compare(ours: &TlsCapture, golden: &TlsCapture) {
     assert_eq!(ours.session_id_length, golden.session_id_length);
     assert_eq!(ours.cipher_suites, golden.cipher_suites);
     assert_eq!(ours.compression_methods, golden.compression_methods);
-    assert_eq!(kinds(ours), kinds(golden), "extension set minus the gaps");
+    assert_eq!(kinds(ours), kinds(golden), "extension set");
     let named = golden
         .extensions
         .iter()
@@ -56,17 +50,12 @@ pub(super) fn compare(ours: &TlsCapture, golden: &TlsCapture) {
             .extensions
             .iter()
             .find(|sent| sent.kind == expected.kind);
-        match expected.kind {
-            Codepoint::Value(kind) if GAP_EXTENSIONS.contains(&kind) => assert!(found.is_none()),
-            Codepoint::Value(_) | Codepoint::Grease => {
-                assert_eq!(
-                    found.map(stable),
-                    Some(stable(expected)),
-                    "{}",
-                    expected.name
-                );
-            }
-        }
+        assert_eq!(
+            found.map(stable),
+            Some(stable(expected)),
+            "{}",
+            expected.name
+        );
     }
     let grease_ends = |tls: &TlsCapture| {
         let first = tls.extensions.first().map(|view| (view.kind, view.length));

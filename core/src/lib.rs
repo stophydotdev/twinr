@@ -6,12 +6,10 @@
 //!
 //! ```no_run
 //! # async fn run(persona_json: &str) -> Result<(), twinr::Error> {
-//! use twinr::{ExtensionType, Gap, Persona, Session};
+//! use twinr::{Persona, Session};
 //!
 //! let persona = Persona::from_json(persona_json)?;
-//! let alps_and_trust_anchors = [0x44cd, 0xca34].map(|kind| Gap::MissingExtension(ExtensionType(kind)));
 //! let session = Session::builder(persona)
-//!     .accept_tls_gaps(alps_and_trust_anchors)
 //!     .locale("de-DE")
 //!     .proxy("http://user:pass@de.proxy.example:8000")
 //!     .build()?;
@@ -26,14 +24,12 @@
 //!
 //! # Where a session still differs from Chrome
 //!
-//! - Accepting the Chromium persona's TLS gaps, as above, leaves ALPS and `trust_anchors` out of
-//!   the ClientHello, which stock BoringSSL cannot send. Its JA4 starts `t13d1515h2` where
-//!   Chrome's starts `t13d1517h2`, and its extension hash and JA3 differ too; see
-//!   [`SessionBuilder::accept_tls_gaps`].
 //! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
 //!   address and a certificate is not modelled.
 //! - Of the client hints `Accept-CH` asks for, only the user-agent ones go out, and
 //!   `Critical-CH` never retries a request.
+//! - An `ACCEPT_CH` frame a server sends in ALPS, as Google's servers do, is not read, so the
+//!   first request to that origin goes out without the hints Chrome would add from it.
 //! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 
 mod builder;
