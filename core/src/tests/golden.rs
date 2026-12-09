@@ -1,7 +1,7 @@
 mod http2;
+mod profiles;
 mod tls;
 
-use std::io::Write;
 use std::sync::Arc;
 use std::thread;
 
@@ -15,11 +15,11 @@ use twinr_tls::Roots;
 use super::chromium_session;
 use crate::{Cookie, RequestBuilder, Session};
 
-const GOLDEN: &str = include_str!("../../../personas/captures/chromium-156-linux-1.json");
+const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
 
 struct Capturing {
     server: Arc<CaptureServer>,
-    session: Session,
+    roots: Roots,
     url: String,
     port: u16,
 }
@@ -32,34 +32,37 @@ impl Capturing {
             .unwrap()
             .to_pem()
             .unwrap();
-        let session = chromium_session(Roots::Pem(pem)).build().unwrap();
         Self {
             server,
-            session,
+            roots: Roots::Pem(pem),
             url: format!("https://localhost:{port}/"),
             port,
         }
     }
 
-    async fn capture(&self, request: impl FnOnce(&Session, &str) -> RequestBuilder) -> Capture {
+    fn chromium(&self) -> Session {
+        chromium_session(self.roots.clone()).build().unwrap()
+    }
+
+    async fn capture(
+        &self,
+        session: &Session,
+        request: impl FnOnce(&Session, &str) -> RequestBuilder,
+    ) -> Capture {
         let capturing = thread::spawn({
             let server = Arc::clone(&self.server);
             move || server.capture_next()
         });
-        let page = request(&self.session, &self.url).send().await.unwrap();
+        let page = request(session, &self.url).send().await.unwrap();
         assert_eq!(page.status, 200);
         capturing.join().unwrap().unwrap()
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_chromium_session_sends_what_chromium_sent() {
-    let capturing = Capturing::start();
-    let ours = capturing.capture(Session::get).await;
-    let golden = Capture::from_json(GOLDEN).unwrap();
+fn matches(ours: &Capture, golden: &Capture, port: u16) {
     assert_eq!(ours.error, None);
     tls::compare(&ours.tls, &golden.tls);
-    http2::compare(&ours, &golden, capturing.port);
+    http2::compare(ours, golden, port);
     assert_eq!(ours.fingerprints.ja4, golden.fingerprints.ja4);
     assert_eq!(
         ours.fingerprints.ja3_sorted_hash,
@@ -73,28 +76,16 @@ async fn a_chromium_session_sends_what_chromium_sent() {
             .map(|agent| agent.replace("HeadlessChrome/", "Chrome/"))
             .as_deref()
     );
-    writeln!(
-        std::io::stdout().lock(),
-        "ours:   ja4={} ja3_sorted={} extensions={} akamai={:?}\ngolden: ja4={} ja3_sorted={} extensions={} akamai={:?}",
-        ours.fingerprints.ja4,
-        ours.fingerprints.ja3_sorted_hash,
-        ours.tls.extensions.len(),
-        ours.fingerprints.akamai,
-        golden.fingerprints.ja4,
-        golden.fingerprints.ja3_sorted_hash,
-        golden.tls.extensions.len(),
-        golden.fingerprints.akamai,
-    )
-    .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_connection_permutes_the_extensions_anew() {
     let capturing = Capturing::start();
+    let session = capturing.chromium();
     let golden = Capture::from_json(GOLDEN).unwrap();
     let mut orders = Vec::new();
     for _ in 0..4 {
-        let ours = capturing.capture(Session::get).await;
+        let ours = capturing.capture(&session, Session::get).await;
         tls::compare(&ours.tls, &golden.tls);
         orders.push(tls::order(&ours.tls));
     }
@@ -120,8 +111,9 @@ fn literal(name: &str, value: &str, index: Option<usize>) -> HeaderField {
 #[tokio::test(flavor = "multi_thread")]
 async fn extra_headers_and_cookies_take_their_template_slots() {
     let capturing = Capturing::start();
+    let session = capturing.chromium();
     let ours = capturing
-        .capture(|session, url| {
+        .capture(&session, |session, url| {
             let jar = [("a", "1"), ("b", "2")].map(|(name, value)| Cookie {
                 name: name.to_owned(),
                 value: value.to_owned(),

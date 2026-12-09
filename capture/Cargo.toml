@@ -1,6 +1,6 @@
 [package]
 name = "twinr-capture"
-description = "Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's personas."
+description = "Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's browser profiles."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

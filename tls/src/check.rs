@@ -73,7 +73,7 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
         };
         let view = ExtensionView::new(extension);
         if !carries(spec, listed, &view.body) {
-            gaps.push(Gap::ExtensionData(view));
+            gaps.push(data_gap(spec, listed, view));
         }
     }
     let is_listed = |kind: &u16| spec.extension(ExtensionType(*kind)).is_some();
@@ -97,6 +97,19 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
     gaps
 }
 
+fn data_gap(spec: &TlsSpec, listed: &Extension, view: ExtensionView) -> Gap {
+    if let Extension::SignatureAlgorithms { schemes, .. } = listed {
+        let greased = Extension::SignatureAlgorithms {
+            schemes: schemes.clone(),
+            grease: true,
+        };
+        if carries(spec, &greased, &view.body) {
+            return Gap::SignatureAlgorithmsGrease;
+        }
+    }
+    Gap::ExtensionData(view)
+}
+
 /// `spec` less what `refused` names, which BoringSSL therefore leaves out: unknown suites, groups
 /// and schemes, and `compress_certificate` once it knows none of the algorithms.
 fn sendable(spec: &TlsSpec, refused: &[Gap]) -> TlsSpec {
@@ -106,7 +119,7 @@ fn sendable(spec: &TlsSpec, refused: &[Gap]) -> TlsSpec {
     spec.extensions.retain_mut(|extension| {
         if let Extension::SupportedGroups { groups } | Extension::KeyShare { groups } = extension {
             groups.retain(|group| !refused.contains(&Gap::Group(*group)));
-        } else if let Extension::SignatureAlgorithms { schemes } = extension {
+        } else if let Extension::SignatureAlgorithms { schemes, .. } = extension {
             schemes.retain(|scheme| !refused.contains(&Gap::SignatureScheme(*scheme)));
         } else if let Extension::CompressCertificate { algorithms } = extension
             && !algorithms.is_empty()
@@ -158,8 +171,14 @@ fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
             .iter()
             .map(|share| share.group)
             .eq(greased(spec, groups.iter().map(|group| group.0))),
-        (Extension::SignatureAlgorithms { schemes }, ExtensionBody::Algorithms(sent)) => {
-            *sent == greased(spec, schemes.iter().map(|scheme| scheme.0))
+        (Extension::SignatureAlgorithms { schemes, grease }, ExtensionBody::Algorithms(sent)) => {
+            let schemes = schemes.iter().map(|scheme| scheme.0);
+            let expected = if *grease {
+                greased(spec, schemes)
+            } else {
+                schemes.map(Codepoint::Value).collect()
+            };
+            *sent == expected
         }
         (Extension::DelegatedCredentials { schemes }, ExtensionBody::Algorithms(sent)) => {
             let schemes = schemes.iter().map(|scheme| Codepoint::Value(scheme.0));

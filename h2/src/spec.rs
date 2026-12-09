@@ -17,7 +17,7 @@ pub struct H2Spec {
     pub connection_window_increment: Option<WindowIncrement>,
     /// PRIORITY frames sent after that, in order. The first request then takes the next odd
     /// stream after the highest one named here, as Firefox did with its idle group streams.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub priority_frames: Vec<PriorityFrame>,
     /// The priority block on every request's HEADERS frame; `None` leaves the PRIORITY flag off.
     pub headers_priority: Option<HeadersPriority>,
@@ -133,7 +133,9 @@ pub struct HpackPolicy {
 }
 
 impl HpackPolicy {
-    pub(crate) fn indexing(&self, name: &[u8], value: &[u8]) -> Indexing {
+    /// The representation the policy picks for a field that is not in a table whole.
+    #[must_use]
+    pub fn indexing(&self, name: &[u8], value: &[u8]) -> Indexing {
         let matches = |rule: &&IndexingRule| {
             rule.name.0.as_bytes() == name && rule.shorter_than.is_none_or(|max| value.len() < max)
         };
@@ -141,7 +143,9 @@ impl HpackPolicy {
         rule.map_or(self.default_indexing, |rule| rule.indexing)
     }
 
-    pub(crate) fn use_huffman(&self, raw: &[u8]) -> bool {
+    /// Whether the policy Huffman codes the string literal `raw`.
+    #[must_use]
+    pub fn use_huffman(&self, raw: &[u8]) -> bool {
         match self.huffman {
             Huffman::Always => true,
             Huffman::Never => false,
@@ -169,7 +173,7 @@ pub struct IndexingRule {
     /// The field name the rule applies to, pseudo-headers included.
     pub name: FieldName,
     /// When set, the rule only matches values shorter than this many bytes.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shorter_than: Option<usize>,
     /// The representation.
     pub indexing: Indexing,
@@ -238,7 +242,9 @@ pub enum PseudoHeader {
 }
 
 impl PseudoHeader {
-    pub(crate) const fn name(self) -> &'static str {
+    /// The name, such as `:method`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Method => ":method",
             Self::Authority => ":authority",

@@ -1,8 +1,10 @@
-//! Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's personas.
+//! Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's browser
+//! profiles.
 
 mod capture;
 pub mod fingerprint;
 pub mod http2;
+pub mod profile;
 pub mod server;
 pub mod tls;
 
@@ -43,4 +45,7 @@ pub enum Error {
     /// Reading or writing capture JSON failed.
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
+    /// The captures cannot make a browser profile; the text says why.
+    #[error("profile: {0}")]
+    Profile(String),
 }

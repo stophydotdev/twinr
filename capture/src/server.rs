@@ -30,6 +30,8 @@ pub struct CaptureServer {
     config: Arc<ServerConfig>,
     certificate: CertificateDer<'static>,
     deadline: Duration,
+    ask_client_hints: bool,
+    browser: Option<String>,
 }
 
 impl CaptureServer {
@@ -58,7 +60,24 @@ impl CaptureServer {
             config: Arc::new(config),
             certificate,
             deadline: DEADLINE,
+            ask_client_hints: false,
+            browser: None,
         })
+    }
+
+    /// Answers every request with `accept-ch` and `critical-ch` naming each user-agent client
+    /// hint, so a browser repeats its navigation, on a new connection, with the hints it has.
+    #[must_use]
+    pub const fn ask_client_hints(mut self) -> Self {
+        self.ask_client_hints = true;
+        self
+    }
+
+    /// Records `browser`, the exact build as its `--version` prints it, in every capture.
+    #[must_use]
+    pub fn browser(mut self, browser: String) -> Self {
+        self.browser = Some(browser);
+        self
     }
 
     /// The address the server listens on.
@@ -86,7 +105,7 @@ impl CaptureServer {
     /// [`Error::Fingerprint`] if hashing its fingerprints fails.
     pub fn capture_next(&self) -> Result<Capture, Error> {
         let (socket, _) = self.listener.accept()?;
-        capture(socket, Arc::clone(&self.config), self.deadline)
+        self.connection().capture(socket)
     }
 
     /// Captures every connection on its own thread until accepting fails, writing each to
@@ -120,13 +139,22 @@ impl CaptureServer {
             .ok();
             return;
         };
-        let (config, deadline) = (Arc::clone(&self.config), self.deadline);
+        let connection = self.connection();
         let spawned = thread::Builder::new().spawn(move || {
-            report(&path, capture(socket, config, deadline));
+            report(&path, connection.capture(socket));
             drop(slot);
         });
         if let Err(error) = spawned {
             writeln!(io::stderr().lock(), "connection not captured: {error}").ok();
+        }
+    }
+
+    fn connection(&self) -> Connection {
+        Connection {
+            config: Arc::clone(&self.config),
+            deadline: self.deadline,
+            ask_client_hints: self.ask_client_hints,
+            browser: self.browser.clone(),
         }
     }
 }
@@ -154,45 +182,53 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn capture(
-    socket: TcpStream,
+struct Connection {
     config: Arc<ServerConfig>,
     deadline: Duration,
-) -> Result<Capture, Error> {
-    let mut socket = Socket {
-        tcp: socket,
-        ends: Instant::now() + deadline,
-        replay: VecDeque::new(),
-    };
-    let records = read_client_hello(&mut socket)?;
-    let hello = ClientHello::parse(&records.message)?;
-    socket.replay.extend(&records.bytes);
-    let mut http2 = None;
-    let outcome = respond(socket, config, &mut http2);
-    Capture::new(&records, &hello, http2, outcome.err())
+    ask_client_hints: bool,
+    browser: Option<String>,
 }
 
-fn respond(
-    socket: Socket,
-    config: Arc<ServerConfig>,
-    http2: &mut Option<Vec<u8>>,
-) -> Result<(), Error> {
-    let mut stream = StreamOwned::new(ServerConnection::new(config)?, socket);
-    while stream.conn.is_handshaking() {
-        stream.conn.complete_io(&mut stream.sock)?;
+impl Connection {
+    fn capture(self, socket: TcpStream) -> Result<Capture, Error> {
+        let mut socket = Socket {
+            tcp: socket,
+            ends: Instant::now() + self.deadline,
+            replay: VecDeque::new(),
+        };
+        let records = read_client_hello(&mut socket)?;
+        let hello = ClientHello::parse(&records.message)?;
+        socket.replay.extend(&records.bytes);
+        let mut http2 = None;
+        let outcome = self.respond(socket, &mut http2);
+        let mut capture = Capture::new(&records, &hello, http2, outcome.err())?;
+        capture.browser = self.browser;
+        Ok(capture)
     }
-    if stream.conn.alpn_protocol() == Some(b"h2".as_slice()) {
-        let (raw, outcome) = http2::exchange(&mut stream);
-        *http2 = Some(raw);
-        outcome?;
+
+    fn respond(&self, socket: Socket, http2: &mut Option<Vec<u8>>) -> Result<(), Error> {
+        let connection = ServerConnection::new(Arc::clone(&self.config))?;
+        let mut stream = StreamOwned::new(connection, socket);
+        while stream.conn.is_handshaking() {
+            stream.conn.complete_io(&mut stream.sock)?;
+        }
+        if stream.conn.alpn_protocol() == Some(b"h2".as_slice()) {
+            let (raw, outcome) = http2::exchange(&mut stream, self.ask_client_hints);
+            *http2 = Some(raw);
+            outcome?;
+        }
+        stream.conn.send_close_notify();
+        if stream.flush().is_ok() {
+            drain(&mut stream);
+        }
+        Ok(())
     }
-    stream.conn.send_close_notify();
-    if stream.flush().is_ok() {
-        stream.sock.ends = Instant::now() + DRAIN;
-        let mut buffer = [0; 4096];
-        while matches!(stream.read(&mut buffer), Ok(1..)) {}
-    }
-    Ok(())
+}
+
+fn drain(stream: &mut StreamOwned<ServerConnection, Socket>) {
+    stream.sock.ends = Instant::now() + DRAIN;
+    let mut buffer = [0; 4096];
+    while matches!(stream.read(&mut buffer), Ok(1..)) {}
 }
 
 fn report(path: &Path, result: Result<Capture, Error>) {

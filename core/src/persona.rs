@@ -9,16 +9,19 @@ use crate::locale::Locale;
 
 const CREDENTIALS: [&str; 3] = ["cookie", "authorization", "proxy-authorization"];
 
-/// One browser identity, as the files in `personas/` record what a real browser release sent.
+/// One browser identity, as the files in `profiles/` record what a real browser release sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Persona {
-    /// The persona's name, such as `chromium-156-linux`.
+    /// The persona's name, such as `chrome-156-linux`.
     pub name: String,
-    /// The browser, such as `chromium`.
+    /// The browser, such as `chrome`.
     pub browser: String,
     /// The version the browser reports, such as `156.0.0.0`.
     pub version: String,
+    /// The exact build captured, as its `--version` prints it, such as
+    /// `Chromium 156.0.8078.129`.
+    pub build: String,
     /// The operating system, such as `linux`.
     pub platform: String,
     /// The browser's language. The template's `accept-language` must prefer it.
@@ -116,41 +119,39 @@ impl Persona {
 mod tests {
     use crate::Error;
     use crate::persona::Persona;
-    use crate::tests::CHROMIUM_156;
+    use crate::tests::chromium;
 
     #[test]
     fn the_chromium_persona_loads_and_round_trips() {
-        let persona = Persona::from_json(CHROMIUM_156).unwrap();
-        assert_eq!(persona.name, "chromium-156-linux");
+        let persona = chromium();
+        assert_eq!(persona.name, "chrome-156-linux");
         let json = serde_json::to_string(&persona).unwrap();
         assert_eq!(Persona::from_json(&json).unwrap(), persona);
-        let misspelled = CHROMIUM_156.replacen("\"timezone\"", "\"time_zone\"", 1);
+        let misspelled = json.replacen("\"timezone\"", "\"time_zone\"", 1);
         let failed = Persona::from_json(&misspelled);
         assert!(matches!(failed, Err(Error::PersonaJson(_))), "{failed:?}");
     }
 
     #[test]
     fn contradictory_personas_fail_to_load() {
+        let json = serde_json::to_string(&chromium()).unwrap();
         for (slot, edited) in [
-            ("\"locale\": \"en-US\"", "\"locale\": \"de-DE\""),
-            ("[\"origin\", null]", "[\"cookie\", null]"),
+            ("\"locale\":\"en-US\"", "\"locale\":\"de-DE\""),
+            ("[\"origin\",null]", "[\"cookie\",null]"),
             (
-                "\"accept-language\", \"en-US",
-                "\"accept-language\", \"en-US;q=0",
+                "\"accept-language\",\"en-US",
+                "\"accept-language\",\"en-US;q=0",
             ),
+            ("[\"sec-ch-ua-arch\",null]", "[\"sec-ch-ua-arch\",\"x86\"]"),
+            ("[\"cookie\",null]", "[\"cookie\",\"a=1\"]"),
+            ("[\"origin\",null]", "[\"authorization\",\"Basic eA==\"]"),
             (
-                "[\"sec-ch-ua-arch\", null]",
-                "[\"sec-ch-ua-arch\", \"x86\"]",
-            ),
-            ("[\"cookie\", null]", "[\"cookie\", \"a=1\"]"),
-            ("[\"origin\", null]", "[\"authorization\", \"Basic eA==\"]"),
-            (
-                "[\"origin\", null]",
-                "[\"proxy-authorization\", \"Basic eA==\"]",
+                "[\"origin\",null]",
+                "[\"proxy-authorization\",\"Basic eA==\"]",
             ),
         ] {
-            let persona = CHROMIUM_156.replacen(slot, edited, 1);
-            assert_ne!(persona, CHROMIUM_156);
+            let persona = json.replacen(slot, edited, 1);
+            assert_ne!(persona, json);
             let failed = Persona::from_json(&persona);
             assert!(
                 matches!(failed, Err(Error::InvalidPersona(_))),

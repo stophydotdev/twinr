@@ -76,7 +76,7 @@ fn extension_settings(
         }
         let unknown = groups.iter().filter(|group| name(group).is_none());
         return Ok(unknown.map(|group| Gap::Group(*group)).collect());
-    } else if let Extension::SignatureAlgorithms { schemes } = extension {
+    } else if let Extension::SignatureAlgorithms { schemes, .. } = extension {
         let algorithm = |scheme: &SignatureScheme| SslSignatureAlgorithm::from(scheme.0);
         let (known, unknown): (Vec<_>, Vec<_>) = schemes.iter().partition(|scheme| {
             builder
@@ -142,7 +142,7 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
             && let Some(&algorithm) = repeated(algorithms)
         {
             return Err(Invalid::DuplicateCertCompression(algorithm));
-        } else if let Extension::SignatureAlgorithms { schemes } = extension
+        } else if let Extension::SignatureAlgorithms { schemes, .. } = extension
             && let Some(&scheme) = repeated(schemes)
         {
             return Err(Invalid::DuplicateSignatureScheme(scheme));

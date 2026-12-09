@@ -7,9 +7,13 @@ use crate::tls::{ClientHello, HelloRecords, TlsCapture};
 
 const WIDTH: usize = 240;
 
-/// Everything one connection showed of its client, in the golden format of `personas/captures/`.
+/// Everything one connection showed of its client, in the golden format of `profiles/`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capture {
+    /// The browser build that connected, as its `--version` prints it, when the capture
+    /// server was told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<String>,
     /// JA3, JA4 and Akamai fingerprints.
     pub fingerprints: Fingerprints,
     /// The raw ClientHello records and the view parsed from them.
@@ -40,6 +44,7 @@ impl Capture {
             .filter(|_| matches!(verdict, Some(Ok(()))))
             .map(|http2| http2.frames.as_slice());
         Ok(Self {
+            browser: None,
             fingerprints: Fingerprints::new(hello, request)?,
             tls: TlsCapture::new(records, hello),
             http2,
@@ -76,7 +81,7 @@ impl Capture {
     }
 }
 
-fn fold(pretty: &str) -> String {
+pub(crate) fn fold(pretty: &str) -> String {
     let mut groups: Vec<(String, Vec<String>, bool)> = vec![(String::new(), Vec::new(), false)];
     for line in pretty.lines() {
         let closes = groups.len() > 1 && line.trim_start().starts_with(['}', ']']);
@@ -113,8 +118,8 @@ pub(crate) mod tests {
     use crate::tls::{ClientHello, HelloRecords};
 
     const CHROMIUM_156: [&str; 2] = [
-        include_str!("../../personas/captures/chromium-156-linux-1.json"),
-        include_str!("../../personas/captures/chromium-156-linux-2.json"),
+        include_str!("../../profiles/chrome/156.capture.json"),
+        include_str!("../../profiles/chrome/156.capture-2.json"),
     ];
 
     pub(crate) fn chromium_156() -> Vec<(Capture, HelloRecords, ClientHello)> {
@@ -133,7 +138,8 @@ pub(crate) mod tests {
         for (text, (saved, records, hello)) in CHROMIUM_156.iter().zip(chromium_156()) {
             assert_eq!(hello.to_bytes().unwrap(), records.message);
             let raw = saved.http2.as_ref().map(|http2| http2.raw.0.clone());
-            let capture = Capture::new(&records, &hello, raw, None).unwrap();
+            let mut capture = Capture::new(&records, &hello, raw, None).unwrap();
+            capture.browser.clone_from(&saved.browser);
             assert_eq!(capture, saved);
             assert_eq!(capture.to_json().unwrap(), *text);
             let fingerprints = &capture.fingerprints;
