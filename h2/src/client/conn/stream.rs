@@ -3,7 +3,7 @@ use tokio::sync::mpsc;
 
 use super::super::{Body, BodyEvent, CONNECTION_SPECIFIC, Command, Request, Responder, Response};
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
-use crate::{Error, Field};
+use crate::{Error, Field, WindowUpdatePercent};
 
 pub(super) type StreamError = (ErrorCode, Error);
 
@@ -60,13 +60,18 @@ pub(super) struct Stream {
 }
 
 impl Stream {
-    pub(super) fn new(request: Request, respond: Responder, (send, recv): (u32, u32)) -> Self {
+    pub(super) fn new(
+        request: Request,
+        respond: Responder,
+        send_window: u32,
+        recv_window: RecvWindow,
+    ) -> Self {
         Self {
             remote: Remote::AwaitingHead(respond),
             head_request: request.method == "HEAD",
             pending: request.body,
-            send_window: i64::from(send),
-            recv_window: RecvWindow::new(recv),
+            send_window: i64::from(send_window),
+            recv_window,
         }
     }
 
@@ -249,16 +254,16 @@ fn check_regular(fields: &[Field]) -> Result<(), StreamError> {
 pub(super) struct RecvWindow {
     available: i64,
     owed: i64,
-    size: i64,
+    update_past: i64,
 }
 
 impl RecvWindow {
-    pub(super) fn new(size: u32) -> Self {
+    pub(super) fn new(size: u32, update: WindowUpdatePercent) -> Self {
         let size = i64::from(size);
         Self {
             available: size,
             owed: 0,
-            size,
+            update_past: size * i64::from(update.get()) / 100,
         }
     }
 
@@ -269,7 +274,7 @@ impl RecvWindow {
 
     pub(super) fn release(&mut self, len: usize) -> Option<WindowIncrement> {
         self.owed += i64::try_from(len).unwrap_or(0);
-        if self.owed <= self.size / 2 {
+        if self.owed <= self.update_past {
             return None;
         }
         let increment = u32::try_from(self.owed.min(i64::from(MAX_31_BIT))).ok()?;

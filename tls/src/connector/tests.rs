@@ -14,7 +14,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::hello::is_grease;
-use crate::testing::{alps_at, chromium_156, hello};
+use crate::testing::{chromium_156, hello, replaced};
 use crate::{
     Alpn, AlpsCodepoint, Error, Roots, TlsConnector, TlsSpec, TlsStream, ffi, negotiated_alpn,
 };
@@ -101,10 +101,14 @@ impl Server {
 }
 
 #[tokio::test]
-async fn handshakes_decompress_the_certificate_and_negotiate_alps_at_the_spec_codepoint() {
+async fn handshakes_decompress_the_certificate_and_send_the_spec_alps_settings_at_its_codepoint() {
     for alps in [None, Some(AlpsCodepoint::New), Some(AlpsCodepoint::Old)] {
         let server = Server::new("example.test", true, alps);
-        let spec = alps_at(alps.unwrap_or(AlpsCodepoint::New));
+        let codepoint = serde_json::to_string(&alps.unwrap_or(AlpsCodepoint::New)).unwrap();
+        let spec = replaced(&[
+            ("\"new\"", &codepoint),
+            (r#""settings": """#, r#""settings": "c0ffee""#),
+        ]);
         let (stream, sent) = server
             .handshake(&spec, server.roots(), "example.test")
             .await;
@@ -113,7 +117,7 @@ async fn handshakes_decompress_the_certificate_and_negotiate_alps_at_the_spec_co
         assert_eq!(server.compressions.0.load(Ordering::SeqCst), 1);
         let received = ffi::peer_application_settings(stream.ssl());
         assert_eq!(received, alps.map(|_| SERVER_SETTINGS), "{alps:?}");
-        assert_eq!(sent, alps.map(|_| Vec::new()), "{alps:?}");
+        assert_eq!(sent, alps.map(|_| vec![0xc0, 0xff, 0xee]), "{alps:?}");
     }
 }
 

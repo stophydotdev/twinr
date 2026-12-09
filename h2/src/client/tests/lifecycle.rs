@@ -15,7 +15,8 @@ fn is_go_away(frame: &Frame, code: ErrorCode) -> bool {
 
 #[tokio::test]
 async fn cancelled_requests_reset_their_stream_and_free_the_slot_for_a_queued_one() {
-    let (client, mut peer) = start(&chrome_like(), &[(SettingId::MAX_CONCURRENT_STREAMS, 1)]).await;
+    let one_stream = spec(|json| json["assumed_max_concurrent_streams"] = 1.into());
+    let (client, mut peer) = start(&one_stream, &[]).await;
     let first = send(&client, get("/first"));
     peer.expect_headers(1).await;
     let _queued = send(&client, get("/second"));

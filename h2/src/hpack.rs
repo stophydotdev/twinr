@@ -4,6 +4,7 @@
 mod decoder;
 mod encoder;
 mod huffman;
+mod huffman_decode_table;
 mod huffman_table;
 mod static_table;
 

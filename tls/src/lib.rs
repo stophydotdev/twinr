@@ -19,7 +19,7 @@ pub use error::{Error, Invalid};
 pub use gap::Gap;
 pub use protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
 pub use roots::Roots;
-pub use spec::{Extension, ExtensionOrder, Padding, TlsSpec};
+pub use spec::{AlpsProtocol, Extension, ExtensionOrder, Padding, TlsSpec};
 
 #[cfg(test)]
 mod testing;

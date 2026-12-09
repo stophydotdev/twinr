@@ -147,9 +147,9 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
         {
             return Err(Invalid::DuplicateSignatureScheme(scheme));
         } else if let Extension::ApplicationSettings { protocols, .. } = extension
-            && let Some(&protocol) = protocols.iter().find(|protocol| !alpn.contains(protocol))
+            && let Some(alps) = protocols.iter().find(|alps| !alpn.contains(&alps.protocol))
         {
-            return Err(Invalid::ApplicationSettingsNotOffered(protocol));
+            return Err(Invalid::ApplicationSettingsNotOffered(alps.protocol));
         } else if let Extension::TrustAnchors { ids } = extension {
             TrustAnchorId::wire_list(ids)?;
         }

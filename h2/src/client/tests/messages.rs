@@ -79,6 +79,35 @@ async fn dropped_bodies_give_unread_bytes_back_to_the_connection() {
     );
 }
 
+#[tokio::test]
+async fn window_updates_wait_until_the_spec_share_of_the_window_is_read() {
+    let quarter = spec(|json| {
+        json["settings"] = json!([[4, 65535]]);
+        json["connection_window_increment"] = Value::Null;
+        json["window_update_percent"] = 25.into();
+    });
+    let (client, mut peer) = start(&quarter, &[]).await;
+    let pending = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    peer.write(&[
+        headers(1, block(&[OK]), false),
+        data(1, vec![0; 16_383], false),
+    ])
+    .await;
+    let mut response = within(pending).await.unwrap().unwrap();
+    within(response.body.chunk()).await.unwrap().unwrap();
+    peer.write(&[data(1, vec![0], false)]).await;
+    within(response.body.chunk()).await.unwrap().unwrap();
+    let increment = WindowIncrement::new(16_384).unwrap();
+    for stream_id in [None, Some(id(1))] {
+        let update = WindowUpdate {
+            stream_id,
+            increment,
+        };
+        assert_eq!(peer.frame().await, Frame::WindowUpdate(update));
+    }
+}
+
 fn connection_window_update(increment: u32) -> Frame {
     Frame::WindowUpdate(WindowUpdate {
         stream_id: None,

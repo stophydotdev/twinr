@@ -169,11 +169,12 @@ fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
             let algorithms = algorithms.iter().map(|algorithm| algorithm.wire().into());
             sent.iter().copied().eq(algorithms)
         }
-        (
-            Extension::Alpn { protocols } | Extension::ApplicationSettings { protocols, .. },
-            ExtensionBody::Protocols(sent),
-        ) => {
+        (Extension::Alpn { protocols }, ExtensionBody::Protocols(sent)) => {
             let protocols = protocols.iter().map(|protocol| protocol.id());
+            sent.iter().map(String::as_bytes).eq(protocols)
+        }
+        (Extension::ApplicationSettings { protocols, .. }, ExtensionBody::Protocols(sent)) => {
+            let protocols = protocols.iter().map(|alps| alps.protocol.id());
             sent.iter().map(String::as_bytes).eq(protocols)
         }
         (Extension::PskKeyExchangeModes { modes }, ExtensionBody::Modes(sent)) => sent

@@ -14,13 +14,15 @@ use crate::frame::{
     StreamId, WindowIncrement, WindowUpdate, encode_field_block,
 };
 use crate::hpack::{Decoder, Encoder};
-use crate::{Dependency, Error, Field, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder};
+use crate::{
+    Dependency, Error, Field, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder,
+    WindowUpdatePercent,
+};
 use stream::{BlockStart, RecvWindow, Remote, Stream};
 
 const MAX_WINDOW: i64 = 0x7fff_ffff;
 const DEFAULT_WINDOW: u32 = 65_535;
 const WRITE_HIGH_WATER: usize = 64 * 1024;
-const ASSUMED_MAX_CONCURRENT: u32 = 100;
 
 pub(super) struct Conn {
     pub(super) out: BytesMut,
@@ -34,6 +36,7 @@ pub(super) struct Conn {
     peer_initial_window: u32,
     peer_max_frame_size: u32,
     local_initial_window: u32,
+    window_update_percent: WindowUpdatePercent,
     local_max_frame_size: u32,
     push_enabled: bool,
     send_window: i64,
@@ -75,14 +78,15 @@ impl Conn {
             queued: VecDeque::new(),
             next_stream_id: spec.first_stream_id(),
             last_promised: 0,
-            peer_max_concurrent: ASSUMED_MAX_CONCURRENT,
+            peer_max_concurrent: spec.assumed_max_concurrent_streams,
             peer_initial_window: DEFAULT_WINDOW,
             peer_max_frame_size: MIN_MAX_FRAME_SIZE,
             local_initial_window: local(SettingId::INITIAL_WINDOW_SIZE, DEFAULT_WINDOW),
+            window_update_percent: spec.window_update_percent,
             local_max_frame_size: local(SettingId::MAX_FRAME_SIZE, MIN_MAX_FRAME_SIZE),
             push_enabled: spec.setting(SettingId::ENABLE_PUSH) != Some(0),
             send_window: i64::from(DEFAULT_WINDOW),
-            recv_window: RecvWindow::new(recv_window),
+            recv_window: RecvWindow::new(recv_window, spec.window_update_percent),
             partial: None,
             settings_received: false,
             peer_go_away: None,
@@ -151,8 +155,8 @@ impl Conn {
             pad_len: None,
         };
         encode_field_block(&mut self.out, &headers, self.peer_max_frame_size);
-        let windows = (self.peer_initial_window, self.local_initial_window);
-        let stream = Stream::new(request, respond, windows);
+        let recv_window = RecvWindow::new(self.local_initial_window, self.window_update_percent);
+        let stream = Stream::new(request, respond, self.peer_initial_window, recv_window);
         self.streams.insert(stream_id, stream);
     }
 
