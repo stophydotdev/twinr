@@ -3,21 +3,47 @@
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
-use super::Responder;
 use super::message::BodyEvent;
+use super::{Request, Responder};
 use crate::Error;
 use crate::frame::{Data, Frame, MAX_31_BIT, StreamId, WindowIncrement};
 
 /// What the peer's side of a stream is waiting to deliver.
 pub(super) enum Remote {
     AwaitingHead(Responder),
-    Streaming(mpsc::UnboundedSender<BodyEvent>),
+    Streaming(Inbound),
     Closed,
+}
+
+/// A response body on its way to the [`Body`](super::Body) reading it.
+pub(super) struct Inbound {
+    pub(super) events: mpsc::UnboundedSender<BodyEvent>,
+    /// Bytes still due under `content-length`; `None` when it gives none or the response has no
+    /// content (RFC 9113 section 8.1.1).
+    pub(super) remaining: Option<u64>,
+}
+
+impl Inbound {
+    /// Counts `len` body bytes against `content-length` and, at the end, checks none are missing.
+    pub(super) fn count(&mut self, len: usize, end: bool) -> Result<(), &'static str> {
+        let Some(remaining) = &mut self.remaining else {
+            return Ok(());
+        };
+        *remaining = u64::try_from(len)
+            .ok()
+            .and_then(|len| remaining.checked_sub(len))
+            .ok_or("DATA beyond content-length")?;
+        if end && *remaining > 0 {
+            return Err("body shorter than content-length");
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Stream {
     pub(super) remote: Remote,
     pub(super) local_closed: bool,
+    pub(super) head_request: bool,
     pub(super) send_window: i64,
     pub(super) recv: RecvWindow,
     pending: Bytes,
@@ -31,14 +57,25 @@ pub(super) struct SendBudget<'a> {
 }
 
 impl Stream {
-    pub(super) fn new(respond: Responder, body: Bytes, send_window: u32, recv_window: u32) -> Self {
+    pub(super) fn new(
+        respond: Responder,
+        request: Request,
+        send_window: u32,
+        recv_window: u32,
+    ) -> Self {
         Self {
             remote: Remote::AwaitingHead(respond),
-            local_closed: body.is_empty(),
+            local_closed: request.body.is_empty(),
+            head_request: request.method == "HEAD",
             send_window: i64::from(send_window),
             recv: RecvWindow::new(recv_window),
-            pending: body,
+            pending: request.body,
         }
+    }
+
+    /// Whether the caller stopped waiting for a head that has not arrived.
+    pub(super) fn is_cancelled(&self) -> bool {
+        matches!(&self.remote, Remote::AwaitingHead(respond) if respond.is_closed())
     }
 
     pub(super) const fn is_closed(&self) -> bool {
@@ -84,8 +121,8 @@ impl Stream {
             Remote::AwaitingHead(respond) => {
                 respond.send(Err(error)).ok();
             }
-            Remote::Streaming(body) => {
-                body.send(BodyEvent::Failed(error)).ok();
+            Remote::Streaming(inbound) => {
+                inbound.events.send(BodyEvent::Failed(error)).ok();
             }
             Remote::Closed => {}
         }

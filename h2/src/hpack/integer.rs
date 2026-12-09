@@ -60,8 +60,9 @@ pub(crate) fn encode_string(raw: &[u8], huffman: bool, dst: &mut BytesMut) {
     }
 }
 
-/// Reads a string literal. Plain strings come back as a slice of `src`, without copying.
-pub(crate) fn decode_string(src: &mut Bytes) -> Result<Bytes, HpackError> {
+/// Reads a string literal and whether it was Huffman coded. Plain strings come back as a slice
+/// of `src`, without copying.
+pub(crate) fn decode_string(src: &mut Bytes) -> Result<(Bytes, bool), HpackError> {
     let huffman_coded = src.first().is_some_and(|first| first & 0x80 != 0);
     let len = decode(src, 7)?;
     if len > src.len() {
@@ -69,9 +70,9 @@ pub(crate) fn decode_string(src: &mut Bytes) -> Result<Bytes, HpackError> {
     }
     let raw = src.split_to(len);
     if huffman_coded {
-        huffman::decode(&raw)
+        Ok((huffman::decode(&raw)?, true))
     } else {
-        Ok(raw)
+        Ok((raw, false))
     }
 }
 

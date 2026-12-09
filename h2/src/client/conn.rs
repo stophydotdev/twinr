@@ -8,13 +8,13 @@ use bytes::{BufMut, Bytes, BytesMut};
 use tokio::sync::mpsc;
 
 use super::stream::{Remote, SendBudget, Stream};
-use super::{Command, Open, Request, refuse};
+use super::{Command, Open, refuse};
 use crate::frame::{
-    BlockHead, ErrorCode, Frame, GoAway, MIN_MAX_FRAME_SIZE, PREFACE, Priority, Reset, SettingId,
-    StreamId, WindowIncrement, WindowUpdate, encode_field_block,
+    ErrorCode, Frame, GoAway, MIN_MAX_FRAME_SIZE, PREFACE, Reset, SettingId, StreamId,
+    WindowIncrement, WindowUpdate,
 };
 use crate::hpack::{DEFAULT_TABLE_SIZE, Decoder, Encoder};
-use crate::{Dependency, Error, Field, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder};
+use crate::{Error, H2Spec, HeadersPriority, PseudoOrder};
 
 /// The window every peer starts with.
 const DEFAULT_WINDOW: u32 = 65_535;
@@ -41,6 +41,7 @@ pub(super) struct Conn {
     pub(super) decoder: Decoder,
     pub(super) streams: BTreeMap<StreamId, Stream>,
     pub(super) next_stream_id: u32,
+    pub(super) last_promised: u32,
     pub(super) peer: PeerSettings,
     pub(super) local: LocalSettings,
     pub(super) send_window: i64,
@@ -50,11 +51,11 @@ pub(super) struct Conn {
     pub(super) draining: bool,
     pub(super) peer_go_away: Option<ErrorCode>,
     pub(super) commands: mpsc::WeakUnboundedSender<Command>,
-    queued: VecDeque<Box<Open>>,
+    pub(super) queued: VecDeque<Box<Open>>,
     open: Arc<AtomicBool>,
-    headers_priority: Option<HeadersPriority>,
-    pseudo_order: PseudoOrder,
-    block: BytesMut,
+    pub(super) headers_priority: Option<HeadersPriority>,
+    pub(super) pseudo_order: PseudoOrder,
+    pub(super) block: BytesMut,
 }
 
 impl Conn {
@@ -64,15 +65,18 @@ impl Conn {
         open: Arc<AtomicBool>,
     ) -> Self {
         let table_limit = spec.setting(SettingId::HEADER_TABLE_SIZE);
+        let list_limit = spec.setting(SettingId::MAX_HEADER_LIST_SIZE);
         let increment = spec
             .connection_window_increment
             .map_or(0, WindowIncrement::get);
         let mut conn = Self {
             out: BytesMut::with_capacity(4_096),
             encoder: Encoder::new(spec.hpack.clone()),
-            decoder: Decoder::new(table_limit.unwrap_or(4_096)),
+            decoder: Decoder::new(table_limit.unwrap_or(4_096))
+                .with_max_list_size(list_limit.unwrap_or(u32::MAX)),
             streams: BTreeMap::new(),
             next_stream_id: spec.first_stream_id(),
+            last_promised: 0,
             peer: PeerSettings {
                 max_concurrent: ASSUMED_MAX_CONCURRENT,
                 initial_window: DEFAULT_WINDOW,
@@ -125,75 +129,16 @@ impl Conn {
             Command::Release { stream_id, len } => self.release(stream_id, len),
             Command::Dropped {
                 stream_id,
-                buffered,
+                mut events,
             } => {
-                self.release_connection(buffered);
+                let unread = std::iter::from_fn(|| events.try_recv().ok())
+                    .map(|event| event.data_len())
+                    .sum();
+                self.release_connection(unread);
                 self.reset(stream_id, ErrorCode::CANCEL, Error::Closed);
             }
+            Command::Cancelled => self.sweep_cancelled(),
         }
-    }
-
-    fn submit(&mut self, open: Box<Open>) {
-        if self.draining {
-            refuse(open.respond);
-            return;
-        }
-        self.queued.push_back(open);
-        self.open_queued();
-    }
-
-    pub(super) fn open_queued(&mut self) {
-        while self.has_capacity()
-            && let Some(open) = self.queued.pop_front()
-        {
-            self.open_stream(*open);
-        }
-    }
-
-    fn has_capacity(&self) -> bool {
-        usize::try_from(self.peer.max_concurrent).is_ok_and(|max| self.streams.len() < max)
-    }
-
-    fn open_stream(&mut self, open: Open) {
-        if open.respond.is_closed() {
-            return;
-        }
-        let Some(stream_id) = StreamId::new(self.next_stream_id) else {
-            self.stop_accepting();
-            refuse(open.respond);
-            return;
-        };
-        self.next_stream_id += 2;
-        let priority = self.priority();
-        let Open { request, respond } = open;
-        self.block.clear();
-        let pseudo = pseudo_fields(self.pseudo_order, &request);
-        self.encoder
-            .encode(pseudo.iter().chain(&request.headers), &mut self.block);
-        let end_stream = request.body.is_empty();
-        let head = BlockHead {
-            stream_id,
-            priority,
-            end_stream,
-        };
-        encode_field_block(&mut self.out, head, &self.block, self.peer.max_frame_size);
-        let windows = (self.peer.initial_window, self.local.initial_window);
-        let stream = Stream::new(respond, request.body, windows.0, windows.1);
-        self.streams.insert(stream_id, stream);
-    }
-
-    fn priority(&self) -> Option<Priority> {
-        let rule = self.headers_priority?;
-        let dependency = match rule.dependency {
-            Dependency::Root => None,
-            Dependency::Stream(stream_id) => Some(stream_id),
-            Dependency::LatestOpen => self.streams.keys().next_back().copied(),
-        };
-        Some(Priority {
-            exclusive: rule.exclusive,
-            dependency,
-            weight: rule.weight,
-        })
     }
 
     pub(super) fn flush_bodies(&mut self) {
@@ -220,17 +165,12 @@ impl Conn {
     }
 
     pub(super) fn remove_closed(&mut self) {
-        let before = self.streams.len();
         self.streams.retain(|_, stream| !stream.is_closed());
-        if self.streams.len() < before {
-            self.open_queued();
-        }
     }
 
     pub(super) fn close_if_done(&mut self, stream_id: StreamId) {
         if self.streams.get(&stream_id).is_some_and(Stream::is_closed) {
             self.streams.remove(&stream_id);
-            self.open_queued();
         }
     }
 
@@ -268,7 +208,6 @@ impl Conn {
         };
         Frame::Reset(Reset { stream_id, code }).encode(&mut self.out);
         stream.fail(error);
-        self.open_queued();
     }
 
     pub(super) fn go_away(&mut self, code: ErrorCode) {
@@ -297,19 +236,4 @@ impl Conn {
             stream.fail(error.clone());
         }
     }
-}
-
-fn pseudo_fields(order: PseudoOrder, request: &Request) -> [Field; 4] {
-    order.get().map(|pseudo| {
-        let value = match pseudo {
-            PseudoHeader::Method => &request.method,
-            PseudoHeader::Authority => &request.authority,
-            PseudoHeader::Scheme => &request.scheme,
-            PseudoHeader::Path => &request.path,
-        };
-        Field {
-            name: Bytes::from_static(pseudo.name().as_bytes()),
-            value: value.clone(),
-        }
-    })
 }

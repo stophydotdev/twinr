@@ -136,7 +136,7 @@ pub(crate) enum BodyEvent {
 }
 
 impl BodyEvent {
-    fn data_len(&self) -> usize {
+    pub(crate) fn data_len(&self) -> usize {
         match self {
             Self::Data(chunk) => chunk.len(),
             Self::End(_) | Self::Failed(_) => 0,
@@ -148,14 +148,13 @@ impl BodyEvent {
 ///
 /// Reading a chunk gives its bytes back to the flow-control windows, so a body nobody reads
 /// stops the peer once the windows fill. Dropping an unfinished body resets the stream with
-/// CANCEL.
+/// CANCEL and gives back whatever arrived unread.
 #[derive(Debug)]
 pub struct Body {
     stream_id: StreamId,
-    events: mpsc::UnboundedReceiver<BodyEvent>,
+    events: Option<mpsc::UnboundedReceiver<BodyEvent>>,
     commands: mpsc::UnboundedSender<Command>,
     trailers: Option<Vec<Field>>,
-    finished: bool,
 }
 
 impl Body {
@@ -166,10 +165,9 @@ impl Body {
     ) -> Self {
         Self {
             stream_id,
-            events,
+            events: Some(events),
             commands,
             trailers: None,
-            finished: false,
         }
     }
 
@@ -181,10 +179,10 @@ impl Body {
 
     /// Polls for the next chunk: `None` once the body has ended.
     pub fn poll_chunk(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, Error>>> {
-        if self.finished {
+        let Some(events) = &mut self.events else {
             return Poll::Ready(None);
-        }
-        let event = ready!(self.events.poll_recv(cx));
+        };
+        let event = ready!(events.poll_recv(cx));
         Poll::Ready(self.on_event(event))
     }
 
@@ -213,12 +211,8 @@ impl Body {
     }
 
     fn on_event(&mut self, event: Option<BodyEvent>) -> Option<Result<Bytes, Error>> {
-        let Some(event) = event else {
-            self.finished = true;
-            return Some(Err(Error::Closed));
-        };
         match event {
-            BodyEvent::Data(chunk) => {
+            Some(BodyEvent::Data(chunk)) => {
                 let release = Command::Release {
                     stream_id: self.stream_id,
                     len: chunk.len(),
@@ -226,29 +220,31 @@ impl Body {
                 self.commands.send(release).ok();
                 Some(Ok(chunk))
             }
-            BodyEvent::End(trailers) => {
+            Some(BodyEvent::End(trailers)) => {
+                self.events = None;
                 self.trailers = trailers;
-                self.finished = true;
                 None
             }
-            BodyEvent::Failed(error) => {
-                self.finished = true;
+            Some(BodyEvent::Failed(error)) => {
+                self.events = None;
                 Some(Err(error))
+            }
+            None => {
+                self.events = None;
+                Some(Err(Error::Closed))
             }
         }
     }
 }
 
 impl Drop for Body {
+    /// Hands the unread events to the driver, the only sender, which can count every byte in
+    /// them; a count taken here could miss a chunk still being sent.
     fn drop(&mut self) {
-        self.events.close();
-        let buffered: usize = std::iter::from_fn(|| self.events.try_recv().ok())
-            .map(|event| event.data_len())
-            .sum();
-        if !self.finished || buffered > 0 {
+        if let Some(events) = self.events.take() {
             let dropped = Command::Dropped {
                 stream_id: self.stream_id,
-                buffered,
+                events,
             };
             self.commands.send(dropped).ok();
         }

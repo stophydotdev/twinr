@@ -24,12 +24,39 @@ pub(super) fn response_head(mut fields: Vec<Field>) -> Result<Head, &'static str
         return Err("response head must start with :status");
     }
     let status = parse_status(&first.value)?;
+    if status == 101 {
+        return Err("101 Switching Protocols is not allowed in HTTP/2");
+    }
     let headers = fields.split_off(1);
     check_regular(&headers)?;
     if (100..200).contains(&status) {
         return Ok(Head::Informational);
     }
     Ok(Head::Final { status, headers })
+}
+
+/// The body length the `content-length` fields promise; when there are several, they must
+/// agree.
+pub(super) fn content_length(headers: &[Field]) -> Result<Option<u64>, &'static str> {
+    let mut length = None;
+    for field in headers
+        .iter()
+        .filter(|field| field.name == "content-length")
+    {
+        let value = parse_length(&field.value).ok_or("invalid content-length")?;
+        if length.is_some_and(|seen| seen != value) {
+            return Err("conflicting content-length");
+        }
+        length = Some(value);
+    }
+    Ok(length)
+}
+
+fn parse_length(value: &[u8]) -> Option<u64> {
+    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(value).ok()?.parse().ok()
 }
 
 /// Checks trailers: regular fields only.

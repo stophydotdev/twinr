@@ -235,14 +235,18 @@ pub struct Unknown {
     pub payload: Bytes,
 }
 
-/// A frame that breaks RFC 9113. Every one is treated as a connection error, which RFC 9113
-/// section 5.4 allows even where a stream error would do.
+/// A frame that breaks RFC 9113. Most are connection errors, which RFC 9113 section 5.4 allows
+/// even where a stream error would do; the rest name the one stream they break.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameError {
-    /// The code to send in GOAWAY.
+    /// The code to send in GOAWAY, or in `RST_STREAM` for a stream error.
     pub code: ErrorCode,
     /// What was wrong.
     pub reason: &'static str,
+    /// The stream to reset when RFC 9113 makes this a stream error, such as a zero
+    /// `WINDOW_UPDATE` increment on a stream. The frame is already consumed, so parsing can go
+    /// on after resetting it.
+    pub stream_id: Option<StreamId>,
 }
 
 impl std::fmt::Display for FrameError {
