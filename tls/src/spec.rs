@@ -1,6 +1,6 @@
 //! [`TlsSpec`]: everything a persona says about its ClientHello.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
 use crate::protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
@@ -54,11 +54,15 @@ pub enum Padding {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Extension {
-    /// `server_name` (0), filled with the host being dialled.
+    /// `server_name` (0), filled with the host being dialled, and left out when that host is an IP
+    /// address, as browsers leave it out.
+    #[serde(deserialize_with = "no_fields")]
     ServerName,
     /// `extended_master_secret` (23).
+    #[serde(deserialize_with = "no_fields")]
     ExtendedMasterSecret,
     /// `renegotiation_info` (65281), empty.
+    #[serde(deserialize_with = "no_fields")]
     RenegotiationInfo,
     /// `supported_groups` (10).
     SupportedGroups {
@@ -66,8 +70,10 @@ pub enum Extension {
         groups: Vec<NamedGroup>,
     },
     /// `ec_point_formats` (11), offering only uncompressed points.
+    #[serde(deserialize_with = "no_fields")]
     EcPointFormats,
     /// `session_ticket` (35), empty.
+    #[serde(deserialize_with = "no_fields")]
     SessionTicket,
     /// `application_layer_protocol_negotiation` (16).
     Alpn {
@@ -75,6 +81,7 @@ pub enum Extension {
         protocols: Vec<Alpn>,
     },
     /// `status_request` (5), asking for a stapled OCSP response.
+    #[serde(deserialize_with = "no_fields")]
     StatusRequest,
     /// `signature_algorithms` (13).
     SignatureAlgorithms {
@@ -82,6 +89,7 @@ pub enum Extension {
         schemes: Vec<SignatureScheme>,
     },
     /// `signed_certificate_timestamp` (18), empty.
+    #[serde(deserialize_with = "no_fields")]
     SignedCertificateTimestamp,
     /// `key_share` (51).
     KeyShare {
@@ -95,6 +103,7 @@ pub enum Extension {
     },
     /// `supported_versions` (43): every version from [`TlsSpec::max_version`] down to
     /// [`TlsSpec::min_version`].
+    #[serde(deserialize_with = "no_fields")]
     SupportedVersions,
     /// `compress_certificate` (27).
     CompressCertificate {
@@ -109,6 +118,7 @@ pub enum Extension {
         protocols: Vec<Alpn>,
     },
     /// `encrypted_client_hello` (65037) carrying a GREASE payload, as Chrome sends with no ECH config.
+    #[serde(deserialize_with = "no_fields")]
     EncryptedClientHello,
     /// `trust_anchors` (`0xca34`).
     TrustAnchors {
@@ -125,6 +135,15 @@ pub enum Extension {
         /// Schemes accepted for delegated credentials, in preference order.
         schemes: Vec<SignatureScheme>,
     },
+}
+
+/// Reads a unit variant's map, which holds nothing but its tag. Without this, serde ignores
+/// extra properties on internally tagged unit variants despite `deny_unknown_fields`.
+fn no_fields<'de, D: Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct NoFields {}
+    NoFields::deserialize(deserializer).map(|NoFields {}| ())
 }
 
 impl Extension {
@@ -194,6 +213,10 @@ mod tests {
                 "\"type\": \"session_tickets\"",
             ),
             ("\"http/1.1\"", "\"http1.1\""),
+            (
+                "{ \"type\": \"server_name\" }",
+                "{ \"type\": \"server_name\", \"host\": \"x\" }",
+            ),
         ] {
             assert!(CHROMIUM_156.contains(from), "{from}");
             let json = CHROMIUM_156.replacen(from, to, 1);
