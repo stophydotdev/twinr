@@ -18,14 +18,14 @@
 twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
 
 > [!NOTE]
-> twinr is pre-alpha. One persona works today, Chromium 156 on Linux, over HTTP/2. Firefox, Safari, HTTP/1.1, SOCKS5 and the Node and Python packages are next.
+> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2, each captured from the real build on Linux. Firefox, Safari, HTTP/1.1, SOCKS5 and the Node and Python packages are next.
 
 ## What you get
 
-- **One identity, end to end.** A persona describes a whole browser: `ClientHello`, HTTP/2 SETTINGS and priorities, HPACK choices, header order, client hints, locale and timezone. A session holds one persona and refuses settings that contradict it, like a `de-DE` locale with an `en-US` `accept-language`.
-- **Personas are data.** A persona is a JSON file in `personas/`, so a new browser version is a new file, not a new version of twinr.
+- **One identity, end to end.** A browser profile describes a whole browser: `ClientHello`, HTTP/2 SETTINGS and priorities, HPACK choices, header order, client hints, locale and timezone. A session holds one profile and refuses settings that contradict it, like a `de-DE` locale with an `en-US` `accept-language`.
+- **Profiles are data.** A profile is one JSON file per browser release in `profiles/`, with each operating system's header values in one more file, so a new browser version is a new file, not a new version of twinr.
 - **Proven against real bytes.** `twinr-capture` records what a real browser sends. Golden tests compare what twinr sends with those captures field by field, down to each header's HPACK encoding.
-- **No silent differences.** Before it connects, twinr builds a `ClientHello` in memory and checks it against the persona. If the TLS library can't send exactly what the persona says, you get a typed `Gap` instead of a quiet mismatch.
+- **No silent differences.** Before it connects, twinr builds a `ClientHello` in memory and checks it against the profile. If the TLS library can't send exactly what the profile says, you get a typed `Gap` instead of a quiet mismatch.
 - **A browser's cookie jar.** Public-suffix checks, `__Host-` and `__Secure-` prefixes, SameSite, Chrome's cookie order, and import and export in the DevTools format, so clearance cookies a real browser earned carry over.
 - **Knows when it's blocked.** Every response comes back with a verdict: `Ok`, `Hollow`, `Walled { vendor, signal }` or `Throttled { retry_after }`, covering Cloudflare (including Turnstile gates), Akamai, DataDome, HUMAN, Kasada, Imperva and AWS WAF. What to do next stays your call.
 - **Bounded by default.** Body size limits on the wire and while decoding, connect and request timeouts, and an idle connection pool with a cap.
@@ -51,6 +51,19 @@ All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The p
 | Memory per idle connection | 17.0 KB | 19.7 KB |
 | Client CPU per GiB downloaded | 640 ms | 560 ms |
 
+## Profiles
+
+`profiles/chrome/` holds Chrome 100 through 159, one file per major release, each made by `cargo xtask profiles 100..=159` from the release's own build: Chromium snapshots at each branch point for 100 to 112, the last Chrome for Testing build of each major from 113, and Debian's Chromium 156.0.8078.129 for 156. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
+
+Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Linux values are captured; the Windows and macOS values in `os.json` are not yet.
+
+Stock BoringSSL 5.6.1 cannot send two things older releases did, so those profiles accept them as gaps:
+
+| Releases | What differs |
+|---|---|
+| 100 to 123 | No `padding` extension: Chrome filled a short `ClientHello` to 512 bytes, so JA4 counts one extension fewer when the browser would have padded. |
+| 100 to 151 | A GREASE value leads `signature_algorithms`, which Chrome added only in 152. JA4 is unchanged; the bytes and peetprint are not. |
+
 ## What it won't do
 
 twinr does not run JavaScript. Vendors that score a page with a JS sensor, like Kasada, DataDome and Akamai Bot Manager, need a real browser. Pair twinr with [stophium](https://github.com/stophydotdev/stophium) and import the cookies it earns.
@@ -60,8 +73,9 @@ twinr does not run JavaScript. Vendors that score a page with a JS sensor, like 
 ```rust
 use twinr::{Persona, Session};
 
-let persona = Persona::from_json(&std::fs::read_to_string("personas/chromium-156-linux.json")?)?;
-let session = Session::builder(persona)
+let read = |path| std::fs::read_to_string(path);
+let chrome = Persona::from_profile(&read("profiles/chrome/159.json")?, &read("profiles/chrome/os.json")?, "linux")?;
+let session = Session::builder(chrome)
     .proxy("http://user:pass@de.proxy.example:8000")
     .locale("de-DE")
     .build()?;
@@ -74,7 +88,7 @@ println!("{} {:?}", page.status, page.verdict);
 
 | Crate | What it does |
 |---|---|
-| `twinr` (`core/`) | Personas, sessions, cookies, redirects, decoding, the connection pool, and verdicts: ok, hollow, walled or throttled |
+| `twinr` (`core/`) | Profiles, sessions, cookies, redirects, decoding, the connection pool, and verdicts: ok, hollow, walled or throttled |
 | `twinr-tls` (`tls/`) | BoringSSL connector driven by a `TlsSpec`, the `ClientHello` parser, and safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
 | `twinr-h2` (`h2/`) | HTTP/2 frames, HPACK and a client connection, written from scratch |
 | `twinr-capture` (`capture/`) | Records the TLS and HTTP/2 bytes a real browser sends |

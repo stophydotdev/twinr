@@ -1,0 +1,86 @@
+{
+  "browser": "chrome",
+  "version": "106.0.0.0",
+  "build": "Chromium 106.0.5249.0",
+  "locale": "en-US",
+  "timezone": "America/New_York",
+  "tls": {
+    "cipher_suites": ["0x1301", "0x1302", "0x1303", "0xc02b", "0xc02f", "0xc02c", "0xc030", "0xcca9", "0xcca8", "0xc013", "0xc014", "0x009c", "0x009d", "0x002f", "0x0035"],
+    "min_version": "TLSv1.2",
+    "max_version": "TLSv1.3",
+    "grease": true,
+    "extension_order": "listed",
+    "padding": "to512",
+    "extensions": [
+      {"type": "server_name"},
+      {"type": "extended_master_secret"},
+      {"type": "renegotiation_info"},
+      {"type": "supported_groups", "groups": ["0x001d", "0x0017", "0x0018"]},
+      {"type": "ec_point_formats"},
+      {"type": "session_ticket"},
+      {"type": "alpn", "protocols": ["h2", "http/1.1"]},
+      {"type": "status_request"},
+      {"type": "signature_algorithms", "schemes": ["0x0403", "0x0804", "0x0401", "0x0503", "0x0805", "0x0501", "0x0806", "0x0601"], "grease": false},
+      {"type": "signed_certificate_timestamp"},
+      {"type": "key_share", "groups": ["0x001d"]},
+      {"type": "psk_key_exchange_modes", "modes": ["psk_dhe_ke"]},
+      {"type": "supported_versions"},
+      {"type": "compress_certificate", "algorithms": ["brotli"]},
+      {"type": "application_settings", "codepoint": "old", "protocols": [{"protocol": "h2", "settings": ""}]}
+    ]
+  },
+  "h2": {
+    "settings": [[1, 65536], [3, 1000], [4, 6291456], [6, 262144]],
+    "connection_window_increment": 15663105,
+    "headers_priority": {"exclusive": true, "dependency": "latest_open", "weight": 256},
+    "pseudo_order": [":method", ":authority", ":scheme", ":path"],
+    "hpack": {
+      "max_table_size": null,
+      "default_indexing": "incremental",
+      "rules": [{"name": ":method", "indexing": "without_indexing"}, {"name": ":scheme", "indexing": "without_indexing"}, {"name": ":path", "indexing": "without_indexing"}],
+      "huffman": "when_shorter",
+      "split_cookies": true
+    },
+    "assumed_max_concurrent_streams": 100,
+    "window_update_percent": 50
+  },
+  "headers": {
+    "navigation": [
+      ["content-length", null],
+      ["cache-control", null],
+      ["sec-ch-ua", "\"Not;A=Brand\";v=\"99\", \"Chromium\";v=\"106\""],
+      ["sec-ch-ua-mobile", "?0"],
+      ["sec-ch-ua-full-version", null],
+      ["sec-ch-ua-arch", null],
+      ["sec-ch-ua-platform", "{sec-ch-ua-platform}"],
+      ["sec-ch-ua-platform-version", null],
+      ["sec-ch-ua-model", null],
+      ["sec-ch-ua-bitness", null],
+      ["sec-ch-ua-wow64", null],
+      ["sec-ch-ua-full-version-list", null],
+      ["origin", null],
+      ["content-type", null],
+      ["upgrade-insecure-requests", "1"],
+      ["user-agent", "Mozilla/5.0 ({user_agent_platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/106.0.0.0 Safari/537.36"],
+      ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9"],
+      ["sec-fetch-site", "none"],
+      ["sec-fetch-mode", "navigate"],
+      ["sec-fetch-user", "?1"],
+      ["sec-fetch-dest", "document"],
+      ["referer", null],
+      ["accept-encoding", "gzip, deflate, br"],
+      ["accept-language", "en-US,en;q=0.9"],
+      ["cookie", null]
+    ],
+    "client_hints": [
+      ["sec-ch-ua-full-version", "\"106.0.5249.0\""],
+      ["sec-ch-ua-arch", "{sec-ch-ua-arch}"],
+      ["sec-ch-ua-platform-version", "{sec-ch-ua-platform-version}"],
+      ["sec-ch-ua-model", "\"\""],
+      ["sec-ch-ua-bitness", "{sec-ch-ua-bitness}"],
+      ["sec-ch-ua-wow64", "?0"],
+      ["sec-ch-ua-full-version-list", "\"Not;A=Brand\";v=\"99.0.0.0\", \"Chromium\";v=\"106.0.5249.0\""]
+    ],
+    "post": [["cache-control", "max-age=0"]]
+  }
+}
