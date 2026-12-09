@@ -12,3 +12,8 @@ disallowed-methods = [
   { path = "std::process::exit", reason = "Return ExitCode from main so drop handlers run." },
 ]
 doc-valid-idents = ["ClientHello", "BoringSSL", "HTTP/2", "HTTP/3", "JA3", "JA4", ".."]
+await-holding-invalid-types = [
+  "tokio::sync::MutexGuard",
+  "tokio::sync::RwLockReadGuard",
+  "tokio::sync::RwLockWriteGuard",
+]
