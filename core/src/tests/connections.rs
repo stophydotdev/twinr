@@ -1,6 +1,3 @@
-//! Connections end to end: reuse, retries, the pool's limits, deadlines, body limits, HTTP/1.1
-//! refusal and the `CONNECT` proxy.
-
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -15,14 +12,12 @@ use crate::Error;
 
 const MIB: usize = 1024 * 1024;
 
-/// `future`'s output, or a failure when it runs past every deadline twinr should keep.
 async fn bounded<T>(future: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(5), future)
         .await
         .expect("ran past every deadline")
 }
 
-/// Waits up to two seconds for `server` to hold no open connection.
 async fn all_closed(server: &Server) -> bool {
     for _ in 0..200 {
         if server.open() == 0 {
@@ -33,7 +28,6 @@ async fn all_closed(server: &Server) -> bool {
     false
 }
 
-/// The bodies of `requests` GETs to `server`, one after another on one session.
 async fn texts(server: &Server, requests: usize) -> Vec<String> {
     let session = server.session();
     let mut texts = Vec::new();
@@ -180,7 +174,6 @@ async fn a_server_that_picks_http1_is_a_typed_error() {
     );
 }
 
-/// A `CONNECT` proxy that records each request head and tunnels when the credentials match.
 async fn proxy(credentials: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

@@ -1,5 +1,3 @@
-//! HTTP/2 message rules on responses, against a scripted peer.
-
 use bytes::Bytes;
 use serde_json::{Value, json};
 

@@ -1,8 +1,5 @@
-//! The ClientHello: everything but per-connection variance matches the golden one.
-
 use twinr_capture::tls::{Codepoint, Ech, ExtensionBody, ExtensionView, TlsCapture};
 
-/// The extensions in the order sent, GREASE included.
 pub(super) fn order(tls: &TlsCapture) -> Vec<Codepoint> {
     tls.extensions
         .iter()
@@ -10,15 +7,12 @@ pub(super) fn order(tls: &TlsCapture) -> Vec<Codepoint> {
         .collect()
 }
 
-/// The extensions sent as a sorted multiset: the order is permuted per connection, which
-/// `each_connection_permutes_the_extensions_anew` checks.
 fn kinds(tls: &TlsCapture) -> Vec<Codepoint> {
     let mut kinds = order(tls);
     kinds.sort_by_key(|kind| format!("{kind:?}"));
     kinds
 }
 
-/// The view with what varies per connection zeroed: the ECH GREASE config id and payload length.
 fn stable(view: &ExtensionView) -> ExtensionView {
     let mut view = view.clone();
     if let ExtensionBody::Ech(Ech::Outer {

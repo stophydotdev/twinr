@@ -1,5 +1,3 @@
-//! The session's cookie jar, and cookies in the shape browsers export them.
-
 mod rules;
 
 use std::cmp::Reverse;
@@ -65,22 +63,17 @@ const fn session_end() -> f64 {
     -1.0
 }
 
-/// What a navigation is, as `SameSite` sees it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Context {
-    /// The initiator is same-site with the URL, or the user started the navigation.
     pub(crate) same_site: bool,
-    /// The method is `GET`, `HEAD`, `OPTIONS` or `TRACE`.
     pub(crate) safe: bool,
 }
 
-/// Every cookie a session holds, oldest first, each with when it was first set.
-///
 /// It follows RFC 6265bis as Chrome does: a cookie's identity is its name, domain, host-only flag
 /// and path; `Domain` may not name a public suffix; the `__Secure-` and `__Host-` prefixes,
 /// matched case-insensitively, and `SameSite=None` require `Secure`; a lifetime is capped at 400
 /// days. A registrable domain or the jar past its limit drops its expired cookies, then its
-/// oldest, as Chrome's `CookieMonster` does, though by creation where Chrome goes by last access.
+/// oldest, as Chrome's `CookieMonster` does.
 #[derive(Debug, Default)]
 pub(crate) struct Jar(Mutex<Vec<(Cookie, SystemTime)>>);
 
@@ -105,8 +98,6 @@ impl Jar {
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }
 
-    /// Keeps every `set-cookie` in `headers`, a response from `url`, that the rules allow. One
-    /// that has already expired deletes its namesake.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field], now: SystemTime) {
         let lines = headers.iter().filter(|field| field.name == "set-cookie");
         let lines = lines.filter_map(|field| std::str::from_utf8(&field.value).ok());
@@ -116,8 +107,6 @@ impl Jar {
         }
     }
 
-    /// Imports `cookies` all or none, each checked by the rules a `set-cookie` must pass; one that
-    /// has already expired is skipped.
     pub(crate) fn import(&self, cookies: impl IntoIterator<Item = Cookie>) -> Result<(), Error> {
         let checked = cookies.into_iter().map(rules::imported);
         let checked = checked.collect::<Result<Vec<Cookie>, _>>()?;
@@ -129,7 +118,6 @@ impl Jar {
         Ok(())
     }
 
-    /// Every unexpired cookie, oldest first.
     pub(crate) fn export(&self) -> Vec<Cookie> {
         let now = SystemTime::now();
         let cookies = self.lock();
@@ -162,8 +150,6 @@ fn set(cookies: &mut Vec<(Cookie, SystemTime)>, cookie: Cookie, now: SystemTime)
     collect(cookies, now, PER_JAR, |_| true);
 }
 
-/// When more than `high` cookies match `counted`, drops the expired among them, then the oldest
-/// until `low` are left.
 fn collect(
     cookies: &mut Vec<(Cookie, SystemTime)>,
     now: SystemTime,
@@ -189,7 +175,6 @@ fn alive(cookie: &Cookie, now: SystemTime) -> bool {
     cookie.expires < 0.0 || since_epoch.as_secs_f64() < cookie.expires
 }
 
-/// The registrable domain the cookie counts against.
 fn site(cookie: &Cookie) -> &str {
     let domain = cookie.domain.trim_start_matches('.');
     registrable(domain).unwrap_or(domain)

@@ -1,5 +1,3 @@
-//! One connection's capture and its JSON form.
-
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -75,8 +73,6 @@ impl Capture {
     }
 }
 
-/// Rejoins each multi-line array or object onto one line when its members each sit on one line
-/// and it fits in [`WIDTH`] columns. The golden captures are written this way, byte for byte.
 fn fold(pretty: &str) -> String {
     let mut groups: Vec<(String, Vec<String>, bool)> = vec![(String::new(), Vec::new(), false)];
     for line in pretty.lines() {
@@ -113,9 +109,6 @@ pub(crate) mod tests {
     use super::Capture;
     use crate::tls::{ClientHello, HelloRecords};
 
-    /// Two top-level navigations by headless Chromium 156.0.8078.129 on Linux, each with a fresh
-    /// profile, run with `--headless --no-sandbox --disable-gpu --ignore-certificate-errors
-    /// --dump-dom https://localhost:8443/`.
     const CHROMIUM_156: [&str; 2] = [
         include_str!("../../personas/captures/chromium-156-linux-1.json"),
         include_str!("../../personas/captures/chromium-156-linux-2.json"),
@@ -131,8 +124,6 @@ pub(crate) mod tests {
         CHROMIUM_156.map(read).into()
     }
 
-    /// The JA4 was checked against a separate Python implementation of the specification run on
-    /// the same records; its cipher hash matches the specification's published Chrome value.
     #[test]
     fn saved_captures_rebuild_from_their_raw_bytes_with_their_fingerprints() {
         let mut rebuilt = Vec::new();

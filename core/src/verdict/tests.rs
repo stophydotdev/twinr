@@ -26,7 +26,6 @@ const INCAPSULA: &str = "set-cookie: visid_incap_2=1\nset-cookie: incap_ses_1=1"
 const JSON: &str = "content-type: application/json";
 const EARLY_BYTES: usize = 16 * 1024;
 
-/// The verdict at `now` on a response with `headers`, one `name: value` per line.
 fn at(now: SystemTime, status: u16, headers: &str, body: &[u8]) -> Verdict {
     let fields = headers.lines().filter_map(|line| line.split_once(": "));
     let response = Response {
@@ -63,7 +62,6 @@ fn throttled(seconds: Option<u64>) -> Verdict {
     }
 }
 
-/// `head`, then `x` up to `total` bytes.
 fn padded(head: &str, total: usize) -> String {
     format!("{head}{}", "x".repeat(total - head.len()))
 }

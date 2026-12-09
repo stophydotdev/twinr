@@ -1,5 +1,3 @@
-//! The connection state the driver owns: streams, windows, HPACK and the outgoing bytes.
-
 mod recv;
 mod stream;
 
@@ -19,13 +17,9 @@ use crate::hpack::{Decoder, Encoder};
 use crate::{Dependency, Error, Field, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder};
 use stream::{BlockStart, RecvWindow, Remote, Stream};
 
-/// The largest flow-control window, `2^31 - 1`.
 const MAX_WINDOW: i64 = 0x7fff_ffff;
-/// The window every peer starts with.
 const DEFAULT_WINDOW: u32 = 65_535;
-/// DATA frames stop queueing once this much is waiting for the socket.
 const WRITE_HIGH_WATER: usize = 64 * 1024;
-/// Streams the peer is assumed to allow until its SETTINGS say otherwise, as Chromium assumes.
 const ASSUMED_MAX_CONCURRENT: u32 = 100;
 
 pub(super) struct Conn {
@@ -51,7 +45,6 @@ pub(super) struct Conn {
     open: Arc<AtomicBool>,
     headers_priority: Option<HeadersPriority>,
     pseudo_order: PseudoOrder,
-    /// Scratch space for each request's field block, its allocation reused once sent.
     block: BytesMut,
 }
 
@@ -132,9 +125,6 @@ impl Conn {
         }
     }
 
-    /// Opens queued requests while the peer's concurrency limit allows. The driver calls it
-    /// between reads, never while applying one, so frames read together all apply before a
-    /// stream they freed opens.
     pub(super) fn open_queued(&mut self) {
         while usize::try_from(self.peer_max_concurrent).is_ok_and(|max| self.streams.len() < max)
             && let Some(open) = self.queued.pop_front()

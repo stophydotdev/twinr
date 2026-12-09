@@ -1,6 +1,3 @@
-//! [`SessionBuilder`]: one persona, and the few settings that may differ from it without
-//! contradicting it.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +13,6 @@ use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::session::{Inner, Session, Template};
 
-/// How long a session waits and how much it holds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
     pub(crate) max_redirects: usize,
@@ -174,7 +170,6 @@ impl SessionBuilder {
         })
     }
 
-    /// The session's locale, and the navigation template with its `accept-language` in place.
     fn template(&self) -> Result<(Locale, Template), Error> {
         let persona = &self.persona;
         let locale = match &self.locale {
@@ -210,7 +205,6 @@ impl SessionBuilder {
     }
 }
 
-/// The connector for `spec`, leaving out each extension that is an accepted gap.
 fn connector(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConnector, Error> {
     let gaps = match TlsConnector::new(spec, roots) {
         Err(twinr_tls::Error::Unsupported(gaps)) => gaps,

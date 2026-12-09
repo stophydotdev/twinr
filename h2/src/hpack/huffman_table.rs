@@ -1,10 +1,8 @@
-//! The HPACK Huffman code of RFC 7541 Appendix B, generated from the RFC text.
 #![expect(
     clippy::unreadable_literal,
     reason = "codes match RFC 7541 Appendix B digit for digit, so they can be checked against it"
 )]
 
-/// `(code, length in bits)` for each symbol: bytes 0 to 255, then EOS at 256.
 pub(super) const CODES: [(u32, u8); 257] = [
     (0x1ff8, 13),
     (0x7fffd8, 23),
@@ -265,7 +263,6 @@ pub(super) const CODES: [(u32, u8); 257] = [
     (0x3fffffff, 30),
 ];
 
-/// Symbols in the order the canonical code assigns them: by code length, then by value.
 pub(super) const CANONICAL_ORDER: [u16; 257] = [
     48, 49, 50, 97, 99, 101, 105, 111, 115, 116, 32, 37, 45, 46, 47, 51, 52, 53, 54, 55, 56, 57,
     61, 65, 95, 98, 100, 102, 103, 104, 108, 109, 110, 112, 114, 117, 58, 66, 67, 68, 69, 70, 71,
@@ -282,8 +279,6 @@ pub(super) const CANONICAL_ORDER: [u16; 257] = [
     29, 30, 31, 127, 220, 249, 10, 13, 22, 256,
 ];
 
-/// For each code length from 0 to 30: the first code, the index in [`CANONICAL_ORDER`] of
-/// its first symbol, and how many codes have that length.
 pub(super) const BY_LENGTH: [(u32, u16, u16); 31] = [
     (0x0, 0, 0),
     (0x0, 0, 0),

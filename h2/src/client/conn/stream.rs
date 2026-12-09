@@ -1,6 +1,3 @@
-//! One stream's state inside the driver: what the peer still owes it, its windows, and the
-//! message rules its response head and trailers must follow (RFC 9113 section 8).
-
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
@@ -8,7 +5,6 @@ use super::super::{Body, BodyEvent, CONNECTION_SPECIFIC, Command, Request, Respo
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
 use crate::{Error, Field};
 
-/// The code a stream is reset with and the error its consumer sees.
 pub(super) type StreamError = (ErrorCode, Error);
 
 const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
@@ -36,8 +32,6 @@ pub(super) enum Remote {
 
 pub(super) struct Inbound {
     events: mpsc::UnboundedSender<BodyEvent>,
-    /// Bytes still due under `content-length`; `None` when it gives none or the response has
-    /// no content (RFC 9113 section 8.1.1).
     remaining: Option<u64>,
 }
 
@@ -59,7 +53,6 @@ impl Inbound {
 
 pub(super) struct Stream {
     pub(super) remote: Remote,
-    /// The request body still to send; the local side is closed once it is empty.
     pub(super) pending: Bytes,
     pub(super) send_window: i64,
     pub(super) recv_window: RecvWindow,
@@ -220,7 +213,6 @@ impl Stream {
     }
 }
 
-/// The body length the `content-length` fields promise; when there are several, they agree.
 fn content_length(headers: &[Field]) -> Result<Option<u64>, StreamError> {
     let mut length = None;
     for field in headers
@@ -254,9 +246,6 @@ fn check_regular(fields: &[Field]) -> Result<(), StreamError> {
     Ok(())
 }
 
-/// A receive window: what the peer may still send, and what was consumed but not given back.
-/// Consumed bytes go back in one `WINDOW_UPDATE` once more than half the window is owed, the
-/// threshold Chromium uses for both stream and connection windows.
 pub(super) struct RecvWindow {
     available: i64,
     owed: i64,

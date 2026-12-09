@@ -21,7 +21,6 @@ use crate::{
 
 const SERVER_SETTINGS: &[u8] = b"server settings";
 
-/// A brotli certificate compressor that counts its uses.
 #[derive(Clone, Default)]
 struct Counter(Arc<AtomicUsize>);
 
@@ -37,8 +36,6 @@ impl CertificateCompressor for Counter {
     }
 }
 
-/// A local server for `host` with a fresh self-signed certificate, which it compresses. It
-/// answers ALPN with h2 and, given a codepoint, ALPS for h2 with [`SERVER_SETTINGS`].
 struct Server {
     certificate_pem: Vec<u8>,
     compressions: Counter,
@@ -47,8 +44,6 @@ struct Server {
 }
 
 impl Server {
-    /// A server whose certificate names `host` in a subject alternative name when `san`, else
-    /// only in its subject common name.
     fn new(host: &str, san: bool, alps: Option<AlpsCodepoint>) -> Self {
         let key = KeyPair::generate().unwrap();
         let names: Vec<String> = san.then(|| host.to_owned()).into_iter().collect();
@@ -79,8 +74,6 @@ impl Server {
         Roots::Pem(self.certificate_pem.clone())
     }
 
-    /// Runs one handshake as `host` with a connector for `spec`, with the ALPS settings the
-    /// server received, if any.
     async fn handshake(
         &self,
         spec: &TlsSpec,

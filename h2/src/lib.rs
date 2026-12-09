@@ -1,8 +1,4 @@
 //! HTTP/2 for twinr: frames, HPACK and a client connection whose every byte a persona controls.
-//!
-//! An [`H2Spec`] carries every choice a fingerprint sees at this layer, and [`connect`] runs a
-//! client connection that follows it over any tokio transport. Each [`Request`] carries its
-//! header fields in the exact order they go out.
 
 mod client;
 pub mod frame;
@@ -53,8 +49,7 @@ impl fmt::Debug for Field {
     }
 }
 
-/// Why a request or a connection failed. Cheap to clone, so one connection failure can reach
-/// every stream on it.
+/// Why a request or a connection failed.
 #[derive(Clone, Debug)]
 pub enum Error {
     /// The transport failed; the connection is gone.

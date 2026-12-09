@@ -1,5 +1,3 @@
-//! The byte searches and the HTML scan under the rules.
-
 use crate::verdict::html::{Visible, attributes, declares};
 use crate::verdict::text::{BigramIndex, contains_phrase_ci, find_ci, has_reference_number};
 

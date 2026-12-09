@@ -1,6 +1,3 @@
-//! Frame encoding. Payloads must fit the peer's `SETTINGS_MAX_FRAME_SIZE`; field blocks that
-//! may not go through [`encode_field_block`], which splits them into CONTINUATION frames.
-
 use bytes::{BufMut, BytesMut};
 
 use super::decode::{ACK, END_HEADERS, END_STREAM, PADDED, PRIORITY};
@@ -10,7 +7,8 @@ use super::{
 };
 
 impl Frame {
-    /// Appends the frame's wire bytes to `dst`.
+    /// Appends the frame's wire bytes to `dst`. The payload must fit the peer's
+    /// `SETTINGS_MAX_FRAME_SIZE`.
     pub fn encode(&self, dst: &mut BytesMut) {
         match self {
             Self::Data(data) => {
@@ -82,8 +80,6 @@ impl Frame {
     }
 }
 
-/// Appends a whole field block: a HEADERS frame carrying `headers` but for `END_HEADERS`, then
-/// CONTINUATION frames for whatever does not fit in `max_frame_size`, raised to at least 16,384.
 pub(crate) fn encode_field_block(dst: &mut BytesMut, headers: &Headers, max_frame_size: u32) {
     let max = usize::try_from(max_frame_size.max(MIN_MAX_FRAME_SIZE)).unwrap_or(usize::MAX);
     let room = max.saturating_sub(if headers.priority.is_some() { 5 } else { 0 });
@@ -121,7 +117,6 @@ fn setting_bytes(setting: Setting) -> [u8; 6] {
     [i0, i1, v0, v1, v2, v3]
 }
 
-/// Writes one frame: the header `(kind, flags, stream)`, then the payload `parts`, padded.
 fn put(
     dst: &mut BytesMut,
     (kind, flags, stream_id): (u8, u8, u32),

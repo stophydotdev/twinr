@@ -1,5 +1,3 @@
-//! HTTP/2 frames and header fields as a capture shows them, built from `twinr-h2`'s decoding.
-
 use serde::{Deserialize, Serialize};
 use twinr_h2::Indexing;
 use twinr_h2::frame::{self, FrameHead, StreamId, kind};

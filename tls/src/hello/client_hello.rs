@@ -124,7 +124,6 @@ mod tests {
     use super::ClientHello;
     use crate::hello::ParseError;
 
-    /// A TLS 1.2 ClientHello that ends after its compression methods.
     const EXTENSIONLESS: [u8; 45] = [
         1, 0, 0, 41, 3, 3, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
         7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 2, 0xc0, 0x2f, 1, 0,

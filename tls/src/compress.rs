@@ -5,7 +5,6 @@ use std::io::{self, Write};
 
 use boring::ssl::{CertificateCompressionAlgorithm, CertificateCompressor};
 
-/// Caps the inflated chain held in memory before BoringSSL's own length check.
 const MAX_INFLATED_BYTES: usize = 1 << 20;
 
 pub(crate) struct Brotli;

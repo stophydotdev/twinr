@@ -19,11 +19,8 @@ use twinr_tls::hello::read_client_hello;
 use crate::tls::ClientHello;
 use crate::{Capture, Error, http2};
 
-/// How long a connection has to finish its handshake and send its first request, in all.
 const DEADLINE: Duration = Duration::from_secs(15);
-/// How long the server reads after `close_notify`, so the client receives the response.
 const DRAIN: Duration = Duration::from_secs(2);
-/// The most connections [`CaptureServer::serve`] captures at once. A browser opens a few.
 const MAX_CONNECTIONS: usize = 16;
 
 /// A TLS server on a local port that captures every connection.
@@ -80,8 +77,7 @@ impl CaptureServer {
 
     /// Accepts one connection and captures it on this thread. Once the ClientHello is read, a
     /// failed handshake or HTTP/2 exchange still returns the capture, with the reason in
-    /// [`Capture::error`]. All of it must finish within 15 seconds, so a client that sends a byte
-    /// at a time cannot hold the connection.
+    /// [`Capture::error`]. All of it must finish within 15 seconds.
     ///
     /// # Errors
     ///
@@ -133,8 +129,6 @@ impl CaptureServer {
     }
 }
 
-/// A token each running capture holds, or `None` while [`MAX_CONNECTIONS`] hold one. Only the
-/// accepting thread takes tokens, so the count cannot pass the cap between check and take.
 fn slot(open: &Arc<()>) -> Option<Arc<()>> {
     (Arc::strong_count(open) <= MAX_CONNECTIONS).then(|| Arc::clone(open))
 }
@@ -207,9 +201,6 @@ fn report(path: &Path, result: Result<Capture, Error>) {
     .ok();
 }
 
-/// The client's socket, with the ClientHello bytes the capture already read put back in front
-/// for rustls, and every read ending by one deadline. A timeout per read cannot do that: a client
-/// that sends a byte before each timeout never trips it.
 struct Socket {
     tcp: TcpStream,
     ends: Instant,

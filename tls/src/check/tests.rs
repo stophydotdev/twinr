@@ -12,7 +12,6 @@ const SCHEMES: &str = r#""0x0904", "0x0905", "0x0906", "0x0403", "0x0804", "0x04
 
 const CHROMIUM_SUITES: &str = "sends cipher suites GREASE 0x1301 0x1302 0x1303 0xc02b 0xc02f 0xc02c 0xc030 0xcca9 0xcca8 0xc013 0xc014 0x009c 0x009d 0x002f 0x0035";
 
-/// Each gap's message, a data gap's shortened to the extension it names.
 fn named(gaps: &[Gap]) -> Vec<String> {
     let name = |gap: &Gap| {
         if let Gap::ExtensionData(view) = gap {
@@ -24,7 +23,6 @@ fn named(gaps: &[Gap]) -> Vec<String> {
     gaps.iter().map(name).collect()
 }
 
-/// Chromium 156 without GREASE, its extensions listed in the order stock BoringSSL sends them.
 fn listed() -> TlsSpec {
     let mut spec = without(chromium_156(), &[0xfe0d]);
     spec.extensions.insert(1, Extension::EncryptedClientHello);

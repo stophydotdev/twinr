@@ -1,10 +1,6 @@
-//! Compares twinr-h2's client with the `h2` crate's client against one `h2` server over loopback
-//! TCP, plaintext h2c.
-//!
-//! `cargo run --release -p twinr-h2 --example bench [runs] [scenario]` starts the server as a
-//! child process, then runs every scenario, or just the one named, `runs` times per client
-//! (default 5), alternating which client goes first. Each run is a fresh child process, so its
-//! CPU time and RSS belong to that client alone.
+//! `cargo run --release -p twinr-h2 --example bench [runs] [scenario]` compares twinr-h2's client
+//! with the `h2` crate's over loopback h2c: every scenario, or the one named, `runs` times per
+//! client (default 5).
 
 mod net;
 
@@ -45,7 +41,6 @@ fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     builder.worker_threads(4).enable_all().build()
 }
 
-/// One measured run in its own process, printing one line of `metric=value` pairs.
 fn client(kind: &str, scenario: &str, port: u16, server_pid: &str) -> Result<(), BoxError> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let target: &'static Target = Box::leak(Box::new(Target {
@@ -66,7 +61,6 @@ fn client(kind: &str, scenario: &str, port: u16, server_pid: &str) -> Result<(),
     Ok(())
 }
 
-/// CPU time used so far by this process and by the server, in microseconds.
 fn cpu(target: &Target) -> Result<[f64; 2], BoxError> {
     let micros = |pid: &str| -> Result<f64, BoxError> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
@@ -123,7 +117,6 @@ async fn throughput(
     ))
 }
 
-/// GETs `/small` in a loop, timing the requests that fall inside the measured window.
 async fn worker(conn: Conn, target: &Target, (start, end): (Instant, Instant)) -> (Vec<u32>, u32) {
     let (mut latencies, mut errors) = (Vec::new(), 0);
     let mut started = Instant::now();
@@ -186,8 +179,6 @@ fn rss_kib() -> Result<u64, BoxError> {
         .parse()?)
 }
 
-/// Starts the server, runs every chosen scenario per client in alternating order, so warm-up
-/// and drift favour neither, and prints each metric's median and range.
 fn compare(runs: usize, only: Option<&str>) -> Result<(), BoxError> {
     let exe = std::env::current_exe()?;
     let mut command = Command::new(&exe);
@@ -254,7 +245,6 @@ fn compare(runs: usize, only: Option<&str>) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// The median and range of samples, as `median [min-max]`.
 fn spread(samples: &mut [f64]) -> String {
     samples.sort_by(f64::total_cmp);
     let at = |index: usize| samples.get(index).copied().unwrap_or(0.0);

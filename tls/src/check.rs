@@ -1,6 +1,3 @@
-//! The self-check: the ClientHello a configured `SSL` sends, generated in memory and compared
-//! field by field with its spec.
-
 use std::io::{self, Read, Write};
 
 use boring::ssl::{HandshakeError, Ssl};
@@ -12,10 +9,8 @@ use crate::hello::{self, ClientHello, Codepoint, Ech, ExtensionBody, ExtensionVi
 use crate::protocol::TlsVersion;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
-/// The host the self-check dials. Any DNS name does: SNI must carry it and nothing else.
 pub(crate) const PROBE_HOST: &str = "probe.invalid";
 
-/// A peer that takes every byte and never answers, so the handshake stops after its first flight.
 #[derive(Default)]
 struct Silent(Vec<u8>);
 
@@ -36,7 +31,6 @@ impl Write for Silent {
     }
 }
 
-/// Starts a handshake on `ssl` against a silent peer and parses the ClientHello it wrote.
 pub(crate) fn client_hello(ssl: Ssl) -> Result<ClientHello, Error> {
     let written = match ssl.connect(Silent::default()) {
         Err(HandshakeError::WouldBlock(waiting)) => waiting.get_ref().0.clone(),
@@ -55,9 +49,6 @@ pub(crate) fn client_hello(ssl: Ssl) -> Result<ClientHello, Error> {
         .map_err(|error| Error::Handshake(format!("unreadable ClientHello: {error}")))
 }
 
-/// Every way `hello` differs from `spec`, apart from what varies per connection: GREASE values,
-/// the order of permuted extensions, randoms, key share bytes and the ECH GREASE payload. What
-/// `refused` already names is not expected on the wire.
 pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> Vec<Gap> {
     let spec = &sendable(spec, refused);
     let mut gaps = Vec::new();
@@ -137,8 +128,6 @@ fn greased(spec: &TlsSpec, values: impl Iterator<Item = u16>) -> Vec<Codepoint> 
         .collect()
 }
 
-/// Whether `sent` carries `listed`. Key shares are compared by group, since their bytes are
-/// fresh per connection, and ECH by kind, since its GREASE payload is random.
 fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
     let versions = [
         TlsVersion::Tls13,
@@ -201,7 +190,6 @@ fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
     }
 }
 
-/// Whether `data` is the `trust_anchors` list of `ids` behind its 16-bit length.
 fn holds(data: &[u8], ids: &[TrustAnchorId]) -> bool {
     let (Some((length, list)), Ok(wire)) =
         (data.split_first_chunk(), TrustAnchorId::wire_list(ids))

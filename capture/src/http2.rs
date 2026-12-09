@@ -21,12 +21,8 @@ use crate::tls::Hex;
 const RESPONSE_HEADERS: &[u8] = b"\x88\x0f\x10\x18text/html; charset=utf-8";
 pub(crate) const PAGE: &[u8] = b"<!doctype html><title>twinr capture</title><p>Captured.</p>\n";
 
-/// The most bytes a client may send before its first request is complete.
 const MAX_BYTES: usize = 1 << 16;
 const MAX_FRAMES: usize = 64;
-/// The most a decoded header list may weigh, counted as `SETTINGS_MAX_HEADER_LIST_SIZE` counts
-/// it. A few indexed bytes can repeat a 4 KiB table entry, so the 64 KiB a client may send
-/// decodes to far more without this cap.
 const MAX_LIST_SIZE: usize = 1 << 18;
 
 /// The HTTP/2 half of a capture.
@@ -70,8 +66,6 @@ impl Http2Capture {
     }
 }
 
-/// Serves HTTP/2 to the first request and returns the client's bytes through it, or all that
-/// arrived when the exchange failed, such as an idle preconnect's SETTINGS.
 pub(crate) fn exchange(stream: &mut (impl Read + Write)) -> (Vec<u8>, Result<(), Error>) {
     let mut client = Client::new();
     let outcome = serve(stream, &mut client);
@@ -158,17 +152,11 @@ fn next_step(client: &mut Client, source: &mut impl Read) -> Result<Step, Error>
 }
 
 enum Step {
-    /// Nothing: keep reading.
     Frame,
-    /// Acknowledge: the client sent a SETTINGS frame with values.
     Settings,
-    /// Answer: this frame completed the first request's header block, on this stream.
     Request(StreamId),
 }
 
-/// The client's side of the connection, decoded frame by frame up to its first request. The
-/// server's SETTINGS is empty, so the client must keep to the protocol defaults: 16 KiB frames,
-/// refused from the header before the payload is buffered, and a 4 KiB HPACK table.
 struct Client {
     received: Vec<u8>,
     unread: BytesMut,
@@ -235,8 +223,6 @@ impl Client {
         Ok(true)
     }
 
-    /// Keeps header blocks whole: a block's CONTINUATION frames must follow it at once, on its
-    /// stream, and the block decodes when its last fragment arrives.
     fn follow(&mut self, decoded: frame::Frame) -> Result<Step, Error> {
         let (stream_id, block, end_headers) = match (decoded, self.open_block.take()) {
             (frame::Frame::Headers(headers), None) => (

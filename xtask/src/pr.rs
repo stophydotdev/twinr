@@ -1,5 +1,3 @@
-//! Pull request size: a change small enough to review properly.
-
 use std::process::Command;
 
 use crate::Problems;

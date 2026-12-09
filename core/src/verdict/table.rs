@@ -1,10 +1,3 @@
-//! The wall rules. The first rule that fires names the verdict, so specific rules come first.
-//!
-//! A `Strong` marker is a vendor URL or element id that ordinary content does not hold, so it may
-//! be read from a large page; a `Body` marker may also appear in prose and is read only from a
-//! small one. A cookie or header set alone is never a wall when the vendor sets it on ordinary
-//! pages too: `__cf_bm`, `bm_sz`, `_px3`, `datadome`, `x-datadome` and Akamai's sensor cookie.
-
 use super::Vendor::{Akamai, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other};
 use super::page::Rule;
 use super::page::Test::{

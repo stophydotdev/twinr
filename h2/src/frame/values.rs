@@ -1,5 +1,3 @@
-//! The typed values frames carry, each validated so an impossible one cannot be built.
-
 use std::fmt;
 use std::num::NonZeroU32;
 
@@ -129,7 +127,7 @@ pub struct Priority {
     pub weight: Weight,
 }
 
-/// An RFC 9113 error code. Unknown codes stay representable because a peer may send any value.
+/// An RFC 9113 error code; unknown codes included.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ErrorCode(pub u32);
 
@@ -190,8 +188,7 @@ impl fmt::Display for ErrorCode {
     }
 }
 
-/// A SETTINGS identifier. Any 16-bit value is valid, because peers must ignore ids they do
-/// not know and browsers send reserved ids on purpose.
+/// A SETTINGS identifier. Any 16-bit value is valid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SettingId(pub u16);

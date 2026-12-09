@@ -24,8 +24,6 @@ pub enum Roots {
 }
 
 impl Roots {
-    /// Installs these roots in `builder`, which already holds BoringSSL's default verify paths,
-    /// or refuses them when they cannot hold a single certificate.
     pub(crate) fn install(&self, builder: &mut SslConnectorBuilder) -> Result<(), Error> {
         let pem = match self {
             Self::System if system_file_holds_a_root() || system_dirs_hold_a_root() => {

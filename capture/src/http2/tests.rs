@@ -5,9 +5,6 @@ use super::{Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE};
 use crate::Error;
 use crate::tls::Hex;
 
-/// A request with every HPACK representation: indexed fields, a Huffman `:authority` with
-/// incremental indexing, a never-indexed Huffman literal name, and a plain literal without
-/// indexing. The strings come from RFC 7541 Appendix C.4.
 const HEADER_BLOCK: &str =
     "82418cf1e3c2e5f23a6ba0ab90f4ff8784108825a849e95ba97d7f8925a849e95bb8e8b4bf0f04032a2f2a";
 

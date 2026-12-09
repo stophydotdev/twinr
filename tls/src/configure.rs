@@ -1,7 +1,4 @@
-//! Turns a [`TlsSpec`] into a BoringSSL client context.
-//!
-//! A list BoringSSL refuses stays at its default, for the self-check to report. What BoringSSL
-//! cannot even name is reported here, which reads better than a list diff.
+//! A list BoringSSL refuses stays at its default, for the self-check to report.
 
 use boring::ssl::{SslCipher, SslConnectorBuilder, SslOptions, SslSignatureAlgorithm};
 
@@ -24,8 +21,6 @@ const GROUP_NAMES: [(u16, &str); 8] = [
     (0xfe32, "P256Kyber768Draft00"),
 ];
 
-/// Applies `spec` to `builder`, returning the gaps BoringSSL can name without a handshake:
-/// suites, groups, schemes and algorithms it does not implement, and 512-byte padding.
 pub(crate) fn configure(
     builder: &mut SslConnectorBuilder,
     spec: &TlsSpec,
@@ -117,7 +112,6 @@ fn extension_settings(
     Ok(Vec::new())
 }
 
-/// Registers the decompressor for `algorithm`, or names it when `boring` has no constant for it.
 fn decompressor(
     builder: &mut SslConnectorBuilder,
     algorithm: CertCompression,

@@ -1,5 +1,3 @@
-//! Frame decoding, with every check RFC 9113 asks a receiver to make on a frame by itself.
-
 use bytes::{Buf, Bytes, BytesMut};
 
 use super::{

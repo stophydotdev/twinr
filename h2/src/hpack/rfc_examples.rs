@@ -1,5 +1,3 @@
-//! The examples of RFC 7541 Appendix C, encoded and decoded byte for byte.
-
 use bytes::{Bytes, BytesMut};
 
 use super::{Decoder, Encoder, decode_int, encode_int};
@@ -7,8 +5,6 @@ use crate::{Field, FieldName, HpackPolicy, Huffman, Indexing, IndexingRule, hex}
 
 type Fields = &'static [(&'static str, &'static str)];
 
-/// One block of a C.3 to C.6 sequence: its fields, the block plain and Huffman coded, and the
-/// dynamic table size after it.
 type Step = (Fields, &'static str, &'static str, usize);
 
 const DATE_21: &str = "Mon, 21 Oct 2013 20:13:21 GMT";
@@ -116,8 +112,6 @@ fn policy(huffman: Huffman, max_table_size: Option<u32>) -> HpackPolicy {
     }
 }
 
-/// Encodes and decodes each step on one connection, checking the bytes and the table size.
-/// A 256-byte table (C.5 and C.6) opens with its size update.
 fn check(steps: &[Step], huffman: Huffman, max_table_size: Option<u32>) {
     let mut encoder = Encoder::new(policy(huffman, max_table_size));
     let mut decoder = Decoder::new(max_table_size.unwrap_or(4_096));

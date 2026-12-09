@@ -6,13 +6,11 @@ use url::Url;
 use super::{Context, Cookie, Jar, SameSite};
 use crate::Error;
 
-/// A navigation the user started: no initiator, a safe method.
 const TYPED: Context = Context {
     same_site: true,
     safe: true,
 };
 
-/// Two cookies as Playwright's `context.cookies()` writes them, with a field twinr ignores.
 const EXPORTED: &str = r#"[
   {"name": "cf_clearance", "value": "abc", "domain": ".example.com", "path": "/", "expires": 4102444800.5,
    "httpOnly": true, "secure": true, "sameSite": "None", "size": 15},
@@ -24,7 +22,6 @@ fn url(text: &str) -> Url {
     Url::parse(text).unwrap()
 }
 
-/// A jar after every `set-cookie` in `lines` arrived from `from`, in order.
 fn jar_from(from: &str, lines: &[&str]) -> Jar {
     let jar = Jar::default();
     for line in lines {
@@ -34,7 +31,6 @@ fn jar_from(from: &str, lines: &[&str]) -> Jar {
     jar
 }
 
-/// The `cookie` header a typed navigation to `to` sends, or `-`.
 fn sent(jar: &Jar, to: &str) -> String {
     let header = jar.header(&url(to), TYPED, SystemTime::now());
     header.unwrap_or_else(|| "-".to_owned())

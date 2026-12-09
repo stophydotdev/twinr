@@ -1,7 +1,4 @@
 //! The ClientHello on the wire: read from its records, parsed losslessly, and decoded into views.
-//!
-//! [`TlsConnector::new`](crate::TlsConnector::new) checks the ClientHello it generates with this
-//! parser, and twinr-capture records what a real browser sent with it.
 
 mod client_hello;
 mod codepoint;

@@ -1,5 +1,3 @@
-//! The HTTP/2 half of a persona: every choice a fingerprint can see at this layer, as data.
-
 use serde::{Deserialize, Serialize};
 
 use crate::frame::{PriorityFrame, Setting, SettingId, StreamId, Weight, WindowIncrement};
@@ -30,7 +28,6 @@ pub struct H2Spec {
 }
 
 impl H2Spec {
-    /// The value this spec's SETTINGS give `id`: its last entry, as a receiver applies them.
     pub(crate) fn setting(&self, id: SettingId) -> Option<u32> {
         let last = self
             .settings
@@ -40,7 +37,6 @@ impl H2Spec {
         last.map(|setting| setting.value())
     }
 
-    /// The stream the first request opens: 1, or the next odd id after the PRIORITY frames.
     pub(crate) fn first_stream_id(&self) -> u32 {
         let streams = self
             .priority_frames

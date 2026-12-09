@@ -3,7 +3,6 @@ use crate::hello::ParseError;
 const TOO_LONG: ParseError =
     ParseError::Malformed("a field is longer than its length prefix allows");
 
-/// A cursor that reads big-endian fields off the front of a byte slice.
 pub(crate) struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -58,7 +57,6 @@ impl<'a> Reader<'a> {
         std::mem::take(&mut self.0)
     }
 
-    /// Reads items with `item` until the bytes run out.
     pub(crate) fn items<T>(
         mut self,
         mut item: impl FnMut(&mut Self) -> Result<T, ParseError>,
@@ -79,7 +77,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Appends `bytes` after their length as an `N`-byte big-endian prefix.
 pub(crate) fn put_prefixed<const N: usize>(
     out: &mut Vec<u8>,
     bytes: &[u8],

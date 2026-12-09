@@ -1,5 +1,3 @@
-//! HPACK Huffman coding (RFC 7541 section 5.2) over the canonical code of Appendix B.
-
 use bytes::{BufMut, Bytes, BytesMut};
 
 use super::HpackError;
@@ -16,7 +14,6 @@ pub fn encoded_len(raw: &[u8]) -> usize {
     bits.div_ceil(8)
 }
 
-/// Appends `raw` Huffman coded, padded to a byte boundary with the all-ones prefix of EOS.
 pub(super) fn encode(raw: &[u8], dst: &mut BytesMut) {
     let low_byte = |bits: u64| bits.to_le_bytes().first().copied().unwrap_or(0);
     let mut bits: u64 = 0;

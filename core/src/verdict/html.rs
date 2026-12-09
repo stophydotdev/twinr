@@ -1,5 +1,3 @@
-//! What a reader would see in an HTML page, found in one pass without allocating.
-
 use super::text::{find_ci, starts_with_ci};
 
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
@@ -24,14 +22,10 @@ pub(super) fn without_byte_order_mark(body: &[u8]) -> &[u8] {
     body.strip_prefix(BYTE_ORDER_MARK).unwrap_or(body)
 }
 
-/// What one page shows; markup inside a hidden element, script, style or comment shows nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Visible {
-    /// Bytes of text, not counting white space or non-breaking spaces.
     pub(super) text: usize,
-    /// An image, frame or media element, which shows itself without text.
     pub(super) media: bool,
-    /// A form is present.
     pub(super) form: bool,
 }
 
@@ -61,7 +55,6 @@ impl Visible {
 
 struct Scan<'a> {
     page: Visible,
-    /// The element a hidden subtree opened with, and how many of its kind are open inside it.
     hidden: Option<(&'a [u8], usize)>,
 }
 
@@ -79,8 +72,6 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// Reads the markup that starts `markup` and returns the bytes after it. A `<` that opens no
-    /// tag is plain text.
     fn markup(&mut self, markup: &'a [u8]) -> &'a [u8] {
         let Some(inner) = markup.get(1..) else {
             return markup;
@@ -148,7 +139,6 @@ fn tag_name(bytes: &[u8]) -> &[u8] {
     bytes.get(..end).unwrap_or_default()
 }
 
-/// Splits `bytes`, inside a tag, at the `>` that ends it, skipping `>` in quoted values.
 fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
     let mut open_quote = None;
     for (index, &byte) in bytes.iter().enumerate() {
@@ -167,7 +157,6 @@ fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
     (bytes, &[])
 }
 
-/// The bytes after the closing tag of `name`. `</scripture>` does not close a `<script>`.
 fn after_closing_tag<'a>(mut rest: &'a [u8], name: &[u8]) -> &'a [u8] {
     while let Some(at) = find_ci(rest, b"</") {
         rest = rest.get(at + 2..).unwrap_or_default();
@@ -198,7 +187,6 @@ pub(super) fn declares(style: &[u8], property: &[u8], value: &[u8]) -> bool {
     })
 }
 
-/// The name and value of each attribute in a tag; a value-less attribute has an empty value.
 pub(super) fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     std::iter::from_fn(move || -> Option<(&[u8], &[u8])> {
         attrs = attrs.trim_ascii_start();

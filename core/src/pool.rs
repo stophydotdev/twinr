@@ -1,5 +1,3 @@
-//! The session's connections: one HTTP/2 connection per origin, shared by every request to it.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -10,10 +8,8 @@ use url::{Host, Url};
 
 use crate::error::Error;
 
-/// Where a request goes, and the key its connection is pooled under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Origin {
-    /// The host as TLS verifies it: a DNS name, or an IP address without brackets.
     pub(crate) host: String,
     pub(crate) port: u16,
 }
@@ -43,13 +39,6 @@ impl Origin {
     }
 }
 
-/// The connection to each origin.
-///
-/// One request dials an origin while the others wait, each only as long as its own deadline
-/// allows, and no lock is held across the dial. When the dial fails or its request gives up, a
-/// waiting request dials next. A connection the peer closed is replaced by the next request. Past
-/// `max` connections the least recently used one leaves the pool, and so does one unused for
-/// `idle`; a connection that left closes once its requests end.
 #[derive(Debug)]
 pub(crate) struct Pool(Arc<Shared>);
 
@@ -68,24 +57,16 @@ struct State {
 
 #[derive(Debug)]
 enum Entry {
-    /// A request is dialing; the receiver wakes when it is done, either way.
     Dialing(watch::Receiver<()>),
-    Open {
-        client: Client,
-        used: Instant,
-    },
+    Open { client: Client, used: Instant },
 }
 
-/// What a request does to reach its origin.
 pub(crate) enum Checkout<'pool> {
     Reuse(Client),
-    /// Wait for the request dialing the origin, then check out again.
     Wait(watch::Receiver<()>),
-    /// Dial, then hand the connection to [`Dialing::open`]. Dropping it gives the dial up.
     Dial(Dialing<'pool>),
 }
 
-/// The right to dial an origin, held by one request at a time.
 pub(crate) struct Dialing<'pool> {
     pool: &'pool Pool,
     origin: Origin,
@@ -124,7 +105,6 @@ impl Pool {
 }
 
 impl Dialing<'_> {
-    /// Pools `client` for every request to the origin, and wakes the ones waiting.
     pub(crate) fn open(self, client: Client) {
         let shared = &self.pool.0;
         let mut state = shared.lock();
@@ -156,7 +136,6 @@ impl Shared {
 }
 
 impl State {
-    /// Drops every connection that closed or went unused for `idle`.
     fn sweep(&mut self, now: Instant, idle: Duration) {
         self.entries.retain(|_, entry| match entry {
             Entry::Dialing(_) => true,
@@ -173,7 +152,6 @@ impl State {
             })
     }
 
-    /// Drops the least recently used connections past `max`.
     fn evict(&mut self, max: usize) {
         let mut open: Vec<(Instant, Origin)> = self
             .open()
@@ -186,7 +164,6 @@ impl State {
         }
     }
 
-    /// When the next connection would go idle, or `None`, which ends the sweeping.
     fn next_idle(&mut self, idle: Duration) -> Option<Instant> {
         let next = self
             .open()
@@ -197,7 +174,6 @@ impl State {
     }
 }
 
-/// Closes idle connections as they go idle, for as long as the pool lives and holds any.
 async fn sweep(pool: Weak<Shared>) {
     loop {
         let next = pool

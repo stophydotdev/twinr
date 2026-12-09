@@ -9,7 +9,7 @@ macro_rules! codepoints {
     ($($(#[$doc:meta])* $name:ident,)*) => {$(
         $(#[$doc])*
         ///
-        /// Serialized as a `0x`-prefixed hex string, such as `"0x11ec"`, so diffs read like captures.
+        /// Serialized as a `0x`-prefixed hex string, such as `"0x11ec"`.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(into = "String", try_from = "String")]
         pub struct $name(pub u16);

@@ -1,6 +1,3 @@
-//! [`Session`]: one persona for life, its connections and its cookies, and each request's trip
-//! over the wire.
-
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::pin::pin;
@@ -33,10 +30,8 @@ pub struct Session {
     pub(crate) inner: Arc<Inner>,
 }
 
-/// The navigation template as sent: each header's name and default value, in order.
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
 
-/// What one request got on one connection, and whether that connection was reused.
 type Sent = (Result<twinr_h2::Response, Error>, bool);
 
 pub(crate) struct Inner {
@@ -142,7 +137,6 @@ impl Inner {
         first
     }
 
-    /// Opens TCP, through the proxy if any, then TLS, then checks that the server chose h2.
     async fn dial(&self, origin: &Origin) -> Result<(Client, Driver<TlsStream<TcpStream>>), Error> {
         let tcp = match &self.proxy {
             Some(proxy) => {
@@ -166,9 +160,6 @@ impl Inner {
     }
 }
 
-/// Sends `request` on the open connection to `origin`, or opens one for it, and tells whether the
-/// connection was reused.
-///
 /// A request that opens a connection is queued before the connection starts, so its HEADERS go
 /// out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the ACK of the
 /// server's SETTINGS, as Chrome sends the request that was waiting for the connection.
@@ -210,8 +201,6 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
     (authority.to_owned(), path.to_owned())
 }
 
-/// The header fields of one request in browser order: each template header with the value `given`
-/// sets for it, else its default, then every `given` header the template does not name, in order.
 fn ordered(template: &[(Bytes, Option<Bytes>)], mut given: Vec<Field>) -> Vec<Field> {
     let mut fields: Vec<Field> = template
         .iter()

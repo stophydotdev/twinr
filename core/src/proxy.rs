@@ -1,5 +1,3 @@
-//! An HTTP `CONNECT` proxy: the tunnel every connection of a session goes through.
-
 use std::fmt;
 
 use data_encoding::BASE64;
@@ -11,11 +9,8 @@ use url::Url;
 use crate::error::Error;
 use crate::pool::Origin;
 
-/// The most a proxy's `CONNECT` response head may take.
 const MAX_HEAD: usize = 16 * 1024;
 
-/// An `http://[user:password@]host:port` proxy. Credentials go out as `Proxy-Authorization:
-/// Basic` on every `CONNECT`, without waiting for a 407.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Proxy {
     address: Origin,
@@ -84,8 +79,6 @@ impl Proxy {
     }
 }
 
-/// Reads the response head and returns its status code. Nothing may follow the head, since the
-/// server says nothing before our ClientHello.
 async fn read_status(stream: &mut TcpStream) -> Result<u16, Error> {
     let mut head = Vec::new();
     let mut chunk = [0_u8; 1024];
@@ -108,7 +101,6 @@ async fn read_status(stream: &mut TcpStream) -> Result<u16, Error> {
     status_code(&head)
 }
 
-/// The status code of an `HTTP/1.x NNN reason` status line: exactly three digits.
 fn status_code(head: &[u8]) -> Result<u16, Error> {
     let malformed = Error::ProxyFailed("CONNECT response is not an HTTP/1.x status line");
     let Some(rest) = head.strip_prefix(b"HTTP/1.") else {

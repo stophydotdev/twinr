@@ -1,5 +1,3 @@
-//! Pages as vendors and ordinary sites serve them.
-
 pub(super) const CF_CHALLENGE: &str = r#"<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title><meta http-equiv="refresh" content="390"></head><body><noscript>Enable JavaScript and cookies to continue</noscript><script>(function(){window._cf_chl_opt={cvId:'3',cZone:'example.com',cType:'managed',cRay:'8a1b2c3d4e5f6a7b'};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=8a1b2c3d4e5f6a7b';document.head.appendChild(a);})();</script></body></html>"#;
 pub(super) const CF_1020: &str = r#"<html><head><title>Access denied</title></head><body><h1>Error <span class="cf-error-code">1020</span></h1><p>Access denied</p></body></html>"#;
 pub(super) const AWS_GOKU: &str = r#"<html><head></head><body><script>window.gokuProps = {"key":"AQIDAH","iv":"A6we","context":"8Cz"};</script><script src="https://1234.token.awswaf.com/1234/challenge.js"></script></body></html>"#;

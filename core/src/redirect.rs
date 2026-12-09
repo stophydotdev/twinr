@@ -1,6 +1,3 @@
-//! Following a redirect as a browser does: the next URL, method and request headers, and the
-//! `referer` each hop may still send.
-
 use bytes::Bytes;
 use twinr_h2::Field;
 use url::Url;
@@ -8,7 +5,6 @@ use url::Url;
 use crate::error::Error;
 use crate::navigation::Hop;
 
-/// The headers that describe a request body, dropped with it.
 const BODY_HEADERS: [&str; 6] = [
     "content-type",
     "content-length",
@@ -21,7 +17,6 @@ const BODY_HEADERS: [&str; 6] = [
 /// Chrome sends a full referrer of at most 4096 bytes; a longer one is cut to its origin.
 const MAX_REFERRER: usize = 4096;
 
-/// A referrer policy, from the Referrer Policy standard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ReferrerPolicy {
     NoReferrer,
@@ -112,8 +107,6 @@ impl ReferrerPolicy {
             .last()
     }
 
-    /// The `referer` a request to `target` sends for `referrer` under this policy: the full URL
-    /// without fragment or credentials, only its origin, or nothing.
     pub(crate) fn referer(self, referrer: &Url, target: &Url) -> Option<String> {
         let origin = referrer.origin();
         if !origin.is_tuple() {
@@ -155,7 +148,6 @@ mod tests {
     use super::ReferrerPolicy::{self, NoReferrer, Origin, SameOrigin, UnsafeUrl};
     use crate::navigation::Hop;
 
-    /// Where a request to `/a/b#top` that sent `origin`, `content-type` and `authorization` goes.
     fn redirect((status, location, method): (u16, &str, &str)) -> String {
         let hop = Hop {
             method: method.to_owned(),

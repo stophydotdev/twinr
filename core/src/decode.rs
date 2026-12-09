@@ -1,5 +1,3 @@
-//! Content decoding for the four codings Chrome advertises: gzip, deflate, br and zstd.
-
 use std::io::Read;
 
 use bytes::Bytes;
@@ -16,7 +14,6 @@ const BROTLI_BUFFER: usize = 4096;
 /// frame header can ask for.
 const ZSTD_MAX_WINDOW: u64 = 8 * 1024 * 1024;
 
-/// A content coding Chrome decodes.
 #[derive(Clone, Copy, Debug)]
 enum Coding {
     Gzip,
@@ -25,9 +22,6 @@ enum Coding {
     Zstd,
 }
 
-/// Undoes `content_encoding`, a comma-separated list of codings applied in order, last first. No
-/// layer may decode to more than `limit` bytes.
-///
 /// When any listed coding is not one of the four, `identity` included, the body stays as it
 /// arrived, as Chromium's `URLRequestHttpJob` passes it through; empty list elements are skipped.
 pub(crate) fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
@@ -69,7 +63,6 @@ impl Coding {
     }
 }
 
-/// Reads `reader` to its end, failing once it yields more than `limit` bytes.
 fn read(coding: &'static str, reader: impl Read, limit: usize) -> Result<Bytes, Error> {
     let mut out = Vec::new();
     reader
@@ -79,7 +72,6 @@ fn read(coding: &'static str, reader: impl Read, limit: usize) -> Result<Bytes, 
     within(out, limit).map(Bytes::from)
 }
 
-/// One byte past `limit`, so a read that reaches it proves the output is too large.
 fn past(limit: usize) -> u64 {
     u64::try_from(limit).map_or(u64::MAX, |limit| limit.saturating_add(1))
 }

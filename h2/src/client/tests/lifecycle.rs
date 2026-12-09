@@ -1,5 +1,3 @@
-//! Cancellation, connection ends and stream errors, against a scripted peer.
-
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -117,7 +115,6 @@ async fn push_promises_must_reserve_a_new_even_stream() {
     }
 }
 
-/// Promises stream 2, then `second`, which the client must refuse with GOAWAY.
 async fn promise_twice(second: u32) -> Error {
     let push = spec(|json| json["settings"] = json!([[1, 65_536], [2, 1], [4, 6_291_456]]));
     let (client, mut peer) = start(&push, &[]).await;
@@ -169,7 +166,6 @@ async fn protocol_violations_end_the_connection() {
     }
 }
 
-/// Sends `frames` while a request waits, and expects GOAWAY with `PROTOCOL_ERROR`.
 async fn violation(frames: &[Frame]) -> Error {
     let (client, mut peer) = start(&chrome_like(), &[]).await;
     let pending = send(&client, get("/"));

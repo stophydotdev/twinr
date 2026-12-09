@@ -1,5 +1,3 @@
-//! The future that runs a connection: it owns the transport and moves bytes both ways.
-
 use std::future::Future;
 use std::io;
 use std::pin::{Pin, pin};
@@ -15,12 +13,9 @@ use crate::Error;
 
 const READ_CHUNK: usize = 16 * 1024;
 const COMMAND_BUDGET: usize = 64;
-/// Reading pauses while this much is waiting for the socket, so a peer that floods PINGs
-/// without reading cannot grow our buffer forever.
 const READ_PAUSE: usize = 1 << 20;
 
-/// Runs one connection; spawn it. It owns the transport and all connection state, so no lock
-/// guards anything.
+/// Runs one connection; spawn it.
 ///
 /// It resolves to `Ok(())` once every handle and body is dropped and every stream finished,
 /// or once the peer's GOAWAY drained the last stream, and to the connection's error otherwise.
@@ -60,11 +55,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
-    /// One pass over every source of work; true when anything happened.
-    ///
-    /// New requests open before the read, so a request sent before the first pass goes out
-    /// right after the preface, ahead of any SETTINGS ACK, as Chromium sends it. Slots that
-    /// frames free open after the read, once every frame in it applied.
+    /// A request sent before the first pass goes out right after the preface, ahead of any
+    /// SETTINGS ACK, as Chromium sends it.
     fn step(&mut self, cx: &mut Context<'_>) -> bool {
         let mut handled = 0;
         while handled < COMMAND_BUDGET
@@ -120,7 +112,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         true
     }
 
-    /// The transport closed or failed, so nothing still queued for it can arrive.
     fn peer_gone(&mut self, error: Option<Error>) {
         self.conn.out.clear();
         self.close(error.map_or(Ok(()), Err));
@@ -133,8 +124,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         self.close(Err(error));
     }
 
-    /// Ends the connection. Every stream and waiting request fails now, so none waits on the
-    /// GOAWAY or shutdown that follows, which a peer that stopped reading can block forever.
     fn close(&mut self, result: Result<(), Error>) {
         self.conn
             .fail_all(result.as_ref().err().unwrap_or(&Error::Closed));
