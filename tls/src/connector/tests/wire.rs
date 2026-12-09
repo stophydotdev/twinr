@@ -7,8 +7,11 @@ use crate::hello::{
     is_grease,
 };
 use crate::spec::Extension;
-use crate::testing::{self, stock_chromium, without};
-use crate::{ExtensionOrder, Roots, TlsConnector, TlsSpec};
+use crate::testing::{self, alps_at, chromium_156, without};
+use crate::{AlpsCodepoint, ExtensionOrder, Roots, TlsConnector, TlsSpec};
+
+/// The `trust_anchors` data real Chromium 156 sent, from `personas/captures/chromium-156-linux-1.json`.
+const CHROMIUM_TRUST_ANCHORS: &str = "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f";
 
 fn view(hello: &ClientHello, kind: u16) -> ExtensionBody {
     let extension = hello.extensions().iter().find(|sent| sent.kind == kind);
@@ -26,7 +29,7 @@ fn share(group: u16, length: usize) -> KeyShare {
     KeyShare { group, length }
 }
 
-/// What stock Chromium 156 sends for each extension, key share lengths included.
+/// What Chromium 156 sends for each extension, key share lengths included.
 fn expected(extension: &Extension) -> ExtensionBody {
     let empty = Hex::default;
     match extension {
@@ -58,9 +61,11 @@ fn expected(extension: &Extension) -> ExtensionBody {
         Extension::CompressCertificate { .. } => {
             ExtensionBody::Algorithms(vec![Codepoint::Value(2)])
         }
-        Extension::ApplicationSettings { .. }
-        | Extension::EncryptedClientHello
-        | Extension::TrustAnchors { .. }
+        Extension::ApplicationSettings { .. } => ExtensionBody::Protocols(vec!["h2".into()]),
+        Extension::TrustAnchors { .. } => {
+            ExtensionBody::Data(CHROMIUM_TRUST_ANCHORS.parse().unwrap())
+        }
+        Extension::EncryptedClientHello
         | Extension::RecordSizeLimit { .. }
         | Extension::DelegatedCredentials { .. } => panic!("no fixed body for {extension:?}"),
     }
@@ -74,7 +79,7 @@ fn first_listed(hello: &ClientHello, kind: u16) -> [u8; 2] {
 
 #[tokio::test]
 async fn client_hello_carries_every_field_of_the_spec() {
-    let spec = stock_chromium();
+    let spec = chromium_156();
     let connector = TlsConnector::new(&spec, &Roots::System).unwrap();
     let (records, hello) = testing::capture(&connector, "example.test").await;
 
@@ -138,8 +143,20 @@ async fn client_hello_carries_every_field_of_the_spec() {
 }
 
 #[tokio::test]
+async fn alps_goes_out_at_the_old_codepoint_when_the_spec_names_it() {
+    let spec = alps_at(chromium_156(), AlpsCodepoint::Old);
+    let connector = TlsConnector::new(&spec, &Roots::System).unwrap();
+    let (_, hello) = testing::capture(&connector, "example.test").await;
+    assert_eq!(
+        view(&hello, 17_513),
+        ExtensionBody::Protocols(vec!["h2".into()])
+    );
+    assert_eq!(hello.extension(17_613), None);
+}
+
+#[tokio::test]
 async fn permuted_order_changes_per_connection() {
-    let connector = TlsConnector::new(&stock_chromium(), &Roots::System).unwrap();
+    let connector = TlsConnector::new(&chromium_156(), &Roots::System).unwrap();
     let mut orders = HashSet::new();
     for _ in 0..8 {
         let (_, hello) = testing::capture(&connector, "example.test").await;
@@ -170,7 +187,7 @@ pub(crate) fn listed(spec: TlsSpec) -> TlsSpec {
 
 #[tokio::test]
 async fn listed_order_goes_out_as_listed() {
-    let spec = listed(stock_chromium());
+    let spec = listed(chromium_156());
     let connector = TlsConnector::new(&spec, &Roots::System).unwrap();
     let (_, hello) = testing::capture(&connector, "example.test").await;
     let sent: Vec<u16> = hello.extensions().iter().map(|sent| sent.kind).collect();
@@ -185,7 +202,7 @@ async fn listed_order_goes_out_as_listed() {
 
 #[tokio::test]
 async fn an_ip_address_goes_out_without_server_name_as_browsers_send_it() {
-    let connector = TlsConnector::new(&stock_chromium(), &Roots::System).unwrap();
+    let connector = TlsConnector::new(&chromium_156(), &Roots::System).unwrap();
     let (_, hello) = testing::capture(&connector, "127.0.0.1").await;
     assert_eq!(hello.extension(0), None);
     let (_, named) = testing::capture(&connector, "example.test").await;

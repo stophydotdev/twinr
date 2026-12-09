@@ -64,11 +64,7 @@ fn is_ocsp(request: &StatusRequest) -> bool {
 
 /// The `trust_anchors` data for `ids`: a 16-bit length, then each ID behind an 8-bit length.
 fn trust_anchor_list(ids: &[TrustAnchorId]) -> Option<Vec<u8>> {
-    let mut list = Vec::new();
-    for id in ids {
-        list.push(u8::try_from(id.0.len()).ok()?);
-        list.extend_from_slice(&id.0);
-    }
+    let list = TrustAnchorId::wire_list(ids)?;
     let length = u16::try_from(list.len()).ok()?.to_be_bytes();
     Some(length.into_iter().chain(list).collect())
 }

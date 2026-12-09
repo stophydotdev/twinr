@@ -129,7 +129,6 @@ async fn a_post_sends_only_the_form_headers_its_persona_names() {
     let mut persona = super::chromium();
     persona.headers.post.clear();
     let session = crate::Session::builder(persona)
-        .accept_tls_gaps(super::CHROMIUM_GAPS)
         .roots(server.roots.clone())
         .build()
         .unwrap();

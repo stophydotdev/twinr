@@ -12,7 +12,7 @@ use boring::hash::MessageDigest;
 use boring::nid::Nid;
 use boring::pkey::{PKey, Private};
 use boring::ssl::{
-    AlpnError, CertificateCompressionAlgorithm, CertificateCompressor, SslAcceptor, SslMethod,
+    AlpnError, CertificateCompressionAlgorithm, CertificateCompressor, Ssl, SslAcceptor, SslMethod,
     select_next_proto,
 };
 use boring::x509::extension::SubjectAlternativeName;
@@ -48,15 +48,31 @@ impl CertificateCompressor for CertificateCounter {
     }
 }
 
+/// ALPS a server negotiates for h2: at which codepoint, sending which settings.
+#[derive(Clone, Copy)]
+pub(crate) struct Alps {
+    pub(crate) new_codepoint: bool,
+    pub(crate) settings: &'static [u8],
+}
+
 pub(crate) struct Server {
     pub(crate) certificate_pem: Vec<u8>,
     acceptor: SslAcceptor,
+    alps: Option<Alps>,
 }
 
 impl Server {
     /// A server for `host` that answers ALPN with h2 and, given a counter, compresses its certificate.
     pub(crate) fn new(host: &str, compressor: Option<CertificateCounter>) -> Self {
         Self::build(host, true, compressor)
+    }
+
+    /// A server for `host` that also negotiates `alps` for h2.
+    pub(crate) fn with_alps(host: &str, alps: Alps) -> Self {
+        Self {
+            alps: Some(alps),
+            ..Self::build(host, true, None)
+        }
     }
 
     /// A server whose certificate names `host` only in its subject common name, without a SAN.
@@ -82,27 +98,36 @@ impl Server {
         Self {
             certificate_pem: certificate.to_pem().unwrap(),
             acceptor: acceptor.build(),
+            alps: None,
         }
     }
 
-    /// Accepts one connection, completes the handshake and echoes one message back.
-    pub(crate) async fn serve_once(&self) -> (SocketAddr, JoinHandle<()>) {
+    /// Accepts one connection, completes the handshake and echoes one message back. The task
+    /// yields the ALPS settings the client sent, when ALPS was negotiated.
+    pub(crate) async fn serve_once(&self) -> (SocketAddr, JoinHandle<Option<Vec<u8>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let acceptor = self.acceptor.clone();
-        (address, tokio::spawn(echo_once(listener, acceptor)))
+        let mut ssl = Ssl::new(self.acceptor.context()).unwrap();
+        if let Some(alps) = self.alps {
+            twinr_ffi::set_alps_use_new_codepoint(&mut ssl, alps.new_codepoint);
+            twinr_ffi::add_application_settings(&mut ssl, b"h2", alps.settings).unwrap();
+        }
+        (address, tokio::spawn(echo_once(listener, ssl)))
     }
 }
 
-async fn echo_once(listener: TcpListener, acceptor: SslAcceptor) {
+async fn echo_once(listener: TcpListener, ssl: Ssl) -> Option<Vec<u8>> {
     let (socket, _) = listener.accept().await.unwrap();
-    let Ok(mut stream) = tokio_boring::accept(&acceptor, socket).await else {
-        return;
-    };
+    let mut stream = tokio_boring::SslStreamBuilder::new(ssl, socket)
+        .accept()
+        .await
+        .ok()?;
+    let client_settings = twinr_ffi::peer_application_settings(stream.ssl()).map(<[u8]>::to_vec);
     let mut message = [0_u8; 4];
     if stream.read_exact(&mut message).await.is_ok() {
         stream.write_all(&message).await.unwrap();
     }
+    client_settings
 }
 
 fn self_signed(host: &str, san: bool, key: &PKey<Private>) -> X509 {

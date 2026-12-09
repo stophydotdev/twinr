@@ -1,8 +1,8 @@
-use twinr_tls::{ExtensionType, Gap, Roots};
+use twinr_tls::{Extension, ExtensionType, Gap, Roots};
 
 use super::SessionBuilder;
-use crate::Error;
-use crate::tests::{CHROMIUM_GAPS, chromium};
+use crate::tests::chromium;
+use crate::{Error, Persona};
 
 fn unsupported(result: Result<crate::Session, Error>) -> Vec<Gap> {
     match result {
@@ -12,21 +12,30 @@ fn unsupported(result: Result<crate::Session, Error>) -> Vec<Gap> {
 }
 
 #[test]
-fn chromium_runs_only_once_both_of_its_gaps_are_accepted() {
-    let mut gaps = unsupported(SessionBuilder::new(chromium()).build());
-    gaps.sort_by_key(|gap| format!("{gap:?}"));
-    let mut expected = CHROMIUM_GAPS.to_vec();
-    expected.sort_by_key(|gap| format!("{gap:?}"));
-    assert_eq!(gaps, expected);
+fn chromium_builds_with_no_gap_accepted() {
+    let session = SessionBuilder::new(chromium()).build();
+    assert!(session.is_ok(), "{session:?}");
+}
 
-    let alps_only = SessionBuilder::new(chromium()).accept_tls_gaps([CHROMIUM_GAPS[0].clone()]);
+/// Chromium with `record_size_limit`, which stock BoringSSL cannot send.
+fn with_record_size_limit() -> Persona {
+    let mut persona = chromium();
+    persona
+        .tls
+        .extensions
+        .push(Extension::RecordSizeLimit { limit: 0x4001 });
+    persona
+}
+
+#[test]
+fn a_missing_extension_runs_only_once_accepted() {
+    let record_size_limit = Gap::MissingExtension(ExtensionType(28));
     assert_eq!(
-        unsupported(alps_only.build()),
-        std::slice::from_ref(&CHROMIUM_GAPS[1])
+        unsupported(SessionBuilder::new(with_record_size_limit()).build()),
+        std::slice::from_ref(&record_size_limit)
     );
-
-    let session = SessionBuilder::new(chromium())
-        .accept_tls_gaps(CHROMIUM_GAPS)
+    let session = SessionBuilder::new(with_record_size_limit())
+        .accept_tls_gaps([record_size_limit])
         .build();
     assert!(session.is_ok(), "{session:?}");
 }
@@ -35,14 +44,10 @@ fn chromium_runs_only_once_both_of_its_gaps_are_accepted() {
 fn only_missing_extensions_can_be_accepted() {
     let mut persona = chromium();
     persona.tls.grease = false;
-    let builder = SessionBuilder::new(persona)
-        .accept_tls_gaps(CHROMIUM_GAPS)
-        .accept_tls_gaps([Gap::Padding]);
+    let builder = SessionBuilder::new(persona).accept_tls_gaps([Gap::Padding]);
     assert!(matches!(builder.build(), Err(Error::Conflict(_))));
     let extra = Gap::MissingExtension(ExtensionType(0x0001));
-    let accepted = SessionBuilder::new(chromium())
-        .accept_tls_gaps(CHROMIUM_GAPS)
-        .accept_tls_gaps([extra]);
+    let accepted = SessionBuilder::new(chromium()).accept_tls_gaps([extra]);
     assert!(accepted.build().is_ok());
 }
 
@@ -79,10 +84,7 @@ fn a_locale_updates_accept_language_and_contradictions_fail() {
     ];
     for builder in contradictions {
         assert!(
-            matches!(
-                builder.accept_tls_gaps(CHROMIUM_GAPS).build(),
-                Err(Error::Conflict(_))
-            ),
+            matches!(builder.build(), Err(Error::Conflict(_))),
             "contradiction accepted"
         );
     }
@@ -94,9 +96,7 @@ fn a_locale_updates_accept_language_and_contradictions_fail() {
 
 #[test]
 fn proxy_credentials_never_show_in_debug() {
-    let builder = SessionBuilder::new(chromium())
-        .accept_tls_gaps(CHROMIUM_GAPS)
-        .proxy("http://alice:hunter2@proxy.example:8000");
+    let builder = SessionBuilder::new(chromium()).proxy("http://alice:hunter2@proxy.example:8000");
     let shown = format!("{builder:?}");
     assert!(!shown.contains("hunter2") && !shown.contains("alice"));
     let session = builder.build().unwrap();

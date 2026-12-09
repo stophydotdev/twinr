@@ -9,7 +9,8 @@ use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme};
 use crate::compress::{Brotli, Zlib};
 use crate::error::{Error, Invalid};
 use crate::gap::Gap;
-use crate::protocol::CertCompression;
+use crate::per_connection::PerConnection;
+use crate::protocol::{Alpn, CertCompression};
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
 /// Group names `SSL_CTX_set1_curves_list` accepts, from `kNamedGroups` in `ssl/ssl_key_share.cc`.
@@ -23,12 +24,6 @@ const GROUP_NAMES: [(u16, &str); 8] = [
     (0x6399, "X25519Kyber768Draft00"),
     (0xfe32, "P256Kyber768Draft00"),
 ];
-
-/// What a connection still sets per handshake, because BoringSSL only exposes it on the `SSL`.
-pub(crate) struct PerConnection {
-    pub(crate) server_name_indication: bool,
-    pub(crate) ech_grease: bool,
-}
 
 /// Applies `spec` to `builder`, returning the per-connection settings and the gaps found on the
 /// way: suites, groups, schemes and algorithms BoringSSL does not implement, and 512-byte padding.
@@ -52,11 +47,7 @@ pub(crate) fn configure(
     if spec.padding == Padding::To512 {
         gaps.push(Gap::Padding);
     }
-    let per_connection = PerConnection {
-        server_name_indication: spec.extension(ExtensionType(0)).is_some(),
-        ech_grease: spec.extension(ExtensionType(0xfe0d)).is_some(),
-    };
-    Ok((per_connection, gaps))
+    Ok((PerConnection::new(spec)?, gaps))
 }
 
 fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
@@ -79,6 +70,13 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
         {
             return Err(Invalid::DuplicateSignatureScheme(scheme));
         }
+        if let Extension::ApplicationSettings { protocols, .. } = extension
+            && let Some(&protocol) = protocols
+                .iter()
+                .find(|protocol| !alpn(spec).contains(protocol))
+        {
+            return Err(Invalid::ApplicationSettingsNotOffered(protocol));
+        }
     }
     let Some((groups, shares)) = groups_and_shares(spec) else {
         return Ok(());
@@ -91,6 +89,14 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
         Ok(())
     } else {
         Err(Invalid::KeyShareNotOffered)
+    }
+}
+
+fn alpn(spec: &TlsSpec) -> &[Alpn] {
+    if let Some(Extension::Alpn { protocols }) = spec.extension(ExtensionType(16)) {
+        protocols
+    } else {
+        &[]
     }
 }
 

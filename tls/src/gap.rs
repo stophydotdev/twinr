@@ -1,4 +1,5 @@
-//! What stock BoringSSL, through the safe `boring` API, does not send: the gap a patched build closes.
+//! What stock BoringSSL, through `boring` and `twinr-ffi`, does not send: the gap a patched build
+//! closes.
 
 use std::fmt;
 

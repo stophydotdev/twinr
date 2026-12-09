@@ -1,14 +1,16 @@
+mod data;
+
 use crate::connector::tests::wire::listed;
 use crate::hello::Codepoint;
 use crate::spec::Extension;
-use crate::testing::{ALPS, TRUST_ANCHORS, chromium_156, gaps, stock_chromium, without};
+use crate::testing::{ALPS, chromium_156, gaps, without};
 use crate::{
-    CertCompression, CipherSuite, Error, ExtensionType, Gap, Invalid, NamedGroup, Padding, PskMode,
-    Roots, SignatureScheme, TlsConnector, TlsSpec, TlsVersion,
+    Alpn, CertCompression, CipherSuite, Error, ExtensionType, Gap, Invalid, NamedGroup, Padding,
+    PskMode, Roots, SignatureScheme, TlsConnector, TlsSpec, TlsVersion, TrustAnchorId,
 };
 
 fn changed(change: impl FnOnce(&mut TlsSpec)) -> TlsSpec {
-    let mut spec = stock_chromium();
+    let mut spec = chromium_156();
     change(&mut spec);
     spec
 }
@@ -41,19 +43,13 @@ fn data_kinds(gaps: &[Gap]) -> Vec<Codepoint> {
 }
 
 #[test]
-fn stock_boring_cannot_send_chromium_alps_or_trust_anchors() {
-    assert_eq!(
-        gaps(&chromium_156()),
-        [
-            Gap::MissingExtension(ExtensionType(ALPS)),
-            Gap::MissingExtension(ExtensionType(TRUST_ANCHORS)),
-        ]
-    );
+fn chromium_156_alps_and_trust_anchors_included_has_no_gaps() {
+    assert_eq!(gaps(&chromium_156()), []);
 }
 
 #[test]
 fn listed_order_boringssl_cannot_produce_is_a_gap() {
-    let mut spec = listed(stock_chromium());
+    let mut spec = listed(chromium_156());
     spec.extensions.swap(0, 1);
     assert_eq!(gaps(&spec), [Gap::ExtensionOrder]);
 }
@@ -62,13 +58,13 @@ fn listed_order_boringssl_cannot_produce_is_a_gap() {
 fn permuting_without_grease_pads_only_when_an_extension_is_empty() {
     let with_empty = TlsSpec {
         grease: false,
-        ..stock_chromium()
+        ..chromium_156()
     };
     assert_eq!(gaps(&with_empty), [Gap::Padding]);
     let mut all_non_empty = TlsSpec {
         min_version: TlsVersion::Tls13,
         grease: false,
-        ..without(stock_chromium(), &[23, 0xff01, 11, 35, 18])
+        ..without(chromium_156(), &[23, 0xff01, 11, 35, 18])
     };
     all_non_empty.cipher_suites.truncate(3);
     assert_eq!(gaps(&all_non_empty), []);
@@ -79,7 +75,7 @@ fn tls13_suites_in_another_order_are_a_gap() {
     let spec = changed(|spec| spec.cipher_suites.swap(0, 2));
     assert_eq!(
         gaps(&spec),
-        [Gap::CipherSuites(greased_suites(&stock_chromium()))]
+        [Gap::CipherSuites(greased_suites(&chromium_156()))]
     );
 }
 
@@ -93,7 +89,7 @@ fn boringssl_defaults_and_dropped_psk_suites_are_gaps() {
     let psk = changed(|spec| spec.cipher_suites.push(CipherSuite(0x008c)));
     assert_eq!(
         gaps(&psk),
-        [Gap::CipherSuites(greased_suites(&stock_chromium()))]
+        [Gap::CipherSuites(greased_suites(&chromium_156()))]
     );
 }
 
@@ -101,7 +97,7 @@ fn boringssl_defaults_and_dropped_psk_suites_are_gaps() {
 fn a_tls12_only_spec_shows_what_boringssl_drops() {
     let spec = TlsSpec {
         max_version: TlsVersion::Tls12,
-        ..without(stock_chromium(), &[51, 43, 45])
+        ..without(chromium_156(), &[51, 43, 45])
     };
     let found = gaps(&spec);
     assert!(
@@ -120,11 +116,19 @@ fn a_tls12_only_spec_shows_what_boringssl_drops() {
 #[test]
 fn empty_lists_are_gaps_rather_than_defaults() {
     let no_alpn = each_extension(|extension| {
-        if let Extension::Alpn { protocols } = extension {
+        if let Extension::Alpn { protocols } | Extension::ApplicationSettings { protocols, .. } =
+            extension
+        {
             protocols.clear();
         }
     });
-    assert_eq!(gaps(&no_alpn), [Gap::MissingExtension(ExtensionType(16))]);
+    assert_eq!(
+        gaps(&no_alpn),
+        [
+            Gap::MissingExtension(ExtensionType(16)),
+            Gap::MissingExtension(ExtensionType(ALPS)),
+        ]
+    );
     let no_compression = each_extension(|extension| {
         if let Extension::CompressCertificate { algorithms } = extension {
             algorithms.clear();
@@ -168,7 +172,7 @@ fn unknown_groups_and_schemes_are_named_not_hidden_behind_an_error() {
 
 #[test]
 fn settings_only_a_patched_boringssl_can_send_are_gaps() {
-    let mut spec = stock_chromium();
+    let mut spec = chromium_156();
     spec.cipher_suites.push(CipherSuite(0xc008));
     spec.padding = Padding::To512;
     spec.extensions.retain(|extension| extension.kind().0 != 23);
@@ -206,7 +210,7 @@ fn settings_only_a_patched_boringssl_can_send_are_gaps() {
 
 #[test]
 fn contradictory_specs_are_invalid() {
-    let mut duplicate = stock_chromium();
+    let mut duplicate = chromium_156();
     duplicate.extensions.push(Extension::ServerName);
     let unoffered_share = each_extension(|extension| {
         if let Extension::KeyShare { groups } = extension {
@@ -223,6 +227,16 @@ fn contradictory_specs_are_invalid() {
             schemes.push(SignatureScheme(0x0403));
         }
     });
+    let alps_without_alpn = each_extension(|extension| {
+        if let Extension::Alpn { protocols } = extension {
+            protocols.retain(|protocol| *protocol != Alpn::H2);
+        }
+    });
+    let oversized_trust_anchor = each_extension(|extension| {
+        if let Extension::TrustAnchors { ids } = extension {
+            ids.push(TrustAnchorId(vec![1; 256]));
+        }
+    });
     for (spec, expected) in [
         (duplicate, Invalid::DuplicateExtension(ExtensionType(0))),
         (unoffered_share, Invalid::KeyShareNotOffered),
@@ -234,6 +248,11 @@ fn contradictory_specs_are_invalid() {
             repeated_scheme,
             Invalid::DuplicateSignatureScheme(SignatureScheme(0x0403)),
         ),
+        (
+            alps_without_alpn,
+            Invalid::ApplicationSettingsNotOffered(Alpn::H2),
+        ),
+        (oversized_trust_anchor, Invalid::TrustAnchorTooLong),
     ] {
         let Err(Error::Invalid(invalid)) = TlsConnector::new(&spec, &Roots::System) else {
             panic!("{expected:?} was accepted");
@@ -248,7 +267,7 @@ fn a_spec_that_starts_no_handshake_is_a_gap_beside_the_others() {
         min_version: TlsVersion::Tls10,
         max_version: TlsVersion::Tls10,
         cipher_suites: vec![CipherSuite(0xc02b), CipherSuite(0xc02f)],
-        ..without(stock_chromium(), &[27, 43, 45, 51, 0xfe0d])
+        ..without(chromium_156(), &[27, 43, 45, 51, 0xfe0d])
     };
     let alone = gaps(&tls10);
     assert!(

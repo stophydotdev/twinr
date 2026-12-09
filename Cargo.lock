@@ -1174,6 +1174,7 @@ dependencies = [
  "tokio",
  "tokio-boring",
  "twinr-capture",
+ "twinr-ffi",
  "twinr-h2",
  "twinr-tls",
  "twinr-verdict",
@@ -1192,6 +1193,15 @@ dependencies = [
  "serde_json",
  "twinr-h2",
  "twinr-tls",
+]
+
+[[package]]
+name = "twinr-ffi"
+version = "0.1.0"
+dependencies = [
+ "boring",
+ "boring-sys",
+ "foreign-types",
 ]
 
 [[package]]
@@ -1218,6 +1228,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-boring",
+ "twinr-ffi",
 ]
 
 [[package]]

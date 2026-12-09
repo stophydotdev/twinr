@@ -2,9 +2,8 @@
 //! 156 sent to the same capture server.
 //!
 //! Per-connection variance is not a mismatch: GREASE values, the extension permutation, randoms,
-//! key share bytes and the ECH GREASE config id and payload length. The session leaves out the two
-//! accepted gaps, ALPS and `trust_anchors`; it sends `Chrome/` where headless Chromium sent
-//! `HeadlessChrome/`, and the capture's port differs.
+//! key share bytes and the ECH GREASE config id and payload length. The session sends `Chrome/`
+//! where headless Chromium sent `HeadlessChrome/`, and the capture's port differs.
 
 mod http2;
 mod tls;
@@ -71,6 +70,11 @@ async fn a_chromium_session_sends_what_chromium_sent() {
     assert_eq!(ours.error, None);
     tls::compare(&ours.tls, &golden.tls);
     http2::compare(&ours, &golden, capturing.port);
+    assert_eq!(ours.fingerprints.ja4, golden.fingerprints.ja4);
+    assert_eq!(
+        ours.fingerprints.ja3_sorted_hash,
+        golden.fingerprints.ja3_sorted_hash
+    );
     assert_eq!(ours.fingerprints.akamai, golden.fingerprints.akamai);
     assert_eq!(
         ours.header("user-agent"),
@@ -81,12 +85,14 @@ async fn a_chromium_session_sends_what_chromium_sent() {
     );
     writeln!(
         std::io::stdout().lock(),
-        "ours:   ja4={} ja3_sorted={} akamai={:?}\ngolden: ja4={} ja3_sorted={} akamai={:?}",
+        "ours:   ja4={} ja3_sorted={} extensions={} akamai={:?}\ngolden: ja4={} ja3_sorted={} extensions={} akamai={:?}",
         ours.fingerprints.ja4,
         ours.fingerprints.ja3_sorted_hash,
+        ours.tls.extensions.len(),
         ours.fingerprints.akamai,
         golden.fingerprints.ja4,
         golden.fingerprints.ja3_sorted_hash,
+        golden.tls.extensions.len(),
         golden.fingerprints.akamai,
     )
     .unwrap();
