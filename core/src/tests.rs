@@ -3,6 +3,7 @@ mod cancellation;
 mod connections;
 mod golden;
 mod headers;
+mod hints;
 mod live;
 mod navigation;
 mod profiles;

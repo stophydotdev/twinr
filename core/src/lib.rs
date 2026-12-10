@@ -33,10 +33,6 @@
 //!
 //! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
 //!   address and a certificate is not modelled.
-//! - Of the client hints `Accept-CH` asks for, only the user-agent ones go out, and
-//!   `Critical-CH` never retries a request.
-//! - An `ACCEPT_CH` frame a server sends in ALPS, as Google's servers do, is not read, so the
-//!   first request to that origin goes out without the hints Chrome would add from it.
 //! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 
 mod address;
@@ -45,6 +41,7 @@ mod catalog;
 mod cookies;
 mod decode;
 mod error;
+mod hints;
 mod limiter;
 mod locale;
 mod navigation;
@@ -70,7 +67,7 @@ pub use locale::Locale;
 pub use persona::{HeaderTemplates, Persona};
 pub use request::RequestBuilder;
 pub use response::Response;
-pub use retry::Attempt;
+pub use retry::{Attempt, Resend};
 pub use session::Session;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};

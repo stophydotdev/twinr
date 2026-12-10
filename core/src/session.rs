@@ -8,18 +8,19 @@ use bytes::Bytes;
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use twinr_h2::{Client, Driver, Field, Request};
-use twinr_tls::{Alpn, TlsConnector, TlsStream, negotiated_alpn};
+use twinr_tls::{Alpn, TlsConnector, TlsStream, ffi, negotiated_alpn};
 use url::{Position, Url};
 
 use crate::address::PrivateAddresses;
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
+use crate::hints::{AcceptCh, is_client_hint, send_late};
 use crate::limiter::Limiter;
 use crate::locale::Locale;
-use crate::navigation::{AcceptCh, Hop};
+use crate::navigation::{Hop, Outgoing};
 use crate::persona::Persona;
-use crate::pool::{Checkout, Origin, Pool};
+use crate::pool::{Checkout, Dialing, Origin, Pool};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
 use wire::Wire;
@@ -109,28 +110,69 @@ impl fmt::Debug for Session {
 }
 
 impl Inner {
-    /// Sends `hop` with `fields` after the template's, and returns the response head. `sent` is
-    /// when the request went out on an established connection.
+    /// Sends `hop` with the outgoing fields after the template's, and returns the response head
+    /// with the names of the client hints sent. A hint the connection's `ACCEPT_CH` frame adds,
+    /// or every hint when they go out late, goes where [`send_late`] puts it. `sent` is when the
+    /// request went out on an established connection.
     pub(crate) async fn exchange(
         &self,
         hop: &Hop,
-        mut fields: Vec<Field>,
+        outgoing: Outgoing,
         sent: &mut Option<Instant>,
-    ) -> Result<twinr_h2::Response, Error> {
+    ) -> Result<Exchanged, Error> {
+        let Outgoing {
+            mut fields,
+            hints_late,
+        } = outgoing;
         let origin = Origin::of(&hop.url)?;
+        let line = self.line(&origin, &hop.url).await?;
+        let framed = self.hints.frame_fields(&hop.url, &self.persona, &fields);
+        let late: Vec<Bytes> = framed.iter().map(|field| field.name.clone()).collect();
+        fields.extend(framed);
         if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
             fields.push(Field::new("content-length", hop.body.len().to_string()));
         }
+        let headers = ordered(&self.template, fields);
+        let headers = send_late(headers, |field| {
+            is_client_hint(field) && (hints_late || late.contains(&field.name))
+        });
+        let hints = headers.iter().filter(|field| is_client_hint(field));
+        let hints = hints.map(|field| field.name.clone()).collect();
         let (authority, path) = pseudo_headers(&hop.url);
         let request = Request {
-            headers: ordered(&self.template, fields),
+            headers,
             body: hop.body.clone(),
             ..Request::new(hop.method.clone(), "https", authority, path)
         };
-        send(self, &origin, request, sent).await
+        let response = line.send(request, sent).await?;
+        Ok(Exchanged { response, hints })
     }
 
-    async fn dial(&self, origin: &Origin) -> Result<(Client, Driver<TlsStream<Wire>>), Error> {
+    /// A connection to `origin`: the pool's, or one dialed now whose ALPS settings `url`'s
+    /// origin is asked about.
+    async fn line(&self, origin: &Origin, url: &Url) -> Result<Line<'_>, Error> {
+        let dialing = loop {
+            match self.pool.checkout(origin) {
+                Checkout::Reuse(client) => return Ok(Line::Open(client)),
+                Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
+                Checkout::Dial(dialing) => break dialing,
+            }
+        };
+        let limit = self.limits.connect_timeout;
+        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(origin, url))).await;
+        let Ok(dialed) = dialed else {
+            let origin = origin.authority();
+            return Err(Error::ConnectTimeout { origin });
+        };
+        let (client, driver) = dialed?;
+        Ok(Line::Dialed(client, Box::new(driver), dialing))
+    }
+
+    async fn dial(
+        &self,
+        origin: &Origin,
+        url: &Url,
+    ) -> Result<(Client, Driver<TlsStream<Wire>>), Error> {
         let tcp = if let Some(proxy) = &self.proxy {
             self.private_addresses.check_tunnel(origin).await?;
             let agent = self.persona.navigation_header("user-agent");
@@ -150,48 +192,49 @@ impl Inner {
                 origin: origin.authority(),
             });
         }
+        let settings = ffi::peer_application_settings(tls.ssl());
+        self.hints.connected(url, settings);
         Ok(twinr_h2::connect(tls, &self.persona.h2))
     }
 }
 
-/// A request that opens a connection is queued before the connection starts, so its HEADERS go
-/// out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the ACK of the
-/// server's SETTINGS, as Chrome sends the request that was waiting for the connection.
-async fn send(
-    inner: &Inner,
-    origin: &Origin,
-    request: Request,
-    sent: &mut Option<Instant>,
-) -> Result<twinr_h2::Response, Error> {
-    let dialing = loop {
-        match inner.pool.checkout(origin) {
-            Checkout::Reuse(client) => {
-                *sent = Some(Instant::now());
-                return client.send(request).await.map_err(Error::H2);
-            }
-            Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
-            Checkout::Dial(dialing) => break dialing,
-        }
-    };
-    let limit = inner.limits.connect_timeout;
-    let (client, driver) = match tokio::time::timeout(limit, Box::pin(inner.dial(origin))).await {
-        Ok(Ok(connection)) => connection,
-        Ok(Err(error)) => return Err(error),
-        Err(_) => {
-            let origin = origin.authority();
-            return Err(Error::ConnectTimeout { origin });
-        }
-    };
-    *sent = Some(Instant::now());
-    let mut response = pin!(client.send(request));
-    let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
-    tokio::spawn(driver);
-    dialing.open(client.clone());
-    let response = match queued {
-        Poll::Ready(done) => done,
-        Poll::Pending => response.await,
-    };
-    response.map_err(Error::H2)
+/// A response head and the names of the client hints its request sent.
+pub(crate) struct Exchanged {
+    pub(crate) response: twinr_h2::Response,
+    pub(crate) hints: Vec<Bytes>,
+}
+
+/// An HTTP/2 connection a request goes out on.
+enum Line<'pool> {
+    Open(Client),
+    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Dialing<'pool>),
+}
+
+impl Line<'_> {
+    /// A request on a connection just dialed is queued before the connection starts, so its
+    /// HEADERS go out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the
+    /// ACK of the server's SETTINGS, as Chrome sends the request that was waiting for the
+    /// connection.
+    async fn send(
+        self,
+        request: Request,
+        sent: &mut Option<Instant>,
+    ) -> Result<twinr_h2::Response, Error> {
+        *sent = Some(Instant::now());
+        let (client, driver, dialing) = match self {
+            Self::Open(client) => return client.send(request).await.map_err(Error::H2),
+            Self::Dialed(client, driver, dialing) => (client, driver, dialing),
+        };
+        let mut response = pin!(client.send(request));
+        let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
+        tokio::spawn(*driver);
+        dialing.open(client.clone());
+        let response = match queued {
+            Poll::Ready(done) => done,
+            Poll::Pending => response.await,
+        };
+        response.map_err(Error::H2)
+    }
 }
 
 /// `:authority` and `:path` as browsers send them: the port only when it is not 443, and the path

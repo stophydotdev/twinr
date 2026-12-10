@@ -89,7 +89,12 @@ impl RequestBuilder {
 
     /// Sends the request, follows redirects, and reads, decodes and classifies the final body.
     ///
-    /// Every response's `set-cookie` and `accept-ch` is kept, redirects included. A `referer` or
+    /// Every response's `set-cookie` and `accept-ch` is kept, redirects included, and the client
+    /// hints an origin asks for, by `accept-ch` or by an `ACCEPT_CH` frame in its connection's
+    /// ALPS settings, go out with the persona's values; a hint the persona has no value for never
+    /// does. A final response whose `critical-ch` names a hint the request lacked restarts a
+    /// `GET` navigation from its first request once per origin, as Chrome does; the restart
+    /// spends no retry and is listed in [`Response::attempts`]. A `referer` or
     /// `origin` makes it a navigation from that page, a link or a form: `sec-fetch-site` and
     /// `SameSite` cookies follow from it, a form's method other than `GET` sends its `origin`,
     /// and redirects trim the `referer` by referrer policy. Without either, the user started it.
