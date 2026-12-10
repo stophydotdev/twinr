@@ -86,12 +86,7 @@ It prints whether headful sent the same as headless on each OS, runs the golden 
 
 [`release-watch`](.github/workflows/release-watch.yml) runs daily. When Chrome for Testing's stable major has no profile and no open capture pull request, it runs `capture` for it, and opens an issue if that fails.
 
-Stock BoringSSL 5.6.1 cannot send two things older releases did, so those profiles accept them as gaps:
-
-| Releases | What differs |
-|---|---|
-| 100 to 123 | No `padding` extension: Chrome filled a short `ClientHello` to 512 bytes, so JA4 counts one extension fewer when the browser would have padded. |
-| 100 to 151 | A GREASE value leads `signature_algorithms`, which Chrome added only in 152. JA4 is unchanged; the bytes and peetprint are not. |
+Every profile sends its browser's `ClientHello` with no accepted gaps. Two things older releases did are gone from BoringSSL 5.6.1, so twinr builds it with [one small patch](tls/boringssl/legacy-chrome-client-hello.patch) that brings them back as per-connection switches the profile turns on: the `padding` extension that fills a short `ClientHello` to 512 bytes (Chrome 100 to 123), and `signature_algorithms` without a leading GREASE value (Chrome 100 to 151). Chrome 119 to 123 also send an ECH GREASE payload of random length, so they pad only on the connections where it leaves the `ClientHello` short, and their JA4 counts one extension more on those, for the browser as for twinr.
 
 ## What it won't do
 
@@ -127,6 +122,8 @@ println!("{} {:?}", page.status, page.verdict);
 | `twinr-h2` (`h2/`) | HTTP/2 frames, HPACK and a client connection, written from scratch |
 | `twinr-capture` (`capture/`) | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
 | `twinr-node` (`packages/node/`) | The napi-rs binding behind the Node.js package `@stophy/twinr` |
+
+`twinr-tls` needs the patched BoringSSL. A project that depends on twinr builds it the same way: run `cargo xtask boringssl` in a twinr checkout at the same commit, then set `BORING_BSSL_SOURCE_PATH` to that checkout's `target/boringssl` and `BORING_BSSL_ASSUME_PATCHED=1` in your own `.cargo/config.toml`, as twinr's does. Against stock BoringSSL, `twinr-tls` does not compile.
 
 ## Contributing
 

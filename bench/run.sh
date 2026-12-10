@@ -7,6 +7,8 @@ bench="$(cd "$(dirname "$0")" && pwd)"
 env_dir="${BENCH_ENV:-/tmp/bench-env}"
 
 [ -f "$bench/Cargo.lock" ] || cp "$bench/../Cargo.lock" "$bench/Cargo.lock"
+cd "$bench/.."
+cargo xtask boringssl
 CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
   --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench
 

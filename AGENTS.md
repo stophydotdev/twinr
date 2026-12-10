@@ -8,6 +8,7 @@ Rust HTTP client for scraping whose TLS, HTTP/2 and headers match a real browser
 - `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `tls/src/ffi.rs`.
 - `cargo xtask fuzz [seconds]` and `cargo xtask kani` run the fuzz targets and the `#[cfg(kani)]` proofs; CI runs both.
 - Enable the hook once per clone: `git config core.hooksPath .githooks`.
+- `cargo xtask boringssl` writes the patched BoringSSL every build needs to `target/boringssl`; `ci` runs it. Rerun it after `cargo clean` or a change to `tls/boringssl/`.
 
 Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#[expect(clippy::name, reason = "...")]` on that item. The reason states the constraint.
 
@@ -20,7 +21,7 @@ Each top-level folder is lowercase, one word, and exists only once it holds code
 - `h2/` `twinr-h2`: HTTP/2 frames, HPACK and the client connection, driven by an `H2Spec`.
 - `capture/` `twinr-capture`: the server CI points real browsers at, recording golden bytes.
 - `fuzz/` cargo-fuzz targets for the parsers a hostile server feeds, with seed corpora in `fuzz/seeds/`.
-- `xtask/` the repository gates, `cargo xtask advisories` (the daily advisory watch for the BoringSSL revision and dependency tree), `cargo xtask profiles 100..=159`, which downloads each Chrome release, captures it and writes its profile, and `capture` and `land`, which `.github/workflows/capture.yml` runs on Linux, Windows and macOS.
+- `xtask/` the gates and the dev commands (`advisories`, `boringssl`, `profiles`, `capture`, `land`, `fuzz`, `kani`); `xtask/src/main.rs` says what each does.
 - `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests.
 - `packages/python/` the `twinr` Python package: PyO3 over the core, built with maturin; `pytest` and `mypy` run there.
 - `.github/` CI, the security workflow (gitleaks, advisory watch), templates and the contributing, security and trademark policies.

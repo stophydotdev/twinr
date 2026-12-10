@@ -1,4 +1,5 @@
 use crate::check::{PROBE_HOST, compare};
+use crate::hello::{is_grease, kind};
 use crate::spec::Extension;
 use crate::testing::{alps_at, chromium_156, gaps, hello, replaced, without};
 use crate::{
@@ -130,10 +131,9 @@ fn boringssl_sends_its_default_suites_when_the_spec_has_none_below_tls13() {
 }
 
 #[test]
-fn settings_only_a_patched_boringssl_can_send_are_gaps() {
+fn settings_boringssl_cannot_send_are_gaps() {
     let spec = replaced(&[
         (r#""0x0035"]"#, r#""0x0035", "0xc008"]"#),
-        (r#""never""#, r#""to512""#),
         (
             r#"{ "type": "extended_master_secret" },"#,
             r#"{ "type": "record_size_limit", "limit": 16385 },
@@ -148,7 +148,6 @@ fn settings_only_a_patched_boringssl_can_send_are_gaps() {
         [
             "unknown cipher suite 0xc008",
             "cannot offer Zstd certificate compression",
-            "cannot follow this padding policy",
             "cannot send record_size_limit (0x001c)",
             "cannot send delegated_credentials (0x0022)",
             "sends other key_share",
@@ -283,12 +282,20 @@ fn a_trust_anchor_id_boringssl_refuses_fails_the_build() {
 }
 
 #[test]
-fn signature_algorithms_without_their_grease_scheme_are_one_named_gap() {
+fn signature_algorithms_can_leave_out_their_grease_scheme() {
     let ungreased = replaced(&[(
         r#""type": "signature_algorithms","#,
         r#""type": "signature_algorithms", "grease": false,"#,
     )]);
-    assert_eq!(gaps(&ungreased), [Gap::SignatureAlgorithmsGrease]);
+    let connector = TlsConnector::new(&ungreased, &Roots::System).unwrap();
+    let sent = hello(&connector, PROBE_HOST);
+    let schemes = sent.extension(13).unwrap();
+    assert_eq!(schemes.get(2..4), Some(&[0x09, 0x04][..]));
+    assert!(
+        sent.extensions()
+            .iter()
+            .any(|extension| is_grease(extension.kind))
+    );
     let json = serde_json::to_string(&ungreased).unwrap();
     assert!(json.contains(r#""grease":false"#));
     assert!(
@@ -296,4 +303,26 @@ fn signature_algorithms_without_their_grease_scheme_are_one_named_gap() {
             .unwrap()
             .contains(r#""grease":true}"#)
     );
+}
+
+#[test]
+fn a_short_client_hello_pads_to_512_bytes_only_when_the_spec_says_so() {
+    let classical = [
+        (SUPPORTED_GROUPS, r#"["0x001d", "0x0017", "0x0018"]"#),
+        (KEY_SHARES, r#"["0x001d"]"#),
+    ];
+    let trimmed = |edits: &[(&str, &str)]| without(replaced(edits), &[0xca34, 0xfe0d]);
+    let unpadded = trimmed(&classical);
+    let padded = trimmed(&[classical[0], classical[1], (r#""never""#, r#""to512""#)]);
+    let length = |spec: &TlsSpec| {
+        let sent = hello(
+            &TlsConnector::new(spec, &Roots::System).unwrap(),
+            PROBE_HOST,
+        );
+        let padding = sent.extension(kind::PADDING).map(<[u8]>::len);
+        (sent.to_bytes().unwrap().len(), padding)
+    };
+    let (short, none) = length(&unpadded);
+    assert!((0x100..0x200).contains(&short) && none.is_none(), "{short}");
+    assert_eq!(length(&padded), (0x200, Some(0x200 - short - 4)));
 }

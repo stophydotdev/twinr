@@ -1,6 +1,7 @@
 //! Repository gates: `cargo xtask ci` runs every gate, `cargo xtask repo` runs the fast ones.
 //! `cargo xtask advisories` checks the BoringSSL revision and dependency tree against current advisories
-//! and prints a report only when it finds something. `cargo xtask fuzz [seconds]` runs every fuzz
+//! and prints a report only when it finds something. `cargo xtask boringssl` prepares the patched
+//! BoringSSL source every build needs; `ci` runs it. `cargo xtask fuzz [seconds]` runs every fuzz
 //! target, 30 seconds each by default, and `cargo xtask kani` checks every Kani proof; both need the
 //! tools the fuzz job in CI installs. `cargo xtask profiles 100..=159` captures Chrome releases into
 //! browser profiles, a dev tool that downloads each build and needs `curl`, `unzip` and `df`.
@@ -9,6 +10,7 @@
 //! files; `.github/workflows/capture.yml` runs both.
 
 mod advisories;
+mod boringssl;
 mod hostile;
 mod pr;
 mod profiles;
@@ -36,13 +38,14 @@ fn main() -> ExitCode {
         Some("ci") => ci(),
         Some("repo") => repo::check(),
         Some("advisories") => advisories::run(),
+        Some("boringssl") => boringssl::prepare(),
         Some("profiles") => profiles::run(args.next().as_deref()),
         Some("fuzz") => hostile::fuzz(args.next().as_deref()),
         Some("kani") => hostile::kani(),
         Some("capture") => profiles::capture(&args.collect::<Vec<_>>()),
         Some("land") => profiles::land(&args.collect::<Vec<_>>()),
         _ => Err(vec![
-            "usage: cargo xtask ci | repo | advisories | fuzz [seconds] | kani | profiles <from>..=<to> | capture | land"
+            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles <from>..=<to> | capture | land"
                 .to_owned(),
         ]),
     };
@@ -61,6 +64,7 @@ fn main() -> ExitCode {
 fn ci() -> Result<(), Problems> {
     repo::check()?;
     pr::check()?;
+    boringssl::prepare()?;
     for step in CI_STEPS {
         let mut words = step.split_whitespace();
         let program = words.next().unwrap_or_default();

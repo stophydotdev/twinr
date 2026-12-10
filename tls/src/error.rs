@@ -30,7 +30,7 @@ pub enum Invalid {
 pub enum Error {
     /// The spec contradicts itself.
     Invalid(Invalid),
-    /// Stock BoringSSL would send a different ClientHello than the spec, in each of these ways.
+    /// BoringSSL would send a different ClientHello than the spec, in each of these ways.
     Unsupported(Vec<Gap>),
     /// No root certificate to trust: a PEM bundle or BoringSSL's default verify paths hold none.
     NoRoots,
@@ -47,7 +47,7 @@ impl fmt::Display for Error {
         match self {
             Self::Invalid(invalid) => write!(formatter, "invalid TLS spec: {invalid:?}"),
             Self::Unsupported(gaps) => {
-                formatter.write_str("stock BoringSSL cannot send this ClientHello:")?;
+                formatter.write_str("BoringSSL cannot send this ClientHello:")?;
                 gaps.iter().try_for_each(|gap| write!(formatter, " {gap};"))
             }
             Self::NoRoots => formatter.write_str("no root certificate to trust"),
