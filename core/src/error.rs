@@ -57,6 +57,16 @@ pub enum Error {
     /// The proxy closed or broke the `CONNECT` exchange before a tunnel opened.
     #[error("proxy broke CONNECT: {0}")]
     ProxyFailed(&'static str),
+    /// Every address `host` resolves to is one [`is_public`](crate::is_public) refuses, or
+    /// through a proxy any one is, and the session blocks them; see
+    /// [`SessionBuilder::private_addresses`](crate::SessionBuilder::private_addresses).
+    #[error("{host} is not a public address{}", .via.as_ref().map_or_default(|from| format!(", redirected from {from}")))]
+    PrivateAddress {
+        /// The host refused, as the URL names it.
+        host: String,
+        /// The URL whose redirect led there, or `None` for the URL the request named.
+        via: Option<url::Url>,
+    },
     /// Connecting failed.
     #[error("connection failed: {0}")]
     Io(#[from] io::Error),

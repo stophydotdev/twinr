@@ -1,3 +1,4 @@
+mod addresses;
 mod connections;
 mod golden;
 mod headers;
@@ -12,7 +13,7 @@ use flate2::Compression;
 use flate2::read::{DeflateEncoder, GzEncoder, ZlibEncoder};
 use twinr_tls::Roots;
 
-use crate::{Persona, Session, SessionBuilder};
+use crate::{Persona, PrivateAddresses, Session, SessionBuilder};
 
 pub(crate) const CHROME_156: &str = include_str!("../../profiles/chrome/156.json");
 pub(crate) const OS_VALUES: &str = include_str!("../../profiles/chrome/os.json");
@@ -25,7 +26,10 @@ pub(crate) fn chromium() -> Persona {
 }
 
 pub(crate) fn chromium_session(roots: Roots) -> SessionBuilder {
-    Session::builder().persona(chromium()).roots(roots)
+    Session::builder()
+        .persona(chromium())
+        .roots(roots)
+        .private_addresses(PrivateAddresses::Allow)
 }
 
 fn read_all(mut encoder: impl Read) -> Vec<u8> {

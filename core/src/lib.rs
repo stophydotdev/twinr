@@ -22,6 +22,10 @@
 //! # }
 //! ```
 //!
+//! A session refuses hosts that resolve to private, loopback or other non-public addresses, on
+//! every redirect hop, with [`Error::PrivateAddress`]; [`SessionBuilder::private_addresses`] turns
+//! that off.
+//!
 //! HTTP/2 over TLS is the only transport so far: a server that picks HTTP/1.1 over ALPN fails
 //! with [`Error::Http1`], and `http://` URLs with [`Error::UnsupportedScheme`].
 //!
@@ -35,6 +39,7 @@
 //!   first request to that origin goes out without the hints Chrome would add from it.
 //! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 
+mod address;
 mod builder;
 mod catalog;
 mod cookies;
@@ -53,6 +58,7 @@ mod session;
 mod site;
 mod verdict;
 
+pub use address::{PrivateAddresses, is_public};
 pub use builder::SessionBuilder;
 pub use catalog::{Browser, Os};
 pub use cookies::{Cookie, SameSite};
