@@ -55,7 +55,19 @@ All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The p
 
 `profiles/chrome/` holds Chrome 100 through 159, one file per major release, each made by `cargo xtask profiles 100..=159` from the release's own build: Chromium snapshots at each branch point for 100 to 112, the last Chrome for Testing build of each major from 113, and Debian's Chromium 156.0.8078.129 for 156. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
 
-Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Every profile is bundled into the crate. `Os` lists only operating systems captured from the real browser, so today that is Linux; Windows and macOS join once their captures land.
+Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Every profile is bundled into the crate.
+
+Each version runs only on the operating systems it was captured on:
+
+| `Os` | Versions | OS values from |
+|---|---|---|
+| `Linux` | 100 to 159 | `chrome/os.json`, the Linux builds above |
+| `Windows` | 145 to 157 | `chrome/<major>.windows.json`, from Google Chrome on Windows |
+| `MacOs` | 145 to 158 | `chrome/<major>.macos.json`, from Google Chrome on macOS |
+
+`Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
+
+The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints, so on Windows and macOS twinr leaves out `sec-ch-ua-platform-version`, `sec-ch-ua-arch` and `sec-ch-ua-bitness` when a server asks for them with `Accept-CH`, rather than sending a guess.
 
 Stock BoringSSL 5.6.1 cannot send two things older releases did, so those profiles accept them as gaps:
 

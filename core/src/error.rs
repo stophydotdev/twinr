@@ -20,16 +20,18 @@ pub enum Error {
     /// [`SessionBuilder::os`](crate::SessionBuilder::os).
     #[error("choose an operating system for the session")]
     NoOs,
-    /// twinr bundles no profile for this browser version.
-    #[error("no {browser} {version} profile; twinr has {browser} {oldest} to {newest}")]
+    /// twinr bundles no profile for this browser version on this operating system.
+    #[error("no {browser} {version} on {os}; twinr has {browser} on {os} {oldest} to {newest}")]
     NoProfile {
         /// The browser chosen.
         browser: crate::Browser,
+        /// The operating system chosen.
+        os: crate::Os,
         /// The major version asked for.
         version: u16,
-        /// The oldest version bundled.
+        /// The oldest version bundled for this operating system.
         oldest: u16,
-        /// The newest version bundled.
+        /// The newest version bundled for this operating system.
         newest: u16,
     },
     /// A locale is not a language tag such as `en-US` or `de`.
