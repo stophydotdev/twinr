@@ -2,6 +2,7 @@ use bytes::{BufMut, Bytes, BytesMut};
 
 use super::HpackError;
 use super::huffman_decode_table::{BY_LENGTH, CANONICAL_ORDER};
+use super::huffman_lookup::{LOOKUP_BITS, LOOKUPS, Lookup};
 use super::huffman_table::{CODES, Code};
 
 fn code(byte: u8) -> Code {
@@ -37,32 +38,99 @@ pub(super) fn encode(raw: &[u8], dst: &mut BytesMut) {
     }
 }
 
+/// Decodes a Huffman string a lookup at a time: up to two symbols per [`LOOKUP_BITS`] bits,
+/// and codes longer than that by their canonical length.
 pub(super) fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
-    let mut out = Vec::with_capacity(coded.len() + coded.len() / 2);
-    let mut code: u32 = 0;
-    let mut len: usize = 0;
-    for bit in coded
-        .iter()
-        .flat_map(|&byte| (0..8).rev().map(move |shift| (byte >> shift) & 1))
-    {
-        code = (code << 1) | u32::from(bit);
-        len += 1;
-        let of_length = BY_LENGTH.get(len).ok_or(HpackError::Huffman)?;
-        let Some(offset) = code
-            .checked_sub(of_length.first_code)
-            .filter(|&offset| offset < u32::from(of_length.count))
-        else {
-            continue;
-        };
-        let index = usize::from(of_length.canonical_start)
-            + usize::try_from(offset).map_err(|_| HpackError::Huffman)?;
-        let symbol = CANONICAL_ORDER.get(index).ok_or(HpackError::Huffman)?;
-        out.push(u8::try_from(*symbol).map_err(|_| HpackError::Huffman)?);
-        code = 0;
-        len = 0;
+    let mut out = Vec::with_capacity(coded.len() * 8 / 5 + 1);
+    let mut bits = Bits {
+        front: 0,
+        len: 0,
+        rest: coded,
+    };
+    loop {
+        bits.refill();
+        let lookup = bits.lookup();
+        let [first, second] = lookup.symbols;
+        if lookup.both_len > 0 && u32::from(lookup.both_len) <= bits.len {
+            out.extend_from_slice(&[first, second]);
+            bits.consume(lookup.both_len);
+        } else if lookup.first_len > 0 && u32::from(lookup.first_len) <= bits.len {
+            out.push(first);
+            bits.consume(lookup.first_len);
+        } else if let Some((symbol, len)) = long_symbol(&bits) {
+            out.push(u8::try_from(symbol).map_err(|_| HpackError::Huffman)?);
+            bits.consume(len);
+        } else {
+            break;
+        }
     }
-    let padding_is_eos_prefix = len <= 7 && code == (1 << len) - 1;
+    let padding = u64::MAX.checked_shr(bits.len).map_or(u64::MAX, |low| !low);
+    let padding_is_eos_prefix = bits.rest.is_empty() && bits.len <= 7 && bits.front == padding;
     padding_is_eos_prefix
         .then(|| Bytes::from(out))
         .ok_or(HpackError::Huffman)
 }
+
+/// Unread bits: `len` of them at the top of `front`, zeros below, then the bytes in `rest`.
+struct Bits<'a> {
+    front: u64,
+    len: u32,
+    rest: &'a [u8],
+}
+
+impl Bits<'_> {
+    /// Tops `front` up with whole bytes, eight at a time while eight remain.
+    fn refill(&mut self) {
+        let room = (64 - self.len) / 8;
+        if room == 0 {
+            return;
+        }
+        if let Some((word, _)) = self.rest.split_first_chunk::<8>() {
+            let loaded = room * 8;
+            let word = u64::from_be_bytes(*word) >> (64 - loaded);
+            self.front |= word << (64 - self.len - loaded);
+            self.len += loaded;
+            let taken = usize::try_from(room).unwrap_or(0);
+            self.rest = self.rest.get(taken..).unwrap_or_default();
+            return;
+        }
+        while self.len <= 56
+            && let Some((&byte, rest)) = self.rest.split_first()
+        {
+            self.front |= u64::from(byte) << (56 - self.len);
+            self.len += 8;
+            self.rest = rest;
+        }
+    }
+
+    fn lookup(&self) -> Lookup {
+        let index = usize::try_from(self.front >> (64 - LOOKUP_BITS)).unwrap_or(0);
+        LOOKUPS.get(index).copied().unwrap_or(Lookup {
+            symbols: [0, 0],
+            first_len: 0,
+            both_len: 0,
+        })
+    }
+
+    fn consume(&mut self, len: u8) {
+        self.front <<= len;
+        self.len -= u32::from(len);
+    }
+}
+
+/// The symbol whose code, longer than a lookup, starts `bits`, if all of it is there.
+fn long_symbol(bits: &Bits<'_>) -> Option<(u16, u8)> {
+    (LOOKUP_BITS + 1..=bits.len.min(30)).find_map(|len| {
+        let of_length = BY_LENGTH.get(usize::try_from(len).ok()?)?;
+        let code = u32::try_from(bits.front >> (64 - len)).ok()?;
+        let offset = code
+            .checked_sub(of_length.first_code)
+            .filter(|&offset| offset < u32::from(of_length.count))?;
+        let index = usize::from(of_length.canonical_start) + usize::try_from(offset).ok()?;
+        let symbol = CANONICAL_ORDER.get(index)?;
+        Some((*symbol, u8::try_from(len).ok()?))
+    })
+}
+
+#[cfg(test)]
+mod tests;
