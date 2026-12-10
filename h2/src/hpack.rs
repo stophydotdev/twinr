@@ -9,6 +9,8 @@ mod huffman_lookup;
 mod huffman_table;
 mod static_table;
 
+#[cfg(kani)]
+mod proofs;
 #[cfg(test)]
 mod rfc_examples;
 #[cfg(test)]
@@ -160,7 +162,7 @@ impl DynamicTable {
     }
 }
 
-fn encode_int(value: usize, prefix_bits: u32, flags: u8, dst: &mut BytesMut) {
+fn encode_int(value: usize, prefix_bits: u32, flags: u8, dst: &mut impl BufMut) {
     let max_prefix = (1 << prefix_bits) - 1;
     let low_byte = |number: usize| number.to_le_bytes().first().copied().unwrap_or(0);
     if value < max_prefix {

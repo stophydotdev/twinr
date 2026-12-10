@@ -6,6 +6,9 @@ use super::inbound::{CANCELLED, Inbound};
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
 use crate::{Error, Field, WindowUpdatePercent};
 
+#[cfg(kani)]
+mod proofs;
+
 pub(super) type StreamError = (ErrorCode, Error);
 
 pub(super) const fn malformed(reason: &'static str) -> StreamError {

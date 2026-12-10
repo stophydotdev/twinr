@@ -17,6 +17,7 @@ unreachable_pub = "deny"
 unused_crate_dependencies = "deny"
 unused_qualifications = "deny"
 let_underscore_drop = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kani)"] }
 rust_2018_idioms = { level = "deny", priority = -1 }
 
 [workspace.lints.clippy]

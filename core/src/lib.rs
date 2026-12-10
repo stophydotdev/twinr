@@ -51,6 +51,8 @@ mod cookies;
 pub mod crawl;
 mod decode;
 mod error;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 mod hints;
 mod http1;
 mod limiter;
