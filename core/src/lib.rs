@@ -84,7 +84,7 @@ pub use session::Session;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};
 pub use url::Url;
-pub use verdict::{Vendor, Verdict};
+pub use verdict::{Vendor, Verdict, verdict};
 
 #[cfg(test)]
 mod tests;

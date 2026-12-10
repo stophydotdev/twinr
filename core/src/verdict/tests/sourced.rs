@@ -2,7 +2,7 @@
 //! them: identYwaf (MIT, 3e535b7) for `CloudFront`, Vercel and Radware `AppWall`, and wafw00f
 //! (BSD-3-Clause, d32a732) for `PerimeterX` and Radware `AppWall`.
 
-use super::super::Vendor::{AwsWaf, Human, Other};
+use super::super::Vendor::{AwsWaf, Human, Other, Vercel};
 use super::{html, page, walled};
 use crate::verdict::Verdict;
 
@@ -18,11 +18,11 @@ fn each_sourced_wall_names_its_vendor_and_rule() {
     for (verdict, vendor, signal) in [
         (html(403, CLOUDFRONT_BLOCK), AwsWaf, "cloudfront-block"),
         (html(403, PX_WHY_BLOCKED), Human, "px-why-blocked"),
-        (html(429, VERCEL_CHECKPOINT), Other, "vercel-checkpoint"),
+        (html(429, VERCEL_CHECKPOINT), Vercel, "vercel-checkpoint"),
         (html(403, RADWARE_APPWALL), Other, "radware-appwall"),
         (
             page(429, "x-vercel-mitigated: challenge", VERCEL_CHECKPOINT),
-            Other,
+            Vercel,
             "x-vercel-mitigated",
         ),
     ] {
@@ -32,7 +32,7 @@ fn each_sourced_wall_names_its_vendor_and_rule() {
 
 #[test]
 fn a_geo_block_and_an_article_quoting_wall_text_are_not_walls() {
-    assert_eq!(html(403, CLOUDFRONT_GEO), Verdict::Ok);
+    assert_eq!(html(403, CLOUDFRONT_GEO), Verdict::Refused);
     assert_eq!(html(200, QUOTING_ARTICLE), Verdict::Ok);
     assert_eq!(
         html(200, PX_WHY_BLOCKED.replace("whywasiblocked", "about")),

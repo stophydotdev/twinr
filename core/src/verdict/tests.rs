@@ -1,5 +1,7 @@
+mod gates;
 mod pages;
 mod precedence;
+mod refused;
 mod scans;
 mod sourced;
 mod throttle;
@@ -9,17 +11,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use twinr_h2::Field;
 use url::Url;
 
-use super::Vendor::{self, Akamai, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other};
+use super::Vendor::{
+    self, Akamai, Anubis, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Sucuri, Vercel,
+};
 use super::page::MAX_BODY_BYTES;
 use super::{Verdict, classify};
 use crate::response::Response;
 use pages::{
     AKAMAI_CHALLENGE, AKAMAI_DENIED, AKAMAI_EDGESUITE, AKAMAI_REFERENCE, ANUBIS, ARTICLE,
     AWS_CHALLENGE, AWS_GOKU, AWS_INTEGRATION, CF_1020, CF_CHALLENGE, CF_MAINTENANCE, CF_PRICING,
-    DD_BLOCK, DD_INTERSTITIAL, DD_JSON, FORBIDDEN, FRAME, HOLLOW, HOME, HUMAN_BLOCK, HUMAN_CAPTCHA,
-    HUMAN_HOME, HUMAN_TITLE, IMPERVA_HOMEPAGE, IMPERVA_INCIDENT, IMPERVA_INCIDENT_SPLIT,
-    IMPERVA_RESOURCE, INTERRUPTION, KASADA, PODCAST, SCRIPT, SHOES, SHOWN, SUCURI, TURNSTILE_GATE,
-    TURNSTILE_SCRIPT, TURNSTILE_WIDGET,
+    DD_BLOCK, DD_INTERSTITIAL, DD_JSON, FRAME, HOLLOW, HOME, HUMAN_BLOCK, HUMAN_CAPTCHA,
+    HUMAN_HOME, IMPERVA_HOMEPAGE, IMPERVA_INCIDENT, IMPERVA_INCIDENT_SPLIT, IMPERVA_RESOURCE,
+    INTERRUPTION, KASADA, PODCAST, SCRIPT, SHOES, SHOWN, SUCURI, TURNSTILE_GATE, TURNSTILE_SCRIPT,
+    TURNSTILE_WIDGET,
 };
 
 const CLOUDFLARE: &str = "server: cloudflare";
@@ -43,7 +47,8 @@ fn response(status: u16, headers: &str, body: &[u8]) -> Response {
 }
 
 fn at(now: SystemTime, status: u16, headers: &str, body: &[u8]) -> Verdict {
-    classify(&response(status, headers, body), now)
+    let response = response(status, headers, body);
+    classify(response.status, &response.headers, &response.body, now)
 }
 
 fn get(status: u16, headers: &str, body: impl AsRef<[u8]>) -> Verdict {
@@ -176,11 +181,11 @@ fn each_other_wall_names_its_vendor_and_rule() {
         (get(200, "", bom), Imperva, "pardon-our-interruption"),
         (
             get(429, "x-vercel-mitigated: challenge", ""),
-            Other,
+            Vercel,
             "x-vercel-mitigated",
         ),
-        (html(200, ANUBIS), Other, "anubis"),
-        (html(403, SUCURI), Other, "sucuri-firewall"),
+        (html(200, ANUBIS), Anubis, "anubis"),
+        (html(403, SUCURI), Sucuri, "sucuri-firewall"),
     ] {
         assert_eq!(verdict, walled(vendor, signal), "{signal}");
     }
@@ -203,17 +208,8 @@ fn vendor_cookies_headers_and_mentions_on_ordinary_pages_are_ok() {
             "<html><body>Not found</body></html>",
         ),
         page(200, "x-datadome: protected\nset-cookie: datadome=1", HOME),
-        page(403, "set-cookie: datadome=1", FORBIDDEN),
-        page(403, "x-datadome: protected", FORBIDDEN),
-        page(403, "x-datadome-cid: AHrl", FORBIDDEN),
         page(200, "set-cookie: _px3=1\nset-cookie: pxcts=1", HUMAN_HOME),
         page(200, INCAPSULA, IMPERVA_HOMEPAGE),
-        html(403, FORBIDDEN),
-        html(
-            403,
-            "<html><body>Error reference #4821 was logged.</body></html>",
-        ),
-        html(403, HUMAN_TITLE),
         html(202, AWS_INTEGRATION),
         html(200, ARTICLE),
         html(200, format!("{ARTICLE}{}", prose(80_000))),
@@ -286,10 +282,10 @@ fn the_body_is_read_up_to_its_limit_whatever_its_bytes() {
             html(403, [b"\xFF\xFE\x80", SCRIPT.as_bytes()].concat()),
             wall,
         ),
-        (html(403, half), Verdict::Ok),
+        (html(403, half), Verdict::Refused),
         (html(403, inside), wall),
-        (html(403, straddling), Verdict::Ok),
-        (html(403, beyond), Verdict::Ok),
+        (html(403, straddling), Verdict::Refused),
+        (html(403, beyond), Verdict::Refused),
     ] {
         assert_eq!(verdict, expected);
     }

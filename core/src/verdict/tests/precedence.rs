@@ -5,8 +5,7 @@ use super::pages::{
 };
 use super::response;
 use crate::verdict::page::Page;
-use crate::verdict::table::WALLS;
-use crate::verdict::{Verdict, classify};
+use crate::verdict::{Verdict, classify, walls};
 
 #[test]
 fn of_overlapping_rules_the_one_listed_first_names_the_wall() {
@@ -17,7 +16,12 @@ fn of_overlapping_rules_the_one_listed_first_names_the_wall() {
             403,
             cloudflare,
             CF_CHALLENGE,
-            &["cf-mitigated", "challenge-page", "challenge-platform"][..],
+            &[
+                "cf-mitigated",
+                "challenge-page",
+                "challenge-platform",
+                "challenge-title",
+            ][..],
         ),
         (
             202,
@@ -56,13 +60,17 @@ fn of_overlapping_rules_the_one_listed_first_names_the_wall() {
             &["x-kpsdk", "ips-js", "kpsdk"],
         ),
     ] {
-        let headers = format!("content-type: text/html\n{headers}");
-        let response = response(status, &headers, body.as_bytes());
-        let page = Page::new(&response);
-        let passing = WALLS.iter().filter(|rule| page.passes(rule.requires));
+        let response = response(
+            status,
+            &format!("content-type: text/html\n{headers}"),
+            body.as_bytes(),
+        );
+        let (fields, bytes) = (&response.headers, &response.body);
+        let page = Page::new(status, fields, bytes);
+        let passing = walls().filter(|rule| page.passes(rule.requires));
         let signals: Vec<&str> = passing.map(|rule| rule.signal).collect();
         assert_eq!(signals, fired);
-        let verdict = classify(&response, UNIX_EPOCH);
+        let verdict = classify(status, fields, bytes, UNIX_EPOCH);
         let first = fired.first().copied();
         assert!(
             matches!(verdict, Verdict::Walled { signal, .. } if Some(signal) == first),

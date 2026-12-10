@@ -25,7 +25,7 @@ pub struct Response {
     pub headers: Vec<Field>,
     /// The body with its content codings undone.
     pub body: Bytes,
-    /// Whether the response is a wall, a throttle or an empty shell.
+    /// Whether the response is a wall, a refusal, a throttle or an empty shell.
     pub verdict: Verdict,
     /// Every try the navigation made, redirects and repeats included, this response's last.
     pub attempts: Vec<Attempt>,
@@ -54,7 +54,9 @@ impl Response {
             response.body.len() <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
         let finish = move || {
             response.body = decode(std::mem::take(&mut response.body), &codings, limit)?;
-            response.verdict = verdict::classify(&response, SystemTime::now());
+            let now = SystemTime::now();
+            response.verdict =
+                verdict::classify(response.status, &response.headers, &response.body, now);
             Ok(response)
         };
         if on_async_worker {
