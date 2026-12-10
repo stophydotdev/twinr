@@ -25,7 +25,7 @@ pub(crate) fn chromium() -> Persona {
 }
 
 pub(crate) fn chromium_session(roots: Roots) -> SessionBuilder {
-    Session::builder(chromium()).roots(roots)
+    Session::builder().persona(chromium()).roots(roots)
 }
 
 fn read_all(mut encoder: impl Read) -> Vec<u8> {

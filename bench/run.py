@@ -28,8 +28,6 @@ TICKS_PER_SECOND = os.sysconf("SC_CLK_TCK")
 IDLE_SESSIONS = 100
 COLD_ROUNDS = 10
 PYTHON = BENCH / "clients/python"
-PROFILES = ROOT / "profiles/chrome"
-NEWEST_PROFILE = max((p for p in PROFILES.glob("*.json") if p.stem.isdigit()), key=lambda p: int(p.stem))
 
 CLIENTS = {
     "twinr": {"binding": "Rust API", "engine": "all", "cmd": [ROOT / "target/release/twinr-bench"]},
@@ -75,7 +73,7 @@ class Server:
 
 
 def spawn(name, args, ca, pinned=True):
-    env = {**os.environ, "WREQ_JS_DIR": str(ENV / "wreq-js"), "SSL_CERT_FILE": str(ca), "TWINR_PROFILE": str(NEWEST_PROFILE)}
+    env = {**os.environ, "WREQ_JS_DIR": str(ENV / "wreq-js"), "SSL_CERT_FILE": str(ca)}
     cmd = [*(["taskset", "-c", CLIENT_CPUS] if pinned else []), *CLIENTS[name]["cmd"], *args]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True)
 

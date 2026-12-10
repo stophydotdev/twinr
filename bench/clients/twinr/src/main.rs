@@ -1,7 +1,6 @@
 //! `twinr-bench <scenario> ...` runs the scenarios `bench/run.py` runs for every client, through
 //! twinr's Rust API on tokio's default multi-thread runtime, and prints one JSON line. The
-//! persona is the Linux one of the profile `TWINR_PROFILE` names, such as
-//! `profiles/chrome/159.json`.
+//! persona is the newest bundled Chrome on Linux.
 //!
 //! - `run <url> <ca.pem> <body bytes> <sessions> <in flight> <warmup s> <measure s>`
 //! - `cold <url> <ca.pem> <body bytes>`: one session, one request
@@ -12,13 +11,12 @@
 mod measure;
 
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::io::AsyncReadExt;
 use tokio::task::JoinSet;
-use twinr::{Persona, Roots, Session};
+use twinr::{Browser, Os, Roots, Session};
 
 use crate::measure::{Tally, cpu_seconds, rss_kib};
 
@@ -80,10 +78,12 @@ fn print(line: &str) -> Result<(), BoxError> {
 }
 
 fn session(roots: Roots) -> Result<Session, BoxError> {
-    let profile = PathBuf::from(std::env::var("TWINR_PROFILE")?);
-    let os_values = std::fs::read_to_string(profile.with_file_name("os.json"))?;
-    let persona = Persona::from_profile(&std::fs::read_to_string(profile)?, &os_values, "linux")?;
-    Ok(Session::builder(persona).roots(roots).build()?)
+    let session = Session::builder()
+        .browser(Browser::Chrome)
+        .os(Os::Linux)
+        .roots(roots)
+        .build()?;
+    Ok(session)
 }
 
 fn trusting(target: &Target) -> Result<Session, BoxError> {

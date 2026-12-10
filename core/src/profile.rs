@@ -16,7 +16,7 @@ impl Persona {
     /// [`Error::PersonaJson`] if either text is not JSON of its kind, [`Error::InvalidPersona`]
     /// if `os_values` lacks `os`, a placeholder has no value, or what results fails
     /// [`Persona::from_json`].
-    pub fn from_profile(profile: &str, os_values: &str, os: &str) -> Result<Self, Error> {
+    pub(crate) fn from_profile(profile: &str, os_values: &str, os: &str) -> Result<Self, Error> {
         let mut profile: Map<String, Value> =
             serde_json::from_str(profile).map_err(Error::PersonaJson)?;
         let systems: BTreeMap<String, BTreeMap<String, String>> =
@@ -69,14 +69,20 @@ mod tests {
     use crate::tests::{CHROME_156, OS_VALUES};
     use crate::{Error, Persona};
 
+    const TWO_SYSTEMS: &str = r#"{
+        "linux": {"user_agent_platform": "X11; Linux x86_64", "sec-ch-ua-platform": "\"Linux\"",
+            "sec-ch-ua-platform-version": "\"\"", "sec-ch-ua-arch": "\"x86\"", "sec-ch-ua-bitness": "\"64\""},
+        "plan10": {"user_agent_platform": "Plan 10; x64", "sec-ch-ua-platform": "\"Plan 10\"",
+            "sec-ch-ua-platform-version": "\"1.0\"", "sec-ch-ua-arch": "\"x86\"", "sec-ch-ua-bitness": "\"64\""}
+    }"#;
+
     #[test]
     fn each_os_fills_the_profile_placeholders_with_its_own_values() {
         for (os, agent, platform) in [
             ("linux", "(X11; Linux x86_64)", "\"Linux\""),
-            ("windows", "(Windows NT 10.0; Win64; x64)", "\"Windows\""),
-            ("macos", "(Macintosh; Intel Mac OS X 10_15_7)", "\"macOS\""),
+            ("plan10", "(Plan 10; x64)", "\"Plan 10\""),
         ] {
-            let chrome = Persona::from_profile(CHROME_156, OS_VALUES, os).unwrap();
+            let chrome = Persona::from_profile(CHROME_156, TWO_SYSTEMS, os).unwrap();
             assert_eq!(chrome.name, format!("chrome-156-{os}"));
             assert!(
                 chrome

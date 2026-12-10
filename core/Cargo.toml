@@ -26,6 +26,9 @@ twinr-h2 = { path = "../h2", version = "0.1.0" }
 twinr-tls = { path = "../tls", version = "0.1.0" }
 url = "2.5.9"
 
+[build-dependencies]
+serde_json = "1.0.157"
+
 [dev-dependencies]
 boring = "5.6.1"
 brotli = "9.1.5"

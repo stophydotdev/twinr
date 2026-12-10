@@ -142,7 +142,8 @@ async fn every_hop_of_a_navigation_is_what_chrome_sends() {
     }
     let mut persona = chromium();
     persona.headers.post.clear();
-    let formless = Session::builder(persona)
+    let formless = Session::builder()
+        .persona(persona)
         .roots(server.roots.clone())
         .build()
         .unwrap();

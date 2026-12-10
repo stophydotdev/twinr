@@ -9,6 +9,29 @@ pub enum Error {
     /// The persona contradicts itself.
     #[error("invalid persona: {0}")]
     InvalidPersona(String),
+    /// No browser was chosen: a session needs [`SessionBuilder::browser`] or
+    /// [`SessionBuilder::persona`].
+    ///
+    /// [`SessionBuilder::browser`]: crate::SessionBuilder::browser
+    /// [`SessionBuilder::persona`]: crate::SessionBuilder::persona
+    #[error("choose a browser or a persona for the session")]
+    NoBrowser,
+    /// A browser was chosen without an operating system: a session needs
+    /// [`SessionBuilder::os`](crate::SessionBuilder::os).
+    #[error("choose an operating system for the session")]
+    NoOs,
+    /// twinr bundles no profile for this browser version.
+    #[error("no {browser} {version} profile; twinr has {browser} {oldest} to {newest}")]
+    NoProfile {
+        /// The browser chosen.
+        browser: crate::Browser,
+        /// The major version asked for.
+        version: u16,
+        /// The oldest version bundled.
+        oldest: u16,
+        /// The newest version bundled.
+        newest: u16,
+    },
     /// A locale is not a language tag such as `en-US` or `de`.
     #[error("not a language tag: {0:?}")]
     InvalidLocale(String),
