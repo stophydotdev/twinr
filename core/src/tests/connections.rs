@@ -12,13 +12,13 @@ use crate::Error;
 
 const MIB: usize = 1024 * 1024;
 
-async fn bounded<T>(future: impl Future<Output = T>) -> T {
+pub(super) async fn bounded<T>(future: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(5), future)
         .await
         .expect("ran past every deadline")
 }
 
-async fn all_closed(server: &Server) -> bool {
+pub(super) async fn all_closed(server: &Server) -> bool {
     for _ in 0..200 {
         if server.open() == 0 {
             return true;

@@ -11,6 +11,10 @@ use crate::hpack::HpackError;
 
 const MAX_FIELD_BLOCK: usize = 1 << 20;
 
+/// The most CONTINUATION frames one field block may span, so empty ones cannot hold a block
+/// open forever.
+const MAX_CONTINUATIONS: usize = 1_024;
+
 const fn protocol(reason: &'static str) -> Error {
     Error::Protocol {
         code: ErrorCode::PROTOCOL_ERROR,
@@ -87,6 +91,7 @@ impl Conn {
                     stream_id: headers.stream_id,
                     end_stream: headers.end_stream,
                     promised: None,
+                    continuations: 0,
                 };
                 self.on_fragment(start, headers.block, headers.end_headers)
             }
@@ -114,11 +119,16 @@ impl Conn {
             return Err(protocol("CONTINUATION on another stream"));
         }
         block.extend_from_slice(&continuation.block);
-        if block.len() > MAX_FIELD_BLOCK {
-            let reason = "field block too large";
+        let continuations = start.continuations + 1;
+        if block.len() > MAX_FIELD_BLOCK || continuations > MAX_CONTINUATIONS {
+            let reason = "field block too large or in too many pieces";
             let code = ErrorCode::ENHANCE_YOUR_CALM;
             return Err(Error::Protocol { code, reason });
         }
+        let start = BlockStart {
+            continuations,
+            ..start
+        };
         self.on_fragment(start, block.freeze(), continuation.end_headers)
     }
 
@@ -182,6 +192,7 @@ impl Conn {
             stream_id: associated,
             end_stream: false,
             promised: Some(promise.promised),
+            continuations: 0,
         };
         self.on_fragment(start, promise.block, promise.end_headers)
     }
