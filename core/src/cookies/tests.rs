@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use twinr_h2::Field;
 use url::Url;
 
-use super::{Context, Cookie, Jar, SameSite};
+use super::{Context, Cookie, Jar, Priority, SameSite};
 use crate::Error;
 
 const TYPED: Context = Context {
@@ -46,6 +46,7 @@ fn cookie(name: &str, domain: &str) -> Cookie {
         http_only: false,
         secure: true,
         same_site: None,
+        priority: Priority::Medium,
     }
 }
 

@@ -14,7 +14,7 @@ use twinr_h2::hpack::huffman_len;
 use twinr_tls::Roots;
 
 use super::chromium_session;
-use crate::{Cookie, RequestBuilder, Session};
+use crate::{Cookie, Priority, RequestBuilder, Session};
 
 const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
 
@@ -124,6 +124,7 @@ async fn extra_headers_and_cookies_take_their_template_slots() {
                 http_only: false,
                 secure: true,
                 same_site: None,
+                priority: Priority::Medium,
             });
             session.import_cookies(jar).unwrap();
             session

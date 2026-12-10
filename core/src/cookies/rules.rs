@@ -2,12 +2,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use url::{Host, Url};
 
-use super::{Context, Cookie, SameSite, Stored, alive, session_end};
+use super::{Context, Cookie, Priority, SameSite, Stored, alive, session_end};
 use crate::error::Error;
 use crate::site::{is_trustworthy, registrable};
 
 /// Chrome caps a cookie's lifetime at 400 days from when it is set.
 const MAX_LIFETIME: Duration = Duration::from_hours(400 * 24);
+
+/// Chrome ignores an attribute value past 1024 bytes and refuses a name and value past 4096.
+const MAX_ATTRIBUTE: usize = 1024;
+const MAX_NAME_AND_VALUE: usize = 4096;
 
 /// A cookie without `SameSite` this young still goes out on a cross-site `POST` navigation:
 /// Chrome's "Lax-allowing-unsafe" two minutes.
@@ -68,6 +72,7 @@ pub(super) fn overlays_secure(cookies: &[Stored], cookie: &Cookie) -> bool {
 /// may only name itself, which makes a host-only cookie; any other may name itself or a parent at
 /// or below its registrable domain.
 pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
+    let (line, priority) = attributes(line);
     let parsed = cookie::Cookie::parse(line).ok()?;
     let host = url.host_str()?.to_ascii_lowercase();
     let domain = match parsed.domain().filter(|domain| !domain.is_empty()) {
@@ -109,9 +114,35 @@ pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
             cookie::SameSite::Lax => SameSite::Lax,
             cookie::SameSite::None => SameSite::None,
         }),
+        priority,
     };
     allowed(&cookie, parsed.path() == Some("/")).ok()?;
     (!cookie.secure || is_trustworthy(url)).then_some(cookie)
+}
+
+/// `line` without the attributes whose value passes 1024 bytes, which Chrome ignores, and its
+/// `Priority`: the last one named, `Medium` when absent or unknown.
+fn attributes(line: &str) -> (String, Priority) {
+    let mut priority = Priority::Medium;
+    let kept: Vec<&str> = line
+        .split(';')
+        .enumerate()
+        .filter(|&(index, part)| {
+            let Some((key, value)) = part.split_once('=').filter(|_| index > 0) else {
+                return true;
+            };
+            if key.trim().eq_ignore_ascii_case("priority") {
+                priority = match value.trim().to_ascii_lowercase().as_str() {
+                    "low" => Priority::Low,
+                    "high" => Priority::High,
+                    _ => Priority::Medium,
+                };
+            }
+            value.trim().len() <= MAX_ATTRIBUTE
+        })
+        .map(|(_, part)| part)
+        .collect();
+    (kept.join(";"), priority)
 }
 
 pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
@@ -135,6 +166,9 @@ pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
     if !session && time.and_then(|time| UNIX_EPOCH.checked_add(time)).is_none() {
         return Err(refuse("expires is not a time"));
     }
+    if cookie.domain.len() > MAX_ATTRIBUTE {
+        return Err(refuse("the domain is over 1024 bytes"));
+    }
     allowed(&cookie, cookie.path == "/").map_err(refuse)?;
     Ok(cookie)
 }
@@ -149,7 +183,11 @@ fn allowed(cookie: &Cookie, explicit_root: bool) -> Result<(), &'static str> {
     };
     let breaks = |text: &str| text.contains([';', '\r', '\n', '\0']);
     let host_only = !cookie.domain.starts_with('.');
-    if !cookie.path.starts_with('/') {
+    if cookie.name.len() + cookie.value.len() > MAX_NAME_AND_VALUE {
+        Err("the name and value are over 4096 bytes")
+    } else if cookie.path.len() > MAX_ATTRIBUTE {
+        Err("the path is over 1024 bytes")
+    } else if !cookie.path.starts_with('/') {
         Err("the path must start with /")
     } else if prefixed("__Secure-") && !cookie.secure {
         Err("a __Secure- cookie must be Secure")
