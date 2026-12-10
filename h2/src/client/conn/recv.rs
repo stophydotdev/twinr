@@ -145,16 +145,21 @@ impl Conn {
         if payload_len > 0 || data.end_stream {
             self.idle.progressed();
         }
+        let buffered = stream.is_buffered();
         let result = if stream.recv_window.take(len) {
             stream.on_data(data)
         } else {
             let reason = "DATA beyond the stream window";
             Err((ErrorCode::FLOW_CONTROL_ERROR, Error::Malformed(reason)))
         };
-        let undelivered = if result.is_ok() { 0 } else { payload_len };
+        let (undelivered, consumed) = match (&result, buffered) {
+            (Err(_), _) => (payload_len, 0),
+            (Ok(()), true) => (0, payload_len),
+            (Ok(()), false) => (0, 0),
+        };
         self.settle(stream_id, result);
         self.release_connection(undelivered);
-        self.release(stream_id, len - payload_len);
+        self.release(stream_id, len - payload_len + consumed);
         Ok(())
     }
 
@@ -235,7 +240,7 @@ impl Conn {
         } else {
             stream.on_block(start, fields, &self.commands)
         };
-        let informational = matches!(stream.remote, Remote::AwaitingHead(_));
+        let informational = matches!(stream.remote, Remote::AwaitingHead(..));
         if result.is_err() || !informational {
             self.idle.progressed();
         }

@@ -11,6 +11,7 @@ use crate::{BoxError, runtime};
 
 pub(crate) const SMALL_BODY: usize = 64;
 const CHUNK: usize = 1 << 20;
+const MAX_BUFFERED: usize = 1 << 20;
 
 pub(crate) fn server() -> Result<(), BoxError> {
     let runtime = runtime()?;
@@ -105,21 +106,42 @@ impl Conn {
         Ok(Self::H2(send))
     }
 
+    /// Fetches `path` whole, as twinr's sessions do: the twinr-h2 driver buffers the body.
     pub(crate) async fn get(&self, target: &Target, path: &'static str) -> Result<usize, BoxError> {
         let client = match self {
             Self::Twinr(client) => client,
             Self::H2(send) => return h2_get(send.clone(), target, path).await,
         };
-        let request = Request::new("GET", "http", target.authority.clone(), path)
-            .header("user-agent", "bench")
-            .header("accept", "*/*");
-        let mut response = client.send(request).await?;
+        let mut response = client
+            .send_buffered(request(target, path), MAX_BUFFERED)
+            .await?;
+        let len = response.body.read_all().await?.len();
+        Ok(if response.status == 200 { len } else { 0 })
+    }
+
+    /// Fetches `path` chunk by chunk, keeping none of it.
+    pub(crate) async fn stream(
+        &self,
+        target: &Target,
+        path: &'static str,
+    ) -> Result<usize, BoxError> {
+        let client = match self {
+            Self::Twinr(client) => client,
+            Self::H2(send) => return h2_get(send.clone(), target, path).await,
+        };
+        let mut response = client.send(request(target, path)).await?;
         let mut len = 0;
         while let Some(chunk) = response.body.chunk().await {
             len += chunk?.len();
         }
         Ok(if response.status == 200 { len } else { 0 })
     }
+}
+
+fn request(target: &Target, path: &'static str) -> Request {
+    Request::new("GET", "http", target.authority.clone(), path)
+        .header("user-agent", "bench")
+        .header("accept", "*/*")
 }
 
 async fn h2_get(

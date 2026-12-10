@@ -1,5 +1,6 @@
 mod control;
 pub(super) mod idle;
+mod inbound;
 mod recv;
 mod stream;
 
@@ -107,14 +108,8 @@ impl Conn {
             Command::Open(open) if self.is_draining() => refuse(open.respond),
             Command::Open(open) => self.queued.push_back(open),
             Command::Release(stream_id, len) => self.release(stream_id, len),
-            Command::Dropped(stream_id, mut events) => {
-                let unread = std::iter::from_fn(|| events.try_recv().ok())
-                    .map(|event| match event {
-                        BodyEvent::Data(chunk) => chunk.len(),
-                        BodyEvent::End(_) | BodyEvent::Failed(_) => 0,
-                    })
-                    .sum();
-                self.release_connection(unread);
+            Command::Dropped(stream_id, events) => {
+                self.release_connection(events.map_or(0, unread));
                 self.reset(stream_id, ErrorCode::CANCEL, Error::Closed);
             }
             Command::Cancelled => self.sweep_cancelled(),
@@ -141,26 +136,26 @@ impl Conn {
         }
     }
 
-    fn open_stream(&mut self, Open { request, respond }: Open) {
-        if respond.is_closed() {
+    fn open_stream(&mut self, open: Open) {
+        if open.respond.is_closed() {
             return;
         }
         let Some(stream_id) = StreamId::new(self.next_stream_id) else {
             self.stop_accepting();
-            return refuse(respond);
+            return refuse(open.respond);
         };
         self.next_stream_id += 2;
         let headers = Headers {
             stream_id,
             priority: self.priority(),
-            block: self.encode_head(&request),
-            end_stream: request.body.is_empty(),
+            block: self.encode_head(&open.request),
+            end_stream: open.request.body.is_empty(),
             end_headers: true,
             pad_len: None,
         };
         encode_field_block(&mut self.out, &headers, self.peer_max_frame_size);
         let recv_window = RecvWindow::new(self.local_initial_window, self.window_update_percent);
-        let stream = Stream::new(request, respond, self.peer_initial_window, recv_window);
+        let stream = Stream::new(open, self.peer_initial_window, recv_window);
         self.streams.insert(stream_id, stream);
     }
 
@@ -282,6 +277,15 @@ impl Conn {
             stream.fail(error.clone());
         }
     }
+}
+
+fn unread(mut events: mpsc::UnboundedReceiver<BodyEvent>) -> usize {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .map(|event| match event {
+            BodyEvent::Data(chunk) => chunk.len(),
+            BodyEvent::End(_) | BodyEvent::Failed(_) => 0,
+        })
+        .sum()
 }
 
 pub(super) fn refuse(respond: Responder) {

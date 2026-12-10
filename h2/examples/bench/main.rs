@@ -136,10 +136,10 @@ async fn worker(conn: Conn, target: &Target, (start, end): (Instant, Instant)) -
 
 async fn download(kind: &str, target: &Target) -> Result<String, BoxError> {
     let conn = Conn::open(kind, target).await?;
-    let warm_up = conn.get(target, "/big/67108864").await?;
+    let warm_up = conn.stream(target, "/big/67108864").await?;
     let [client_before, server_before] = cpu(target)?;
     let started = Instant::now();
-    let len = conn.get(target, "/big/1073741824").await?;
+    let len = conn.stream(target, "/big/1073741824").await?;
     let elapsed = started.elapsed().as_secs_f64();
     let [client_after, server_after] = cpu(target)?;
     let errors = u32::from(warm_up != 1 << 26) + u32::from(len != 1 << 30);

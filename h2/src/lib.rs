@@ -74,6 +74,8 @@ pub enum Error {
     InvalidRequest(&'static str),
     /// The connection ended before the stream did.
     Closed,
+    /// A buffered response body grew past this many bytes, so we reset its stream with CANCEL.
+    BodyTooLarge(usize),
 }
 
 impl From<frame::FrameError> for Error {
@@ -105,6 +107,7 @@ impl fmt::Display for Error {
             Self::Malformed(reason) => write!(f, "malformed response: {reason}"),
             Self::InvalidRequest(reason) => write!(f, "invalid request: {reason}"),
             Self::Closed => f.write_str("connection closed before the stream ended"),
+            Self::BodyTooLarge(limit) => write!(f, "response body larger than {limit} bytes"),
         }
     }
 }

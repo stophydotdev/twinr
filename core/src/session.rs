@@ -144,7 +144,7 @@ impl Inner {
             body: hop.body.clone(),
             ..Request::new(hop.method.clone(), "https", authority, path)
         };
-        let response = line.send(request, sent).await?;
+        let response = line.send(request, self.limits.max_body, sent).await?;
         Ok(Exchanged { response, hints })
     }
 
@@ -218,14 +218,18 @@ impl Line<'_> {
     async fn send(
         self,
         request: Request,
+        max_body: usize,
         sent: &mut Option<Instant>,
     ) -> Result<twinr_h2::Response, Error> {
         *sent = Some(Instant::now());
         let (client, driver, dialing) = match self {
-            Self::Open(client) => return client.send(request).await.map_err(Error::H2),
+            Self::Open(client) => {
+                let response = client.send_buffered(request, max_body).await;
+                return response.map_err(Error::H2);
+            }
             Self::Dialed(client, driver, dialing) => (client, driver, dialing),
         };
-        let mut response = pin!(client.send(request));
+        let mut response = pin!(client.send_buffered(request, max_body));
         let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
         tokio::spawn(*driver);
         dialing.open(client.clone());
