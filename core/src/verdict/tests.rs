@@ -1,6 +1,7 @@
 mod pages;
 mod precedence;
 mod scans;
+mod sourced;
 mod throttle;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
