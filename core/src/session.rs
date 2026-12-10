@@ -6,6 +6,7 @@ use std::task::Poll;
 
 use bytes::Bytes;
 use tokio::net::TcpStream;
+use tokio::time::Instant;
 use twinr_h2::{Client, Driver, Field, Request};
 use twinr_tls::{Alpn, TlsConnector, TlsStream, negotiated_alpn};
 use url::{Position, Url};
@@ -14,6 +15,7 @@ use crate::address::PrivateAddresses;
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
+use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::{AcceptCh, Hop};
 use crate::persona::Persona;
@@ -49,6 +51,7 @@ pub(crate) struct Inner {
     pub(crate) proxy: Option<Proxy>,
     pub(crate) private_addresses: PrivateAddresses,
     pub(crate) limits: Limits,
+    pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
     pub(crate) jar: Jar,
     pub(crate) hints: AcceptCh,
@@ -113,7 +116,8 @@ impl fmt::Debug for Session {
 }
 
 impl Inner {
-    /// Sends `hop` with `fields` after the template's, and returns the response head.
+    /// Sends `hop` with `fields` after the template's, and returns the response head. `sent` is
+    /// when the last try went out on an established connection.
     ///
     /// A request the connection refused, which the server never processed, is sent once more
     /// through the pool, as Chromium's `HttpNetworkTransaction` retries
@@ -123,6 +127,7 @@ impl Inner {
         &self,
         hop: &Hop,
         mut fields: Vec<Field>,
+        sent: &mut Option<Instant>,
     ) -> Result<twinr_h2::Response, Error> {
         let origin = Origin::of(&hop.url)?;
         if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
@@ -136,7 +141,7 @@ impl Inner {
                 ..Request::new(hop.method.clone(), "https", authority, path)
             }
         };
-        let (first, connection) = send(self, &origin, request(fields.clone())).await;
+        let (first, connection) = send(self, &origin, request(fields.clone()), sent).await;
         let retry = matches!(
             (&first, connection),
             (Err(Error::H2(twinr_h2::Error::Refused)), _)
@@ -146,7 +151,7 @@ impl Inner {
                 )
         );
         if retry {
-            return send(self, &origin, request(fields)).await.0;
+            return send(self, &origin, request(fields), sent).await.0;
         }
         first
     }
@@ -178,10 +183,16 @@ impl Inner {
 /// A request that opens a connection is queued before the connection starts, so its HEADERS go
 /// out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the ACK of the
 /// server's SETTINGS, as Chrome sends the request that was waiting for the connection.
-async fn send(inner: &Inner, origin: &Origin, request: Request) -> Sent {
+async fn send(
+    inner: &Inner,
+    origin: &Origin,
+    request: Request,
+    sent: &mut Option<Instant>,
+) -> Sent {
     let dialing = loop {
         match inner.pool.checkout(origin) {
             Checkout::Reuse(client) => {
+                *sent = Some(Instant::now());
                 return (
                     client.send(request).await.map_err(Error::H2),
                     Connection::Reused,
@@ -200,6 +211,7 @@ async fn send(inner: &Inner, origin: &Origin, request: Request) -> Sent {
             return (Err(Error::ConnectTimeout { origin }), Connection::Dialed);
         }
     };
+    *sent = Some(Instant::now());
     let mut response = pin!(client.send(request));
     let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
     tokio::spawn(driver);

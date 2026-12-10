@@ -1,6 +1,7 @@
 use std::fmt;
 
 use bytes::Bytes;
+use tokio::time::Instant;
 use twinr_h2::Field;
 use url::Url;
 
@@ -99,8 +100,9 @@ impl RequestBuilder {
     /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
     /// persona, all before anything is dialed; [`Error::TooManyRedirects`], [`Error::Decode`] for
-    /// a body that does not decode, [`Error::BodyTooLarge`], [`Error::Timeout`], and any
-    /// connection error.
+    /// a body that does not decode, [`Error::BodyTooLarge`], [`Error::Timeout`],
+    /// [`Error::Overloaded`] when the session's limiter has no slot in time, and any connection
+    /// error.
     pub async fn send(self) -> Result<Response, Error> {
         let inner = &self.session.inner;
         let first = Hop {
@@ -109,7 +111,9 @@ impl RequestBuilder {
             url: self.url?,
             body: self.body,
         };
-        tokio::time::timeout(inner.limits.timeout, Box::pin(follow(inner, first)))
+        let deadline = Instant::now().checked_add(inner.limits.timeout);
+        let following = Box::pin(follow(inner, first, deadline));
+        tokio::time::timeout(inner.limits.timeout, following)
             .await
             .map_err(|_| Error::Timeout)?
     }
