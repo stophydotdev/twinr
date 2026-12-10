@@ -1,3 +1,5 @@
+mod control;
+pub(super) mod idle;
 mod recv;
 mod stream;
 
@@ -17,6 +19,7 @@ use crate::hpack::{Decoder, Encoder};
 use crate::{
     Dependency, Error, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder, WindowUpdatePercent,
 };
+use idle::IdleFrames;
 use stream::{BlockStart, RecvWindow, Remote, Stream};
 
 const MAX_WINDOW: i64 = 0x7fff_ffff;
@@ -48,6 +51,7 @@ pub(super) struct Conn {
     headers_priority: Option<HeadersPriority>,
     pseudo_order: PseudoOrder,
     block: BytesMut,
+    idle: IdleFrames,
 }
 
 impl Conn {
@@ -94,6 +98,7 @@ impl Conn {
             headers_priority: spec.headers_priority,
             pseudo_order: spec.pseudo_order,
             block: BytesMut::new(),
+            idle: IdleFrames::new(),
         }
     }
 
@@ -203,15 +208,16 @@ impl Conn {
             .streams
             .iter_mut()
             .filter_map(|(&stream_id, stream)| stream.send_data(stream_id, window, max_frame_size));
-        let mut sent = false;
+        let mut sent = 0;
         for data in frames {
             Frame::Data(data).encode(&mut self.out);
-            sent = true;
+            sent += 1;
         }
-        if sent {
+        self.idle.earn(sent);
+        if sent > 0 {
             self.streams.retain(|_, stream| !stream.is_closed());
         }
-        sent
+        sent > 0
     }
 
     fn release(&mut self, stream_id: StreamId, len: usize) {
