@@ -36,13 +36,6 @@ pub struct Session {
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
 
-type Sent = (Result<twinr_h2::Response, Error>, Connection);
-
-enum Connection {
-    Reused,
-    Dialed,
-}
-
 pub(crate) struct Inner {
     pub(crate) persona: Persona,
     pub(crate) locale: Locale,
@@ -117,12 +110,7 @@ impl fmt::Debug for Session {
 
 impl Inner {
     /// Sends `hop` with `fields` after the template's, and returns the response head. `sent` is
-    /// when the last try went out on an established connection.
-    ///
-    /// A request the connection refused, which the server never processed, is sent once more
-    /// through the pool, as Chromium's `HttpNetworkTransaction` retries
-    /// `ERR_HTTP2_SERVER_REFUSED_STREAM`; so is one on a reused connection that closed or failed
-    /// before any response arrived, as Chrome resends on a reused connection that turned out dead.
+    /// when the request went out on an established connection.
     pub(crate) async fn exchange(
         &self,
         hop: &Hop,
@@ -133,27 +121,13 @@ impl Inner {
         if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
             fields.push(Field::new("content-length", hop.body.len().to_string()));
         }
-        let request = |given: Vec<Field>| {
-            let (authority, path) = pseudo_headers(&hop.url);
-            Request {
-                headers: ordered(&self.template, given),
-                body: hop.body.clone(),
-                ..Request::new(hop.method.clone(), "https", authority, path)
-            }
+        let (authority, path) = pseudo_headers(&hop.url);
+        let request = Request {
+            headers: ordered(&self.template, fields),
+            body: hop.body.clone(),
+            ..Request::new(hop.method.clone(), "https", authority, path)
         };
-        let (first, connection) = send(self, &origin, request(fields.clone()), sent).await;
-        let retry = matches!(
-            (&first, connection),
-            (Err(Error::H2(twinr_h2::Error::Refused)), _)
-                | (
-                    Err(Error::H2(twinr_h2::Error::Closed | twinr_h2::Error::Io(_))),
-                    Connection::Reused
-                )
-        );
-        if retry {
-            return send(self, &origin, request(fields), sent).await.0;
-        }
-        first
+        send(self, &origin, request, sent).await
     }
 
     async fn dial(&self, origin: &Origin) -> Result<(Client, Driver<TlsStream<Wire>>), Error> {
@@ -188,15 +162,12 @@ async fn send(
     origin: &Origin,
     request: Request,
     sent: &mut Option<Instant>,
-) -> Sent {
+) -> Result<twinr_h2::Response, Error> {
     let dialing = loop {
         match inner.pool.checkout(origin) {
             Checkout::Reuse(client) => {
                 *sent = Some(Instant::now());
-                return (
-                    client.send(request).await.map_err(Error::H2),
-                    Connection::Reused,
-                );
+                return client.send(request).await.map_err(Error::H2);
             }
             Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
             Checkout::Dial(dialing) => break dialing,
@@ -205,10 +176,10 @@ async fn send(
     let limit = inner.limits.connect_timeout;
     let (client, driver) = match tokio::time::timeout(limit, Box::pin(inner.dial(origin))).await {
         Ok(Ok(connection)) => connection,
-        Ok(Err(error)) => return (Err(error), Connection::Dialed),
+        Ok(Err(error)) => return Err(error),
         Err(_) => {
             let origin = origin.authority();
-            return (Err(Error::ConnectTimeout { origin }), Connection::Dialed);
+            return Err(Error::ConnectTimeout { origin });
         }
     };
     *sent = Some(Instant::now());
@@ -220,7 +191,7 @@ async fn send(
         Poll::Ready(done) => done,
         Poll::Pending => response.await,
     };
-    (response.map_err(Error::H2), Connection::Dialed)
+    response.map_err(Error::H2)
 }
 
 /// `:authority` and `:path` as browsers send them: the port only when it is not 443, and the path

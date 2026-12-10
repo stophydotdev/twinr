@@ -13,6 +13,7 @@ use crate::limiter::Slot;
 use crate::persona::Persona;
 use crate::redirect::{self, ReferrerPolicy};
 use crate::response::Response;
+use crate::retry::Retries;
 use crate::session::Inner;
 use crate::site::Relation;
 
@@ -59,24 +60,36 @@ pub(crate) async fn follow(
     navigation.refer(&mut hop);
     let mut followed = 0;
     let mut via = None;
+    let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
+        let started = Instant::now();
         let mut slot = Slot::take(inner.limiter.as_ref(), &hop.url, deadline).await?;
         let fields = navigation.fields(inner, &hop);
         let response = match Box::pin(inner.exchange(&hop, fields, &mut slot.sent)).await {
+            Ok(response) => response,
             Err(Error::PrivateAddress { host, .. }) => {
                 return Err(Error::PrivateAddress { host, via });
             }
-            exchanged => exchanged?,
+            Err(error) => {
+                drop(slot);
+                retries.after_error(&hop, started, error).await?;
+                continue;
+            }
         };
         slot.answered(response.status);
         let (url, headers) = (&hop.url, &response.headers);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
         let Some(next) = redirect::next(&hop, response.status, &response.headers)? else {
-            let page = Response::read(hop.url, response, inner.limits.max_body).await?;
+            let page = Response::read(hop.url.clone(), response, inner.limits.max_body).await?;
             slot.finished(page.verdict);
-            return Ok(page);
+            drop(slot);
+            match retries.after_page(&hop, started, page).await {
+                Some(page) => return Ok(page),
+                None => continue,
+            }
         };
+        retries.answered(&hop.url, started, response.status);
         if followed == inner.limits.max_redirects {
             return Err(Error::TooManyRedirects(followed));
         }

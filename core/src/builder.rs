@@ -15,17 +15,8 @@ use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::session::{Inner, Session, Template};
-use connector::connector;
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Limits {
-    pub(crate) max_redirects: usize,
-    pub(crate) max_body: usize,
-    pub(crate) connect_timeout: Duration,
-    pub(crate) timeout: Duration,
-    pub(crate) max_connections: usize,
-    pub(crate) idle_timeout: Duration,
-}
+pub(crate) use limits::Limits;
+use tls::connector;
 
 /// Builds a [`Session`]. A setting that contradicts the persona fails [`build`](Self::build)
 /// instead of being fixed silently. Its `Debug` output never shows proxy credentials.
@@ -66,6 +57,7 @@ impl SessionBuilder {
                 timeout: Duration::from_secs(120),
                 max_connections: 256,
                 idle_timeout: Duration::from_secs(300),
+                retries: 2,
             },
         }
     }
@@ -133,74 +125,11 @@ impl SessionBuilder {
         self
     }
 
-    /// Lets the session send what stock BoringSSL can in place of what it cannot: leave out
-    /// ClientHello extensions ([`Gap::MissingExtension`]) and the `padding` that fills a short
-    /// ClientHello to 512 bytes ([`Gap::Padding`] for a profile that pads), and put GREASE first
-    /// in `signature_algorithms` ([`Gap::SignatureAlgorithmsGrease`]). Any other gap, or one not
-    /// listed, still fails the build.
-    ///
-    /// The ClientHello then differs from the browser's: without an extension JA4 counts one
-    /// fewer, its extension hash and JA3 change, and a server that checks for the extension can
-    /// tell; a ClientHello the browser would have padded is shorter than 512 bytes; the extra
-    /// GREASE scheme leaves JA4 alone but not the bytes.
-    #[must_use]
-    pub fn accept_tls_gaps(mut self, gaps: impl IntoIterator<Item = Gap>) -> Self {
-        self.accepted_gaps.extend(gaps);
-        self
-    }
-
     /// Whether the session may connect to hosts that are not public, such as `localhost`, a
     /// private network or a cloud metadata address; [`PrivateAddresses::Block`] by default.
     #[must_use]
     pub const fn private_addresses(mut self, private: PrivateAddresses) -> Self {
         self.private_addresses = private;
-        self
-    }
-
-    /// How many redirects one request follows; 20 by default, the Fetch standard's limit.
-    #[must_use]
-    pub const fn max_redirects(mut self, max: usize) -> Self {
-        self.limits.max_redirects = max;
-        self
-    }
-
-    /// The most bytes a body may take, as it arrives and after each content coding; 20 MiB by
-    /// default. A larger body fails with [`Error::BodyTooLarge`].
-    #[must_use]
-    pub const fn max_body_size(mut self, bytes: usize) -> Self {
-        self.limits.max_body = bytes;
-        self
-    }
-
-    /// How long TCP, the proxy's `CONNECT` and the TLS handshake may take together; 30 seconds by
-    /// default. A slower dial fails with [`Error::ConnectTimeout`].
-    #[must_use]
-    pub const fn connect_timeout(mut self, timeout: Duration) -> Self {
-        self.limits.connect_timeout = timeout;
-        self
-    }
-
-    /// How long one [`send`](crate::RequestBuilder::send) may take, every redirect and the decoded
-    /// body included; 120 seconds by default. A slower request fails with [`Error::Timeout`].
-    #[must_use]
-    pub const fn timeout(mut self, timeout: Duration) -> Self {
-        self.limits.timeout = timeout;
-        self
-    }
-
-    /// How many connections the session keeps open, one per origin; 256 by default. Past it, the
-    /// least recently used one closes once its requests finish.
-    #[must_use]
-    pub const fn max_connections(mut self, connections: usize) -> Self {
-        self.limits.max_connections = connections;
-        self
-    }
-
-    /// How long a connection may go unused before it closes; 5 minutes by default. A request
-    /// that outlasts it, under a longer [`timeout`](Self::timeout), leaves its connection unpooled.
-    #[must_use]
-    pub const fn idle_timeout(mut self, timeout: Duration) -> Self {
-        self.limits.idle_timeout = timeout;
         self
     }
 
@@ -289,6 +218,7 @@ impl SessionBuilder {
     }
 }
 
-mod connector;
+mod limits;
 #[cfg(test)]
 mod tests;
+mod tls;

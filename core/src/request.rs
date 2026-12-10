@@ -94,6 +94,10 @@ impl RequestBuilder {
     /// `SameSite` cookies follow from it, a form's method other than `GET` sends its `origin`,
     /// and redirects trim the `referer` by referrer policy. Without either, the user started it.
     ///
+    /// A try that failed in a way safe to repeat is tried again, as
+    /// [`SessionBuilder::retries`](crate::SessionBuilder::retries) describes, and every try is
+    /// listed in [`Response::attempts`]. An error is what the last try met.
+    ///
     /// # Errors
     ///
     /// [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,

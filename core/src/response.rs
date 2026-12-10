@@ -8,6 +8,7 @@ use url::Url;
 
 use crate::decode::decode;
 use crate::error::Error;
+use crate::retry::Attempt;
 use crate::verdict::{self, Verdict};
 
 const MAX_BODY_ON_ASYNC_WORKER: usize = 64 * 1024;
@@ -25,6 +26,8 @@ pub struct Response {
     pub body: Bytes,
     /// Whether the response is a wall, a throttle or an empty shell.
     pub verdict: Verdict,
+    /// Every try the navigation made, redirects and repeats included, this response's last.
+    pub attempts: Vec<Attempt>,
 }
 
 impl Response {
@@ -44,6 +47,7 @@ impl Response {
             headers,
             body: read_body(&mut body, limit).await?,
             verdict: Verdict::Ok,
+            attempts: Vec::new(),
         };
         let codings = response
             .values("content-encoding")
