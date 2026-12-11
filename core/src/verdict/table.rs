@@ -1,15 +1,17 @@
-use super::Vendor::{Akamai, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other};
+use super::Vendor::{
+    Akamai, Anubis, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other, Sucuri, Vercel,
+};
 use super::page::Rule;
 use super::page::Test::{
     AnyPageMarker, BlockPageMarker, BlockPagePhrase, BlockPageReference, BodyAtMost, Cookie,
     HeaderContains, HeaderNamePrefix, HeaderPresent, NoForm, Status, TextAtMost,
 };
 
-const TURNSTILE_GATE_TEXT_BYTES: usize = 500;
+pub(super) const GATE_TEXT_BYTES: usize = 500;
 const IMPERVA_SENSOR_BYTES: usize = 4096;
 const IMPERVA_SENSOR_TEXT_BYTES: usize = 20;
 
-pub(super) const WALLS: &[Rule] = &[
+pub(super) const VENDOR_WALLS: &[Rule] = &[
     Rule {
         vendor: Cloudflare,
         signal: "cf-mitigated",
@@ -21,12 +23,12 @@ pub(super) const WALLS: &[Rule] = &[
         requires: &[HeaderPresent("x-amzn-waf-action")],
     },
     Rule {
-        vendor: Other,
+        vendor: Vercel,
         signal: "x-vercel-mitigated",
         requires: &[HeaderContains("x-vercel-mitigated", "challenge")],
     },
     Rule {
-        vendor: Other,
+        vendor: Vercel,
         signal: "vercel-checkpoint",
         requires: &[BlockPageMarker(&[
             "<title>vercel security checkpoint</title>",
@@ -69,7 +71,7 @@ pub(super) const WALLS: &[Rule] = &[
             BlockPageMarker(&["challenges.cloudflare.com/turnstile/v0/api.js"]),
             BlockPageMarker(&["cf-turnstile"]),
             NoForm,
-            TextAtMost(TURNSTILE_GATE_TEXT_BYTES),
+            TextAtMost(GATE_TEXT_BYTES),
         ],
     },
     Rule {
@@ -221,7 +223,7 @@ pub(super) const WALLS: &[Rule] = &[
         ],
     },
     Rule {
-        vendor: Other,
+        vendor: Anubis,
         signal: "anubis",
         requires: &[AnyPageMarker(&[
             "id=\"anubis_challenge\"",
@@ -229,7 +231,7 @@ pub(super) const WALLS: &[Rule] = &[
         ])],
     },
     Rule {
-        vendor: Other,
+        vendor: Sucuri,
         signal: "sucuri-firewall",
         requires: &[
             Status(&[403]),
