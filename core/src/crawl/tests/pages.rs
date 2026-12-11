@@ -54,6 +54,27 @@ async fn a_crawl_keeps_to_its_scope_robots_txt_depth_and_nofollow() {
 }
 
 #[tokio::test]
+async fn a_redirect_is_checked_against_scope_and_robots_txt_before_it_is_followed() {
+    let server = Server::start_with(Quirk::Plain, |seen| match seen.path.as_str() {
+        "/robots.txt" => Reply::ok("User-agent: *\nDisallow: /private\n"),
+        "/" => links(&["/moved", "/away", "/renamed"]),
+        "/moved" => Reply::status(302).with("location", "/private/y"),
+        "/away" => Reply::status(301).with("location", "http://elsewhere.test/"),
+        "/renamed" => Reply::status(308).with("location", "/new"),
+        _ => html("<p>page</p>"),
+    })
+    .await;
+    let session = server.chrome().build().unwrap();
+    let mut crawl = session.crawl(&server.url("/")).build().unwrap();
+    let pages = drain(&mut crawl).await;
+    assert_eq!(paths(&pages), ["/", "/new"]);
+    let skipped = crawl.stats().skipped;
+    assert_eq!((skipped.robots, skipped.off_scope), (1, 1));
+    let seen: Vec<String> = server.seen().into_iter().map(|seen| seen.path).collect();
+    assert!(!seen.iter().any(|path| path == "/private/y"), "{seen:?}");
+}
+
+#[tokio::test]
 async fn walled_and_throttled_pages_are_yielded_once_and_duplicates_skipped() {
     let server = Server::start_with(Quirk::Plain, |seen| match seen.path.as_str() {
         "/" => links(&["/walled", "/throttled", "/same/1", "/same/2"]),

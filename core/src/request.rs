@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::error::Error;
 use crate::limiter::Limiter;
-use crate::navigation::{Hop, follow};
+use crate::navigation::{Hop, Sending, follow};
 use crate::response::Response;
 use crate::session::{Inner, Session};
 
@@ -35,6 +35,7 @@ pub struct RequestBuilder {
     headers: Vec<Field>,
     body: Bytes,
     limiter: Option<(Limiter, String)>,
+    follows_redirects: bool,
 }
 
 impl fmt::Debug for RequestBuilder {
@@ -56,6 +57,7 @@ impl fmt::Debug for RequestBuilder {
             .field("headers", &headers.collect::<Vec<_>>())
             .field("body_bytes", &self.body.len())
             .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
+            .field("follows_redirects", &self.follows_redirects)
             .finish()
     }
 }
@@ -69,6 +71,7 @@ impl RequestBuilder {
             headers: Vec::new(),
             body: Bytes::new(),
             limiter: None,
+            follows_redirects: true,
         }
     }
 
@@ -76,6 +79,13 @@ impl RequestBuilder {
     #[cfg(feature = "crawl")]
     pub(crate) fn limiter(mut self, bound: (Limiter, String)) -> Self {
         self.limiter = Some(bound);
+        self
+    }
+
+    /// Answers a redirect with the redirect itself, so a crawl can check where it leads first.
+    #[cfg(feature = "crawl")]
+    pub(crate) const fn without_redirects(mut self) -> Self {
+        self.follows_redirects = false;
         self
     }
 
@@ -132,8 +142,11 @@ impl RequestBuilder {
             body: self.body,
         };
         let deadline = Instant::now().checked_add(inner.limits.timeout);
-        let limiter = self.limiter.as_ref().or(inner.limiter.as_ref());
-        let following = Box::pin(follow(inner, first, limiter, deadline));
+        let sending = Sending {
+            limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
+            follows_redirects: self.follows_redirects,
+        };
+        let following = Box::pin(follow(inner, first, sending, deadline));
         tokio::time::timeout(inner.limits.timeout, following)
             .await
             .map_err(|_| Error::Timeout)?

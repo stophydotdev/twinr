@@ -36,10 +36,17 @@ pub(crate) struct Outgoing {
     pub(crate) hints_late: bool,
 }
 
+/// How one request is sent: the limiter that holds it, and whether it follows redirects or
+/// answers with the redirect.
+pub(crate) struct Sending<'a> {
+    pub(crate) limiter: Option<&'a (Limiter, String)>,
+    pub(crate) follows_redirects: bool,
+}
+
 pub(crate) async fn follow(
     inner: &Inner,
     mut hop: Hop,
-    limiter: Option<&(Limiter, String)>,
+    sending: Sending<'_>,
     deadline: Option<Instant>,
 ) -> Result<Response, Error> {
     let initiator = initiator(&hop.headers)?;
@@ -65,7 +72,7 @@ pub(crate) async fn follow(
     let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
         let started = Instant::now();
-        let mut slot = Slot::take(limiter, &hop.url, deadline).await?;
+        let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
         let outgoing = navigation.outgoing(inner, &hop);
         let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
         let exchanged = match Box::pin(exchange).await {
@@ -84,7 +91,7 @@ pub(crate) async fn follow(
         slot.answered(status);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
-        let next = redirect::next(&hop, status, headers)?;
+        let next = redirect::next(&hop, status, headers)?.filter(|_| sending.follows_redirects);
         let replayable = next.is_none() && idempotent(&first.method);
         let critical = replayable.then(|| navigation.restarts(inner, &hop, &exchanged));
         if let Some(critical) = critical.flatten() {

@@ -168,7 +168,8 @@ impl Crawl {
         let request = self
             .session
             .get(url.as_str())
-            .limiter(self.sites.limiter.clone());
+            .limiter(self.sites.limiter.clone())
+            .without_redirects();
         let task = async move { Event::Page(request.send().await) };
         self.spawn(
             Work {
@@ -266,6 +267,13 @@ impl Crawl {
                 return Some(Err(error));
             }
         };
+        if (300..400).contains(&response.status) {
+            let location = response.header("location");
+            let target = location.and_then(|location| response.url.join(location).ok());
+            let target = target.and_then(normalize);
+            target.inspect(|target| self.enqueue(target, depth));
+            return None;
+        }
         let readable = matches!(response.verdict, Verdict::Ok | Verdict::Hollow)
             && (200..300).contains(&response.status)
             && response
