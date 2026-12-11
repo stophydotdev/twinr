@@ -44,6 +44,15 @@ impl<T> Driver<T> {
     }
 }
 
+#[cfg(test)]
+impl<T> Driver<T> {
+    /// Bytes the connection holds and the streams it tracks, for tests that bound them.
+    pub(super) fn held(&self) -> (usize, usize) {
+        let (bytes, streams) = self.conn.held();
+        (bytes + self.read_buf.len(), streams)
+    }
+}
+
 impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
     type Output = Result<(), Error>;
 

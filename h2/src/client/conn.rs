@@ -261,6 +261,15 @@ impl Conn {
         self.streams.is_empty() && self.queued.is_empty()
     }
 
+    #[cfg(test)]
+    pub(super) fn held(&self) -> (usize, usize) {
+        let partial = self.partial.as_ref().map_or(0, |(_, block)| block.len());
+        (
+            self.out.len() + partial,
+            self.streams.len() + self.queued.len(),
+        )
+    }
+
     pub(super) fn fail_all(&mut self, error: &Error) {
         self.stop_accepting();
         for stream in std::mem::take(&mut self.streams).into_values() {

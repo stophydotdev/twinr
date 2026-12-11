@@ -1,5 +1,10 @@
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use bytes::{BufMut, Bytes, BytesMut};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
 
 use super::within;
@@ -7,19 +12,45 @@ use crate::frame::{
     Data, ErrorCode, Frame, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Reset, Setting, SettingId,
     StreamId,
 };
-use crate::{Client, Error, H2Spec, Request, Response, connect};
+use crate::{Client, Driver, Error, H2Spec, Request, Response, connect};
 
 pub(super) struct Peer {
     io: DuplexStream,
     buf: BytesMut,
     pub(super) driver: JoinHandle<Result<(), Error>>,
+    pub(super) held: Arc<Held>,
+}
+
+/// What the driver held after its latest poll, and the most bytes it ever held.
+#[derive(Default)]
+pub(super) struct Held {
+    pub(super) peak_bytes: AtomicUsize,
+    pub(super) streams: AtomicUsize,
+}
+
+async fn watched(mut driver: Driver<DuplexStream>, held: Arc<Held>) -> Result<(), Error> {
+    poll_fn(|cx| {
+        let polled = Pin::new(&mut driver).poll(cx);
+        let (bytes, streams) = driver.held();
+        held.peak_bytes.fetch_max(bytes, Ordering::Relaxed);
+        held.streams.store(streams, Ordering::Relaxed);
+        polled
+    })
+    .await
 }
 
 pub(super) async fn start(spec: &H2Spec, settings: &[(SettingId, u32)]) -> (Client, Peer) {
     let (client_io, io) = tokio::io::duplex(1 << 16);
     let (client, driver) = connect(client_io, spec);
-    let (buf, driver) = (BytesMut::new(), tokio::spawn(driver));
-    let mut peer = Peer { io, buf, driver };
+    let held = Arc::new(Held::default());
+    let driver = tokio::spawn(watched(driver, Arc::clone(&held)));
+    let buf = BytesMut::new();
+    let mut peer = Peer {
+        io,
+        buf,
+        driver,
+        held,
+    };
     let mut preface = [0; 24];
     peer.io.read_exact(&mut preface).await.unwrap();
     assert_eq!(&preface, PREFACE);
@@ -69,6 +100,15 @@ impl Peer {
             frame.encode(&mut out);
         }
         self.write_raw(&out).await;
+    }
+
+    pub(super) fn split(self) -> (ReadHalf<DuplexStream>, WriteHalf<DuplexStream>, Arc<Held>) {
+        let (reader, writer) = tokio::io::split(self.io);
+        (reader, writer, self.held)
+    }
+
+    pub(super) fn hang_up(self) -> JoinHandle<Result<(), Error>> {
+        self.driver
     }
 
     pub(super) async fn write_raw(&mut self, bytes: &[u8]) {

@@ -22,6 +22,7 @@ pub(super) struct BlockStart {
     pub(super) stream_id: StreamId,
     pub(super) end_stream: bool,
     pub(super) promised: Option<StreamId>,
+    pub(super) continuations: usize,
 }
 
 pub(super) enum Remote {
@@ -124,8 +125,10 @@ impl Stream {
             Remote::Closed => return Err(closed("DATA after END_STREAM")),
         };
         inbound.count(data.payload.len(), data.end_stream)?;
-        let sent = inbound.events.send(BodyEvent::Data(data.payload));
-        sent.map_err(|_| CANCELLED)?;
+        if !data.payload.is_empty() {
+            let sent = inbound.events.send(BodyEvent::Data(data.payload));
+            sent.map_err(|_| CANCELLED)?;
+        }
         if data.end_stream {
             self.end(None);
         }
