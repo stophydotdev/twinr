@@ -1,6 +1,6 @@
 "use strict";
 
-const { NativeSession } = require("./twinr.node");
+const { CompletionQueue, NativeResponse, NativeSession } = require("./twinr.node");
 
 class TwinrError extends Error {
   constructor(detail) {
@@ -47,12 +47,12 @@ const errors = Object.fromEntries(
   }),
 );
 
-function raise(error) {
+function typedError(error) {
   if (error?.code === "GenericFailure" && error.message.startsWith("{")) {
     const detail = JSON.parse(error.message);
-    throw new errors[`${detail.code}Error`](detail);
+    return new errors[`${detail.code}Error`](detail);
   }
-  throw error;
+  return error;
 }
 
 class Response {
@@ -99,13 +99,64 @@ class Response {
   }
 }
 
-const wrap = (native) => new Response(native);
+const pending = new Map();
+let nextId = 0;
+let activeSessions = 0;
+
+function settle(id, value) {
+  const { resolve, reject, finish } = pending.get(id);
+  pending.delete(id);
+  finish();
+  if (value instanceof NativeResponse) {
+    resolve(new Response(value));
+  } else {
+    reject(typedError(value));
+  }
+}
+
+const completions = new CompletionQueue((results, value) => {
+  if (typeof results === "number") {
+    settle(results, value);
+  } else {
+    for (let index = 0; index < results.length; index += 2) {
+      settle(results[index], results[index + 1]);
+    }
+  }
+});
+
+function sendBatched(session, url, init, finish) {
+  let id;
+  do {
+    id = nextId;
+    nextId = (nextId + 1) >>> 0;
+  } while (pending.has(id));
+  session.sendBatched(completions, id, url, init);
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, finish });
+  });
+}
 
 const pairs = (headers) =>
   headers === undefined || Array.isArray(headers) ? headers : Object.entries(headers);
 
 class Session {
   #native;
+  #activeRequests = 0;
+
+  #finish = () => {
+    this.#activeRequests -= 1;
+    if (this.#activeRequests === 0) activeSessions -= 1;
+  };
+
+  #resolveUnbatched = (native) => {
+    this.#finish();
+    return new Response(native);
+  };
+
+  #rejectUnbatched = (error) => {
+    this.#finish();
+    throw typedError(error);
+  };
 
   constructor(options) {
     const version = options?.version;
@@ -115,18 +166,32 @@ class Session {
     try {
       this.#native = new NativeSession(options);
     } catch (error) {
-      raise(error);
+      throw typedError(error);
+    }
+  }
+
+  #send(url, init) {
+    if (this.#activeRequests === 0) activeSessions += 1;
+    this.#activeRequests += 1;
+    try {
+      if (activeSessions === 1) {
+        return this.#native.send(url, init).then(this.#resolveUnbatched, this.#rejectUnbatched);
+      }
+      return sendBatched(this.#native, url, init, this.#finish);
+    } catch (error) {
+      this.#finish();
+      throw error;
     }
   }
 
   get(url, init) {
     const native = init === undefined ? undefined : { headers: pairs(init.headers) };
-    return this.#native.send(url, native).then(wrap, raise);
+    return this.#send(url, native);
   }
 
   request(method, url, init) {
     const native = { method, headers: pairs(init?.headers), body: init?.body };
-    return this.#native.send(url, native).then(wrap, raise);
+    return this.#send(url, native);
   }
 }
 

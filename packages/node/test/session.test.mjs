@@ -6,6 +6,7 @@ import {
   PrivateAddressError,
   Session,
   TwinrError,
+  UnsupportedSchemeError,
 } from "../index.mjs";
 import { NEWEST_CHROME, h2Server, http1Server } from "./server.mjs";
 
@@ -82,6 +83,22 @@ describe("Session", () => {
     assert.equal(headers["x-form"], "1");
     assert.equal(headers["content-length"], "7");
     assert.equal(body, "a=1&b=2");
+  });
+
+  test("concurrent responses and errors reach their own promises across sessions", async () => {
+    const clients = [session(), session()];
+    const requests = Array.from({ length: 64 }, (_, index) => {
+      const client = clients[index % clients.length];
+      if (index % 3 === 0) {
+        return assert.rejects(client.get(`ftp://localhost/${index}`), UnsupportedSchemeError);
+      }
+      const url = `${server.url}/${index}`;
+      return client.get(url).then((page) => {
+        assert.equal(page.url, url);
+        assert.equal(page.status, 200);
+      });
+    });
+    await Promise.all(requests);
   });
 
   test("64 requests in flight on one session all succeed", async () => {
