@@ -1,6 +1,6 @@
 "use strict";
 
-const { CompletionQueue, NativeResponse, NativeSession } = require("./twinr.node");
+const { CompletionQueue, Limiter, NativeResponse, NativeSession } = require("./twinr.node");
 
 class TwinrError extends Error {
   constructor(detail) {
@@ -164,7 +164,7 @@ class Session {
       throw new TypeError(`version must be a whole number from 0 to 65535, not ${version}`);
     }
     try {
-      this.#native = new NativeSession(options);
+      this.#native = new NativeSession(options, options?.limiter);
     } catch (error) {
       throw typedError(error);
     }
@@ -184,6 +184,18 @@ class Session {
     }
   }
 
+  importCookies(cookies) {
+    try {
+      this.#native.importCookies(JSON.stringify(cookies));
+    } catch (error) {
+      throw typedError(error);
+    }
+  }
+
+  exportCookies() {
+    return JSON.parse(this.#native.exportCookies());
+  }
+
   get(url, init) {
     const native = init === undefined ? undefined : { headers: pairs(init.headers) };
     return this.#send(url, native);
@@ -195,4 +207,4 @@ class Session {
   }
 }
 
-module.exports = { Session, Response, TwinrError, ...errors };
+module.exports = { Session, Response, Limiter, TwinrError, ...errors };

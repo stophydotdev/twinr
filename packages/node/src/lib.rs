@@ -5,6 +5,7 @@
 
 mod completions;
 mod error;
+mod limiter;
 mod response;
 mod session;
 

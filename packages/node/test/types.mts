@@ -1,4 +1,4 @@
-import { Session, TwinrError, type AnyTwinrError, type Browser, type Os, type Vendor } from "@stophy/twinr";
+import { Limiter, Session, TwinrError, type AnyTwinrError, type Browser, type Cookie, type LimitSnapshot, type Os, type Vendor } from "@stophy/twinr";
 
 const session = new Session({ browser: "chrome", os: "linux", version: 159, locale: "de-DE" });
 new Session({ browser: "chrome", os: "linux" });
@@ -55,3 +55,18 @@ try {
     if (error.code === "Nope") void 0;
   }
 }
+
+const limiter = new Limiter({ max: 64 });
+new Session({ browser: "chrome", os: "linux", limiter, lane: "api", timeout: 10, connectTimeout: 2.5, retries: 0, maxBodySize: 1 << 20, maxRedirects: 5, maxConnections: 8, idleTimeout: 60 });
+const snapshot: LimitSnapshot | null = limiter.snapshot("example.com", "api");
+const inFlight: number | undefined = snapshot?.inFlight;
+void inFlight;
+// @ts-expect-error a limiter is a Limiter, not its options
+new Session({ browser: "chrome", os: "linux", limiter: { max: 1 } });
+// @ts-expect-error nor an object shaped like one
+new Session({ browser: "chrome", os: "linux", limiter: { snapshot: () => null } });
+const cookies: Cookie[] = session.exportCookies();
+session.importCookies([{ name: "a", value: "b", domain: "example.com", sameSite: "Lax" }]);
+// @ts-expect-error sameSite is one of Chrome's three values
+session.importCookies([{ name: "a", value: "b", domain: "example.com", sameSite: "lax" }]);
+void cookies;

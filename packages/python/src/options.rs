@@ -7,6 +7,7 @@ use pyo3::types::{PyBytes, PyDict, PyMapping, PyString};
 use twinr::{Browser, Os, PrivateAddresses, RequestBuilder, Roots, SessionBuilder};
 
 use crate::errors;
+use crate::limiter::Limiter;
 
 /// A session as both Python classes hold it: `None` once closed.
 pub(crate) struct Held(Mutex<Option<twinr::Session>>);
@@ -24,9 +25,22 @@ impl Held {
             .into_iter()
             .flatten()
             .filter(|(_, value)| !value.is_none());
+        let mut limiter = None;
+        let mut lane = None;
         for (key, value) in given {
-            builder = set(builder, &key.extract::<String>()?, &value)?;
+            match key.extract::<String>()?.as_str() {
+                "limiter" => limiter = Some(value.cast_into::<Limiter>()?),
+                "lane" => lane = Some(value.extract::<String>()?),
+                key => builder = set(builder, key, &value)?,
+            }
         }
+        builder = match (limiter, lane) {
+            (Some(limiter), lane) => {
+                builder.limiter(&limiter.get().inner, lane.unwrap_or_default())
+            }
+            (None, Some(_)) => return Err(PyValueError::new_err("lane needs a limiter")),
+            (None, None) => builder,
+        };
         let session = builder.build().map_err(|error| errors::to_py(&error))?;
         Ok(Self(Mutex::new(Some(session))))
     }
@@ -52,6 +66,29 @@ impl Held {
             request = request.body(bytes(body)?);
         }
         Ok(request)
+    }
+
+    /// Adds `cookies`, a list of dicts in the `DevTools` `Network.Cookie` format, to the jar.
+    pub(crate) fn import_cookies(&self, cookies: &Bound<'_, PyAny>) -> PyResult<()> {
+        let session = self.session()?;
+        let py = cookies.py();
+        let listed = py.import("builtins")?.getattr("list")?.call1((cookies,))?;
+        let text: String = py
+            .import("json")?
+            .call_method1("dumps", (listed,))?
+            .extract()?;
+        let parsed = serde_json::from_str::<Vec<twinr::Cookie>>(&text)
+            .map_err(|error| twinr::Error::Cookie(error.to_string()));
+        let imported = parsed.and_then(|list| session.import_cookies(list));
+        imported.map_err(|error| errors::to_py(&error))
+    }
+
+    /// Every unexpired cookie in the jar, as dicts in the `DevTools` format.
+    pub(crate) fn export_cookies<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let cookies = self.session()?.export_cookies();
+        let text = serde_json::to_string(&cookies)
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        py.import("json")?.call_method1("loads", (text,))
     }
 
     pub(crate) fn close(&self) {
@@ -83,6 +120,7 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
         "max_redirects" => builder.max_redirects(value.extract()?),
         "max_body_size" => builder.max_body_size(value.extract()?),
         "max_connections" => builder.max_connections(value.extract()?),
+        "retries" => builder.retries(value.extract()?),
         "allow_private_addresses" => builder.private_addresses(if value.extract()? {
             PrivateAddresses::Allow
         } else {
@@ -106,10 +144,16 @@ fn named<T: Copy>(given: &str, all: &[T], key: fn(T) -> &'static str, what: &str
     })
 }
 
+/// The longest duration a setting takes, about 136 years: any longer could not be added to a
+/// monotonic clock reading, and a request would get no deadline at all.
+const MAX_SECONDS: f64 = 4_294_967_295.0;
+
 fn seconds(value: &Bound<'_, PyAny>) -> PyResult<Duration> {
     let seconds: f64 = value.extract()?;
-    Duration::try_from_secs_f64(seconds)
-        .map_err(|_| PyValueError::new_err(format!("not a duration in seconds: {seconds}")))
+    let duration = Some(seconds)
+        .filter(|seconds| *seconds <= MAX_SECONDS)
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
+    duration.ok_or_else(|| PyValueError::new_err(format!("not a duration in seconds: {seconds}")))
 }
 
 fn bytes(value: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {

@@ -5,6 +5,7 @@ const twinr = createRequire(import.meta.url)("./index.js");
 export const {
   Session,
   Response,
+  Limiter,
   TwinrError,
   PersonaJsonError,
   InvalidPersonaError,
