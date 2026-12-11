@@ -13,6 +13,11 @@ use napi_derive::napi;
 
 include!(concat!(env!("OUT_DIR"), "/kinds.rs"));
 
+/// Every allocation of the runtime's threads. With glibc's malloc, a response allocated on one
+/// worker and freed on another thread takes an arena lock both sides wait on.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Gives napi-rs a tokio runtime with one worker per core but the one the JavaScript thread needs,
 /// and at least one. Workers share CPU time with the JavaScript thread, so
 /// workers that outnumber the free cores park and unpark against it: on 2 cores, 2 workers halved
