@@ -137,6 +137,9 @@ pub(crate) fn is_client_hint(field: &Field) -> bool {
 /// goes out after `accept` and before the fetch metadata the network service adds: a hint an
 /// `ACCEPT_CH` frame asks for, and every hint of a navigation restarted for `critical-ch`.
 pub(crate) fn send_late(headers: Vec<Field>, late: impl Fn(&Field) -> bool) -> Vec<Field> {
+    if !headers.iter().any(&late) {
+        return headers;
+    }
     let (moved, mut kept): (Vec<Field>, Vec<Field>) = headers.into_iter().partition(late);
     let fetch = kept.iter().position(|field| {
         let prefix = field.name.get(..FETCH_METADATA.len());
