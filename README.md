@@ -27,7 +27,7 @@ twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, head
 - **Proven against real bytes.** `twinr-capture` records what a real browser sends. Golden tests compare what twinr sends with those captures field by field, down to each header's HPACK encoding.
 - **No silent differences.** Before it connects, twinr builds a `ClientHello` in memory and checks it against the profile. If the TLS library can't send exactly what the profile says, you get a typed `Gap` instead of a quiet mismatch.
 - **A browser's cookie jar.** Public-suffix checks, `__Host-` and `__Secure-` prefixes, SameSite, Chrome's cookie order, and import and export in the DevTools format, so clearance cookies a real browser earned carry over.
-- **Knows when it's blocked.** Every response comes back with a verdict: `Ok`, `Hollow`, `Walled { vendor, signal }` or `Throttled { retry_after }`, covering Cloudflare (including Turnstile gates), Akamai, DataDome, HUMAN, Kasada, Imperva and AWS WAF. What to do next stays your call.
+- **Knows when it's blocked.** Every response comes back with a verdict: `Ok`, `Hollow`, `Walled { vendor, signal }` or `Throttled { retry_after }`, covering Cloudflare (including Turnstile gates), Akamai, DataDome, HUMAN, Kasada, Imperva and AWS WAF (CloudFront blocks included), with Vercel, Radware AppWall, Sucuri and Anubis as `Other`. What to do next stays your call.
 - **Bounded by default.** Body size limits on the wire and while decoding, connect and request timeouts, and an idle connection pool with a cap.
 
 ## How it compares
