@@ -1,7 +1,7 @@
 //! Records what a real browser sends over HTTP/3, for twinr-h3's golden tests: its first
 //! flight, and the control and request streams of the first connection with a request.
 //!
-//! `cargo run --manifest-path h3/capture/Cargo.toml -- <chrome> <out.json> [qpack capacity]`
+//! `cargo run --manifest-path crates/h3/capture/Cargo.toml -- <chrome> <out.json> [qpack capacity]`
 //! serves `example.test` over QUIC on a free UDP port, points the browser at it with
 //! `--origin-to-force-quic-on`, answers each request with `200`, and writes the capture. The
 //! server's SETTINGS advertise `qpack capacity` bytes of QPACK table, 0 by default.

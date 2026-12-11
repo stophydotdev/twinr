@@ -17,8 +17,9 @@ use twinr_h2::{Client, H2Spec, Request, connect};
 const PATIENCE: Duration = Duration::from_secs(3600);
 const EMPTY_SETTINGS: [u8; 9] = [0, 0, 0, 4, 0, 0, 0, 0, 0];
 
-static SPEC: LazyLock<Option<H2Spec>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../h2/testdata/chrome_like.json")).ok());
+static SPEC: LazyLock<Option<H2Spec>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../crates/h2/testdata/chrome_like.json")).ok()
+});
 
 fuzz_target!(|data: &[u8]| {
     let (Some(spec), Some(runtime)) = (SPEC.as_ref(), runtime()) else {

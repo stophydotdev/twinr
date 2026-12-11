@@ -17,7 +17,7 @@ pub(crate) fn every_profile() -> impl Iterator<Item = (Browser, u32)> {
 }
 
 pub(crate) fn directory(browser: Browser) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../profiles/{browser}"))
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../profiles/{browser}"))
 }
 
 pub(crate) fn http1_profiles() -> impl Iterator<Item = (Browser, u32)> {

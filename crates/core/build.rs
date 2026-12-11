@@ -18,7 +18,7 @@ struct Profiles {
 }
 
 fn main() -> BuildResult<()> {
-    let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../profiles");
+    let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../../profiles");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut browsers = BTreeMap::new();
     let mut systems = BTreeSet::new();

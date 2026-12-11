@@ -147,8 +147,8 @@ pub(crate) mod tests {
     use crate::tls::{ClientHello, HelloRecords};
 
     const CHROMIUM_156: [&str; 2] = [
-        include_str!("../../profiles/chrome/156.capture.json"),
-        include_str!("../../profiles/chrome/156.capture-2.json"),
+        include_str!("../../../profiles/chrome/156.capture.json"),
+        include_str!("../../../profiles/chrome/156.capture-2.json"),
     ];
 
     pub(crate) fn chromium_156() -> Vec<(Capture, HelloRecords, ClientHello)> {
