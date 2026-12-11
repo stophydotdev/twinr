@@ -90,7 +90,7 @@ async fn crawl(limiter: Limiter, site: Arc<Site>, proxy: Proxy, until: Instant) 
         }
         slot.sent = Some(Instant::now());
         let (status, verdict) = site.serve().await;
-        slot.answered(status);
+        slot.answered(status, &[]);
         slot.finished(verdict);
     }
 }
