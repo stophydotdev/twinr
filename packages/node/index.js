@@ -175,7 +175,7 @@ class Session {
     this.#activeRequests += 1;
     try {
       if (activeSessions === 1) {
-        return this.#native.send(url, init).then(this.#resolveUnbatched, this.#rejectUnbatched);
+        return this.#native.send(completions, url, init).then(this.#resolveUnbatched, this.#rejectUnbatched);
       }
       return sendBatched(this.#native, url, init, this.#finish);
     } catch (error) {

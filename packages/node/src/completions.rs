@@ -1,10 +1,14 @@
 use std::cell::Cell;
+use std::future::{Future, poll_fn};
 use std::mem;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::task::Poll;
 
 use napi::bindgen_prelude::{Either, Either3, FnArgs, Function, spawn};
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::tokio::sync::watch;
 use napi::{Env, Error, Result, Status};
 use napi_derive::napi;
 
@@ -20,6 +24,8 @@ type Wake = ThreadsafeFunction<(), (), CallbackArgs, Status, false, true>;
 struct Queue {
     ready: Vec<Completion>,
     wake: Option<Wake>,
+    /// Set when the JavaScript environment stops: later completions have nowhere to go.
+    stopped: bool,
 }
 
 impl Queue {
@@ -55,7 +61,17 @@ impl Queue {
         Ok(())
     }
 
+    /// Drops what is queued and the wake, so nothing calls into a stopping environment.
+    fn stop(&mut self) {
+        self.stopped = true;
+        self.ready.clear();
+        self.wake = None;
+    }
+
     fn enqueue(&mut self, completion: Completion) {
+        if self.stopped {
+            return;
+        }
         self.ready.push(completion);
         if self.ready.len() == 1
             && let Some(wake) = &self.wake
@@ -66,11 +82,13 @@ impl Queue {
     }
 }
 
-/// The completion queue shared by all sessions in a JavaScript environment.
+/// The completion queue shared by all sessions in a JavaScript environment. When the
+/// environment stops, as a worker does when it is terminated, every request it started stops.
 #[napi]
 pub struct CompletionQueue {
     queue: Arc<Mutex<Queue>>,
     pending: Rc<Cell<usize>>,
+    stopped: watch::Receiver<()>,
 }
 
 #[napi]
@@ -85,6 +103,7 @@ impl CompletionQueue {
     /// Node may refuse to create the threadsafe function during shutdown.
     #[napi(constructor)]
     pub fn new(
+        env: Env,
         #[napi(
             ts_arg_type = "(ids: number | (number | NativeResponse | Error)[], result?: NativeResponse | Error) => void"
         )]
@@ -100,7 +119,20 @@ impl CompletionQueue {
             .weak::<true>()
             .build_callback(move |ctx| deliver_batch(&incoming, &in_flight, ctx.env, &mut batch))?;
         queue.lock().unwrap_or_else(PoisonError::into_inner).wake = Some(wake);
-        Ok(Self { queue, pending })
+        let (stop, stopped) = watch::channel(());
+        let stopping = Arc::clone(&queue);
+        env.add_env_cleanup_hook((stop, stopping), |(stop, stopping)| {
+            stopping
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .stop();
+            drop(stop);
+        })?;
+        Ok(Self {
+            queue,
+            pending,
+            stopped,
+        })
     }
 
     pub(crate) fn send(&self, env: Env, id: u32, request: twinr::RequestBuilder) -> Result<()> {
@@ -116,16 +148,37 @@ impl CompletionQueue {
             queue: Arc::clone(&self.queue),
             id: Some(id),
         };
-        drop(spawn(async move {
-            let result = request
-                .send()
-                .await
-                .map(Response::new)
-                .map_err(|error| to_js(&error));
-            completion.finish(result);
-        }));
+        let send = async move {
+            let sent = request.send().await;
+            sent.map(Response::new).map_err(|error| to_js(&error))
+        };
+        let send = unless_stopped(self.stopped(), send);
+        drop(spawn(async move { completion.finish(send.await) }));
         Ok(())
     }
+
+    /// What tells a request the JavaScript environment stopped.
+    pub(crate) fn stopped(&self) -> watch::Receiver<()> {
+        self.stopped.clone()
+    }
+}
+
+/// `work`, ended early with a cancellation once `stopped` says the JavaScript environment did.
+pub(crate) async fn unless_stopped<T>(
+    mut stopped: watch::Receiver<()>,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let mut work = pin!(work);
+    let mut stop = pin!(stopped.changed());
+    poll_fn(|cx| match stop.as_mut().poll(cx) {
+        Poll::Ready(_) => Poll::Ready(Err(stopped_error())),
+        Poll::Pending => work.as_mut().poll(cx),
+    })
+    .await
+}
+
+fn stopped_error() -> Error {
+    Error::new(Status::Cancelled, "the JavaScript environment stopped")
 }
 
 fn deliver_batch(
