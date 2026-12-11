@@ -1,0 +1,132 @@
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
+
+use tokio::net::TcpStream;
+use tokio::time::Instant;
+use twinr_h2::{Client, Driver, Request};
+use twinr_tls::{Alpn, TlsStream, ffi, negotiated_alpn};
+use url::Url;
+
+use super::Inner;
+use super::wire::Wire;
+use crate::error::Error;
+use crate::http1::Conn;
+use crate::pool::{Checkout, Dialing, Lease, Origin};
+
+/// A connection a request goes out on.
+pub(super) enum Line<'pool> {
+    H2(H2<'pool>),
+    Http1(Conn, Lease),
+}
+
+/// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
+pub(super) enum H2<'pool> {
+    Open(Client),
+    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
+}
+
+/// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
+pub(super) enum Opening<'pool> {
+    First(Dialing<'pool>),
+    Http1(Lease),
+}
+
+/// A connection just dialed, by the protocol the server chose.
+enum Dialed {
+    H2(Client, Box<Driver<TlsStream<Wire>>>),
+    H1(Conn),
+}
+
+impl Inner {
+    /// A connection to `origin`: the pool's, or one dialed now whose ALPS settings `url`'s
+    /// origin is asked about. An origin that chose HTTP/1.1 gets up to six; a request past them
+    /// waits for one to free.
+    pub(super) async fn line(&self, origin: &Origin, url: &Url) -> Result<Line<'_>, Error> {
+        let opening = loop {
+            match self.pool.checkout(origin) {
+                Checkout::Reuse(client) => return Ok(Line::H2(H2::Open(client))),
+                Checkout::Http1(conn, lease) => return Ok(Line::Http1(conn, lease)),
+                Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
+                Checkout::Dial(dialing) => break Opening::First(dialing),
+                Checkout::DialHttp1(lease) => break Opening::Http1(lease),
+            }
+        };
+        let limit = self.limits.connect_timeout;
+        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(origin, url))).await;
+        let Ok(dialed) = dialed else {
+            let origin = origin.authority();
+            return Err(Error::ConnectTimeout { origin });
+        };
+        Ok(match (dialed?, opening) {
+            (Dialed::H2(client, driver), opening) => Line::H2(H2::Dialed(client, driver, opening)),
+            (Dialed::H1(conn), Opening::First(dialing)) => Line::Http1(conn, dialing.http1()),
+            (Dialed::H1(conn), Opening::Http1(lease)) => Line::Http1(conn, lease),
+        })
+    }
+
+    /// Dials `origin`: plain TCP for `http`, which speaks HTTP/1.1, and TLS for `https`, which
+    /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does. Every
+    /// path is checked against the session's [`PrivateAddresses`](crate::PrivateAddresses) here,
+    /// before the protocol is chosen, so none dials an address the policy refuses.
+    async fn dial(&self, origin: &Origin, url: &Url) -> Result<Dialed, Error> {
+        let tcp = if let Some(proxy) = &self.proxy {
+            self.private_addresses.check_tunnel(origin).await?;
+            let agent = self.persona.navigation_header("user-agent");
+            proxy.connect(origin, agent).await?
+        } else {
+            let addresses = self.private_addresses.dialable(origin).await?;
+            TcpStream::connect(addresses.as_slice()).await?
+        };
+        tcp.set_nodelay(true)?;
+        if !origin.tls {
+            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
+        }
+        let tls = self
+            .connector
+            .connect(&origin.host, Wire::new(tcp))
+            .await
+            .map_err(Error::Tls)?;
+        let settings = ffi::peer_application_settings(tls.ssl());
+        self.hints.connected(url, settings);
+        if negotiated_alpn(&tls) != Some(Alpn::H2) {
+            return Ok(Dialed::H1(Conn::new(tls)));
+        }
+        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
+        Ok(Dialed::H2(client, Box::new(driver)))
+    }
+}
+
+impl H2<'_> {
+    /// A request on a connection just dialed is queued before the connection starts, so its
+    /// HEADERS go out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the
+    /// ACK of the server's SETTINGS, as Chrome sends the request that was waiting for the
+    /// connection.
+    pub(super) async fn send(
+        self,
+        request: Request,
+        max_body: usize,
+        sent: &mut Option<Instant>,
+    ) -> Result<twinr_h2::Response, Error> {
+        *sent = Some(Instant::now());
+        let (client, driver, opening) = match self {
+            Self::Open(client) => {
+                let response = client.send_buffered(request, max_body).await;
+                return response.map_err(Error::H2);
+            }
+            Self::Dialed(client, driver, opening) => (client, driver, opening),
+        };
+        let mut response = pin!(client.send_buffered(request, max_body));
+        let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
+        tokio::spawn(*driver);
+        match opening {
+            Opening::First(dialing) => dialing.open(client.clone()),
+            Opening::Http1(lease) => lease.open_h2(client.clone()),
+        }
+        let response = match queued {
+            Poll::Ready(done) => done,
+            Poll::Pending => response.await,
+        };
+        response.map_err(Error::H2)
+    }
+}

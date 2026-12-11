@@ -12,6 +12,22 @@ pub(crate) fn registrable(host: &str) -> Option<&str> {
     std::str::from_utf8(domain.trim().as_bytes()).ok()
 }
 
+/// Whether `url` is potentially trustworthy, as the Secure Contexts spec and Chrome's
+/// `IsPotentiallyTrustworthy` judge it: `https`, or a loopback host, which `localhost` names.
+/// Only such an origin is sent client hints, `sec-fetch-*` and `Secure` cookies.
+pub(crate) fn is_trustworthy(url: &Url) -> bool {
+    let loopback = match url.host() {
+        Some(Host::Domain(name)) => {
+            let name = name.strip_suffix('.').unwrap_or(name);
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    url.scheme() == "https" || loopback
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
     SameOrigin,

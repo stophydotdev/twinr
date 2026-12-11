@@ -15,20 +15,20 @@
   <a href="https://stophy.dev">Stophy</a>
 </p>
 
-twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
+twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, HTTP/1.1 request heads, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
 
 > [!NOTE]
-> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2, each captured from the real build on Linux. Firefox, Safari, HTTP/1.1, SOCKS5 and the Node and Python packages are next.
+> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2, each captured from the real build on Linux, and Chrome 159 also over HTTP/1.1, by TLS and by plain `http`. Firefox, Safari, SOCKS5 and the Node and Python packages are next.
 
 ## What you get
 
-- **One identity, end to end.** A browser profile describes a whole browser: `ClientHello`, HTTP/2 SETTINGS and priorities, HPACK choices, header order, client hints, locale and timezone. A session holds one profile and refuses settings that contradict it, like a `de-DE` locale with an `en-US` `accept-language`.
+- **One identity, end to end.** A browser profile describes a whole browser: `ClientHello`, HTTP/2 SETTINGS and priorities, HPACK choices, header order, HTTP/1.1 header order and casing, client hints, locale and timezone. A session holds one profile and refuses settings that contradict it, like a `de-DE` locale with an `en-US` `accept-language`.
 - **Profiles are data.** A profile is one JSON file per browser release in `profiles/`, with each operating system's header values in one more file, so a new browser version is a new file, not a new version of twinr.
-- **Proven against real bytes.** `twinr-capture` records what a real browser sends. Golden tests compare what twinr sends with those captures field by field, down to each header's HPACK encoding.
+- **Proven against real bytes.** `twinr-capture` records what a real browser sends. Golden tests compare what twinr sends with those captures field by field, down to each header's HPACK encoding and each HTTP/1.1 head byte for byte.
 - **No silent differences.** Before it connects, twinr builds a `ClientHello` in memory and checks it against the profile. If the TLS library can't send exactly what the profile says, you get a typed `Gap` instead of a quiet mismatch.
 - **A browser's cookie jar.** Public-suffix checks, `__Host-` and `__Secure-` prefixes, SameSite, Chrome's cookie order, and import and export in the DevTools format, so clearance cookies a real browser earned carry over.
 - **Knows when it's blocked.** Every response comes back with a verdict: `Ok`, `Hollow`, `Walled { vendor, signal }` or `Throttled { retry_after }`, covering Cloudflare (including Turnstile gates), Akamai, DataDome, HUMAN, Kasada, Imperva and AWS WAF (CloudFront blocks included), with Vercel, Radware AppWall, Sucuri and Anubis as `Other`. What to do next stays your call.
-- **Bounded by default.** Body size limits on the wire and while decoding, connect and request timeouts, and an idle connection pool with a cap.
+- **Bounded by default.** Body size limits on the wire and while decoding, connect and request timeouts, and an idle connection pool with a cap: one HTTP/2 connection per origin, or up to six HTTP/1.1 ones as Chrome opens. HTTP/1.1 responses are parsed strictly: both `Content-Length` and `Transfer-Encoding`, an invalid length, an obs-fold or a bare CR is refused rather than guessed at.
 
 ## How it compares
 
@@ -89,10 +89,10 @@ println!("{} {:?}", page.status, page.verdict);
 
 | Crate | What it does |
 |---|---|
-| `twinr` (`core/`) | Profiles, sessions, cookies, redirects, decoding, the connection pool, and verdicts: ok, hollow, walled or throttled |
+| `twinr` (`core/`) | Profiles, sessions, HTTP/1.1, cookies, redirects, decoding, the connection pool, and verdicts: ok, hollow, walled or throttled |
 | `twinr-tls` (`tls/`) | BoringSSL connector driven by a `TlsSpec`, the `ClientHello` parser, and safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
 | `twinr-h2` (`h2/`) | HTTP/2 frames, HPACK and a client connection, written from scratch |
-| `twinr-capture` (`capture/`) | Records the TLS and HTTP/2 bytes a real browser sends |
+| `twinr-capture` (`capture/`) | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
 
 ## Contributing
 

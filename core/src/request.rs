@@ -10,7 +10,7 @@ use crate::navigation::{Hop, follow};
 use crate::response::Response;
 use crate::session::{Inner, Session};
 
-const SET_BY_SESSION: [&str; 2] = ["cookie", "content-length"];
+const SET_BY_SESSION: [&str; 3] = ["cookie", "content-length", "host"];
 
 const CONNECTION_SPECIFIC: [&str; 5] = [
     "connection",

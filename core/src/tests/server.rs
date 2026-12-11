@@ -11,8 +11,8 @@ use tokio::net::{TcpListener, TcpStream};
 use twinr_tls::{Roots, ffi};
 
 use super::chromium_session;
-use crate::Session;
 use crate::hints::tests::alps;
+use crate::{Browser, Os, PrivateAddresses, Session, SessionBuilder};
 
 static CERTIFIED: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
 
@@ -88,6 +88,7 @@ impl Reply {
 pub(crate) enum Quirk {
     None,
     Http1,
+    Plain,
     GoAway,
     AbortSecond,
     SilentFirst,
@@ -136,10 +137,11 @@ impl Server {
         handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
     ) -> Self {
         let (certificate, key) = CERTIFIED.get_or_init(|| {
-            let certified = rcgen::generate_simple_self_signed(vec![
-                "localhost".to_owned(),
-                "1.1.1.1".to_owned(),
-            ])
+            let certified = rcgen::generate_simple_self_signed(
+                ["localhost", "1.1.1.1", "h1.test"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            )
             .unwrap();
             (
                 certified.cert.der().to_vec(),
@@ -183,11 +185,23 @@ impl Server {
     }
 
     pub(crate) fn url(&self, path: &str) -> String {
-        format!("https://localhost:{}{path}", self.port)
+        let scheme = if self.shared.quirk == Quirk::Plain {
+            "http"
+        } else {
+            "https"
+        };
+        format!("{scheme}://localhost:{}{path}", self.port)
     }
 
     pub(crate) fn session(&self) -> Session {
         chromium_session(self.roots.clone()).build().unwrap()
+    }
+
+    /// A Chrome 159 session, whose persona speaks HTTP/1.1.
+    pub(crate) fn chrome(&self) -> SessionBuilder {
+        let builder = Session::builder().browser(Browser::Chrome).os(Os::Linux);
+        let builder = builder.version(159).roots(self.roots.clone());
+        builder.private_addresses(PrivateAddresses::Allow)
     }
 
     pub(crate) fn seen(&self) -> Vec<Seen> {
@@ -213,11 +227,17 @@ async fn accept(listener: TcpListener, shared: Arc<Shared>) {
         }
         shared.open.fetch_add(1, SeqCst);
         let shared = Arc::clone(&shared);
-        tokio::spawn(async move {
-            serve(tcp, &shared).await;
-            shared.open.fetch_sub(1, SeqCst);
-        });
+        tokio::spawn(connection(tcp, shared));
     }
+}
+
+async fn connection(tcp: TcpStream, shared: Arc<Shared>) {
+    if shared.quirk == Quirk::Plain {
+        http1::serve(tcp, Arc::clone(&shared)).await;
+    } else {
+        serve(tcp, &shared).await;
+    }
+    shared.open.fetch_sub(1, SeqCst);
 }
 
 async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
@@ -231,7 +251,7 @@ async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
         return;
     };
     if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
-        return;
+        return http1::serve(tls, Arc::clone(shared)).await;
     }
     let mut connection = h2::server::handshake(tls).await.unwrap();
     let mut requests = 0;
@@ -292,3 +312,6 @@ async fn answer(
         stream.send_data(Bytes::from(reply.body), true).unwrap();
     }
 }
+
+mod http1;
+pub(crate) use http1::mapping_proxy;

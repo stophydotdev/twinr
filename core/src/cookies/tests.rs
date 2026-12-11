@@ -263,3 +263,26 @@ fn crowds_lose_the_cookies_set_or_sent_least_recently() {
     let survivors = (0..30).chain(61..=180).map(|index| format!("c{index}"));
     assert_eq!(names, survivors.collect::<Vec<_>>());
 }
+
+#[test]
+fn plain_http_leaves_a_secure_cookie_of_the_same_name_alone() {
+    let jar = jar_from(
+        "https://www.example.com/",
+        &["sid=secure; Secure; Domain=example.com; Path=/"],
+    );
+    let plain = |line: &str| {
+        let header = [Field::new("set-cookie", line.to_owned())];
+        jar.remember(
+            &url("http://shop.example.com/a/b"),
+            &header,
+            SystemTime::now(),
+        );
+    };
+    plain("sid=forged; Path=/");
+    plain("sid=gone; Path=/a; Max-Age=0");
+    plain("other=1; Path=/");
+    assert_eq!(
+        sent(&jar, "https://shop.example.com/a/"),
+        "sid=secure; other=1"
+    );
+}

@@ -49,14 +49,17 @@ fn a_missing_extension_runs_only_once_accepted() {
 #[test]
 fn a_locale_updates_accept_language_and_contradictions_fail() {
     let base = || SessionBuilder::new().persona(chromium());
-    let sent = |mut builder: SessionBuilder| {
-        let persona = builder.identity().unwrap();
-        let (_, template) = builder.template(&persona).unwrap();
-        let (_, value) = template
-            .into_iter()
-            .find(|(name, _)| name == "accept-language")
-            .unwrap();
-        value.unwrap()
+    let sent = |builder: SessionBuilder| {
+        let inner = &builder.build().unwrap().inner;
+        let mut templates = [&inner.template, &inner.http1, &inner.http1_insecure].into_iter();
+        let values = templates.by_ref().flatten().filter_map(|(name, value)| {
+            let language = name.eq_ignore_ascii_case(b"accept-language");
+            language.then(|| value.clone().unwrap())
+        });
+        let mut values: Vec<_> = values.collect();
+        values.dedup();
+        assert_eq!(values.len(), 1, "{values:?}");
+        values.remove(0)
     };
     assert_eq!(sent(base()), "en-US,en;q=0.9");
     assert_eq!(sent(base().locale("de-DE")), "de-DE,de;q=0.9");
@@ -64,6 +67,11 @@ fn a_locale_updates_accept_language_and_contradictions_fail() {
         .locale("de-DE")
         .accept_language("de-DE,de;q=0.9,en;q=0.8");
     assert_eq!(sent(exact), "de-DE,de;q=0.9,en;q=0.8");
+    let chrome = SessionBuilder::new()
+        .browser(Browser::Chrome)
+        .os(Os::Linux)
+        .locale("de-DE");
+    assert_eq!(sent(chrome), "de-DE,de;q=0.9");
     for contradiction in [
         base().locale("de-DE").accept_language("en-US,en;q=0.9"),
         base().accept_language("de-DE,de;q=0.9"),

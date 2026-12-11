@@ -1,50 +1,17 @@
 //! HTTP/1.1 on one connection at a time: the request head in the persona's order and casing, and
 //! a response parsed strictly enough that no framing ambiguity can smuggle a second response.
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "sessions speak HTTP/1.1 once the pool holds its connections"
-    )
-)]
 mod body;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "sessions speak HTTP/1.1 once the pool holds its connections"
-    )
-)]
 mod conn;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "sessions send HTTP/1.1 once the pool holds its connections"
-    )
-)]
 mod head;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "sessions speak HTTP/1.1 once the pool holds its connections"
-    )
-)]
 mod parse;
 
 use std::io;
 
-pub(crate) use head::is_token;
-#[cfg_attr(
-    not(test),
-    expect(
-        unused_imports,
-        reason = "sessions send HTTP/1.1 once the pool holds its connections"
-    )
-)]
-pub(crate) use head::{encode, ordered, template};
+pub(crate) use body::Body;
+pub(crate) use conn::Conn;
+pub(crate) use head::{encode, is_token, ordered, template};
+
 /// Why an HTTP/1.1 exchange failed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

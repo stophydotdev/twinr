@@ -2,12 +2,13 @@ use std::borrow::Cow;
 use std::io;
 use std::time::SystemTime;
 
-use bytes::Bytes;
-use twinr_h2::{Body, Field};
+use bytes::{Bytes, BytesMut};
+use twinr_h2::Field;
 use url::Url;
 
 use crate::decode::decode;
 use crate::error::Error;
+use crate::http1;
 use crate::retry::Attempt;
 use crate::verdict::{self, Verdict};
 
@@ -31,16 +32,12 @@ pub struct Response {
 }
 
 impl Response {
-    pub(crate) async fn read(
-        url: Url,
-        head: twinr_h2::Response,
-        limit: usize,
-    ) -> Result<Self, Error> {
-        let twinr_h2::Response {
+    pub(crate) async fn read(url: Url, answer: Answer, limit: usize) -> Result<Self, Error> {
+        let Answer {
             status,
             headers,
             mut body,
-        } = head;
+        } = answer;
         let mut response = Self {
             url,
             status,
@@ -89,10 +86,47 @@ impl Response {
     }
 }
 
-async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
-    let read = body.read_all().await;
-    if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
-        return Err(Error::BodyTooLarge { limit });
+/// A response head and its body still to read, over either protocol.
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<Field>,
+    pub(crate) body: Body,
+}
+
+/// A body still on its connection.
+pub(crate) enum Body {
+    H2(twinr_h2::Body),
+    H1(http1::Body),
+}
+
+impl From<twinr_h2::Response> for Answer {
+    fn from(response: twinr_h2::Response) -> Self {
+        Self {
+            status: response.status,
+            headers: response.headers,
+            body: Body::H2(response.body),
+        }
     }
-    read.map_err(Error::H2)
+}
+
+async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
+    let body = match body {
+        Body::H2(body) => {
+            let read = body.read_all().await;
+            if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
+                return Err(Error::BodyTooLarge { limit });
+            }
+            return read.map_err(Error::H2);
+        }
+        Body::H1(body) => body,
+    };
+    let mut all = BytesMut::new();
+    while let Some(chunk) = body.chunk().await {
+        let chunk = chunk.map_err(Error::H1)?;
+        if chunk.len() > limit.saturating_sub(all.len()) {
+            return Err(Error::BodyTooLarge { limit });
+        }
+        all.extend_from_slice(&chunk);
+    }
+    Ok(all.freeze())
 }

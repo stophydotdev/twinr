@@ -45,8 +45,8 @@ impl SessionBuilder {
         self
     }
 
-    /// How many connections the session keeps open, one per origin; 256 by default. Past it, the
-    /// least recently used one closes once its requests finish.
+    /// How many idle connections the session keeps open, one per HTTP/2 origin and up to six per
+    /// HTTP/1.1 one; 256 by default. Past it, the least recently used one closes.
     #[must_use]
     pub const fn max_connections(mut self, connections: usize) -> Self {
         self.limits.max_connections = connections;
@@ -67,8 +67,10 @@ impl SessionBuilder {
     /// A try is repeated when the connection failed before any response arrived, or a gateway
     /// answered 502, 503, 504, 521, 522 or 524 with [`Verdict::Ok`](crate::Verdict::Ok). Only
     /// `GET`, `HEAD` and `OPTIONS` are repeated, unless the request provably never reached the
-    /// server: the dial failed, or HTTP/2 refused the stream or left it beyond a `GOAWAY`. A bot
-    /// wall, a throttle, a 403, a 429 and every other answer are never repeated.
+    /// server: the dial failed, or HTTP/2 refused the stream or left it beyond a `GOAWAY`. An
+    /// HTTP/1.1 connection that failed before any byte of the response, as a pooled one the server
+    /// closed while idle does, counts as one that died. A bot wall, a throttle, a 403, a 429 and
+    /// every other answer are never repeated.
     ///
     /// A request the server refused, or one on a connection that died, goes out again at once on
     /// a new connection, as Chrome resends it; any other waits 1 second, then 2, each give or

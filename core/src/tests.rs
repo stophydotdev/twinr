@@ -4,6 +4,7 @@ mod connections;
 mod golden;
 mod headers;
 mod hints;
+mod http1;
 mod live;
 mod navigation;
 mod profiles;

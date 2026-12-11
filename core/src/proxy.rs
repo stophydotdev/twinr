@@ -49,7 +49,11 @@ impl Proxy {
             }
         };
         Ok(Self {
-            address: Origin { host, port },
+            address: Origin {
+                tls: false,
+                host,
+                port,
+            },
             preemptive_basic,
         })
     }

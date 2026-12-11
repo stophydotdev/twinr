@@ -9,7 +9,7 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::error::Error;
-use crate::site::registrable;
+use crate::site::{is_trustworthy, registrable};
 
 /// Chrome garbage-collects a registrable domain past 180 cookies down to 150, and the whole store
 /// past 3300 down to 3000.
@@ -118,7 +118,8 @@ impl Jar {
         let lines = lines.filter_map(|field| std::str::from_utf8(&field.value).ok());
         let mut cookies = self.lock();
         for cookie in lines.filter_map(|line| rules::parse(line, url, now)) {
-            set(&mut cookies, cookie, now);
+            let kept = is_trustworthy(url) || !rules::overlays_secure(&cookies, &cookie);
+            kept.then(|| set(&mut cookies, cookie, now));
         }
     }
 
