@@ -58,6 +58,14 @@ impl Session {
         self.spawn(py, self.held.request(method, url, headers, body)?)
     }
 
+    fn import_cookies(&self, cookies: &Bound<'_, PyAny>) -> PyResult<()> {
+        self.held.import_cookies(cookies)
+    }
+
+    fn export_cookies<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.held.export_cookies(py)
+    }
+
     fn close(&self) {
         self.held.close();
     }

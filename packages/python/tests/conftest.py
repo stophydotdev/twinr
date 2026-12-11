@@ -13,6 +13,7 @@ import trustme
 from hypercorn.asyncio import serve
 from hypercorn.config import Config
 
+FLAKY: list[str] = []
 PAGE = b"<html><head><title>hi</title></head><body><p>hello from the test server</p></body></html>"
 
 
@@ -47,6 +48,9 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         status, headers = 302, [(b"location", b"/")]
     elif path == "/slow":
         await asyncio.sleep(5)
+    elif path == "/flaky":
+        FLAKY.append(path)
+        status = 502 if len(FLAKY) % 2 == 1 else 200
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": content})
 

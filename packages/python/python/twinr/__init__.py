@@ -6,19 +6,23 @@ notebooks. Everything but the sessions loads on first use, so `import twinr` sta
 
 from importlib import import_module
 
-from twinr._twinr import Response, Session
+from twinr._twinr import LimitSnapshot, Limiter, Response, Session
 
 TYPE_CHECKING = False
 
 if TYPE_CHECKING:
     from twinr._catalog import Browser, Os
+    from twinr._cookie import Cookie
     from twinr._verdict import Hollow, Ok, Refused, Throttled, Vendor, Verdict, Walled
     from twinr.errors import Error
 
 __all__ = [
     "Browser",
+    "Cookie",
     "Error",
     "Hollow",
+    "LimitSnapshot",
+    "Limiter",
     "Ok",
     "Os",
     "Refused",
@@ -32,6 +36,7 @@ __all__ = [
 
 _LAZY = {
     "Browser": "twinr._catalog",
+    "Cookie": "twinr._cookie",
     "Os": "twinr._catalog",
     "Hollow": "twinr._verdict",
     "Ok": "twinr._verdict",

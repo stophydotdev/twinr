@@ -4,6 +4,7 @@
 
 mod blocking;
 mod errors;
+mod limiter;
 mod options;
 mod response;
 mod session;
@@ -38,6 +39,8 @@ fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<blocking::Session>(),
     )?;
     module.add_class::<response::Response>()?;
+    module.add_class::<limiter::Limiter>()?;
+    module.add_class::<limiter::LimitSnapshot>()?;
     module.add_class::<waker::Waker>()?;
     module.add_class::<waker::Abort>()?;
     Ok(())

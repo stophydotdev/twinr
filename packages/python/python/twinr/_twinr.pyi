@@ -1,8 +1,9 @@
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 
 from twinr._catalog import Browser, Os
+from twinr._cookie import Cookie
 from twinr._verdict import Verdict
 
 class Response:
@@ -29,6 +30,34 @@ class Response:
     def verdict(self) -> Verdict:
         """Whether the response is a wall, a throttle or an empty shell."""
 
+class Limiter:
+    """Learns how many requests each site takes at once and holds requests to it. Sessions share
+    one through their `limiter` argument; `max` caps one site and lane (256 by default)."""
+
+    def __init__(self, *, max: int | None = None) -> None: ...
+    def snapshot(self, host: str, lane: str = "") -> LimitSnapshot | None:
+        """The state of `host`'s site in `lane`, or `None` when the limiter has not seen it or
+        has forgotten it."""
+
+class LimitSnapshot:
+    """One site and lane as a `Limiter` sees it; times are in seconds."""
+
+    @property
+    def limit(self) -> int:
+        """How many requests may be in flight."""
+    @property
+    def in_flight(self) -> int:
+        """How many are in flight now."""
+    @property
+    def baseline(self) -> float | None:
+        """The site's unloaded latency, once measured."""
+    @property
+    def paused_for(self) -> float | None:
+        """How long a `Retry-After` still holds requests back."""
+    @property
+    def since_backoff(self) -> float | None:
+        """How long ago the limit last halved."""
+
 class Session:
     """A browser identity for asyncio code: one persona for life, one HTTP/2 connection per
     origin, one cookie jar. A retry with another identity is a new session.
@@ -39,9 +68,13 @@ class Session:
     proxy, as `scheme://[user:password@]host:port`. `roots` is a PEM bundle trusted in place of the
     system's roots. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
-    connection may sit unused (300). Hosts that are not public, such as `localhost`, a private
-    network or a cloud metadata address, fail with `twinr.errors.PrivateAddress` unless
-    `allow_private_addresses` is true.
+    connection may sit unused (300). `max_body_size` caps a body in bytes (20 MiB),
+    `max_redirects` the redirects one request follows (20), `retries` the extra tries a request
+    that failed in a way safe to repeat gets (2; 0 turns them off) and `max_connections` the
+    idle connections kept and dials at once (256). `limiter` is a `Limiter` shared between
+    sessions, which holds this session's requests in `lane` (`""`). Hosts that are not public,
+    such as `localhost`, a private network or a cloud metadata address, fail with
+    `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true.
     """
 
     def __init__(
@@ -60,6 +93,9 @@ class Session:
         max_redirects: int | None = None,
         max_body_size: int | None = None,
         max_connections: int | None = None,
+        retries: int | None = None,
+        limiter: Limiter | None = None,
+        lane: str | None = None,
         allow_private_addresses: bool | None = None,
     ) -> None: ...
     def get(
@@ -76,6 +112,11 @@ class Session:
         body: str | bytes | None = None,
     ) -> asyncio.Future[Response]:
         """A navigation to `url` with `method`, such as `POST` for a form."""
+    def import_cookies(self, cookies: Sequence[Cookie]) -> None:
+        """Adds cookies to the jar, such as the clearance a real browser earned; expired ones are
+        skipped. Raises `twinr.errors.Cookie` when one breaks the jar's rules, importing none."""
+    def export_cookies(self) -> list[Cookie]:
+        """Every unexpired cookie in the jar, session cookies included."""
     def close(self) -> None:
         """Drops the session's connections once their requests finish; later requests fail."""
     async def __aenter__(self) -> Session: ...
@@ -106,6 +147,9 @@ class BlockingSession:
         max_redirects: int | None = None,
         max_body_size: int | None = None,
         max_connections: int | None = None,
+        retries: int | None = None,
+        limiter: Limiter | None = None,
+        lane: str | None = None,
         allow_private_addresses: bool | None = None,
     ) -> None: ...
     def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
@@ -119,6 +163,11 @@ class BlockingSession:
         body: str | bytes | None = None,
     ) -> Response:
         """A navigation to `url` with `method`, such as `POST` for a form."""
+    def import_cookies(self, cookies: Sequence[Cookie]) -> None:
+        """Adds cookies to the jar, such as the clearance a real browser earned; expired ones are
+        skipped. Raises `twinr.errors.Cookie` when one breaks the jar's rules, importing none."""
+    def export_cookies(self) -> list[Cookie]:
+        """Every unexpired cookie in the jar, session cookies included."""
     def close(self) -> None:
         """Drops the session's connections; later requests fail."""
     def __enter__(self) -> BlockingSession: ...

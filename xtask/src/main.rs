@@ -11,6 +11,7 @@
 
 mod advisories;
 mod boringssl;
+mod errors;
 mod hostile;
 mod pr;
 mod profiles;

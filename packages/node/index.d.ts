@@ -1,6 +1,32 @@
-import type { Browser, Os, SessionOptions, Vendor, Verdict } from "./native";
+import type {
+  Browser,
+  LimiterOptions,
+  LimitSnapshot,
+  Os,
+  SessionOptions as NativeSessionOptions,
+  Vendor,
+  Verdict,
+} from "./native";
 
-export type { Browser, Os, SessionOptions, Vendor, Verdict };
+export type { Browser, LimiterOptions, LimitSnapshot, Os, Vendor, Verdict };
+
+/**
+ * Learns how many requests each site takes at once and holds requests to it. Share one between
+ * sessions with the session option `limiter`.
+ */
+export declare class Limiter {
+  #private;
+  /** Throws when `max` is not a whole number. */
+  constructor(options?: LimiterOptions);
+  /** The state of `host`'s site in `lane` (`""` by default), or `null` before the limiter saw it. */
+  snapshot(host: string, lane?: string): LimitSnapshot | null;
+}
+
+/** How a session is built; only `browser` and `os` are required. */
+export interface SessionOptions extends NativeSessionOptions {
+  /** A limiter shared between sessions; this session's requests to each site wait for its limit in `lane`. */
+  limiter?: Limiter;
+}
 
 /** Request headers, sent after the persona's in this order. */
 export type HeadersInit = ReadonlyArray<readonly [string, string]> | Readonly<Record<string, string>>;
@@ -16,9 +42,37 @@ export interface RequestInit {
  * One browser identity for life: one persona, one HTTP/2 connection per origin, one cookie jar.
  * A retry with another identity is a new session.
  */
+/**
+ * A cookie in the format of the Chrome DevTools protocol's `Network.Cookie` and Playwright's
+ * `cookies()`, so cookies a real browser earned import as they are. Fields such as `size` are
+ * ignored.
+ */
+export interface Cookie {
+  name: string;
+  value: string;
+  /** `.example.com` for a cookie its subdomains get too, `example.com` for that host only. */
+  domain: string;
+  /** `/` when left out. */
+  path?: string;
+  /** Seconds since the Unix epoch, or `-1` (the default) for a session cookie. */
+  expires?: number;
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: "Strict" | "Lax" | "None";
+  /** What the jar keeps longest when a site or the jar is full; `Medium` when left out. */
+  priority?: "Low" | "Medium" | "High";
+}
+
 export declare class Session {
   /** @throws {TwinrError} when the settings contradict each other or the persona. */
   constructor(options: SessionOptions);
+  /**
+   * Adds cookies to the jar, such as the clearance a real browser earned; expired ones are skipped.
+   * @throws {CookieError} when one breaks the jar's rules; nothing is imported then.
+   */
+  importCookies(cookies: readonly Cookie[]): void;
+  /** Every unexpired cookie in the jar, session cookies included. */
+  exportCookies(): Cookie[];
   /** A `GET` navigation; resolves after every redirect, rejects with a {@link TwinrError}. */
   get(url: string, init?: Pick<RequestInit, "headers">): Promise<Response>;
   /** A navigation with `method`, such as `POST` for a form. */

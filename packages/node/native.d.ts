@@ -12,6 +12,26 @@ export declare class CompletionQueue {
   constructor(deliver: (ids: number | (number | NativeResponse | Error)[], result?: NativeResponse | Error) => void)
 }
 
+/**
+ * Learns how many requests each site takes at once and holds requests to it. Share one between
+ * sessions with the session option `limiter`.
+ */
+export declare class Limiter {
+  /**
+   * A limiter that lets each site and lane grow to `max` requests in flight.
+   *
+   * # Errors
+   *
+   * When `max` is not a whole number.
+   */
+  constructor(options?: LimiterOptions | undefined | null)
+  /**
+   * The state of `host`'s site in `lane` (`""` when left out), or `null` when the limiter has
+   * not seen it or has forgotten it.
+   */
+  snapshot(host: string, lane?: string | undefined | null): LimitSnapshot | null
+}
+
 /** The response a navigation ended on. Each field converts only when JavaScript reads it. */
 export declare class NativeResponse {
   /** The status code. */
@@ -39,7 +59,7 @@ export declare class NativeSession {
    *
    * Every error `twinr::SessionBuilder::build` returns, carried as described in `error.rs`.
    */
-  constructor(options: SessionOptions)
+  constructor(options: SessionOptions, limiter?: Limiter | undefined | null)
   /**
    * Sends a navigation and resolves to its final response.
    *
@@ -47,6 +67,23 @@ export declare class NativeSession {
    * The promise rejects with every error `twinr::RequestBuilder::send` returns.
    */
   send(url: string, init?: RequestInit | undefined | null): Promise<NativeResponse>
+  /**
+   * Adds cookies to the jar from `json`, an array in the `DevTools` `Network.Cookie` format.
+   *
+   * # Errors
+   *
+   * A `CookieError` when `json` is not such an array or a cookie breaks the jar's rules;
+   * nothing is imported then.
+   */
+  importCookies(json: string): void
+  /**
+   * Every unexpired cookie in the jar, as a JSON array in the `DevTools` format.
+   *
+   * # Errors
+   *
+   * None in practice: a cookie always serializes.
+   */
+  exportCookies(): string
   /**
    * Sends a navigation and queues its response after following redirects.
    *
@@ -59,6 +96,26 @@ export type Session = NativeSession
 
 /** A browser twinr bundles profiles for. */
 export type Browser = 'chrome'
+
+/** How a limiter is built. */
+export interface LimiterOptions {
+  /** The most requests ever in flight to one site and lane, at least 1; 256 when left out. */
+  max?: number
+}
+
+/** One site and lane as a limiter sees it. Times are in seconds. */
+export interface LimitSnapshot {
+  /** How many requests may be in flight. */
+  limit: number
+  /** How many are in flight now. */
+  inFlight: number
+  /** The site's unloaded latency, once measured. */
+  baseline?: number
+  /** How long a `Retry-After` still holds requests back. */
+  pausedFor?: number
+  /** How long ago the limit last halved. */
+  sinceBackoff?: number
+}
 
 /** An operating system whose values twinr captured from the real browser. */
 export type Os = 'linux'
@@ -97,6 +154,25 @@ export interface SessionOptions {
    * metadata address, may be reached; refused with `PrivateAddressError` by default.
    */
   allowPrivateAddresses?: boolean
+  /** Seconds one request may take, every redirect and the body included; 120 by default. */
+  timeout?: number
+  /** Seconds TCP, the proxy and the TLS handshake may take together; 30 by default. */
+  connectTimeout?: number
+  /** Seconds a connection may sit unused before it closes; 300 by default. */
+  idleTimeout?: number
+  /** The most bytes a body may take, as it arrives and decoded; 20 MiB by default. */
+  maxBodySize?: number
+  /** How many redirects one request follows; 20 by default. */
+  maxRedirects?: number
+  /**
+   * How many more tries a request that failed in a way safe to repeat gets; 2 by default, 0
+   * never repeats one.
+   */
+  retries?: number
+  /** How many idle connections the session keeps, and dials at once; 256 by default. */
+  maxConnections?: number
+  /** The lane of the limiter passed beside these options; `""` by default. */
+  lane?: string
 }
 
 /** The bot-management product behind a wall. */
