@@ -1,13 +1,16 @@
 {
   "name": "@stophy/twinr",
   "version": "0.1.0",
-  "description": "The HTTP client that looks like a real browser, down to the bytes.",
+  "description": "An HTTP client whose TLS, HTTP/2 and headers match a real Chrome byte for byte, with a verdict on every response.",
+  "keywords": ["http", "http-client", "http2", "scraping", "web-scraping", "tls", "ja4", "fingerprint", "chrome", "impersonate"],
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/stophydotdev/twinr.git",
     "directory": "packages/node"
   },
+  "homepage": "https://github.com/stophydotdev/twinr/tree/main/packages/node#readme",
+  "bugs": "https://github.com/stophydotdev/twinr/issues",
   "main": "./index.js",
   "types": "./index.d.ts",
   "exports": {

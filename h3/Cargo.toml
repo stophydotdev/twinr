@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/twinr-h3"
+keywords = ["http3", "quic", "qpack", "fingerprint"]
+categories = ["network-programming", "web-programming::http-client"]
 publish = false
 
 [dependencies]

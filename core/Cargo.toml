@@ -1,12 +1,19 @@
 [package]
 name = "twinr"
-description = "An HTTP client that is indistinguishable from a real browser, down to the TLS and HTTP/2 bytes."
+description = "An HTTP client for scraping whose TLS, HTTP/2 and HTTP/1.1 bytes match a real browser's, with a verdict on every response."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/twinr"
+readme = "README.md"
+keywords = ["http-client", "web-scraping", "browser", "tls-fingerprint", "ja4"]
+categories = ["web-programming::http-client", "network-programming"]
 publish = false
+
+[package.metadata.docs.rs]
+features = ["crawl"]
 
 [dependencies]
 brotli-decompressor = "6.4.2"
