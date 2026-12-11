@@ -81,11 +81,10 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      # A pull request builds one macOS target: macOS runners are scarce, and Intel Macs share
+      # the Apple Silicon build's code. A tag or a manual run builds all three for release.
       matrix:
-        include:
-          - { target: x86_64-apple-darwin, runner: macos-15, wheel: true }
-          - { target: aarch64-apple-darwin, runner: macos-15, wheel: true }
-          - { target: x86_64-pc-windows-msvc, runner: windows-2025, wheel: false }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"target":"aarch64-apple-darwin","runner":"macos-15","wheel":true},{"target":"x86_64-pc-windows-msvc","runner":"windows-2025","wheel":false}]' || '[{"target":"x86_64-apple-darwin","runner":"macos-15","wheel":true},{"target":"aarch64-apple-darwin","runner":"macos-15","wheel":true},{"target":"x86_64-pc-windows-msvc","runner":"windows-2025","wheel":false}]') }}
     defaults:
       run:
         shell: bash
@@ -138,13 +137,21 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - name: Every platform built its addon, and every Unix one its wheel
+        env:
+          ADDONS: ${{ github.event_name == 'pull_request' && 6 || 7 }}
+          WHEELS: ${{ github.event_name == 'pull_request' && 5 || 6 }}
         run: |
           ls -R built
-          test "$(ls built/node/twinr.*.node | wc -l)" -eq 7
-          test "$(ls built/python/dist/*.whl | wc -l)" -eq 6
+          test "$(ls built/node/twinr.*.node | wc -l)" -eq "$ADDONS"
+          test "$(ls built/python/dist/*.whl | wc -l)" -eq "$WHEELS"
       - name: Assemble the npm packages, one per platform and the main one
         working-directory: packages/node
+        env:
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
+          if [ "$PULL_REQUEST" = true ]; then
+            node -e 'const p = require("./package.json"); p.napi.targets = p.napi.targets.filter((t) => t !== "x86_64-apple-darwin"); require("fs").writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n")'
+          fi
           npm install --no-audit --no-fund
           npx napi create-npm-dirs
           npx napi artifacts --output-dir ../../built/node --npm-dir npm
