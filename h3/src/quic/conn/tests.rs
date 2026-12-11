@@ -51,3 +51,34 @@ fn version_negotiation_before_any_answer_ends_the_connection() {
         Some(ConnectionError::VersionNegotiation)
     ));
 }
+
+#[test]
+fn connect_sends_the_padded_first_flight_then_waits_for_the_server() {
+    let (mut conn, flight, now) = connect(false);
+    let size = usize::from(chrome_spec().quic.initial_datagram_size);
+    assert_ne!(flight.len(), 0);
+    assert!(flight.iter().all(|datagram| datagram.len() == size));
+    assert_eq!(conn.transmit(now), None);
+    assert!(conn.timeout().is_some_and(|at| at > now));
+}
+
+#[test]
+fn an_unanswered_first_flight_is_probed_then_times_out() {
+    let (mut conn, flight, now) = connect(false);
+    let probe_at = conn.timeout().unwrap();
+    conn.on_timeout(probe_at);
+    let probe = conn.transmit(probe_at).unwrap();
+    assert_eq!(
+        probe.len(),
+        flight[0].len(),
+        "a probe Initial is padded too"
+    );
+    let mut at = probe_at;
+    while let Some(next) = conn.timeout() {
+        at = next;
+        conn.on_timeout(at);
+        while conn.transmit(at).is_some() {}
+    }
+    assert!(matches!(conn.error(), Some(ConnectionError::IdleTimeout)));
+    assert!(at.duration_since(now).as_secs() >= 30);
+}
