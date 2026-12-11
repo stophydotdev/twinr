@@ -92,19 +92,24 @@ impl Walls {
         let mut search = Search {
             walls: self,
             early_end,
-            states: [start; LANES],
             found: Found::default(),
         };
-        let starts = lanes.map(|(from, _)| from);
-        let [(_, first), (_, second), (_, third), (_, last)] = lanes;
-        for (step, (((&a, &b), &c), &d)) in
-            first.iter().zip(second).zip(third).zip(last).enumerate()
+        let [(from_a, a), (from_b, b), (from_c, c), (from_d, d)] = lanes;
+        let mut states = [start; LANES];
+        for (step, (((&byte_a, &byte_b), &byte_c), &byte_d)) in
+            a.iter().zip(b).zip(c).zip(d).enumerate()
         {
-            search.side_by_side([a, b, c, d], starts.map(|from| from + step));
+            let [state_a, state_b, state_c, state_d] = states;
+            states = [
+                search.advance(state_a, byte_a, from_a + step),
+                search.advance(state_b, byte_b, from_b + step),
+                search.advance(state_c, byte_c, from_c + step),
+                search.advance(state_d, byte_d, from_d + step),
+            ];
         }
-        for (lane, (from, bytes)) in lanes.into_iter().enumerate() {
-            let rest = bytes.get(last.len()..).unwrap_or_default();
-            search.alone(lane, from + last.len(), rest);
+        for ((from, bytes), state) in lanes.into_iter().zip(states) {
+            let rest = bytes.get(d.len()..).unwrap_or_default();
+            search.alone(state, from + d.len(), rest);
         }
         search.found
     }
@@ -120,39 +125,38 @@ impl Walls {
     }
 }
 
-/// A search of one body: where each lane's automaton is, and what it found so far.
+/// A search of one body and what it found so far. Each lane's automaton state stays with the
+/// caller, in a register, so the lanes' steps do not wait on memory.
 struct Search<'w> {
     walls: &'w Walls,
     early_end: usize,
-    states: [StateID; LANES],
     found: Found,
 }
 
 impl Search<'_> {
-    /// Moves each lane past its byte, which sits at its offset in the body.
-    fn side_by_side(&mut self, bytes: [u8; LANES], offsets: [usize; LANES]) {
-        for (lane, (byte, at)) in bytes.into_iter().zip(offsets).enumerate() {
-            self.step(lane, byte, at);
-        }
-    }
-
-    /// Moves lane `lane` alone past `bytes`, the first of them at `from` in the body.
-    fn alone(&mut self, lane: usize, from: usize, bytes: &[u8]) {
+    /// Moves one lane from `state` alone past `bytes`, the first of them at `from` in the body.
+    fn alone(&mut self, mut state: StateID, from: usize, bytes: &[u8]) {
         for (at, &byte) in (from..).zip(bytes) {
-            self.step(lane, byte, at);
+            state = self.advance(state, byte, at);
         }
     }
 
-    /// Moves lane `lane` past `byte`, at `at` in the body, and keeps the strings that end there.
+    /// The state after `state` reads `byte`, at `at` in the body, keeping the strings that end
+    /// there.
     #[inline]
-    fn step(&mut self, lane: usize, byte: u8, at: usize) {
+    fn advance(&mut self, state: StateID, byte: u8, at: usize) -> StateID {
         let automaton = &self.walls.automaton;
-        let Some(state) = self.states.get_mut(lane) else {
-            return;
-        };
-        *state = automaton.next_state(Anchored::No, *state, byte);
-        if automaton.is_special(*state) && automaton.is_match(*state) {
-            let ending = self.walls.ending(*state);
+        let next = automaton.next_state(Anchored::No, state, byte);
+        if automaton.is_special(next) {
+            self.special(next, at);
+        }
+        next
+    }
+
+    #[cold]
+    fn special(&mut self, state: StateID, at: usize) {
+        if self.walls.automaton.is_match(state) {
+            let ending = self.walls.ending(state);
             self.found.anywhere |= ending;
             self.found.early |= ending * u128::from(at < self.early_end);
         }
