@@ -10,6 +10,8 @@ use crate::protocol::TlsVersion;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
 pub(crate) const PROBE_HOST: &str = "probe.invalid";
+/// `initial_source_connection_id`, empty: what the probe of a QUIC spec sends.
+pub(crate) const PROBE_TRANSPORT_PARAMETERS: &[u8] = &[0x0f, 0x00];
 
 #[derive(Default)]
 struct Silent(Vec<u8>);
@@ -89,6 +91,7 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
     }
     let may_pad = spec.extension_order == ExtensionOrder::Permuted
         && !spec.grease
+        && !spec.is_quic()
         && sent.iter().any(|extension| extension.data.is_empty());
     let padded = hello.extension(hello::kind::PADDING).is_some();
     let short = hello
@@ -200,6 +203,9 @@ fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
         (Extension::EncryptedClientHello, ExtensionBody::Ech(Ech::Outer { .. })) => true,
         (Extension::TrustAnchors { ids }, ExtensionBody::Data(sent)) => holds(&sent.0, ids),
         (Extension::RecordSizeLimit { limit }, ExtensionBody::Limit(sent)) => sent == limit,
+        (Extension::QuicTransportParameters, ExtensionBody::Data(sent)) => {
+            sent.0 == PROBE_TRANSPORT_PARAMETERS
+        }
         _ => false,
     }
 }

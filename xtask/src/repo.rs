@@ -9,6 +9,7 @@ const MAX_TOKENS: usize = 3_000;
 const AGENTS_MAX_TOKENS: usize = 1_000;
 const BYTES_PER_TOKEN: usize = 4;
 const UNSAFE_HOME: &str = "tls/src/ffi.rs";
+const UNSAFE_SUBMODULES: &str = "tls/src/ffi/";
 
 pub(crate) fn check() -> Result<(), Problems> {
     let listed = Command::new("git")
@@ -66,8 +67,11 @@ fn line_problems(path: &str, source: &str) -> Problems {
         if is_plain_comment(line) {
             problems.push(format!("{path}:{number}: plain comment. Name the code so it explains itself, or write /// docs on a public item."));
         }
-        if path != UNSAFE_HOME && lines.get(index..).is_some_and(allows_unsafe) {
-            problems.push(format!("{path}:{number}: allows unsafe_code. Unsafe code lives only in {UNSAFE_HOME}: add a safe wrapper there."));
+        if path != UNSAFE_HOME
+            && !path.starts_with(UNSAFE_SUBMODULES)
+            && lines.get(index..).is_some_and(allows_unsafe)
+        {
+            problems.push(format!("{path}:{number}: allows unsafe_code. Unsafe code lives only in {UNSAFE_HOME} and {UNSAFE_SUBMODULES}: add a safe wrapper there."));
         }
     }
     problems
@@ -135,10 +139,10 @@ mod tests {
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].starts_with("tls/src/lib.rs:1:"));
         assert!(problems[1].starts_with("tls/src/lib.rs:4:"));
-        assert_eq!(
-            line_problems("tls/src/ffi.rs", &source),
-            Vec::<String>::new()
-        );
+        for home in ["tls/src/ffi.rs", "tls/src/ffi/quic.rs"] {
+            assert_eq!(line_problems(home, &source), Vec::<String>::new());
+        }
+        assert_eq!(line_problems("tls/src/ffi_extra.rs", &source).len(), 2);
     }
 
     #[test]

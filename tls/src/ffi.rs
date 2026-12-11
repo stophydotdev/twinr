@@ -1,4 +1,5 @@
-//! twinr's only unsafe code: safe calls into the BoringSSL functions `boring` does not wrap.
+//! twinr's only unsafe code, here and in `ffi/`: safe calls into the BoringSSL functions
+//! `boring` does not wrap.
 //!
 //! Each takes the connection as a [`SslRef`], whose pointer `boring` keeps valid for the borrow;
 //! a setter takes it by `&mut`, so nothing else touches the `SSL` during the call. BoringSSL
@@ -10,6 +11,16 @@ use std::{ptr, slice};
 use boring::error::ErrorStack;
 use boring::ssl::SslRef;
 use foreign_types::ForeignTypeRef;
+
+mod chacha;
+mod quic;
+
+pub use chacha::chacha20_mask;
+pub use quic::{Level, QuicEvents, Secret};
+pub(crate) use quic::{
+    do_handshake, peer_quic_transport_params, process_quic_post_handshake, provide_quic_data,
+    set_quic, take_events,
+};
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server
 /// negotiates it. Call it before the handshake, once per protocol, in ClientHello order;

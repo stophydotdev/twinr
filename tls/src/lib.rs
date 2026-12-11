@@ -10,6 +10,7 @@ pub mod ffi;
 mod gap;
 pub mod hello;
 mod protocol;
+mod quic;
 mod roots;
 mod spec;
 
@@ -18,6 +19,7 @@ pub use connector::{TlsConnector, TlsStream, negotiated_alpn};
 pub use error::{Error, Invalid};
 pub use gap::Gap;
 pub use protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
+pub use quic::QuicTls;
 pub use roots::Roots;
 pub use spec::{AlpsProtocol, Extension, ExtensionOrder, Padding, TlsSpec};
 
