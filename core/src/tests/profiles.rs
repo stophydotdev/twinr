@@ -113,7 +113,7 @@ pub(crate) fn golden(major: u32) -> Capture {
     }
     if gaps.contains(&Gap::SignatureAlgorithmsGrease) {
         let signature_algorithms = Codepoint::Value(kind::SIGNATURE_ALGORITHMS);
-        let mut views = golden.tls.extensions.iter_mut();
+        let mut views = golden.tls.as_mut().unwrap().extensions.iter_mut();
         let view = views
             .find(|view| view.kind == signature_algorithms)
             .unwrap();
@@ -128,14 +128,15 @@ pub(crate) fn golden(major: u32) -> Capture {
 
 fn without_padding(mut golden: Capture) -> Capture {
     let padding = Codepoint::Value(kind::PADDING);
-    let records = read_client_hello(&mut golden.tls.records.0.as_slice()).unwrap();
+    let tls = golden.tls.as_mut().unwrap();
+    let records = read_client_hello(&mut tls.records.0.as_slice()).unwrap();
     let mut hello = ClientHello::parse(&records.message).unwrap();
     if let Some(extensions) = &mut hello.extensions {
         extensions.retain(|extension| extension.kind != kind::PADDING);
     }
+    tls.extensions.retain(|view| view.kind != padding);
     let request = golden.http2.as_ref().map(|http2| http2.frames.as_slice());
-    golden.fingerprints = Fingerprints::new(&hello, request).unwrap();
-    golden.tls.extensions.retain(|view| view.kind != padding);
+    golden.fingerprints = Some(Fingerprints::new(&hello, request).unwrap());
     golden
 }
 
@@ -154,6 +155,8 @@ fn every_profile_has_a_row_and_a_golden_capture() {
                 "156.capture-2.json",
                 "159.accept-ch.json",
                 "159.critical-ch.json",
+                "159.http1.capture.json",
+                "159.plain.capture.json",
                 "os.json",
             ]
             .map(str::to_owned),

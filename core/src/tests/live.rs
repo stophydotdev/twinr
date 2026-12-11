@@ -17,7 +17,7 @@ const CHROME_PEETPRINT: &str = "fc97c1cdfb1409c9a9326c1b726d1dee";
 #[ignore = "needs the network; run with --run-ignored only to read the live fingerprints"]
 async fn live_fingerprints_from_tls_peet_ws() {
     let golden = Capture::from_json(GOLDEN).unwrap();
-    assert_eq!(golden.fingerprints.ja4, CHROME_JA4);
+    assert_eq!(golden.fingerprints.as_ref().unwrap().ja4, CHROME_JA4);
     let session = chromium_session(Roots::System).build().unwrap();
     let page = session
         .get("https://tls.peet.ws/api/all")
@@ -47,7 +47,7 @@ async fn live_fingerprints_from_tls_peet_ws() {
     );
     assert_eq!(
         report["http2"]["akamai_fingerprint"].as_str(),
-        golden.fingerprints.akamai.as_deref()
+        golden.fingerprints.as_ref().unwrap().akamai.as_deref()
     );
 }
 
@@ -70,7 +70,8 @@ async fn live_fingerprints_of_each_profile_match_its_browser() {
             &report["tls"]["ja4"],
             &report["http2"]["akamai_fingerprint"],
         );
-        let (browser, sendable) = (captured(major).fingerprints, golden(major).fingerprints);
+        let browser = captured(major).fingerprints.unwrap();
+        let sendable = golden(major).fingerprints.unwrap();
         writeln!(
             std::io::stdout().lock(),
             "chrome {major}: status={} ja4={ja4} peetprint={} akamai={akamai}\n  browser on localhost: ja4={} akamai={}",

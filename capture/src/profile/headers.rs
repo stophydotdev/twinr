@@ -2,11 +2,15 @@ use std::collections::BTreeMap;
 
 use super::Headers;
 use crate::Error;
-use crate::http2::{HeaderBlock, HeaderField};
+use crate::http2::HeaderBlock;
 
 const CLIENT_HINTS: &str = "sec-ch-ua";
 const LOW_ENTROPY_HINTS: [&str; 3] = ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"];
 const USER_AGENT_PLATFORM: &str = "user_agent_platform";
+
+pub(super) fn is_client_hint(name: &str) -> bool {
+    name.starts_with(CLIENT_HINTS)
+}
 
 pub(super) fn is_high_entropy_hint(name: &str) -> bool {
     name.starts_with(CLIENT_HINTS) && !LOW_ENTROPY_HINTS.contains(&name)
@@ -33,7 +37,7 @@ pub(super) fn templates(
         .iter()
         .filter(|field| !field.name.starts_with(':'))
     {
-        fields.push((field.name.clone(), Some(headed(field)?)));
+        fields.push((field.name.clone(), Some(headed(&field.name, &field.value)?)));
     }
     let is_hint = |name: &String| name.starts_with(CLIENT_HINTS);
     let start = fields
@@ -83,6 +87,8 @@ pub(super) fn templates(
         navigation,
         client_hints,
         post: base.post.clone(),
+        http1: Vec::new(),
+        http1_insecure: Vec::new(),
     })
 }
 
@@ -137,15 +143,21 @@ pub(super) fn placeholders(
     values: &BTreeMap<String, String>,
     notes: &mut Vec<String>,
 ) {
-    let fields = headers
-        .navigation
-        .iter_mut()
+    let templates = [
+        &mut headers.navigation,
+        &mut headers.http1,
+        &mut headers.http1_insecure,
+    ];
+    let fields = templates
+        .into_iter()
+        .flatten()
         .filter_map(|(name, value)| Some((&*name, value.as_mut()?)));
     let hints = headers
         .client_hints
         .iter_mut()
         .map(|(name, value)| (&*name, value));
     for (name, value) in fields.chain(hints) {
+        let name = &name.to_ascii_lowercase();
         if name == "user-agent"
             && let Some(platform) = values.get(USER_AGENT_PLATFORM)
         {
@@ -164,15 +176,14 @@ pub(super) fn placeholders(
     }
 }
 
-fn headed(field: &HeaderField) -> Result<String, Error> {
-    if field.name == "user-agent" {
-        return Ok(field.value.replace("HeadlessChrome/", "Chrome/"));
+/// `value` as a headed browser sends header `name`, given in any case.
+pub(super) fn headed(name: &str, value: &str) -> Result<String, Error> {
+    let name = name.to_ascii_lowercase();
+    if name == "user-agent" {
+        return Ok(value.replace("HeadlessChrome/", "Chrome/"));
     }
-    if field.name.starts_with(CLIENT_HINTS) && field.value.contains("Headless") {
-        return Err(Error::Profile(format!(
-            "{} names a headless brand",
-            field.name
-        )));
+    if name.starts_with(CLIENT_HINTS) && value.contains("Headless") {
+        return Err(Error::Profile(format!("{name} names a headless brand")));
     }
-    Ok(field.value.clone())
+    Ok(value.to_owned())
 }

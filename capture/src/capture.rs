@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::fingerprint::Fingerprints;
+use crate::http1::Http1Request;
 use crate::http2::Http2Capture;
 use crate::tls::{ClientHello, HelloRecords, TlsCapture};
 
@@ -14,12 +15,18 @@ pub struct Capture {
     /// server was told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<String>,
-    /// JA3, JA4 and Akamai fingerprints.
-    pub fingerprints: Fingerprints,
-    /// The raw ClientHello records and the view parsed from them.
-    pub tls: TlsCapture,
+    /// JA3, JA4 and Akamai fingerprints; `None` over plain `http`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<Fingerprints>,
+    /// The raw ClientHello records and the view parsed from them; `None` over plain `http`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsCapture>,
     /// The client's HTTP/2, or `None` when the handshake failed or it did not negotiate h2.
     pub http2: Option<Http2Capture>,
+    /// Every request the client sent over HTTP/1.1, after negotiating `http/1.1` or over plain
+    /// `http`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http1: Option<Vec<Http1Request>>,
     /// Why the connection ended before its first request was answered; the fields above hold
     /// what arrived first.
     pub error: Option<String>,
@@ -45,9 +52,10 @@ impl Capture {
             .map(|http2| http2.frames.as_slice());
         Ok(Self {
             browser: None,
-            fingerprints: Fingerprints::new(hello, request)?,
-            tls: TlsCapture::new(records, hello),
+            fingerprints: Some(Fingerprints::new(hello, request)?),
+            tls: Some(TlsCapture::new(records, hello)),
             http2,
+            http1: None,
             error: error
                 .or(verdict.and_then(Result::err))
                 .map(|error| error.to_string()),
@@ -72,9 +80,30 @@ impl Capture {
         Ok(serde_json::from_str(text)?)
     }
 
-    /// The first request's value of header `name`, if the client sent one.
+    /// A capture of plain `http`, which has no TLS, holding the HTTP/1.1 `requests` read before
+    /// `error` cut the connection short.
+    #[must_use]
+    pub fn plain(requests: Vec<Http1Request>, error: Option<&Error>) -> Self {
+        Self {
+            browser: None,
+            fingerprints: None,
+            tls: None,
+            http2: None,
+            http1: Some(requests),
+            error: error.map(ToString::to_string),
+        }
+    }
+
+    /// The first request's value of header `name`, if the client sent one. Over HTTP/1.1, the
+    /// name matches without case and `:path` is the request target.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
+        if let Some(first) = self.http1.as_ref().and_then(|requests| requests.first()) {
+            return match name {
+                ":path" => Some(first.target()),
+                _ => first.header(name),
+            };
+        }
         let request = self.http2.as_ref()?.request()?;
         let field = request.fields.iter().find(|field| field.name == name)?;
         Some(field.value.as_str())
@@ -125,7 +154,8 @@ pub(crate) mod tests {
     pub(crate) fn chromium_156() -> Vec<(Capture, HelloRecords, ClientHello)> {
         let read = |text| {
             let capture = Capture::from_json(text).unwrap();
-            let records = read_client_hello(&mut capture.tls.records.0.as_slice()).unwrap();
+            let records = capture.tls.as_ref().unwrap().records.0.as_slice();
+            let records = read_client_hello(&mut &*records).unwrap();
             let hello = ClientHello::parse(&records.message).unwrap();
             (capture, records, hello)
         };
@@ -142,7 +172,7 @@ pub(crate) mod tests {
             capture.browser.clone_from(&saved.browser);
             assert_eq!(capture, saved);
             assert_eq!(capture.to_json().unwrap(), *text);
-            let fingerprints = &capture.fingerprints;
+            let fingerprints = capture.fingerprints.as_ref().unwrap();
             assert_eq!(fingerprints.ja4, "t13d1517h2_8daaf6152771_cb7bf5808d99");
             let sorted = &fingerprints.ja3_sorted_hash;
             assert_eq!(sorted, "bd4930bd9b000ee684830e44bab76fdf");
@@ -153,9 +183,9 @@ pub(crate) mod tests {
             );
             rebuilt.push(capture);
         }
-        let ja3_hash = &rebuilt[0].fingerprints.ja3_hash;
-        assert_eq!(ja3_hash, "83a417674ded1741d6e1d447bf67602f");
-        assert_ne!(*ja3_hash, rebuilt[1].fingerprints.ja3_hash);
+        let ja3_hash = |capture: &Capture| capture.fingerprints.clone().unwrap().ja3_hash;
+        assert_eq!(ja3_hash(&rebuilt[0]), "83a417674ded1741d6e1d447bf67602f");
+        assert_ne!(ja3_hash(&rebuilt[0]), ja3_hash(&rebuilt[1]));
         assert_eq!(rebuilt[0].http2, rebuilt[1].http2);
     }
 
@@ -167,7 +197,7 @@ pub(crate) mod tests {
         let block = corrupt.len() - http2.frames.last().unwrap().length + 5;
         corrupt[block] = 0xbf;
         let capture = Capture::new(&records, &hello, Some(corrupt), None).unwrap();
-        assert_eq!(capture.fingerprints.akamai, None);
+        assert_eq!(capture.fingerprints.unwrap().akamai, None);
         assert!(capture.error.unwrap().contains("hpack"));
         assert_eq!(capture.http2.unwrap().request().unwrap().fields, []);
     }

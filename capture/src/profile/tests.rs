@@ -79,7 +79,8 @@ fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &captures).unwrap();
     assert_eq!(made.golden, 0);
     assert_eq!(made.json, CHROME_156);
-    assert_eq!(made.notes, Vec::<String>::new());
+    assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
+    assert!(made.notes[0].starts_with("http/1.1:"), "{:?}", made.notes);
     let unknown = Profile::new(CHROME_156, OS_VALUES, "plan9", &captures);
     assert!(made.golden < captures.len());
     assert!(matches!(unknown, Err(Error::Profile(_))), "{unknown:?}");
@@ -90,7 +91,7 @@ fn a_build_that_never_repeats_its_navigation_takes_the_base_hints_with_its_versi
     let unasked = CAPTURED_156.map(capture);
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &unasked).unwrap();
     assert_eq!(made.json, CHROME_156);
-    assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
+    assert_eq!(made.notes.len(), 2, "{:?}", made.notes);
 }
 
 #[test]
@@ -103,4 +104,25 @@ fn a_build_that_neither_shuffles_nor_drops_padding_lists_and_pads() {
     let profile: Value = serde_json::from_str(&made.json).unwrap();
     assert_eq!(profile["tls"]["extension_order"], "listed");
     assert_eq!(profile["tls"]["padding"], "to512");
+}
+
+#[test]
+fn the_159_http1_templates_are_what_its_http1_and_plain_navigations_make() {
+    let chrome_159 = include_str!("../../../profiles/chrome/159.json");
+    let captures = [
+        include_str!("../../../profiles/chrome/159.capture.json"),
+        include_str!("../../../profiles/chrome/159.http1.capture.json"),
+        include_str!("../../../profiles/chrome/159.plain.capture.json"),
+    ]
+    .map(capture);
+    let made = Profile::new(chrome_159, OS_VALUES, "linux", &captures).unwrap();
+    assert_eq!((made.http1_golden, made.plain_golden), (Some(1), Some(2)));
+    let made: Value = serde_json::from_str(&made.json).unwrap();
+    let saved: Value = serde_json::from_str(chrome_159).unwrap();
+    for template in ["http1", "http1_insecure"] {
+        assert_eq!(made["headers"][template], saved["headers"][template]);
+    }
+    let without_http1 = Profile::new(chrome_159, OS_VALUES, "linux", &captures[..1]).unwrap();
+    assert_eq!(without_http1.http1_golden, None);
+    assert!(!without_http1.json.contains("http1"));
 }

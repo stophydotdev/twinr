@@ -1,8 +1,9 @@
-//! Records the TLS and HTTP/2 bytes a real browser sends, as golden data for twinr's browser
-//! profiles.
+//! Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends, as golden data for twinr's
+//! browser profiles.
 
 mod capture;
 pub mod fingerprint;
+pub mod http1;
 pub mod http2;
 pub mod profile;
 pub mod server;

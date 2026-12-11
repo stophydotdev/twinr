@@ -18,11 +18,12 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use twinr_tls::hello::read_client_hello;
 
 use crate::tls::ClientHello;
-use crate::{Capture, Error, http2};
+use crate::{Capture, Error, http1, http2};
 
 const DEADLINE: Duration = Duration::from_secs(15);
 const DRAIN: Duration = Duration::from_secs(2);
 const MAX_CONNECTIONS: usize = 16;
+const TLS_HANDSHAKE: u8 = 0x16;
 
 /// A TLS server on a local port that captures every connection.
 pub struct CaptureServer {
@@ -38,7 +39,8 @@ impl CaptureServer {
     /// Binds `address` with a fresh self-signed certificate for `localhost`.
     ///
     /// The server speaks only TLS 1.3 with ALPN `h2` and issues no session tickets, so a browser
-    /// never resumes: every ClientHello it records is a first visit, without `pre_shared_key`.
+    /// never resumes: every ClientHello it records is a first visit, without `pre_shared_key`. A
+    /// connection whose first byte does not start a TLS handshake is captured as plain `http`.
     ///
     /// # Errors
     ///
@@ -70,6 +72,13 @@ impl CaptureServer {
     #[must_use]
     pub const fn ask_client_hints(mut self) -> Self {
         self.ask_client_hints = true;
+        self
+    }
+
+    /// Offers ALPN `http/1.1` alone in place of `h2`, so the browser speaks HTTP/1.1 over TLS.
+    #[must_use]
+    pub fn http1(mut self) -> Self {
+        Arc::make_mut(&mut self.config).alpn_protocols = vec![b"http/1.1".to_vec()];
         self
     }
 
@@ -196,17 +205,33 @@ impl Connection {
             ends: Instant::now() + self.deadline,
             replay: VecDeque::new(),
         };
+        let mut first = [0];
+        socket.read_exact(&mut first)?;
+        socket.replay.extend(first);
+        if first != [TLS_HANDSHAKE] {
+            let mut requests = Vec::new();
+            let outcome = http1::exchange(&mut socket, &mut requests);
+            let mut capture = Capture::plain(requests, outcome.err().as_ref());
+            capture.browser = self.browser;
+            return Ok(capture);
+        }
         let records = read_client_hello(&mut socket)?;
         let hello = ClientHello::parse(&records.message)?;
         socket.replay.extend(&records.bytes);
-        let mut http2 = None;
-        let outcome = self.respond(socket, &mut http2);
+        let (mut http2, mut http1) = (None, None);
+        let outcome = self.respond(socket, &mut http2, &mut http1);
         let mut capture = Capture::new(&records, &hello, http2, outcome.err())?;
         capture.browser = self.browser;
+        capture.http1 = http1;
         Ok(capture)
     }
 
-    fn respond(&self, socket: Socket, http2: &mut Option<Vec<u8>>) -> Result<(), Error> {
+    fn respond(
+        &self,
+        socket: Socket,
+        http2: &mut Option<Vec<u8>>,
+        http1: &mut Option<Vec<http1::Http1Request>>,
+    ) -> Result<(), Error> {
         let connection = ServerConnection::new(Arc::clone(&self.config))?;
         let mut stream = StreamOwned::new(connection, socket);
         while stream.conn.is_handshaking() {
@@ -215,6 +240,9 @@ impl Connection {
         if stream.conn.alpn_protocol() == Some(b"h2".as_slice()) {
             let (raw, outcome) = http2::exchange(&mut stream, self.ask_client_hints);
             *http2 = Some(raw);
+            outcome?;
+        } else if stream.conn.alpn_protocol() == Some(b"http/1.1".as_slice()) {
+            let outcome = http1::exchange(&mut stream, http1.get_or_insert_default());
             outcome?;
         }
         stream.conn.send_close_notify();
@@ -236,15 +264,20 @@ fn report(path: &Path, result: Result<Capture, Error>) {
         fs::write(path, capture.to_json()?)?;
         Ok(capture)
     }) {
-        Ok(capture) => writeln!(
-            io::stdout().lock(),
-            "{} ja4={} akamai={} path={} error={}",
-            path.display(),
-            capture.fingerprints.ja4,
-            capture.fingerprints.akamai.as_deref().unwrap_or("-"),
-            capture.header(":path").unwrap_or("-"),
-            capture.error.as_deref().unwrap_or("-"),
-        ),
+        Ok(capture) => {
+            let fingerprints = capture.fingerprints.as_ref();
+            writeln!(
+                io::stdout().lock(),
+                "{} ja4={} akamai={} path={} error={}",
+                path.display(),
+                fingerprints.map_or("-", |seen| &seen.ja4),
+                fingerprints
+                    .and_then(|seen| seen.akamai.as_deref())
+                    .unwrap_or("-"),
+                capture.header(":path").unwrap_or("-"),
+                capture.error.as_deref().unwrap_or("-"),
+            )
+        }
         Err(error) => writeln!(io::stderr().lock(), "connection not captured: {error}"),
     }
     .ok();

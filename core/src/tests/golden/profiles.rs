@@ -25,8 +25,13 @@ async fn every_profile_sends_what_its_browser_sent_but_its_known_gaps() {
         writeln!(
             std::io::stdout().lock(),
             "chrome {major}: ja4={} akamai={}",
-            ours.fingerprints.ja4,
-            ours.fingerprints.akamai.as_deref().unwrap_or("-"),
+            ours.fingerprints.as_ref().unwrap().ja4,
+            ours.fingerprints
+                .as_ref()
+                .unwrap()
+                .akamai
+                .as_deref()
+                .unwrap_or("-"),
         )
         .unwrap();
         matches(&ours, &golden(major), capturing.port);
