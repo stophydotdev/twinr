@@ -19,10 +19,16 @@ from urllib.parse import urlsplit
 from run import BENCH, CLIENTS, ENV, ROOT, rounds, version
 import sites_report
 
-CLIENTS = {**CLIENTS, "leyline-http": {"cmd": [ROOT / "target/release/leyline-bench"]}}
+CHROME = os.environ.get("CHROME")
+"""Chrome for Testing's binary: the real browser, the ceiling row, runs only when it is set."""
+AFTER_JS = "chrome after JS"
+RELEASE = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release"
+CLIENTS = {**CLIENTS, "twinr": {"cmd": [RELEASE / "twinr-bench"]}, "leyline-http": {"cmd": [RELEASE / "leyline-bench"]},
+           **({"chrome": {"cmd": ["node", BENCH / "clients/node/bench_chrome.mjs"]}} if CHROME else {})}
+EXCERPT_BYTES = 2048
 PER_HOST_GAP = 5.0
 FETCH_TIMEOUT = 60
-JUDGE = ROOT / "target/release/twinr-bench"
+JUDGE = RELEASE / "twinr-bench"
 
 
 def redact(text, proxy):
@@ -37,7 +43,7 @@ def redact(text, proxy):
 
 def fetch(name, url, prefix, proxy):
     env = {k: v for k, v in os.environ.items() if k not in ("SSL_CERT_FILE", "BENCH_PROXY")}
-    env |= {"WREQ_JS_DIR": str(ENV / "wreq-js")} | ({"BENCH_PROXY": proxy} if proxy else {})
+    env |= {"WREQ_JS_DIR": str(ENV / "wreq-js")} | ({"CHROME": CHROME} if CHROME else {}) | ({"BENCH_PROXY": proxy} if proxy else {})
     try:
         done = subprocess.run([*CLIENTS[name]["cmd"], "page", url, prefix], env=env, capture_output=True,
                               text=True, timeout=FETCH_TIMEOUT)
@@ -49,14 +55,34 @@ def fetch(name, url, prefix, proxy):
     return None
 
 
+def challenge(signal, head, body):
+    """What kind of wall answered, from its signal, its header values and the start of its body."""
+    if signal == "captcha-delivery":
+        kind = re.search(r"'rt':'(\w)'", body)
+        return {"c": "DataDome captcha", "i": "DataDome device check", "b": "DataDome block"}.get(
+            kind and kind.group(1), "DataDome page")
+    if signal == "x-amzn-waf-action":
+        action = re.search(r"^x-amzn-waf-action: (\w+)", head, re.M)
+        return f"AWS WAF {action.group(1) if action else 'action'}"
+    if signal == "cf-mitigated":
+        return "Cloudflare Turnstile" if "turnstile" in body and "_cf_chl_opt" not in body else "Cloudflare managed challenge"
+    title = re.search(r"<title>([^<]{1,80})", body, re.I)
+    return title.group(1).strip() if title else signal
+
+
 def judge(prefix, markers):
     kind, *wall = subprocess.run([JUDGE, "judge", prefix], capture_output=True, text=True, check=True).stdout.split()
     head = Path(f"{prefix}.head").read_text(errors="replace").splitlines()
     status, _, final = head[0].partition(" ")
     lines = "\n".join(head[1:]).lower()
-    return {"status": int(status), "verdict": kind, "vendor": wall[0] if wall else None,
+    cell = {"status": int(status), "verdict": kind, "vendor": wall[0] if wall else None,
             "signal": wall[1] if wall else None, "bytes": Path(f"{prefix}.body").stat().st_size,
             "url": final, "marker": bool(markers and re.search(markers, lines, re.M))}
+    if kind != "ok":
+        body = Path(f"{prefix}.body").read_bytes()[:EXCERPT_BYTES].decode(errors="replace")
+        walls = [line[:120] for line in lines.splitlines() if markers and re.search(markers, line)]
+        cell |= {"excerpt": body, "walls": walls, "challenge": challenge(cell["signal"], lines, body.lower())}
+    return cell
 
 
 def one_round(names, sites, markers, workdir, last_hit, proxy):
@@ -67,17 +93,21 @@ def one_round(names, sites, markers, workdir, last_hit, proxy):
             time.sleep(max(0.0, last_hit.get(host, 0.0) + PER_HOST_GAP - time.monotonic()))
             last_hit[host] = time.monotonic()
             prefix = str(workdir / f"{name}-{host}")
-            for stale in (Path(f"{prefix}.head"), Path(f"{prefix}.body")):
+            for stale in [Path(f"{prefix}{part}") for part in (".head", ".body", ".js.head", ".js.body")]:
                 stale.unlink(missing_ok=True)
             error = fetch(name, site["url"], prefix, proxy)
             cell = {"verdict": "error", "error": error} if error else judge(prefix, markers.get(site["vendor"]))
             cells.setdefault(name, {})[site["url"]] = cell
+            if name == "chrome" and Path(f"{prefix}.js.head").exists():
+                cells.setdefault(AFTER_JS, {})[site["url"]] = judge(f"{prefix}.js", markers.get(site["vendor"]))
             print(f"{name:12} {site['url']:40} {cell.get('status', '-')} {cell['verdict']} "
                   f"{cell.get('vendor') or cell.get('error') or ''}", flush=True)
     return cells
 
 
 def client_version(name):
+    if name in ("chrome", AFTER_JS):
+        return subprocess.run([CHROME, "--version"], capture_output=True, text=True).stdout.strip()
     if name != "leyline-http":
         return version(name)
     lock = (BENCH / "Cargo.lock").read_text()
@@ -93,12 +123,13 @@ def run(names, round_count, gap, workdir, proxy_env=None, resume=False):
     sites, markers = listed["sites"], listed["markers"]
     pages = workdir / "pages"
     pages.mkdir(parents=True, exist_ok=True)
-    measured = {"versions": {name: client_version(name) for name in names}, "sites": sites, "rounds": [],
+    rows = [row for name in names for row in ([name, AFTER_JS] if name == "chrome" else [name])]
+    measured = {"versions": {name: client_version(name) for name in rows}, "sites": sites, "rounds": [],
                 "egress": "residential proxy" if proxy else "direct"}
     saved = workdir / "sites.json"
     if resume and saved.exists():
         measured = json.loads(saved.read_text())
-        names, sites = list(measured["versions"]), measured["sites"]
+        names, sites = [n for n in measured["versions"] if n != AFTER_JS], measured["sites"]
     last_hit, started = {}, 0.0
     for index, order in rounds(names, round_count):
         if index < len(measured["rounds"]):

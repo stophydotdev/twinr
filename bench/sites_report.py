@@ -8,6 +8,7 @@ TITLE = "## Gets through bot walls (live sites)"
 VENDORS = {"Cloudflare": "Cloudflare", "Akamai": "Akamai", "DataDome": "DataDome", "Human": "HUMAN",
            "Kasada": "Kasada", "Imperva": "Imperva", "AwsWaf": "AWS WAF", "none": "no wall (control)"}
 TWINR = ("twinr", "twinr-python", "twinr-node")
+AFTER_JS = "chrome after JS"
 EGRESS = {
     "direct": "The requests leave from a Cloudflare datacenter address, which some walls refuse whatever the "
               "fingerprint.",
@@ -59,8 +60,10 @@ def pages(measured, names, sites):
 
 
 def losses(measured, names, sites):
-    lost, walled_all = [], []
-    others = [name for name in names if name not in TWINR]
+    """Pages a twinr client lost to another first answer, pages real Chrome passed only by running
+    JavaScript, and pages every first answer lost."""
+    lost, solved, walled_all = [], [], []
+    others = [name for name in names if name not in (*TWINR, AFTER_JS)]
     for site in sites:
         url = site["url"]
         won = {name: passed(answers(measured, name, url)) for name in names}
@@ -69,15 +72,19 @@ def losses(measured, names, sites):
         if losers and winners:
             lost.append(f"- {page_name(url)} ({VENDORS[site['vendor']]}): blocked {', '.join(losers)}; "
                         f"let through {', '.join(winners)}.")
-        if not any(won.values()):
+        first_won = any(ok for name, ok in won.items() if name != AFTER_JS)
+        if not first_won and won.get(AFTER_JS):
+            solved.append(page_name(url))
+        elif not first_won:
             walled_all.append(page_name(url))
-    return lost, walled_all
+    return lost, solved, walled_all
 
 
 def render(measured):
     names, sites = list(measured["versions"]), measured["sites"]
     starts = ", ".join(r["started"] for r in measured["rounds"])
-    lost, walled_all = losses(measured, names, sites)
+    lost, solved, walled_all = losses(measured, names, sites)
+    chrome = "chrome" in names
     parts = [
         TITLE,
         f"Each client fetched {len(sites)} public home pages once per round, a fresh session each time with its "
@@ -86,7 +93,9 @@ def render(measured):
         + EGRESS[measured.get("egress", "direct")] + " The pages and how each wall was confirmed are in [sites.json](sites.json).",
         summary(measured, names, sites),
         "Pages that blocked a twinr client but let another client through:\n\n" + ("\n".join(lost) or "- none"),
-        "Pages that blocked every client"
+        *([f"Pages real Chrome got through only by running their JavaScript challenge, which no HTTP client "
+           f"here runs: {', '.join(solved) or 'none'}."] if chrome else []),
+        "Pages that blocked every client" + (", real Chrome included" if chrome else "")
         + (", the datacenter address rather than the fingerprint" if measured.get("egress", "direct") == "direct" else "")
         + ": " + (", ".join(walled_all) or "none") + ".",
         "Each page, each client's rounds passed and its most common failure, is in "
@@ -104,7 +113,24 @@ def render_pages(measured):
         "headers\" counts the answers carrying the vendor's cookie or header; a wall that lets a client "
         "through often sets none. The summary and method are in [results.md](results.md).",
         pages(measured, names, measured["sites"]),
+        "What each blocked page answered: its status, the wall rule that fired, the kind of challenge and the "
+        "vendor's headers, from the answers of every client.",
+        blocked(measured, names, measured["sites"]),
     ]) + "\n"
+
+
+def blocked(measured, names, sites):
+    rows = []
+    for site in sites:
+        walled = [cell for name in names for cell in answers(measured, name, site["url"]) if "challenge" in cell]
+        if not walled:
+            continue
+        kinds = Counter((cell["status"], cell["signal"], cell["challenge"]) for cell in walled)
+        markers = sorted({line.split(":", 1)[0] + (line.split(":", 1)[1].split("=", 1)[0] if "set-cookie" in line else "")
+                          for cell in walled for line in cell.get("walls", [])})
+        text = "; ".join(f"{status} {signal}: {kind} ×{count}" for (status, signal, kind), count in kinds.most_common())
+        rows.append([page_name(site["url"]), VENDORS[site["vendor"]], text, ", ".join(markers) or "none"])
+    return table(["Page", "Wall", "Status, rule and challenge, × answers", "Vendor headers"], rows)
 
 
 def splice(markdown, section):
