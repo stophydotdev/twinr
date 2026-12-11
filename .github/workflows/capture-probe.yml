@@ -1,0 +1,48 @@
+name: capture-probe
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: safari, runner: macos-latest }
+          - { browser: safari, runner: macos-14 }
+          - { browser: firefox, runner: windows-latest, major: "162" }
+          - { browser: firefox, runner: macos-latest, major: "162" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: matrix.browser == 'safari'
+        run: echo "127.0.0.1 h1.test" | sudo tee -a /etc/hosts
+      - name: Capture
+        env:
+          BROWSER: ${{ matrix.browser }}
+          MAJOR: ${{ matrix.major }}
+        run: |
+          if [ "$BROWSER" = safari ]; then
+            MAJOR=$(defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString | cut -d. -f1)
+            sw_vers; defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
+          fi
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          cargo xtask capture "$BROWSER" "$MAJOR" "captures/$BROWSER-$MAJOR/$os"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ matrix.browser }}-${{ matrix.runner }}
+          path: captures/
+          if-no-files-found: warn
