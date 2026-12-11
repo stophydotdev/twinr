@@ -9,7 +9,12 @@ use crate::{Capture, Error};
 fn captures_156() -> Vec<Capture> {
     let [first, second] = CAPTURED_156.map(capture);
     let hinted = asked_for_hints(&first, CHROME_156);
-    vec![first, second, hinted]
+    let [http1, plain] = [
+        include_str!("../../../../profiles/chrome/156.http1.capture.json"),
+        include_str!("../../../../profiles/chrome/156.plain.capture.json"),
+    ]
+    .map(capture);
+    vec![first, second, hinted, http1, plain]
 }
 
 fn rewrite(captures: &mut [Capture], name: &str, from: &str, to: &str) {
@@ -25,6 +30,23 @@ fn rewrite(captures: &mut [Capture], name: &str, from: &str, to: &str) {
             field.value = field.value.replace(from, to);
             field.value_huffman = Some(huffman_len(field.value.as_bytes()) < field.value.len());
         }
+    }
+    let requests = captures
+        .iter_mut()
+        .filter_map(|capture| capture.http1.as_mut());
+    for request in requests.flatten() {
+        let lines = request.head.split_inclusive("\r\n");
+        request.head = lines
+            .map(|line| rewrite_line(line, name, from, to))
+            .collect();
+    }
+}
+
+fn rewrite_line(line: &str, name: &str, from: &str, to: &str) -> String {
+    if line.to_ascii_lowercase().starts_with(&format!("{name}:")) {
+        line.replace(from, to)
+    } else {
+        line.to_owned()
     }
 }
 
@@ -72,7 +94,7 @@ fn a_build_that_differs_beyond_the_os_values_is_refused_by_name() {
         panic!("{refused:?}");
     };
     assert!(
-        reason.ends_with("differs in headers.navigation"),
+        reason.ends_with("differs in headers.http1, headers.http1_insecure, headers.navigation"),
         "{reason}"
     );
     let unasked = CAPTURED_156.map(capture);
