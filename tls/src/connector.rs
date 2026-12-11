@@ -3,6 +3,7 @@ use boring::x509::X509VerifyError;
 use boring::x509::verify::X509CheckFlags;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+use crate::anchors;
 use crate::check::{self, PROBE_HOST};
 use crate::codepoint::{ExtensionType, TrustAnchorId};
 use crate::configure::configure;
@@ -38,6 +39,9 @@ impl TlsConnector {
         let mut builder = SslConnector::builder(SslMethod::tls())?;
         let mut gaps = configure(&mut builder, spec)?;
         roots.install(&mut builder)?;
+        if let Some(Extension::TrustAnchors { ids }) = spec.extension(ExtensionType(0xca34)) {
+            anchors::install(&mut builder, ids)?;
+        }
         let connector = Self {
             connector: builder.build(),
             spec: spec.clone(),

@@ -40,7 +40,7 @@ impl Roots {
         for certificate in certificates {
             store.add_cert(certificate)?;
         }
-        builder.set_cert_store(store.build());
+        builder.set_cert_store_builder(store);
         Ok(())
     }
 }

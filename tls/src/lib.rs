@@ -1,5 +1,6 @@
 //! TLS for twinr: a BoringSSL connector that sends the ClientHello a [`TlsSpec`] describes.
 
+mod anchors;
 mod check;
 mod codepoint;
 mod compress;
