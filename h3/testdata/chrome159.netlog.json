@@ -1,0 +1,27 @@
+{
+  "browser": "Google Chrome for Testing 159.0.8154.59",
+  "note": "net-log of a headless navigation to https://www.google.com/search?q=quic, QUIC found through Alt-Svc; one entry per QUIC session",
+  "sessions": [
+    {
+      "host": "www.google.com",
+      "transport_parameters_sent": "[Client [chosen_version 00000001 other_versions 00000001] max_idle_timeout 30000 max_udp_payload_size 1472 initial_max_data 15728640 initial_max_stream_data_bidi_local 6291456 initial_max_stream_data_bidi_remote 6291456 initial_max_stream_data_uni 6291456 initial_max_streams_bidi 100 initial_max_streams_uni 103 active_connection_id_limit 5 initial_source_connection_id 0 max_datagram_frame_size 65536 google_connection_options ORIG,NOIP,ECCP]"
+    },
+    {
+      "host": "update.googleapis.com",
+      "transport_parameters_sent": "[Client [chosen_version 00000001 other_versions 00000001] max_idle_timeout 30000 max_udp_payload_size 1472 initial_max_data 15728640 initial_max_stream_data_bidi_local 6291456 initial_max_stream_data_bidi_remote 6291456 initial_max_stream_data_uni 6291456 initial_max_streams_bidi 100 initial_max_streams_uni 103 active_connection_id_limit 5 initial_source_connection_id 0 max_datagram_frame_size 65536 google_connection_options ORIG,NOIP]"
+    },
+    {
+      "host": "rr5---sn-aj4g55-52.gvt1.com",
+      "transport_parameters_sent": "[Client [chosen_version 00000001 other_versions 00000001] max_idle_timeout 30000 max_udp_payload_size 1472 initial_max_data 15728640 initial_max_stream_data_bidi_local 6291456 initial_max_stream_data_bidi_remote 6291456 initial_max_stream_data_uni 6291456 initial_max_streams_bidi 100 initial_max_streams_uni 103 active_connection_id_limit 5 initial_source_connection_id 0 max_datagram_frame_size 65536 google_connection_options ORIG,NOIP]"
+    },
+    {
+      "host": "rr1---sn-u14g55-cp.gvt1.com",
+      "transport_parameters_sent": "[Client [chosen_version 00000001 other_versions 00000001] max_idle_timeout 30000 max_udp_payload_size 1472 initial_max_data 15728640 initial_max_stream_data_bidi_local 6291456 initial_max_stream_data_bidi_remote 6291456 initial_max_stream_data_uni 6291456 initial_max_streams_bidi 100 initial_max_streams_uni 103 active_connection_id_limit 5 initial_source_connection_id 0 max_datagram_frame_size 65536 google_connection_options ORIG,NOIP]"
+    },
+    {
+      "host": "fonts.gstatic.com",
+      "transport_parameters_sent": "[Client [chosen_version 00000001 other_versions 00000001] max_idle_timeout 30000 max_udp_payload_size 1472 initial_max_data 15728640 initial_max_stream_data_bidi_local 6291456 initial_max_stream_data_bidi_remote 6291456 initial_max_stream_data_uni 6291456 initial_max_streams_bidi 100 initial_max_streams_uni 103 active_connection_id_limit 5 initial_source_connection_id 0 max_datagram_frame_size 65536 google_connection_options ORIG,NOIP]"
+    }
+  ],
+  "first_datagram": "total_length: 1230 padding_size: 204 packets: {ENCRYPTION_INITIAL}"
+}

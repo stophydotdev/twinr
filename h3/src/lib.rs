@@ -35,6 +35,8 @@ pub use validate::Invalid;
 #[cfg(test)]
 mod golden_h3;
 #[cfg(test)]
+mod golden_netlog;
+#[cfg(test)]
 mod golden_quic;
 #[cfg(test)]
 mod testing;

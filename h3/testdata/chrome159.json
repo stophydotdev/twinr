@@ -4,6 +4,7 @@
     "destination_cid_len": 8,
     "source_cid_len": 0,
     "initial_datagram_size": 1250,
+    "initial_datagram_size_ipv6": 1230,
     "first_packet_number": 1,
     "packet_number_lengths": [1, 2],
     "crypto": {
@@ -25,9 +26,10 @@
         { "type": "initial_max_stream_data_uni", "bytes": 6291456 },
         { "type": "initial_max_streams_bidi", "streams": 100 },
         { "type": "initial_max_streams_uni", "streams": 103 },
+        { "type": "active_connection_id_limit", "limit": 5 },
         { "type": "max_datagram_frame_size", "bytes": 65536 },
         { "type": "initial_source_connection_id" },
-        { "type": "google_connection_options", "tags": ["ORIG"] },
+        { "type": "google_connection_options", "tags": ["ORIG", "NOIP"] },
         { "type": "version_information", "grease": true }
       ]
     }

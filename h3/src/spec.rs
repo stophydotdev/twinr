@@ -17,8 +17,10 @@ pub struct QuicSpec {
     pub destination_cid_len: u8,
     /// Bytes of source connection ID; Chrome sends none.
     pub source_cid_len: u8,
-    /// Every datagram that carries an Initial packet is padded to this size.
+    /// Every datagram that carries an Initial packet is padded to this size over IPv4.
     pub initial_datagram_size: u16,
+    /// The same over IPv6, whose larger header Chrome takes off: 1230 to its 1250.
+    pub initial_datagram_size_ipv6: u16,
     /// The first Initial packet's number; Chrome starts at 1.
     pub first_packet_number: u64,
     /// Bytes of packet number in each packet of the first flight, in order; later packets reuse
