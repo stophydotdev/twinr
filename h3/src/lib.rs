@@ -28,6 +28,7 @@ pub use frame::{Frame, read_frames};
 pub use http::{
     H3Frame, control_stream_start, data_frame_header, priority_update, read_frame, request_headers,
 };
+pub use quic::ConnectionError;
 pub use random::{Random, SystemRandom};
 pub use spec::{
     Chaos, CryptoLayout, H3Grease, H3Spec, ParameterOrder, QpackPolicy, QuicSpec, Setting,
