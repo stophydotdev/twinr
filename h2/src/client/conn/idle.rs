@@ -14,6 +14,11 @@ pub(crate) const IDLE_FRAMES: u32 = 1_000;
 /// How long [`IDLE_FRAMES`] covers before the count starts again.
 pub(super) const IDLE_WINDOW: Duration = Duration::from_secs(10);
 
+/// How many idle frames pass between clock reads. A window that ended during a quiet spell is
+/// noticed within this many frames of the next burst, so no burst gets more than
+/// [`IDLE_FRAMES`] plus this many.
+const CLOCK_EVERY: u32 = 64;
+
 /// Charges one connection for the frames it receives, as the h2 crate, nginx and Envoy charge
 /// floods, and ends it with `ENHANCE_YOUR_CALM` once a peer spends more than
 /// [`IDLE_FRAMES`] in one [`IDLE_WINDOW`].
@@ -23,7 +28,7 @@ pub(super) const IDLE_WINDOW: Duration = Duration::from_secs(10);
 /// fragment, a pushed stream, or any frame on a stream we no longer track. A frame that moves
 /// a request forward earns one back: a response head or trailers, body bytes, `END_STREAM`, a
 /// reset of a live stream, or a DATA frame we send, which is what the peer's `WINDOW_UPDATE`s
-/// pay for. The clock is read once per [`IDLE_FRAMES`] idle frames, not per frame.
+/// pay for. The clock is read once per [`CLOCK_EVERY`] idle frames, not per frame.
 pub(super) struct IdleFrames {
     spent: u32,
     since: Instant,
@@ -52,18 +57,20 @@ impl IdleFrames {
             return Ok(());
         }
         self.spent += 1;
-        if self.spent <= IDLE_FRAMES {
+        if self.spent <= IDLE_FRAMES && !self.spent.is_multiple_of(CLOCK_EVERY) {
             return Ok(());
         }
         let now = Instant::now();
-        if now.duration_since(self.since) < IDLE_WINDOW {
-            let code = ErrorCode::ENHANCE_YOUR_CALM;
-            let reason = "too many frames that move no request forward";
-            return Err(Error::Protocol { code, reason });
+        if now.duration_since(self.since) >= IDLE_WINDOW {
+            self.spent = 1;
+            self.since = now;
         }
-        self.spent = 1;
-        self.since = now;
-        Ok(())
+        if self.spent <= IDLE_FRAMES {
+            return Ok(());
+        }
+        let code = ErrorCode::ENHANCE_YOUR_CALM;
+        let reason = "too many frames that move no request forward";
+        Err(Error::Protocol { code, reason })
     }
 
     pub(super) fn earn(&mut self, frames: u32) {
@@ -73,7 +80,7 @@ impl IdleFrames {
 
 #[cfg(test)]
 mod tests {
-    use super::{IDLE_FRAMES, IDLE_WINDOW, IdleFrames};
+    use super::{CLOCK_EVERY, IDLE_FRAMES, IDLE_WINDOW, IdleFrames};
     use crate::Error;
     use crate::frame::ErrorCode;
 
@@ -113,5 +120,12 @@ mod tests {
         tokio::time::advance(IDLE_WINDOW).await;
         spend(&mut idle, IDLE_FRAMES).unwrap();
         assert!(idle.charge().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_after_a_quiet_spell_gets_one_budget_not_two() {
+        let mut idle = IdleFrames::new();
+        tokio::time::advance(IDLE_WINDOW).await;
+        assert!(spend(&mut idle, IDLE_FRAMES + CLOCK_EVERY).is_err());
     }
 }
