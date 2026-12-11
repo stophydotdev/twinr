@@ -1,6 +1,27 @@
 "use strict";
 
-const { CompletionQueue, Limiter, NativeResponse, NativeSession } = require("./twinr.node");
+const { CompletionQueue, Limiter, NativeResponse, NativeSession } = loadNative();
+
+/**
+ * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
+ * `npm run build:platform` here or from its `@stophy/twinr-<platform>` package.
+ */
+function loadNative() {
+  const { platform, arch } = process;
+  const libc = platform === "linux" ? (process.report.getReport().header.glibcVersionRuntime ? "-gnu" : "-musl") : "";
+  const abi = platform === "win32" ? "-msvc" : libc;
+  const triple = `${platform}-${arch}${abi}`;
+  const tried = [];
+  for (const path of ["./twinr.node", `./twinr.${triple}.node`, `@stophy/twinr-${triple}`]) {
+    try {
+      return require(path);
+    } catch (error) {
+      if (error?.code !== "MODULE_NOT_FOUND") throw error;
+      tried.push(path);
+    }
+  }
+  throw new Error(`twinr has no build for ${triple}; tried ${tried.join(", ")}`);
+}
 
 class TwinrError extends Error {
   constructor(detail) {
