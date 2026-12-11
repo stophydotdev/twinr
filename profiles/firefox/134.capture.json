@@ -1,0 +1,74 @@
+{
+  "browser": "Mozilla Firefox 134.0.2",
+  "fingerprints": {
+    "ja3": "771,4865-4867-4866-49195-49199-52393-52392-49196-49200-49162-49161-49171-49172-156-157-47-53,0-23-65281-10-11-35-16-5-34-51-43-13-45-28-27-65037,4588-29-23-24-25-256-257,0",
+    "ja3_hash": "2d692a4485ca2f5f2b10ecb2d2909ad3",
+    "ja3_sorted": "771,4865-4867-4866-49195-49199-52393-52392-49196-49200-49162-49161-49171-49172-156-157-47-53,0-5-10-11-13-16-23-27-28-34-35-43-45-51-65037-65281,4588-29-23-24-25-256-257,0",
+    "ja3_sorted_hash": "90634f51dcf65fc506946108904d6913",
+    "ja4": "t13d1716h2_5b57614c22b0_eeeea6562960",
+    "akamai": "1:65536;2:0;4:131072;5:16384|12517377|0|m,p,a,s"
+  },
+  "tls": {
+    "records": "160301075d010007590303a81a00684871f12e8ffbf044ffb7a664f78d6a87e09e650e36920b3697d1250a20021c1c84cc3d2e5cebe6d61a19d076dad15ec84f2fcd324076081349e0b1d6e00022130113031302c02bc02fcca9cca8c02cc030c00ac009c013c014009c009d002f0035010006ee0000000e000c0000096c6f63616c686f737400170000ff01000100000a0010000e11ec001d00170018001901000101000b00020100002300000010000e000c02683208687474702f312e310005000501000000000022000a000804030503060302030033052f052d11ec04c01567b1d5d61a66433fcf4a01daa1c30df4626f236fe51bc2b058596360177288620fd31813f0324606c07cf9c5857310f0383599d500b073190ae93b124817e9919e6e51b29e60b78ad6a076680c8ae5b6c9416ded75725453bf1da37b8473a8a9d753b0668324b103807b7a696972b9d559b0f182b3148f98c67120db4727ea1b4e0a7a150b9667cc9c988b06d69bc626220c65080950b76d7aabc50b34237e9219b1a03bca3161f9fc03fe133b33671a8c32c6dfdb274fca7d94ec0168e949743218329347c224b5feb74ea7392b454432dfc9c046094eead99b6b738a91e6a79b028a6b6c142ba8ccfe3a5f9a841266486d0c07c55296ce4cca5163b44cbd3c074c3741b589423fc366cd99af1cc94f1d8cc001a715cca589aee3955cfab73708c4b2f16c5a1118c7059b3888bd37bb6ad3e5a35b1603b4e180ce53c9425a30cbb1110b8389558852f826a0d024357f514565b161fab96ee2a198163c83d64000df1549645a19ae8ba9c5c6c6a0663abff00fbf1b01b66a38bdc9aa70ac12d63b6beae54fdae17b1b74786c86c559d3b521f6af5d2cc9b0b862b764c8821956d118bce5609d3dfbbb6d0237f32b9c3200b81c265628a4aa5a005ba0278dc0111063e86544ec472ff0261db7c320527a06a0ab453a0a21430c8e78b3d3a662b6f720d96714eef1bb4f2706032c5bcbb19498a3cd403aaccdb55c96bbb296f1843c997589a6be1963435fc1720bba419295adbe42514c083246742320e500b6615c436b84595340b4b5423c6757ebb17890c329cc46a920837485c5c45fb64af6a9b263d088a17249e6a52c7f9a41300424f8704dc0100ee6580043286908fc8a22675e4a167924566f87660d31735ab8c54564f9717f442a7a92b121001d98d68b9232060db4ac5021a42d0582bcf1811cf22685e3bbf57a58c2e77c066abd07911815a21c63951173ec82198acd87036e97a09afa22b283a7c01d4146f32a11ce977657202c78f21a870680ba56a8bc99875a0a411baa5fd372acbd803c2ff34e5145b5339793ef009a79a9814a7c806528a829962287841a62a443c0560202d8b4782c4ff40c8c91e7086f7227bd86a94ff2c1bf6c25caa3b7b248707cd908d2f728103aadb6775257e0c87e4bb6611ba91b1096048b5360362a35568c22707c197999c1d48f2fb3597a2762bc8b029eb884f141a2785b81f31739c7952bdcc0a196988e44b604b89778127a9d53d72ec58b0c257a2a5fe88cb12c8d6b5cbb4ef233657499b5f80dbad281d12b3133d37ae058450b0831ae934aaca50df2f0266d695f7c0581df29c66d3c6d721251e3d3a5ce377cca914422241c8852b901d41f408820365446aa2047b9593d33256747026ffcb23d23f94f80671059365ce2d83790f537480811f255072bd48d1f358e104b7210a35cdf4921911c0bddd9b66e6180813cb285d517de80009a0b687c312dd89b5a3cf0543e69a3d11bb8f724bd0914030f05ace7034da30c657fca1bf64aac827a18bc83a9cdf3612d80ae8f5ccc6387054f37ab6f977d454183f9d2274fb1a92b226767a4a3002040ef4ccbdc7a5990d44b330103c9219f50cc71dac623d6935e913b3913f97461f84586e97a4bd42e72d86929239b64117e732275852ff8e917bc87307a343fd9c753ff11da93e3985aa46c94694f98215798eaf044a10498c4f87cdc3581274b2b5e001d0020ff11da93e3985aa46c94694f98215798eaf044a10498c4f87cdc3581274b2b5e0017004104f7e77502676b435f3c1d503b34e85b17b5abb97bb94224b9d7957cf3fd0897f33b08bb59e62eac223ad7ff58e6ef97a77c7e98659888d47134aa7e58502eed3c002b00050403040303000d0018001604030503060308040805080604010501060102030201002d00020101001c00024001001b000706000100020003fe0d01190000010003e30020835c7b80a797ed13545fc9cbb96dbe340321d4ccb90ea7599d9d448be23e4b5900efdc4d9b65113204083f3f48d93e1da2f203cdfc21e69ec7c4e88b0a649a363c5a821e458f074cb3587bffb1876240e483ccfec30f0ffc6d1c51b63763d4cb02fdff111a2d02317e45a4abd47b8763e299e25438e0d6f58b1decf6128822534a28bbe724cc34183dbed580eaea2fe632d9b9c007015544127e6cbe09b865035938e4bf3c8237af25428b6a55758ce65a6319464db99695f07009c46fe87a3081f8a41cef33646a7ad25398df12eb24e447a5a8f3c60438b3ca91fe00102a5800f419214a3be46445c24514848e46403d875aabbfdda3c58ffc26e77c3026e75fa0defd0b5c13ed426d06501fe2b7f266",
+    "record_version": 769,
+    "legacy_version": 771,
+    "session_id_length": 32,
+    "cipher_suites": [4865, 4867, 4866, 49195, 49199, 52393, 52392, 49196, 49200, 49162, 49161, 49171, 49172, 156, 157, 47, 53],
+    "compression_methods": [0],
+    "extensions": [
+      {"type": 0, "name": "server_name", "length": 14, "server_names": ["localhost"]},
+      {"type": 23, "name": "extended_master_secret", "length": 0, "data": ""},
+      {"type": 65281, "name": "renegotiation_info", "length": 1, "renegotiated_connection": ""},
+      {"type": 10, "name": "supported_groups", "length": 16, "groups": [4588, 29, 23, 24, 25, 256, 257]},
+      {"type": 11, "name": "ec_point_formats", "length": 2, "formats": [0]},
+      {"type": 35, "name": "session_ticket", "length": 0, "ticket": ""},
+      {"type": 16, "name": "application_layer_protocol_negotiation", "length": 14, "protocols": ["h2", "http/1.1"]},
+      {"type": 5, "name": "status_request", "length": 5, "status_request": {"status_type": 1, "responder_id_list": "", "request_extensions": ""}},
+      {"type": 34, "name": "delegated_credentials", "length": 10, "algorithms": [1027, 1283, 1539, 515]},
+      {"type": 51, "name": "key_share", "length": 1327, "key_shares": [{"group": 4588, "length": 1216}, {"group": 29, "length": 32}, {"group": 23, "length": 65}]},
+      {"type": 43, "name": "supported_versions", "length": 5, "versions": [772, 771]},
+      {"type": 13, "name": "signature_algorithms", "length": 24, "algorithms": [1027, 1283, 1539, 2052, 2053, 2054, 1025, 1281, 1537, 515, 513]},
+      {"type": 45, "name": "psk_key_exchange_modes", "length": 2, "modes": [1]},
+      {"type": 28, "name": "record_size_limit", "length": 2, "limit": 16385},
+      {"type": 27, "name": "compress_certificate", "length": 7, "algorithms": [1, 2, 3]},
+      {"type": 65037, "name": "encrypted_client_hello", "length": 281, "ech": {"kind": "outer", "kdf": 1, "aead": 3, "config_id": 227, "enc_length": 32, "payload_length": 239}}
+    ]
+  },
+  "http2": {
+    "raw": "505249202a20485454502f322e300d0a0d0a534d0d0a0d0a00001804000000000000010001000000020000000000040002000000050000400000000408000000000000bf0001000000040100000000000115012500000003000000002982048163418ba0e41d139d09b8cbedb8cf877ab5d07f66a281b0dae053fafc087ed4ce6aadf2a7979c89c6bed4b3bdc0b2d2e0fed4c452753b02004000802a61358594fe580b2d2e0f53b0497ca589d34d1f43aeba0c41a4c7a98f33a69a3fdf9a68fa1d75d0620d263d4c79a68fbed00177febe58f9fbed00177b518b2d4b70ddf45abefb4005db50929bd9abfa5242cb40d25fa523b3e94f684c9f4092b6b9ac1c8558d520a4b6c2ad617b5a54251f810f408a4148b4a549275a42a13f8690e4b692d49f408a4148b4a549275a93c85f86a87dcd30d25f408a4148b4a549275906497f83a8f517408a4148b4a549275ad416cf82ff034086aec31ec327d785b6007d286f4082497f864d833505b11f",
+    "preface": "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+    "frames": [
+      {"type": 4, "name": "SETTINGS", "flags": 0, "stream_id": 0, "length": 24, "settings": [{"id": 1, "value": 65536}, {"id": 2, "value": 0}, {"id": 4, "value": 131072}, {"id": 5, "value": 16384}]},
+      {"type": 8, "name": "WINDOW_UPDATE", "flags": 0, "stream_id": 0, "length": 4, "increment": 12517377},
+      {"type": 4, "name": "SETTINGS", "flags": 1, "stream_id": 0, "length": 0, "settings": []},
+      {
+        "type": 1,
+        "name": "HEADERS",
+        "flags": 37,
+        "stream_id": 3,
+        "length": 277,
+        "headers": {
+          "priority": {"exclusive": false, "depends_on": 0, "weight": 42},
+          "fields": [
+            {"name": ":method", "value": "GET", "hpack": "indexed", "index": 2},
+            {"name": ":path", "value": "/", "hpack": "without_indexing", "index": 4, "value_huffman": true},
+            {"name": ":authority", "value": "localhost:39563", "hpack": "incremental_indexing", "index": 1, "value_huffman": true},
+            {"name": ":scheme", "value": "https", "hpack": "indexed", "index": 7},
+            {"name": "user-agent", "value": "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0", "hpack": "incremental_indexing", "index": 58, "value_huffman": true},
+            {"name": "accept", "value": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "hpack": "incremental_indexing", "index": 19, "value_huffman": true},
+            {"name": "accept-language", "value": "en-US,en;q=0.5", "hpack": "incremental_indexing", "index": 17, "value_huffman": true},
+            {"name": "accept-encoding", "value": "gzip, deflate, br, zstd", "hpack": "incremental_indexing", "index": 16, "value_huffman": true},
+            {"name": "upgrade-insecure-requests", "value": "1", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-fetch-dest", "value": "document", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-fetch-mode", "value": "navigate", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-fetch-site", "value": "none", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-fetch-user", "value": "?1", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "priority", "value": "u=0, i", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "te", "value": "trailers", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true}
+          ]
+        }
+      }
+    ]
+  },
+  "error": null
+}
