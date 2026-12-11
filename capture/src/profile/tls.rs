@@ -6,7 +6,7 @@ use twinr_tls::{
 };
 
 use crate::Error;
-use crate::tls::{Codepoint, ExtensionBody, ExtensionView, Hex, TlsCapture};
+use crate::tls::{Codepoint, Ech, ExtensionBody, ExtensionView, Hex, TlsCapture};
 
 const PADDING: Codepoint = Codepoint::Value(kind::PADDING);
 
@@ -95,7 +95,6 @@ fn extension(view: &ExtensionView, base: &TlsSpec) -> Result<Extension, Error> {
         kind::STATUS_REQUEST => Extension::StatusRequest,
         kind::SIGNED_CERTIFICATE_TIMESTAMP => Extension::SignedCertificateTimestamp,
         kind::SUPPORTED_VERSIONS => Extension::SupportedVersions,
-        kind::ENCRYPTED_CLIENT_HELLO => Extension::EncryptedClientHello,
         _ => return with_values(type_code, &view.body, base),
     };
     Ok(extension)
@@ -162,12 +161,41 @@ fn with_values(type_code: u16, body: &ExtensionBody, base: &TlsSpec) -> Result<E
         (kind::TRUST_ANCHORS, ExtensionBody::Data(data)) => Extension::TrustAnchors {
             ids: trust_anchors(data)?,
         },
+        (kind::ENCRYPTED_CLIENT_HELLO, ExtensionBody::Ech(Ech::Outer { payload_length, .. })) => {
+            ech(base, *payload_length)?
+        }
         (kind::RECORD_SIZE_LIMIT, ExtensionBody::Limit(limit)) => {
             Extension::RecordSizeLimit { limit: *limit }
         }
         _ => return Err(unknown("extension", type_code)),
     };
     Ok(extension)
+}
+
+/// The GREASE ECH shape: random per connection where the base leaves its length to BoringSSL, as
+/// Chrome's, else the captured length, and the base's choice of AEAD, which one capture cannot show.
+fn ech(base: &TlsSpec, captured: usize) -> Result<Extension, Error> {
+    let shape = base.extensions.iter().find_map(|extension| {
+        let Extension::EncryptedClientHello {
+            payload_length,
+            random_aead,
+        } = extension
+        else {
+            return None;
+        };
+        Some((payload_length.is_some(), *random_aead))
+    });
+    let (fixed, random_aead) = shape.unwrap_or_default();
+    let payload_length = if fixed {
+        let length = u16::try_from(captured);
+        Some(length.map_err(|_| unknown("ECH payload length", u16::MAX))?)
+    } else {
+        None
+    };
+    Ok(Extension::EncryptedClientHello {
+        payload_length,
+        random_aead,
+    })
 }
 
 fn compression(sent: &[Codepoint]) -> Result<Vec<CertCompression>, Error> {
