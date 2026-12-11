@@ -6,6 +6,10 @@ use super::stream::{StreamError, malformed};
 use crate::frame::ErrorCode;
 use crate::{Error, Field};
 
+/// The most a buffered body reserves up front for the bytes its `content-length` says are still
+/// coming. The peer chooses that number, so past this the buffer grows only as bytes arrive.
+const MAX_PRESIZE: usize = 1 << 20;
+
 pub(super) const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
 
 /// Where a response body goes once its head arrived.
@@ -96,7 +100,8 @@ impl Inbound {
         }
         if buffer.pieces.is_empty() {
             let expected = self.remaining.and_then(|left| usize::try_from(left).ok());
-            let expected = expected.unwrap_or(0).min(buffer.limit - held - chunk.len());
+            let room = buffer.limit - held - chunk.len();
+            let expected = expected.unwrap_or(0).min(room).min(MAX_PRESIZE);
             buffer.pieces.reserve(held + chunk.len() + expected);
             buffer
                 .pieces
@@ -174,5 +179,18 @@ mod tests {
         assert_eq!(code, ErrorCode::CANCEL);
         assert!(matches!(error, Error::BodyTooLarge(4)), "{error:?}");
         assert_eq!(finish(inbound, events), "abcd");
+    }
+
+    #[test]
+    fn a_declared_length_reserves_at_most_a_mebibyte() {
+        let (mut inbound, _events) = Inbound::new(Some(usize::MAX), Some(u64::MAX));
+        for frame in ["ab", "cd"] {
+            inbound.count(frame.len(), false).unwrap();
+            inbound.push(Bytes::from(frame)).unwrap();
+        }
+        let super::Sink::Buffered(buffer) = &inbound.sink else {
+            panic!("not buffered");
+        };
+        assert!(buffer.pieces.capacity() <= super::MAX_PRESIZE + 4);
     }
 }
