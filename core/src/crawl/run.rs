@@ -17,8 +17,6 @@ use crate::verdict::Verdict;
 /// Pages with fewer visible words are never skipped as duplicates: a short page such as an
 /// empty search result says too little to tell apart.
 const MIN_DEDUP_WORDS: usize = 20;
-/// The most sitemap files one crawl reads, indexes included.
-const MAX_SITEMAPS: usize = 1_000;
 
 type Joined = Result<(Id, Event), JoinError>;
 
@@ -238,7 +236,7 @@ impl Crawl {
     fn queue_sitemap(&mut self, url: &str) {
         let url = Url::parse(url).ok().and_then(normalize);
         let url = url.filter(|url| self.settings.scope.holds(&self.seeds, url));
-        let fresh = url.filter(|url| self.sitemaps.len() < MAX_SITEMAPS && self.frontier.see(url));
+        let fresh = url.filter(|url| self.frontier.see_sitemap(url));
         self.sitemaps.extend(fresh.map(String::from));
     }
 

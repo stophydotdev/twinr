@@ -199,3 +199,53 @@ async fn a_slow_origin_does_not_hold_back_a_fast_one() {
     );
     assert!(matches!(pages.last(), Some(Err(crate::Error::Timeout))));
 }
+
+/// Every sitemap is an index of two more, so the tree never ends.
+fn endless_sitemaps(seen: &Seen) -> Reply {
+    let origin = format!("http://{}", seen.header("host"));
+    let index = seen
+        .path
+        .trim_start_matches("/sitemap")
+        .trim_end_matches(".xml");
+    let index = if index.is_empty() {
+        Ok(0)
+    } else {
+        index.parse::<u64>()
+    };
+    let Ok(index) = index else {
+        return html("<p>home</p>");
+    };
+    let child = |offset: u64| {
+        format!(
+            "<sitemap><loc>{origin}/sitemap{}.xml</loc></sitemap>",
+            2 * index + offset
+        )
+    };
+    Reply::ok(format!(
+        "<sitemapindex>{}{}</sitemapindex>",
+        child(1),
+        child(2)
+    ))
+}
+
+#[tokio::test]
+async fn an_endless_tree_of_sitemap_indexes_is_read_a_thousand_files_deep_at_most() {
+    let server = Server::start_with(Quirk::Plain, endless_sitemaps).await;
+    let session = server.chrome().build().unwrap();
+    let mut crawl = session
+        .crawl(&server.url("/"))
+        .sitemaps(true)
+        .build()
+        .unwrap();
+    assert_eq!(paths(&drain(&mut crawl).await), ["/"]);
+    let read = server
+        .seen()
+        .iter()
+        .filter(|seen| {
+            Path::new(&seen.path)
+                .extension()
+                .is_some_and(|ext| ext == "xml")
+        })
+        .count();
+    assert_eq!(read, 1_000);
+}
