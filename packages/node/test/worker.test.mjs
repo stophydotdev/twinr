@@ -50,3 +50,31 @@ test("terminating a worker with a request in flight leaves other sessions usable
   const pages = await Promise.all(clients.map((client) => client.get(server.url)));
   assert.deepEqual(pages.map((page) => page.text()), ["done", "done"]);
 });
+
+test("terminating a worker stops the requests it has in flight", { timeout: 5000 }, async (t) => {
+  let opened = 0;
+  let closed = 0;
+  let bothOpen;
+  const open = new Promise((resolve) => { bothOpen = resolve; });
+  let bothClosed;
+  const stopped = new Promise((resolve) => { bothClosed = resolve; });
+  const server = await h2Server((request) => {
+    request.stream.on("close", () => { if (++closed === 2) bothClosed(); });
+    if (++opened === 2) bothOpen();
+  });
+  t.after(server.close);
+  const binding = new URL("../index.mjs", import.meta.url).href;
+  const source = `
+    import { workerData } from "node:worker_threads";
+    import { Session } from ${JSON.stringify(binding)};
+    globalThis.sessions = Array.from({ length: 2 }, () =>
+      new Session({ browser: "chrome", os: "linux", ca: workerData.ca, allowPrivateAddresses: true }));
+    await Promise.all(sessions.map((session) => session.get(workerData.url + "/hang")));
+  `;
+  const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
+  t.after(() => worker.terminate());
+  await open;
+  await worker.terminate();
+  await stopped;
+  assert.equal(closed, 2);
+});

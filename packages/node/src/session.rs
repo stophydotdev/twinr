@@ -2,7 +2,7 @@ use napi::bindgen_prelude::{Buffer, Either, PromiseRaw};
 use napi::{Env, Result, Status};
 use napi_derive::napi;
 
-use crate::completions::CompletionQueue;
+use crate::completions::{CompletionQueue, unless_stopped};
 use crate::error::to_js;
 use crate::limiter::{Limiter, count, seconds};
 use crate::response::Response;
@@ -122,7 +122,8 @@ impl Session {
         Ok(Self { inner })
     }
 
-    /// Sends a navigation and resolves to its final response.
+    /// Sends a navigation and resolves to its final response; it stops when the JavaScript
+    /// environment that owns `completions` does.
     ///
     /// # Errors
     /// The promise rejects with every error `twinr::RequestBuilder::send` returns.
@@ -130,17 +131,15 @@ impl Session {
     pub fn send<'env>(
         &self,
         env: &'env Env,
+        completions: &CompletionQueue,
         url: String,
         init: Option<RequestInit>,
     ) -> Result<PromiseRaw<'env, Response>> {
         let request = self.request(&url, init);
-        env.spawn_future(async move {
-            request
-                .send()
-                .await
-                .map(Response::new)
-                .map_err(|error| to_js(&error))
-        })
+        env.spawn_future(unless_stopped(completions.stopped(), async move {
+            let sent = request.send().await;
+            sent.map(Response::new).map_err(|error| to_js(&error))
+        }))
     }
 
     /// Adds cookies to the jar from `json`, an array in the `DevTools` `Network.Cookie` format.
