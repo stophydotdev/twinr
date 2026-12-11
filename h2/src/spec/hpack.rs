@@ -49,16 +49,15 @@ pub enum RuleScope {
     All,
 }
 
-/// The largest field the encoder enters into the dynamic table; a larger one goes out without
-/// indexing.
+/// Which fields the encoder enters into the dynamic table when its policy says to index them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IndexLimit {
-    /// Any field the table can hold.
+    /// Every field; one larger than the table empties it and stays out, as RFC 7541 has it.
     #[default]
     Table,
     /// A field of at most half the table, and none while the table holds under 128 bytes, as
-    /// Firefox decides.
+    /// Firefox decides; the others go out without indexing.
     HalfTable,
 }
 
