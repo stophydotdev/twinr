@@ -84,9 +84,9 @@ def client_version(name):
     return re.search(r'name = "leyline-http"\nversion = "([^"]+)"', lock).group(1)
 
 
-def run(names, round_count, gap, workdir, proxy_env=None):
+def run(names, round_count, gap, workdir, proxy_env=None, resume=False):
     """`proxy_env` names the environment variable holding the proxy URL; only "residential proxy" is
-    recorded."""
+    recorded. `resume` runs only the rounds the last run in `workdir` did not finish."""
     names = names or list(CLIENTS)
     proxy = os.environ[proxy_env] if proxy_env else None
     listed = json.loads((BENCH / "sites.json").read_text())
@@ -95,18 +95,25 @@ def run(names, round_count, gap, workdir, proxy_env=None):
     pages.mkdir(parents=True, exist_ok=True)
     measured = {"versions": {name: client_version(name) for name in names}, "sites": sites, "rounds": [],
                 "egress": "residential proxy" if proxy else "direct"}
-    last_hit = {}
+    saved = workdir / "sites.json"
+    if resume and saved.exists():
+        measured = json.loads(saved.read_text())
+        names, sites = list(measured["versions"]), measured["sites"]
+    last_hit, started = {}, 0.0
     for index, order in rounds(names, round_count):
-        if index:
+        if index < len(measured["rounds"]):
+            continue
+        if started:
             time.sleep(max(0.0, started + gap - time.time()))
         started = time.time()
         cells = one_round(order, sites, markers, pages, last_hit, proxy)
         measured["rounds"].append({"started": datetime.fromtimestamp(started, timezone.utc).strftime("%Y-%m-%d %H:%M"),
                                    "order": order, "cells": cells})
-        (workdir / "sites.json").write_text(json.dumps(measured))
+        saved.write_text(json.dumps(measured))
     return measured
 
 
 def write(measured):
     results = BENCH / "results.md"
     results.write_text(sites_report.splice(results.read_text(), sites_report.render(measured)))
+    (BENCH / "sites-results.md").write_text(sites_report.render_pages(measured))

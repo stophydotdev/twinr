@@ -89,10 +89,22 @@ def render(measured):
         "Pages that blocked every client"
         + (", the datacenter address rather than the fingerprint" if measured.get("egress", "direct") == "direct" else "")
         + ": " + (", ".join(walled_all) or "none") + ".",
-        "Per page, rounds passed and the most common failure (status and verdict):",
-        pages(measured, names, sites),
+        "Each page, each client's rounds passed and its most common failure, is in "
+        "[sites-results.md](sites-results.md).",
     ]
     return "\n\n".join(parts)
+
+
+def render_pages(measured):
+    """bench/sites-results.md: per page, the rounds each client passed and its most common failure."""
+    names = list(measured["versions"])
+    return "\n\n".join([
+        "# Gets through bot walls, page by page",
+        "Rounds passed and the most common failure (status and verdict) for each client. \"Wall seen in "
+        "headers\" counts the answers carrying the vendor's cookie or header; a wall that lets a client "
+        "through often sets none. The summary and method are in [results.md](results.md).",
+        pages(measured, names, measured["sites"]),
+    ]) + "\n"
 
 
 def splice(markdown, section):
