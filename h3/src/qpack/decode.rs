@@ -75,6 +75,7 @@ impl Decoder {
         }
         let consumed = buffered.len() - input.len();
         buffered.drain(..consumed);
+        buffered.shrink_to(self.largest_instruction().try_into().unwrap_or(usize::MAX));
         if u64::try_from(buffered.len()).unwrap_or(u64::MAX) > self.largest_instruction() {
             return Err(QpackError::TableFull);
         }
@@ -100,15 +101,15 @@ impl Decoder {
         let required = self.required_insert_count(take_int(&mut input, 8)?)?;
         let negative = input.first().is_some_and(|first| first & 0x80 != 0);
         let delta = take_int(&mut input, 7)?;
-        if required > self.inserted {
-            return Ok(Decoded::Blocked);
-        }
         let base = if negative {
             required.checked_sub(delta + 1)
         } else {
             required.checked_add(delta)
         };
         let base = base.ok_or(QpackError::InvalidPrefix)?;
+        if required > self.inserted {
+            return Ok(Decoded::Blocked);
+        }
         let mut fields = Vec::new();
         let section = Section { base, required };
         while !input.is_empty() {
