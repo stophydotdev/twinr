@@ -10,8 +10,8 @@ fn captures_156() -> Vec<Capture> {
     let [first, second] = CAPTURED_156.map(capture);
     let hinted = asked_for_hints(&first, CHROME_156);
     let [http1, plain] = [
-        include_str!("../../../../profiles/chrome/156.http1.capture.json"),
-        include_str!("../../../../profiles/chrome/156.plain.capture.json"),
+        include_str!("../../../../../profiles/chrome/156.http1.capture.json"),
+        include_str!("../../../../../profiles/chrome/156.plain.capture.json"),
     ]
     .map(capture);
     vec![first, second, hinted, http1, plain]
@@ -104,11 +104,11 @@ fn a_build_that_differs_beyond_the_os_values_is_refused_by_name() {
 
 #[test]
 fn firefox_on_another_os_gives_the_platform_without_its_rv_token() {
-    let firefox = include_str!("../../../../profiles/firefox/153.json");
+    let firefox = include_str!("../../../../../profiles/firefox/153.json");
     let mut captures = [
-        include_str!("../../../../profiles/firefox/153.capture.json"),
-        include_str!("../../../../profiles/firefox/153.http1.capture.json"),
-        include_str!("../../../../profiles/firefox/153.plain.capture.json"),
+        include_str!("../../../../../profiles/firefox/153.capture.json"),
+        include_str!("../../../../../profiles/firefox/153.http1.capture.json"),
+        include_str!("../../../../../profiles/firefox/153.plain.capture.json"),
     ]
     .map(capture);
     let macos = "Macintosh; Intel Mac OS X 10.15";

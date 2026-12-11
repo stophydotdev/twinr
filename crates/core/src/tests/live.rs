@@ -8,7 +8,7 @@ use super::profiles::{captured, session};
 use super::{chromium, chromium_session};
 use crate::Browser;
 
-const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
+const GOLDEN: &str = include_str!("../../../../profiles/chrome/156.capture.json");
 
 const CHROME_JA4: &str = "t13d1517h2_8daaf6152771_cb7bf5808d99";
 

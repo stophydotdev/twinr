@@ -108,7 +108,7 @@ mod tests {
         for (id, pem) in ANCHORS {
             X509::from_pem(pem.as_bytes()).unwrap_or_else(|error| panic!("{id}: {error}"));
         }
-        let profile = include_str!("../../profiles/chrome/159.json");
+        let profile = include_str!("../../../profiles/chrome/159.json");
         let ids = profile
             .split("\"ids\": [")
             .nth(1)
