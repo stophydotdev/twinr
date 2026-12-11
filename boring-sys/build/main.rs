@@ -507,8 +507,12 @@ fn ensure_patches_applied(config: &Config) -> io::Result<()> {
     println!("cargo:warning=applying post quantum crypto patch to boringssl");
     apply_patch(config, "boring-pq.patch")?;
 
-    println!("cargo:warning=applying twinr's legacy Chrome ClientHello patch to boringssl");
-    apply_patch(config, "twinr-legacy-chrome-client-hello.patch")?;
+    // twinr's patches, in the order patches/twinr.series lists them.
+    let series = fs::read_to_string(config.manifest_dir.join("patches/twinr.series"))?;
+    for patch in series.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        println!("cargo:warning=applying twinr's {patch} to boringssl");
+        apply_patch(config, patch)?;
+    }
 
     if config.features.rpk {
         println!("cargo:warning=applying RPK patch to boringssl");
