@@ -11,6 +11,8 @@ use crate::{ConnectionIds, CryptoLayout, first_flight};
 
 const QUIC_TRANSPORT_PARAMETERS: u16 = 0x39;
 const VERSION_INFORMATION: u64 = 0x11;
+const ACTIVE_CONNECTION_ID_LIMIT: u64 = 0x0e;
+const GOOGLE_CONNECTION_OPTIONS: u64 = 0x3128;
 
 fn chrome_datagrams() -> Vec<Vec<u8>> {
     let capture = chrome_capture();
@@ -207,6 +209,20 @@ fn comparable(parameters: &[(u64, Vec<u8>)]) -> Vec<(u64, Vec<u8>)> {
     kept
 }
 
+/// What Chrome sends real sites beside what the loopback capture holds: it leaves out
+/// `active_connection_id_limit` (5) and the `NOIP` connection option for a loopback server, as
+/// its net-log of real sites shows (`golden_netlog`).
+fn as_sent_to_real_sites(mut loopback: Vec<(u64, Vec<u8>)>) -> Vec<(u64, Vec<u8>)> {
+    loopback.push((ACTIVE_CONNECTION_ID_LIMIT, vec![5]));
+    for (id, value) in &mut loopback {
+        if *id == GOOGLE_CONNECTION_OPTIONS {
+            value.extend(b"NOIP");
+        }
+    }
+    loopback.sort();
+    loopback
+}
+
 #[test]
 fn our_transport_parameters_carry_chromes_values() {
     let spec = chrome_spec().quic;
@@ -219,7 +235,10 @@ fn our_transport_parameters_carry_chromes_values() {
         &mut Seeded(1),
     );
     let ours = decode(&encoded).unwrap();
-    assert_eq!(comparable(&ours), comparable(&chrome));
+    assert_eq!(
+        comparable(&ours),
+        as_sent_to_real_sites(comparable(&chrome))
+    );
     for parameters in [&chrome, &ours] {
         let grease: Vec<_> = parameters.iter().filter(|(id, _)| is_grease(*id)).collect();
         assert_eq!(grease.len(), 1);

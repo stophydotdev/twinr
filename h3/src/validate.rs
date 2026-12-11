@@ -80,8 +80,11 @@ impl QuicSpec {
         if let Some((len, _)) = bad_id {
             return Err(Invalid::ConnectionIdLength(len));
         }
-        let size = self.initial_datagram_size;
-        if !(MIN_INITIAL_DATAGRAM..=MAX_INITIAL_DATAGRAM).contains(&size) {
+        let sizes = [self.initial_datagram_size, self.initial_datagram_size_ipv6];
+        let bad_size = sizes
+            .into_iter()
+            .find(|size| !(MIN_INITIAL_DATAGRAM..=MAX_INITIAL_DATAGRAM).contains(size));
+        if let Some(size) = bad_size {
             return Err(Invalid::DatagramSize(size));
         }
         let lengths = &self.packet_number_lengths;
