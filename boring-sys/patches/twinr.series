@@ -1,1 +1,4 @@
 twinr-legacy-chrome-client-hello.patch
+twinr-firefox-client-hello-api.patch
+twinr-firefox-client-hello-extensions.patch
+twinr-firefox-delegated-credentials.patch

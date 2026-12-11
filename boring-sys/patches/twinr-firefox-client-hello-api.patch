@@ -1,0 +1,231 @@
+Declare the calls that send Firefox's ClientHello
+
+SSL_set_extension_order sends the listed ClientHello extensions in that
+order while extensions are not permuted. SSL_set1_client_hello_groups sends
+a supported_groups list other than the groups the client accepts, such as
+NSS's FFDHE groups. SSL_set1_delegated_credential_schemes offers delegated
+credentials (RFC 9345). SSL_set_record_size_limit sends record_size_limit
+(RFC 8449). SSL_set_ech_grease_shape fixes the GREASE ECH payload length and
+picks its AEAD at random, as NSS does.
+
+The extensions and delegated-credentials patches implement them. All apply
+on top of boring-pq.patch from boring-sys 5.6.1 and
+legacy-chrome-client-hello.patch; `cargo xtask boringssl` applies them in
+order.
+---
+diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
+--- a/include/openssl/prefix_symbols.h
++++ b/include/openssl/prefix_symbols.h
+@@ -2425,6 +2425,11 @@
+ #pragma redefine_extname SSL_set_ocsp_response BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_ocsp_response)
+ #pragma redefine_extname SSL_set_options BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_options)
+ #pragma redefine_extname SSL_set_permute_extensions BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_permute_extensions)
++#pragma redefine_extname SSL_set_extension_order BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_extension_order)
++#pragma redefine_extname SSL_set1_client_hello_groups BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set1_client_hello_groups)
++#pragma redefine_extname SSL_set1_delegated_credential_schemes BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set1_delegated_credential_schemes)
++#pragma redefine_extname SSL_set_record_size_limit BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_record_size_limit)
++#pragma redefine_extname SSL_set_ech_grease_shape BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_ech_grease_shape)
+ #pragma redefine_extname SSL_set_private_key_method BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_private_key_method)
+ #pragma redefine_extname SSL_set_psk_client_callback BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_psk_client_callback)
+ #pragma redefine_extname SSL_set_psk_server_callback BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_psk_server_callback)
+@@ -5598,6 +5603,11 @@
+ #define SSL_set_ocsp_response BORINGSSL_ADD_PREFIX(SSL_set_ocsp_response)
+ #define SSL_set_options BORINGSSL_ADD_PREFIX(SSL_set_options)
+ #define SSL_set_permute_extensions BORINGSSL_ADD_PREFIX(SSL_set_permute_extensions)
++#define SSL_set_extension_order BORINGSSL_ADD_PREFIX(SSL_set_extension_order)
++#define SSL_set1_client_hello_groups BORINGSSL_ADD_PREFIX(SSL_set1_client_hello_groups)
++#define SSL_set1_delegated_credential_schemes BORINGSSL_ADD_PREFIX(SSL_set1_delegated_credential_schemes)
++#define SSL_set_record_size_limit BORINGSSL_ADD_PREFIX(SSL_set_record_size_limit)
++#define SSL_set_ech_grease_shape BORINGSSL_ADD_PREFIX(SSL_set_ech_grease_shape)
+ #define SSL_set_private_key_method BORINGSSL_ADD_PREFIX(SSL_set_private_key_method)
+ #define SSL_set_psk_client_callback BORINGSSL_ADD_PREFIX(SSL_set_psk_client_callback)
+ #define SSL_set_psk_server_callback BORINGSSL_ADD_PREFIX(SSL_set_psk_server_callback)
+diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
+--- a/include/openssl/ssl.h
++++ b/include/openssl/ssl.h
+@@ -5700,6 +5700,62 @@ OPENSSL_EXPORT void SSL_set_client_hello_padding(SSL *ssl, int enabled);
+ // enabled by default.
+ OPENSSL_EXPORT void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled);
+ 
++// SSL_set_extension_order configures `ssl`, as a client, to send ClientHello
++// extensions in the order of `types`. Extensions not listed follow in the
++// default order. It has no effect while extensions are permuted.
++//
++// BoringSSL places GREASE and padding extensions itself, and always writes
++// pre_shared_key after every other extension, so those cannot be ordered.
++// pre_shared_key (41) may still appear as the final entry of `types`, where it
++// changes nothing.
++//
++// It returns one on success. It returns zero, and leaves any earlier order
++// unchanged, if `types` repeats a type, if a type is not an extension that
++// BoringSSL sends in a ClientHello (this includes GREASE values, padding (21)
++// and unknown IDs), if pre_shared_key (41) appears anywhere but last, if memory
++// allocation fails, or if `ssl` has shed its handshake configuration.
++OPENSSL_EXPORT int SSL_set_extension_order(SSL *ssl, const uint16_t *types,
++                                           size_t num_types);
++
++// SSL_set1_client_hello_groups configures `ssl`, as a client, to send `groups`
++// in supported_groups in place of its preferred groups, after any GREASE value.
++// It changes no group the client accepts: a server that picks a group the
++// client has not configured, such as an FFDHE group, fails the handshake. An
++// empty list restores the default. It returns one on success and zero if
++// memory allocation fails or `ssl` has shed its handshake configuration.
++OPENSSL_EXPORT int SSL_set1_client_hello_groups(SSL *ssl,
++                                                const uint16_t *groups,
++                                                size_t num_groups);
++
++// SSL_set1_delegated_credential_schemes configures `ssl`, as a client offering
++// TLS 1.3, to send `schemes` in the delegated_credentials extension (RFC 9345)
++// and to accept a delegated credential from the server: one signed by the
++// leaf certificate's key with one of `schemes`, whose leaf carries the
++// DelegationUsage extension, valid now for at most seven more days. The
++// server's CertificateVerify must then use the credential's key and its
++// dc_cert_verify_algorithm. An empty list, the default, offers none. It returns
++// one on success and zero if memory allocation fails or `ssl` has shed its
++// handshake configuration.
++OPENSSL_EXPORT int SSL_set1_delegated_credential_schemes(
++    SSL *ssl, const uint16_t *schemes, size_t num_schemes);
++
++// SSL_set_record_size_limit configures `ssl`, as a client, to send `limit` in
++// the record_size_limit extension (RFC 8449), and to keep the records it sends
++// within the limit a server answers with. Zero, the default, sends none. It
++// returns one on success and zero if `limit` is between 1 and 16384, which
++// BoringSSL would not enforce on the records it receives, or `ssl` has shed its
++// handshake configuration.
++OPENSSL_EXPORT int SSL_set_record_size_limit(SSL *ssl, uint16_t limit);
++
++// SSL_set_ech_grease_shape configures the GREASE encrypted_client_hello
++// extension `ssl` sends, as SSL_set_enable_ech_grease enables it: a payload of
++// `payload_len` bytes, or BoringSSL's random length when zero, and an AEAD
++// picked at random between AES-128-GCM and ChaCha20-Poly1305 for each
++// connection when `random_aead` is non-zero, as NSS does, or by hardware
++// support otherwise.
++OPENSSL_EXPORT void SSL_set_ech_grease_shape(SSL *ssl, uint16_t payload_len,
++                                             int random_aead);
++
+ // SSL_max_seal_overhead returns the maximum overhead, in bytes, of sealing a
+ // record with `ssl`.
+ OPENSSL_EXPORT size_t SSL_max_seal_overhead(const SSL *ssl);
+diff --git a/ssl/internal.h b/ssl/internal.h
+--- a/ssl/internal.h
++++ b/ssl/internal.h
+@@ -2074,6 +2074,10 @@ struct SSL_HANDSHAKE {
+   // in this handshake.
+   bool can_release_private_key : 1;
+ 
++  // peer_dc_algorithm, if non-zero, is the dc_cert_verify_algorithm of the
++  // delegated credential whose key `peer_pubkey` holds.
++  uint16_t peer_dc_algorithm = 0;
++
+   // channel_id_negotiated is true if Channel ID should be used in this
+   // handshake.
+   bool channel_id_negotiated : 1;
+@@ -2209,6 +2213,13 @@ UniquePtr<SSLSession> tls13_create_session_with_ticket(SSLImpl *ssl, CBS *body);
+ // for `hs`, if applicable. It returns true on success and false on error.
+ bool ssl_setup_extension_permutation(SSL_HANDSHAKE *hs);
+ 
++// ssl_is_valid_extension_order returns whether `types` is a ClientHello
++// extension order that `ssl_setup_extension_permutation` can honor: no type
++// repeats, every type is one BoringSSL sends from its extension table, and
++// pre_shared_key, which is always written last, may only be the final entry. It
++// puts an error on the queue and returns false otherwise.
++bool ssl_is_valid_extension_order(Span<const uint16_t> types);
++
+ // ssl_setup_pre_shared_keys computes the offered client PSKs and saves them in
+ // `hs`. It returns true on success and false on failure.
+ bool ssl_setup_pre_shared_keys(SSL_HANDSHAKE *hs);
+@@ -3596,6 +3607,29 @@ struct SSL_CONFIG {
+   // no_grease_signature_algorithm leaves the GREASE value out of
+   // signature_algorithms when GREASE is enabled.
+   bool no_grease_signature_algorithm : 1;
++
++  // ech_grease_random_aead picks the GREASE ECH AEAD at random per connection.
++  bool ech_grease_random_aead = false;
++
++  // ech_grease_payload_len, if non-zero, is the GREASE ECH payload length.
++  uint16_t ech_grease_payload_len = 0;
++
++  // record_size_limit, if non-zero, is sent in the record_size_limit extension.
++  uint16_t record_size_limit = 0;
++
++  // extension_order, if non-empty, lists ClientHello extension types in the
++  // order to send them, ahead of unlisted extensions in the default order. It
++  // always satisfies `ssl_is_valid_extension_order`.
++  Array<uint16_t> extension_order;
++
++  // client_hello_groups, if non-empty, is sent in supported_groups in place of
++  // `supported_group_list`.
++  Array<uint16_t> client_hello_groups;
++
++  // delegated_credential_schemes, if non-empty, is sent in the
++  // delegated_credentials extension, and a server's delegated credential is
++  // accepted when signed with one of them.
++  Array<uint16_t> delegated_credential_schemes;
+ };
+ 
+ // From RFC 8446, used in determining PSK modes.
+diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
+--- a/ssl/ssl_lib.cc
++++ b/ssl/ssl_lib.cc
+@@ -3342,6 +3342,61 @@ void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled) {
+   ssl_impl->config->no_grease_signature_algorithm = !enabled;
+ }
+ 
++int SSL_set_extension_order(SSL *ssl, const uint16_t *types,
++                            size_t num_types) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return 0;
++  }
++  Span<const uint16_t> order(types, num_types);
++  Array<uint16_t> copy;
++  if (!ssl_is_valid_extension_order(order) || !copy.CopyFrom(order)) {
++    return 0;
++  }
++  ssl_impl->config->extension_order = std::move(copy);
++  return 1;
++}
++
++int SSL_set1_client_hello_groups(SSL *ssl, const uint16_t *groups,
++                                 size_t num_groups) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return 0;
++  }
++  return ssl_impl->config->client_hello_groups.CopyFrom(
++      Span(groups, num_groups));
++}
++
++int SSL_set1_delegated_credential_schemes(SSL *ssl, const uint16_t *schemes,
++                                          size_t num_schemes) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return 0;
++  }
++  return ssl_impl->config->delegated_credential_schemes.CopyFrom(
++      Span(schemes, num_schemes));
++}
++
++int SSL_set_record_size_limit(SSL *ssl, uint16_t limit) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config ||
++      (limit != 0 && limit < SSL3_RT_MAX_PLAIN_LENGTH + 1)) {
++    return 0;
++  }
++  ssl_impl->config->record_size_limit = limit;
++  return 1;
++}
++
++void SSL_set_ech_grease_shape(SSL *ssl, uint16_t payload_len,
++                              int random_aead) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return;
++  }
++  ssl_impl->config->ech_grease_payload_len = payload_len;
++  ssl_impl->config->ech_grease_random_aead = !!random_aead;
++}
++
+ int32_t SSL_get_ticket_age_skew(const SSL *ssl) {
+   return FromOpaque(ssl)->s3->ticket_age_skew;
+ }
