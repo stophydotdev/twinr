@@ -6,7 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-leyline-http = { version = "0.3.1", default-features = false, features = ["charset", "compression-gzip", "compression-brotli", "compression-deflate", "compression-zstd"] }
+leyline = { package = "leyline-http", version = "0.3.1", default-features = false, features = ["charset", "compression-gzip", "compression-brotli", "compression-deflate", "compression-zstd"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
 
 [lints]
