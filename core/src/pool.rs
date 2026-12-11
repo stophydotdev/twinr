@@ -87,7 +87,8 @@ pub(crate) struct Dialing<'pool> {
 
 impl Pool {
     pub(crate) fn new(max: usize, idle: Duration) -> Self {
-        let (state, dials) = (Mutex::default(), Semaphore::new(max.max(1)));
+        let dials = Semaphore::new(max.clamp(1, Semaphore::MAX_PERMITS));
+        let state = Mutex::default();
         Self(Arc::new(Shared {
             state,
             max,
