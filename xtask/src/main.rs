@@ -1,7 +1,7 @@
 //! Repository gates: `cargo xtask ci` runs every gate, `cargo xtask repo` runs the fast ones.
 //! `cargo xtask advisories` checks the BoringSSL revision and dependency tree against current advisories
 //! and prints a report only when it finds something. `cargo xtask boringssl` checks the BoringSSL
-//! patch boring-sys builds with is `tls/boringssl`'s; `ci` runs it. `cargo xtask fuzz [seconds]` runs every fuzz
+//! patch boring-sys builds with is `crates/tls/boringssl`'s; `ci` runs it. `cargo xtask fuzz [seconds]` runs every fuzz
 //! target, 30 seconds each by default, and `cargo xtask kani` checks every Kani proof; both need the
 //! tools the fuzz job in CI installs. `cargo xtask profiles [firefox] 100..=159` captures Chrome or
 //! Firefox releases into browser profiles, a dev tool that downloads each build and needs `curl`,

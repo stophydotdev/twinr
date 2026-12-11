@@ -139,14 +139,14 @@ twinr does not run JavaScript. Vendors that score a page with a JS sensor, like 
 
 | Crate | Folder | What it does |
 |---|---|---|
-| `twinr` | `core/` | Profiles, sessions, HTTP/1.1, cookies, redirects, decoding, the connection pool, crawling and verdicts |
-| `twinr-tls` | `tls/` | BoringSSL connector driven by a `TlsSpec`, the `ClientHello` parser, and safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
-| `twinr-h2` | `h2/` | HTTP/2 frames, HPACK and a client connection, written from scratch |
-| `twinr-h3` | `h3/` | The QUIC Initial, transport parameters and HTTP/3 frames a profile describes |
-| `twinr-capture` | `capture/` | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
+| `twinr` | `crates/core/` | Profiles, sessions, HTTP/1.1, cookies, redirects, decoding, the connection pool, crawling and verdicts |
+| `twinr-tls` | `crates/tls/` | BoringSSL connector driven by a `TlsSpec`, the `ClientHello` parser, and safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
+| `twinr-h2` | `crates/h2/` | HTTP/2 frames, HPACK and a client connection, written from scratch |
+| `twinr-h3` | `crates/h3/` | The QUIC Initial, transport parameters and HTTP/3 frames a profile describes |
+| `twinr-capture` | `crates/capture/` | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
 | `twinr-node`, `twinr-python` | `packages/` | The napi-rs and PyO3 bindings behind `@stophy/twinr` and `twinr` |
 
-The `boring` crates on the [`vendor/boring-5.6.1`](https://github.com/stophydotdev/twinr/tree/vendor/boring-5.6.1) branch fetch BoringSSL from crates.io, check its SHA-256 and apply [the patches in `tls/boringssl/`](tls/boringssl/) that older Chrome and Firefox `ClientHello`s need. A crate depending on twinr by git needs only `cmake`, `curl`, `git` and a C++ compiler; one that also uses crates.io `boring` must `[patch]` it to that branch.
+The `boring` crates on the [`vendor/boring-5.6.1`](https://github.com/stophydotdev/twinr/tree/vendor/boring-5.6.1) branch fetch BoringSSL from crates.io, check its SHA-256 and apply [the patches in `tls/boringssl/`](crates/tls/boringssl/) that older Chrome and Firefox `ClientHello`s need. A crate depending on twinr by git needs only `cmake`, `curl`, `git` and a C++ compiler; one that also uses crates.io `boring` must `[patch]` it to that branch.
 
 ## Contributing
 

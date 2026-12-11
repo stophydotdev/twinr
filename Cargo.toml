@@ -1,5 +1,5 @@
 [workspace]
-members = ["capture", "core", "h2", "h3", "packages/node", "packages/python", "tls", "xtask"]
+members = ["crates/capture", "crates/core", "crates/h2", "crates/h3", "crates/tls", "packages/node", "packages/python", "xtask"]
 exclude = ["bench"]
 resolver = "3"
 

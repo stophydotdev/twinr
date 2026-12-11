@@ -8,8 +8,8 @@ use crate::Problems;
 const MAX_TOKENS: usize = 3_000;
 const AGENTS_MAX_TOKENS: usize = 1_000;
 const BYTES_PER_TOKEN: usize = 4;
-const UNSAFE_HOME: &str = "tls/src/ffi.rs";
-const UNSAFE_SUBMODULES: &str = "tls/src/ffi/";
+const UNSAFE_HOME: &str = "crates/tls/src/ffi.rs";
+const UNSAFE_SUBMODULES: &str = "crates/tls/src/ffi/";
 
 pub(crate) fn check() -> Result<(), Problems> {
     let listed = Command::new("git")
@@ -135,14 +135,17 @@ mod tests {
             "fn b() {}",
         ]
         .join("\n");
-        let problems = line_problems("tls/src/lib.rs", &source);
+        let problems = line_problems("crates/tls/src/lib.rs", &source);
         assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems[0].starts_with("tls/src/lib.rs:1:"));
-        assert!(problems[1].starts_with("tls/src/lib.rs:4:"));
-        for home in ["tls/src/ffi.rs", "tls/src/ffi/quic.rs"] {
+        assert!(problems[0].starts_with("crates/tls/src/lib.rs:1:"));
+        assert!(problems[1].starts_with("crates/tls/src/lib.rs:4:"));
+        for home in ["crates/tls/src/ffi.rs", "crates/tls/src/ffi/quic.rs"] {
             assert_eq!(line_problems(home, &source), Vec::<String>::new());
         }
-        assert_eq!(line_problems("tls/src/ffi_extra.rs", &source).len(), 2);
+        assert_eq!(
+            line_problems("crates/tls/src/ffi_extra.rs", &source).len(),
+            2
+        );
     }
 
     #[test]

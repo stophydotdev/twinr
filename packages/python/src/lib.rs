@@ -16,6 +16,11 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use tokio::runtime::Runtime;
 
+/// Every allocation of the runtime's threads. With glibc's malloc, a response allocated on one
+/// worker and freed on another thread takes an arena lock both sides wait on.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
 /// The runtime every session's connections and requests run on, started on first use.

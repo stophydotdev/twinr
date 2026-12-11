@@ -9,9 +9,9 @@ use crate::{Browser, Persona, PrivateAddresses, Resend, Response, Session};
 const ASKED: &str = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version, sec-ch-ua-full-version-list, sec-ch-ua-model, sec-ch-ua-platform-version, sec-ch-ua-wow64, sec-ch-ua-form-factor, sec-ch-ua-form-factors";
 
 /// Chrome 159 restarting its navigation for `critical-ch`, on the capture server.
-const CRITICAL_CH: &str = include_str!("../../../profiles/chrome/159.critical-ch.json");
+const CRITICAL_CH: &str = include_str!("../../../../profiles/chrome/159.critical-ch.json");
 /// Chrome 159 navigating again once the capture server's `accept-ch` was kept.
-const ACCEPT_CH: &str = include_str!("../../../profiles/chrome/159.accept-ch.json");
+const ACCEPT_CH: &str = include_str!("../../../../profiles/chrome/159.accept-ch.json");
 
 #[derive(Deserialize)]
 struct Golden {
