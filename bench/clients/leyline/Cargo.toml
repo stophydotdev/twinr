@@ -1,0 +1,13 @@
+[package]
+name = "leyline-bench"
+description = "leyline-http's side of bench/sites.py: one page through its newest Chrome on Linux."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+leyline = { package = "leyline-http", version = "0.3.1", default-features = false, features = ["charset", "compression-gzip", "compression-brotli", "compression-deflate", "compression-zstd"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

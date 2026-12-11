@@ -1,0 +1,41 @@
+{
+  "about": "Public home pages bench/sites.py fetches, each tagged with the bot wall in front of it. 'seen' is what confirmed the vendor in the response headers or cookies on 2026-12-11; 'markers' are the header lines that confirm it on every run.",
+  "markers": {
+    "Cloudflare": "^(set-cookie: __cf_bm=|cf-mitigated:)",
+    "Akamai": "^set-cookie: (_abck|bm_sz|ak_bmsc)=",
+    "DataDome": "^(set-cookie: datadome=|x-datadome:|x-dd-b:)",
+    "Human": "^set-cookie: _px",
+    "Kasada": "^(x-kpsdk-|set-cookie: kp_uidz)",
+    "Imperva": "^(set-cookie: (visid_incap|incap_ses)_|x-iinfo:|x-cdn: imperva)",
+    "AwsWaf": "^(x-amzn-waf-|set-cookie: aws-waf-token=)"
+  },
+  "sites": [
+    {"url": "https://www.glassdoor.com/", "vendor": "Cloudflare", "seen": "cf-mitigated: challenge, __cf_bm"},
+    {"url": "https://www.manta.com/", "vendor": "Cloudflare", "seen": "cf-mitigated: challenge, __cf_bm"},
+    {"url": "https://www.bunnings.com.au/", "vendor": "Cloudflare", "seen": "cf-mitigated: challenge, __cf_bm"},
+    {"url": "https://www.crunchbase.com/", "vendor": "Cloudflare", "seen": "__cf_bm"},
+    {"url": "https://www.lowes.com/", "vendor": "Akamai", "seen": "_abck, bm_sz"},
+    {"url": "https://www.bestbuy.com/", "vendor": "Akamai", "seen": "_abck, bm_sz"},
+    {"url": "https://www.argos.co.uk/", "vendor": "Akamai", "seen": "_abck, bm_sz"},
+    {"url": "https://www.macys.com/", "vendor": "Akamai", "seen": "_abck, bm_sz"},
+    {"url": "https://www.etsy.com/", "vendor": "DataDome", "seen": "datadome, x-datadome, x-dd-b"},
+    {"url": "https://www.leboncoin.fr/", "vendor": "DataDome", "seen": "datadome, x-datadome, x-dd-b"},
+    {"url": "https://www.reuters.com/", "vendor": "DataDome", "seen": "datadome, x-datadome, x-dd-b"},
+    {"url": "https://www.tripadvisor.com/", "vendor": "DataDome", "seen": "datadome, x-datadome"},
+    {"url": "https://www.fiverr.com/", "vendor": "Human", "seen": "_pxhd"},
+    {"url": "https://www.wayfair.com/", "vendor": "Human", "seen": "_pxhd"},
+    {"url": "https://www.priceline.com/", "vendor": "Human", "seen": "_pxhd"},
+    {"url": "https://www.hyatt.com/", "vendor": "Kasada", "seen": "x-kpsdk-ct, x-kpsdk-r"},
+    {"url": "https://www.realestate.com.au/", "vendor": "Kasada", "seen": "x-kpsdk-ct, x-kpsdk-r, KP_UIDz"},
+    {"url": "https://www.realcommercial.com.au/", "vendor": "Kasada", "seen": "x-kpsdk-ct, x-kpsdk-r, KP_UIDz"},
+    {"url": "https://www.prudential.com/", "vendor": "Imperva", "seen": "x-iinfo, x-cdn: Imperva, visid_incap_, incap_ses_"},
+    {"url": "https://www.davidjones.com/", "vendor": "Imperva", "seen": "x-iinfo, visid_incap_, incap_ses_"},
+    {"url": "https://www.harveynorman.com.au/", "vendor": "Imperva", "seen": "x-iinfo, visid_incap_, incap_ses_"},
+    {"url": "https://www.imdb.com/", "vendor": "AwsWaf", "seen": "x-amzn-waf-action"},
+    {"url": "https://www.binance.com/", "vendor": "AwsWaf", "seen": "x-amzn-waf-action"},
+    {"url": "https://www.officeworks.com.au/", "vendor": "AwsWaf", "seen": "x-amzn-waf-action"},
+    {"url": "https://www.gnu.org/", "vendor": "none", "seen": "no bot wall"},
+    {"url": "https://www.kernel.org/", "vendor": "none", "seen": "no bot wall"},
+    {"url": "https://www.debian.org/", "vendor": "none", "seen": "no bot wall"}
+  ]
+}

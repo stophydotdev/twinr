@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 
 import { Session } from "../../../packages/node/index.mjs";
-import { main } from "./harness.mjs";
+import { PROXY, main } from "./harness.mjs";
 
 const PROFILE = { browser: "chrome", os: "linux" };
 let ca;
@@ -15,6 +15,10 @@ await main({
   async get(client, url) {
     const page = await client.get(url);
     return [page.status, page.body.length];
+  },
+  async page(url) {
+    const page = await new Session({ ...PROFILE, proxy: PROXY }).get(url);
+    return [page.status, page.url, page.headers, page.body];
   },
   async peet() {
     return (await new Session(PROFILE).get("https://tls.peet.ws/api/all")).text();

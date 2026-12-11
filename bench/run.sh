@@ -10,7 +10,7 @@ env_dir="${BENCH_ENV:-/tmp/bench-env}"
 cd "$bench/.."
 cargo xtask boringssl
 CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
-  --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench
+  --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench -p leyline-bench
 
 (cd "$bench/../packages/node" && npm install --silent --no-audit --no-fund && npm run --silent build)
 if [ ! -x "$env_dir/twinr/bin/python" ]; then
