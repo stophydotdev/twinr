@@ -4,16 +4,16 @@ use super::Profile;
 use crate::http2::{Body, HeaderField, Representation};
 use crate::{Capture, Error};
 
-const CHROME_156: &str = include_str!("../../../profiles/chrome/156.json");
+pub(super) const CHROME_156: &str = include_str!("../../../profiles/chrome/156.json");
 const CHROME_100: &str = include_str!("../../../profiles/chrome/100.json");
-const OS_VALUES: &str = include_str!("../../../profiles/chrome/os.json");
-const CAPTURED_156: [&str; 2] = [
+pub(super) const OS_VALUES: &str = include_str!("../../../profiles/chrome/os.json");
+pub(super) const CAPTURED_156: [&str; 2] = [
     include_str!("../../../profiles/chrome/156.capture.json"),
     include_str!("../../../profiles/chrome/156.capture-2.json"),
 ];
 const CAPTURED_100: &str = include_str!("../../../profiles/chrome/100.capture.json");
 
-fn capture(text: &str) -> Capture {
+pub(super) fn capture(text: &str) -> Capture {
     Capture::from_json(text).unwrap()
 }
 
@@ -25,7 +25,7 @@ fn linux(value: &str) -> String {
         .map_or_else(|| value.to_owned(), str::to_owned)
 }
 
-fn asked_for_hints(navigation: &Capture, profile: &str) -> Capture {
+pub(super) fn asked_for_hints(navigation: &Capture, profile: &str) -> Capture {
     let profile: Value = serde_json::from_str(profile).unwrap();
     let headers = &profile["headers"];
     let hint = |name: &str| {

@@ -6,7 +6,7 @@ use crate::http2::HeaderBlock;
 
 const CLIENT_HINTS: &str = "sec-ch-ua";
 const LOW_ENTROPY_HINTS: [&str; 3] = ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"];
-const USER_AGENT_PLATFORM: &str = "user_agent_platform";
+pub(super) const USER_AGENT_PLATFORM: &str = "user_agent_platform";
 
 pub(super) fn is_client_hint(name: &str) -> bool {
     name.starts_with(CLIENT_HINTS)

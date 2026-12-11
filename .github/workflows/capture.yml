@@ -1,0 +1,144 @@
+name: capture
+
+on:
+  workflow_dispatch:
+    inputs:
+      majors:
+        description: Chrome for Testing majors to capture, comma separated, such as 159,160
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      majors:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      majors: ${{ steps.majors.outputs.json }}
+    steps:
+      - id: majors
+        env:
+          MAJORS: ${{ inputs.majors }}
+        run: |
+          json=$(jq -cn --arg majors "$MAJORS" '$majors | split(",") | map(gsub("\\s"; "") | select(. != "") | tonumber) | if length > 0 and all(. >= 113) then . else error("majors must be Chrome for Testing releases, 113 or later") end')
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+
+  capture:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ${{ fromJSON(needs.plan.outputs.majors) }}
+        runner: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      MAJOR: ${{ matrix.major }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Capture headless
+        run: |
+          os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          echo "OS=$os" >> "$GITHUB_ENV"
+          cargo xtask capture "$MAJOR" "captures/$MAJOR/$os"
+      - name: Capture headful, to compare
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            command -v xvfb-run || { sudo apt-get update -q && sudo apt-get install -yq xvfb; }
+            xvfb-run -a cargo xtask capture "$MAJOR" "captures/$MAJOR/$OS-headful" --headful
+          else
+            cargo xtask capture "$MAJOR" "captures/$MAJOR/$OS-headful" --headful
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: captures-${{ matrix.major }}-${{ runner.os }}
+          path: captures/
+          if-no-files-found: error
+
+  land:
+    needs: [plan, capture]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      MAJORS: ${{ join(fromJSON(needs.plan.outputs.majors), ' ') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: captures-*
+          path: captures
+          merge-multiple: true
+      - name: Write the profiles
+        shell: bash
+        run: |
+          for major in $MAJORS; do
+            cargo xtask land "$major" "captures/$major" | tee -a landed.txt
+          done
+          cat landed.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Golden tests
+        run: cargo test --locked --package twinr --package twinr-capture
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$(git status --porcelain profiles)" ]; then
+            echo "The captures match the profiles already committed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          listed=$(echo "$MAJORS" | tr ' ' ',')
+          branch="capture/chrome-$(echo "$MAJORS" | tr ' ' '-')-$GITHUB_RUN_ID"
+          title="feat(profiles): chrome $listed captured on linux, windows and macos"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add profiles
+          git commit -qm "$title"
+          git push -q origin "$branch"
+          {
+            echo '## What'
+            echo
+            echo "Chrome for Testing $listed, captured by twinr-capture on Linux, Windows and macOS: each profile, its golden capture, and each other OS's values and golden capture."
+            echo
+            echo '## Why'
+            echo
+            echo 'Every OS value comes from our own capture of the release, high-entropy client hints included.'
+            echo
+            echo '## How'
+            echo
+            echo "The capture workflow ran \`cargo xtask capture\` on each runner and \`cargo xtask land\` here. Update the version ranges in README.md by hand if they moved."
+            echo
+            echo '## Proof'
+            echo
+            echo "The golden tests passed in $RUN. Landing printed:"
+            echo
+            echo '```'
+            cat landed.txt
+            echo '```'
+            echo
+            echo 'Built by the capture workflow in GitHub Actions'
+          } > body.md
+          gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "$title" --body-file body.md

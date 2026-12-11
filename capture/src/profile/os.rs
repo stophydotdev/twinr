@@ -1,0 +1,127 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+
+use super::headers::USER_AGENT_PLATFORM;
+use super::{Profile, navigations, profile};
+use crate::http2::HeaderBlock;
+use crate::{Capture, Error};
+
+/// What one operating system puts in an existing browser profile, read from captures of the same
+/// build running there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OsProfile {
+    /// `{"<os>": {placeholder: value}}`, the file `profiles/<browser>/<major>.<os>.json`.
+    pub json: String,
+    /// The index of the golden capture: the first navigation sent without being asked for
+    /// client hints.
+    pub golden: usize,
+}
+
+impl OsProfile {
+    /// Reads the value of each placeholder in `profile` from `captures` of its build running on
+    /// `os`: the user agent's platform token from the golden navigation, and each client hint from
+    /// the navigation the browser repeated with high-entropy client hints. Then makes a profile
+    /// from the captures with those values, as [`Profile::new`] would with `profile` as its base,
+    /// and checks it is `profile` but for the build's name, so the browser differs on `os` only
+    /// in those values.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Json`] if `profile` is not JSON, [`Error::Profile`] when the captures hold no
+    /// navigation repeated with client hints, lack a value for a placeholder, or make a profile
+    /// that differs from `profile`, naming the parts that do.
+    pub fn new(profile_json: &str, os: &str, captures: &[Capture]) -> Result<Self, Error> {
+        let (golden, request, hinted) = navigations(captures)?;
+        let hinted = hinted.ok_or_else(|| profile("no navigation repeated with client hints"))?;
+        let value = |name: &String| {
+            let value = captured(name, request, hinted);
+            let value = value.ok_or_else(|| profile(&format!("no captured value for {name}")));
+            Ok::<_, Error>((name.clone(), value?.to_owned()))
+        };
+        let values: Vec<(String, String)> = placeholders(profile_json)
+            .iter()
+            .map(value)
+            .collect::<Result<_, _>>()?;
+        let by_os = BTreeMap::from([(os, values.iter().cloned().collect::<BTreeMap<_, _>>())]);
+        let made = Profile::new(profile_json, &serde_json::to_string(&by_os)?, os, captures)?;
+        let differences = differences(profile_json, &made.json)?;
+        if !differences.is_empty() {
+            let parts = differences.join(", ");
+            return Err(profile(&format!("on {os} the build differs in {parts}")));
+        }
+        Ok(Self {
+            json: values_json(os, &values)?,
+            golden,
+        })
+    }
+}
+
+fn placeholders(profile_json: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (start, _) in profile_json.match_indices('{') {
+        let rest = profile_json.get(start + 1..).unwrap_or_default();
+        let Some(name) = rest.split_once('}').map(|(name, _)| name) else {
+            continue;
+        };
+        let is_name = !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-' || byte == b'_');
+        if is_name && !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort_by_key(|name| name != USER_AGENT_PLATFORM);
+    names
+}
+
+fn captured<'a>(name: &str, request: &'a HeaderBlock, hinted: &'a HeaderBlock) -> Option<&'a str> {
+    if name == USER_AGENT_PLATFORM {
+        return header(request, "user-agent").and_then(platform_token);
+    }
+    header(hinted, name).or_else(|| header(request, name))
+}
+
+fn header<'a>(block: &'a HeaderBlock, name: &str) -> Option<&'a str> {
+    let field = block.fields.iter().find(|field| field.name == name);
+    field.map(|field| field.value.as_str())
+}
+
+fn platform_token(agent: &str) -> Option<&str> {
+    let (_, rest) = agent.split_once('(')?;
+    rest.split_once(')').map(|(token, _)| token)
+}
+
+fn differences(expected: &str, made: &str) -> Result<Vec<String>, Error> {
+    let parse = |text: &str| -> Result<BTreeMap<String, Value>, Error> {
+        let mut parts: BTreeMap<String, Value> = serde_json::from_str(text)?;
+        parts.remove("build");
+        if let Some(Value::Object(headers)) = parts.remove("headers") {
+            let named = headers
+                .into_iter()
+                .map(|(name, part)| (format!("headers.{name}"), part));
+            parts.extend(named);
+        }
+        Ok(parts)
+    };
+    let (expected, made) = (parse(expected)?, parse(made)?);
+    let names = expected.keys().chain(made.keys());
+    let differing: BTreeSet<&String> = names
+        .filter(|name| expected.get(*name) != made.get(*name))
+        .collect();
+    Ok(differing.into_iter().cloned().collect())
+}
+
+fn values_json(os: &str, values: &[(String, String)]) -> Result<String, Error> {
+    let mut lines = Vec::new();
+    for (name, value) in values {
+        let (name, value) = (serde_json::to_string(name)?, serde_json::to_string(value)?);
+        lines.push(format!("    {name}: {value}"));
+    }
+    let os = serde_json::to_string(os)?;
+    Ok(format!("{{\n  {os}: {{\n{}\n  }}\n}}\n", lines.join(",\n")))
+}
+
+#[cfg(test)]
+mod tests;

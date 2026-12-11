@@ -4,6 +4,7 @@
 mod headers;
 mod http1;
 mod http2;
+mod os;
 mod tls;
 
 use std::collections::BTreeMap;
@@ -15,6 +16,8 @@ use twinr_tls::TlsSpec;
 use crate::capture::fold;
 use crate::http2::HeaderBlock;
 use crate::{Capture, Error};
+
+pub use os::OsProfile;
 
 const DERIVED_HINTS: &str = "client hints: the build never repeated its navigation with them, so they follow the base profile with this build's versions";
 
@@ -97,24 +100,7 @@ impl Profile {
         let values = os_values
             .get(os)
             .ok_or_else(|| profile(&format!("no values for {os}")))?;
-        let navigations = captures.iter().enumerate().filter_map(|(index, capture)| {
-            let request = capture.http2.as_ref()?.request()?;
-            is_navigation(capture, request).then_some((index, request))
-        });
-        let asked = |block: &HeaderBlock| {
-            let fields = block.fields.iter();
-            fields
-                .clone()
-                .any(|field| headers::is_high_entropy_hint(&field.name))
-        };
-        let (golden, request) = navigations
-            .clone()
-            .find(|(_, block)| !asked(block))
-            .ok_or_else(|| profile("no navigation without client hints"))?;
-        let hinted = navigations
-            .clone()
-            .find(|(_, block)| asked(block))
-            .map(|(_, block)| block);
+        let (golden, request, hinted) = navigations(captures)?;
         let golden_capture = captures
             .get(golden)
             .ok_or_else(|| profile("no golden capture"))?;
@@ -168,6 +154,30 @@ impl Profile {
             notes,
         })
     }
+}
+
+type Navigations<'a> = (usize, &'a HeaderBlock, Option<&'a HeaderBlock>);
+
+/// The golden navigation, sent unasked, with its capture's index, and the navigation the browser
+/// repeated with high-entropy client hints, if it did.
+fn navigations(captures: &[Capture]) -> Result<Navigations<'_>, Error> {
+    let navigations = captures.iter().enumerate().filter_map(|(index, capture)| {
+        let request = capture.http2.as_ref()?.request()?;
+        is_navigation(capture, request).then_some((index, request))
+    });
+    let asked = |block: &HeaderBlock| {
+        let mut fields = block.fields.iter();
+        fields.any(|field| headers::is_high_entropy_hint(&field.name))
+    };
+    let (golden, request) = navigations
+        .clone()
+        .find(|(_, block)| !asked(block))
+        .ok_or_else(|| profile("no navigation without client hints"))?;
+    let hinted = navigations
+        .clone()
+        .find(|(_, block)| asked(block))
+        .map(|(_, block)| block);
+    Ok((golden, request, hinted))
 }
 
 fn is_navigation(capture: &Capture, request: &HeaderBlock) -> bool {
