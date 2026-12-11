@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use twinr_h2::Field;
@@ -12,6 +12,13 @@ const STREAM_ID: u32 = 0x7fff_ffff;
 const CLIENT_HINT: &[u8] = b"sec-ch-ua";
 const FETCH_METADATA: &[u8] = b"sec-fetch-";
 
+/// How many origins each kind of ask is kept for. Past it the origin that asked first is
+/// forgotten, and gets the hints any origin gets until it asks again.
+const MAX_ORIGINS: usize = 1_000;
+
+/// The most hints one ask keeps; Chrome defines fewer.
+const MAX_HINTS: usize = 64;
+
 /// The client hints each origin asked for: by `accept-ch`, kept for the session, and by the
 /// `ACCEPT_CH` frame in the ALPS settings of its connection, kept until the next one opens.
 ///
@@ -24,8 +31,43 @@ pub(crate) struct AcceptCh(Mutex<Asked>);
 
 #[derive(Debug, Default)]
 struct Asked {
-    header: HashMap<String, Vec<String>>,
-    frame: HashMap<String, Vec<String>>,
+    header: Origins,
+    frame: Origins,
+}
+
+/// The hints each origin asked for, the first to ask first.
+#[derive(Debug, Default)]
+struct Origins {
+    hints: HashMap<String, Vec<String>>,
+    order: VecDeque<String>,
+}
+
+impl Origins {
+    /// Keeps `hints` for `origin`, the first `MAX_HINTS` of them; an empty ask forgets it.
+    fn insert(&mut self, origin: String, mut hints: Vec<String>) {
+        if hints.is_empty() {
+            return self.remove(&origin);
+        }
+        hints.truncate(MAX_HINTS);
+        if self.hints.insert(origin.clone(), hints).is_some() {
+            return;
+        }
+        self.order.push_back(origin);
+        if self.order.len() > MAX_ORIGINS {
+            let first = self.order.pop_front();
+            first.inspect(|first| drop(self.hints.remove(first)));
+        }
+    }
+
+    fn remove(&mut self, origin: &str) {
+        if self.hints.remove(origin).is_some() {
+            self.order.retain(|kept| kept != origin);
+        }
+    }
+
+    fn get(&self, origin: &str) -> &[String] {
+        self.hints.get(origin).map_or(&[], Vec::as_slice)
+    }
 }
 
 impl AcceptCh {
@@ -49,21 +91,17 @@ impl AcceptCh {
         match hints {
             Some(hints) => asked.frame.insert(key(url), hints),
             None => asked.frame.remove(&key(url)),
-        };
+        }
     }
 
     /// The hints `url`'s origin asked for by `accept-ch`, with the persona's values.
     pub(crate) fn fields(&self, url: &Url, persona: &Persona) -> Vec<Field> {
-        let asked = self.lock();
-        let hints = asked.header.get(&key(url)).map(Vec::as_slice);
-        valued(hints.unwrap_or_default(), persona, &[])
+        valued(self.lock().header.get(&key(url)), persona, &[])
     }
 
     /// The hints the connection's `ACCEPT_CH` frame asks of `url`'s origin that `sent` lacks.
     pub(crate) fn frame_fields(&self, url: &Url, persona: &Persona, sent: &[Field]) -> Vec<Field> {
-        let asked = self.lock();
-        let hints = asked.frame.get(&key(url)).map(Vec::as_slice);
-        valued(hints.unwrap_or_default(), persona, sent)
+        valued(self.lock().frame.get(&key(url)), persona, sent)
     }
 
     /// The hints `headers`, a response from `url`, names in `critical-ch` that its origin asks
@@ -78,8 +116,7 @@ impl AcceptCh {
             return Vec::new();
         };
         let asked = self.lock();
-        let accepted = asked.header.get(&key(url)).map(Vec::as_slice);
-        let accepted = accepted.unwrap_or_default();
+        let accepted = asked.header.get(&key(url));
         let missing = critical.into_iter();
         let missing = missing.filter(|hint| accepted.contains(hint) && unsent(hint));
         missing.collect()
