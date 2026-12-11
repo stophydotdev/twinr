@@ -52,6 +52,23 @@ async fn live_fingerprints_from_tls_peet_ws() {
     );
 }
 
+/// The header names of the first HEADERS frame tls.peet.ws saw, in order.
+fn header_order(report: &serde_json::Value) -> Vec<&str> {
+    let frames = report["http2"]["sent_frames"]
+        .as_array()
+        .into_iter()
+        .flatten();
+    let mut headers = frames.filter(|frame| frame["frame_type"] == "HEADERS");
+    let fields = headers.next().and_then(|frame| frame["headers"].as_array());
+    let names = fields
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str);
+    names
+        .map(|field| field.split(": ").next().unwrap_or(field))
+        .collect()
+}
+
 /// The profile `entry` names: `firefox-153`, or a bare major for Chrome.
 fn named(entry: &str) -> (Browser, u32) {
     let (browser, major) = entry
@@ -80,7 +97,14 @@ async fn live_fingerprints_of_each_profile_match_its_browser() {
             &report["tls"]["ja4"],
             &report["http2"]["akamai_fingerprint"],
         );
-        let captured = captured(browser, major).fingerprints.unwrap();
+        let golden = captured(browser, major);
+        let request = golden.http2.as_ref().and_then(|http2| http2.request());
+        let golden_order: Vec<&str> = request
+            .into_iter()
+            .flat_map(|block| block.fields.iter().map(|field| field.name.as_str()))
+            .collect();
+        let order = header_order(&report);
+        let captured = golden.fingerprints.unwrap();
         writeln!(
             std::io::stdout().lock(),
             "{browser} {major}: status={} ja4={ja4} peetprint={} akamai={akamai}\n  browser on localhost: ja4={} akamai={}",
@@ -90,8 +114,15 @@ async fn live_fingerprints_of_each_profile_match_its_browser() {
             captured.akamai.as_deref().unwrap_or("-"),
         )
         .unwrap();
-        let same =
-            ja4.as_str() == Some(&captured.ja4) && akamai.as_str() == captured.akamai.as_deref();
+        writeln!(
+            std::io::stdout().lock(),
+            "  header order: {}",
+            order.join(",")
+        )
+        .unwrap();
+        let same = ja4.as_str() == Some(&captured.ja4)
+            && akamai.as_str() == captured.akamai.as_deref()
+            && order == golden_order;
         differ.extend((!same).then(|| format!("{browser} {major}")));
     }
     assert_eq!(

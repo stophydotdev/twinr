@@ -18,7 +18,7 @@
 twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, HTTP/1.1 request heads, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
 
 > [!NOTE]
-> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Firefox, Safari and SOCKS5 are next.
+> twinr is pre-alpha. Chrome 100 through 159 and Firefox 115 through 162 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Safari and SOCKS5 are next.
 
 ## What you get
 
@@ -40,6 +40,15 @@ Chromium 156 measured by [tls.peet.ws](https://tls.peet.ws/api/all):
 | JA4 | `t13d1517h2_8daaf6152771_cb7bf5808d99` | identical |
 | peetprint | `fc97c1cdfb1409c9a9326c1b726d1dee` | identical |
 
+Firefox 153 (ESR), driven there through geckodriver, measured the same way:
+
+| | Real Firefox 153 | twinr |
+|---|---|---|
+| Akamai HTTP/2 | `1:65536;2:0;4:131072;5:16384\|12517377\|0\|m,p,a,s` | identical |
+| JA4 | `t13d1617h2_86a278354501_3cbfd9057e0d` | identical |
+| peetprint | `fd4547eeb41f073156b7bc8125a79a3c` | identical |
+| Header order | `:method, :path, :authority, :scheme, user-agent, …, priority, te` | identical |
+
 All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The plain JA3 hash changes with every connection for both, because Chrome shuffles its extension order each time.
 
 `twinr-h2` against the `h2` crate, same server, median of 5 runs (`cargo run --release -p twinr-h2 --example bench`):
@@ -53,40 +62,14 @@ All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The p
 
 ## Profiles
 
-`profiles/chrome/` holds Chrome 100 through 159, one file per major release, each made by `cargo xtask profiles 100..=159` from the release's own build: Chromium snapshots at each branch point for 100 to 112, the last Chrome for Testing build of each major from 113, and Debian's Chromium 156.0.8078.129 for 156. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
+`profiles/` holds one JSON file per browser release, each captured from the real build with its golden capture beside it, and every one is bundled into the crate:
 
-Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Every profile is bundled into the crate.
+| Browser | Linux | Windows | macOS |
+|---|---|---|---|
+| Chrome | 100 to 159 | 145 to 157 | 145 to 158 |
+| Firefox | 115 to 162 | | |
 
-Each version runs only on the operating systems it was captured on:
-
-| `Os` | Versions | OS values from |
-|---|---|---|
-| `Linux` | 100 to 159 | `chrome/os.json`, the Linux builds above |
-| `Windows` | 145 to 157 | `chrome/<major>.windows.json`, from Google Chrome on Windows |
-| `MacOs` | 145 to 158 | `chrome/<major>.macos.json`, from Google Chrome on macOS |
-
-`Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
-
-The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, below, fill them as each release is captured.
-
-### Capturing a release
-
-The [`capture`](.github/workflows/capture.yml) workflow captures Chrome for Testing itself on `ubuntu-latest`, `windows-latest` and `macos-latest` (Apple silicon). Run it from the Actions tab, or:
-
-```sh
-gh workflow run capture.yml -f majors=159,160
-```
-
-On each runner `cargo xtask capture <major> <directory>` downloads that major's last Chrome for Testing build, starts `twinr-capture --client-hints` and points Chrome at it headless. The server answers with `Accept-CH` and `Critical-CH` naming every high-entropy hint, so Chrome repeats the navigation with its platform version, architecture and bitness. It then captures again headful (under Xvfb on Linux) to compare. A landing job collects the captures and runs `cargo xtask land <major> <directory>`, which writes:
-
-- `chrome/<major>.json` and `<major>.capture.json` from the Linux captures, as `cargo xtask profiles` does;
-- `chrome/<major>.<os>.json` and `<major>.<os>.capture.json` for Windows and macOS, with `twinr-capture os-values`. It reads every placeholder in the Linux profile from that OS's captures, then makes a profile from them and refuses the OS unless the result equals the Linux profile, so the release differs there only in those values. A golden test then sends each OS persona through twinr and compares it with that OS's capture byte for byte, HPACK included.
-
-It prints whether headful sent the same as headless on each OS, runs the golden tests and opens a pull request with the files. A pull request opened with the workflow's token starts no other workflow: close and reopen it to run CI. The repository must allow GitHub Actions to create pull requests (Settings, Actions, General).
-
-[`release-watch`](.github/workflows/release-watch.yml) runs daily. When Chrome for Testing's stable major has no profile and no open capture pull request, it runs `capture` for it, and opens an issue if that fails.
-
-Every profile sends its browser's `ClientHello` with no accepted gaps. Two things older releases did are gone from BoringSSL 5.6.1, so twinr builds it with [one small patch](tls/boringssl/legacy-chrome-client-hello.patch) that brings them back as per-connection switches the profile turns on: the `padding` extension that fills a short `ClientHello` to 512 bytes (Chrome 100 to 123), and `signature_algorithms` without a leading GREASE value (Chrome 100 to 151). Chrome 119 to 123 also send an ECH GREASE payload of random length, so they pad only on the connections where it leaves the `ClientHello` short, and their JA4 counts one extension more on those, for the browser as for twinr.
+`Browser::versions_for(os)` lists them. Asking for another version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. [profiles/README.md](profiles/README.md) says where each build came from, how the OS values were captured, how to capture a release, and what the patched BoringSSL adds.
 
 ## What it won't do
 
