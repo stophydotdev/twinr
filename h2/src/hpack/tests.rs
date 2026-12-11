@@ -4,7 +4,10 @@ use super::{
     Decoder, Encoder, HpackError, Literal, LiteralName, Representation, decode_int, huffman,
 };
 use crate::frame::{Frame, MIN_MAX_FRAME_SIZE, kind};
-use crate::{Field, FieldName, HpackPolicy, Huffman, Indexing, IndexingRule, hex};
+use crate::{
+    Field, FieldName, HpackPolicy, Huffman, IndexLimit, Indexing, IndexingRule, NameReference,
+    RuleScope, hex,
+};
 
 fn policy(max_table_size: Option<u32>, rules: Vec<IndexingRule>) -> HpackPolicy {
     HpackPolicy {
@@ -13,6 +16,9 @@ fn policy(max_table_size: Option<u32>, rules: Vec<IndexingRule>) -> HpackPolicy 
         rules,
         huffman: Huffman::Never,
         split_cookies: true,
+        name_reference: NameReference::First,
+        rule_scope: RuleScope::Unmatched,
+        index_limit: IndexLimit::Table,
     }
 }
 
@@ -110,6 +116,49 @@ fn the_encoder_follows_its_policy() {
     let long = [Field::new("cookie", "session=0123456789abcdef")];
     assert_eq!(encode(&mut never, &long).first(), Some(&0x60));
     assert_eq!(encode(&mut never, &long), [0xbe]);
+}
+
+fn firefox_like() -> Encoder {
+    let rule = |name: &str, shorter_than, indexing| IndexingRule {
+        name: FieldName::new(name).unwrap(),
+        shorter_than,
+        indexing,
+    };
+    Encoder::new(HpackPolicy {
+        name_reference: NameReference::Last,
+        rule_scope: RuleScope::All,
+        index_limit: IndexLimit::HalfTable,
+        ..policy(
+            None,
+            vec![
+                rule(":path", None, Indexing::WithoutIndexing),
+                rule("cookie", Some(20), Indexing::NeverIndexed),
+            ],
+        )
+    })
+}
+
+#[test]
+fn a_firefox_like_policy_names_the_last_entry_and_keeps_literals_and_big_fields_out() {
+    let mut firefox = firefox_like();
+    let root = [Field::new(":method", "GET"), Field::new(":path", "/")];
+    assert_eq!(encode(&mut firefox, &root), b"\x82\x04\x01/");
+    assert_eq!(
+        encode(&mut firefox, &[Field::new(":path", "/a")]),
+        b"\x05\x02/a"
+    );
+    let referrals =
+        ["a", "b", "c"].map(|referrer| encode(&mut firefox, &[Field::new("referer", referrer)]));
+    let expected: [&[u8]; 3] = [b"\x73\x01a", b"\x7e\x01b", b"\x7f\x00\x01c"];
+    assert_eq!(referrals, expected);
+    let big = "x".repeat(2_048);
+    assert_eq!(
+        encode(&mut firefox, &[Field::new("x-big", big)]).first(),
+        Some(&0x00)
+    );
+    firefox.set_peer_table_size(100);
+    let small = encode(&mut firefox, &[Field::new("x-a", "1")]);
+    assert_eq!(small, b"\x3f\x45\x00\x03x-a\x011");
 }
 
 #[test]

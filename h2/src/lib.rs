@@ -12,8 +12,8 @@ use bytes::Bytes;
 pub use client::{Body, Client, Driver, Request, Response, connect};
 use frame::ErrorCode;
 pub use spec::{
-    Dependency, FieldName, H2Spec, HeadersPriority, HpackPolicy, Huffman, Indexing, IndexingRule,
-    PseudoHeader, PseudoOrder, WindowUpdatePercent,
+    Dependency, FieldName, H2Spec, HeadersPriority, HpackPolicy, Huffman, IndexLimit, Indexing,
+    IndexingRule, NameReference, PseudoHeader, PseudoOrder, RuleScope, WindowUpdatePercent,
 };
 
 /// One header field: a lowercase name and a value, as raw bytes.
