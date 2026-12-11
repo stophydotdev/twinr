@@ -9,7 +9,7 @@ use std::ffi::c_int;
 use std::{ptr, slice};
 
 use boring::error::ErrorStack;
-use boring::ssl::SslRef;
+use boring::ssl::{SslContextBuilder, SslRef};
 use boring::stack::Stack;
 use boring::x509::{X509, X509Ref, X509StoreContextRef, X509VerifyError};
 use foreign_types::ForeignTypeRef;
@@ -100,6 +100,98 @@ pub fn set_requested_trust_anchors(ssl: &mut SslRef, ids: &[u8]) -> Result<(), E
     succeeded(set)
 }
 
+/// Offers the TLS 1.3 `suites` in this order; fails for a suite BoringSSL lacks, or a repeat.
+#[expect(
+    unsafe_code,
+    reason = "SSL_set1_tls13_ciphers copies suites.len() IDs from a live slice, with no flags (null is allowed)"
+)]
+pub(crate) fn set_tls13_ciphers(ssl: &mut SslRef, suites: &[u16]) -> Result<(), ErrorStack> {
+    let (list, length) = (suites.as_ptr(), suites.len());
+    succeeded(unsafe {
+        boring_sys::SSL_set1_tls13_ciphers(ssl.as_ptr(), list, ptr::null(), length)
+    })
+}
+
+/// A BoringSSL setter that copies a list of 16-bit codepoints into a connection's configuration.
+pub(crate) type ListSetter = unsafe extern "C" fn(*mut boring_sys::SSL, *const u16, usize) -> c_int;
+/// The ClientHello extensions in order, while extensions are not permuted.
+pub(crate) const EXTENSION_ORDER: ListSetter = boring_sys::SSL_set_extension_order;
+/// What `supported_groups` sends in place of the groups the connection accepts.
+pub(crate) const CLIENT_HELLO_GROUPS: ListSetter = boring_sys::SSL_set1_client_hello_groups;
+/// The groups given a key share, in the order of the groups accepted.
+pub(crate) const KEY_SHARES: ListSetter = boring_sys::SSL_set1_client_key_shares;
+/// The schemes offered for a delegated credential (RFC 9345), which a server's must use.
+pub(crate) const DELEGATED_CREDENTIALS: ListSetter =
+    boring_sys::SSL_set1_delegated_credential_schemes;
+
+/// Hands `values` to `setter`, which fails for a list BoringSSL refuses.
+#[expect(
+    unsafe_code,
+    reason = "each ListSetter copies values.len() codepoints from a live slice before it returns"
+)]
+pub(crate) fn set_list(
+    ssl: &mut SslRef,
+    setter: ListSetter,
+    values: &[u16],
+) -> Result<(), ErrorStack> {
+    succeeded(unsafe { setter(ssl.as_ptr(), values.as_ptr(), values.len()) })
+}
+
+/// Sends `limit` in `record_size_limit` (RFC 8449) and keeps sent records within the server's;
+/// fails for a limit under 16,385.
+#[expect(unsafe_code, reason = "SSL_set_record_size_limit only stores a number")]
+pub(crate) fn set_record_size_limit(ssl: &mut SslRef, limit: u16) -> Result<(), ErrorStack> {
+    succeeded(unsafe { boring_sys::SSL_set_record_size_limit(ssl.as_ptr(), limit) })
+}
+
+/// Fixes the GREASE ECH payload at `length` bytes, or BoringSSL's random length when zero, and
+/// picks its AEAD at random per connection when `random_aead`.
+#[expect(
+    unsafe_code,
+    reason = "SSL_set_ech_grease_shape only stores a number and a flag"
+)]
+pub(crate) fn set_ech_grease_shape(ssl: &mut SslRef, length: u16, random_aead: bool) {
+    let random = c_int::from(random_aead);
+    unsafe { boring_sys::SSL_set_ech_grease_shape(ssl.as_ptr(), length, random) }
+}
+
+/// Lets connections from `builder` take a certificate compressed with zstd (RFC 8879 algorithm
+/// 3), which the `boring` API has no constant for.
+#[expect(
+    unsafe_code,
+    reason = "SSL_CTX_add_cert_compression_alg stores a pointer to a function that lives for the program"
+)]
+pub(crate) fn add_zstd_decompression(builder: &mut SslContextBuilder) -> Result<(), ErrorStack> {
+    let decompress: boring_sys::ssl_cert_decompression_func_t = Some(decompress_zstd);
+    succeeded(unsafe {
+        boring_sys::SSL_CTX_add_cert_compression_alg(builder.as_ptr(), 3, None, decompress)
+    })
+}
+
+#[expect(
+    unsafe_code,
+    reason = "BoringSSL passes input_len live bytes at `input` and a writable `out`, and owns the CRYPTO_BUFFER copy written there"
+)]
+unsafe extern "C" fn decompress_zstd(
+    _: *mut boring_sys::SSL,
+    out: *mut *mut boring_sys::CRYPTO_BUFFER,
+    uncompressed_len: usize,
+    input: *const u8,
+    input_len: usize,
+) -> c_int {
+    let input = unsafe { slice::from_raw_parts(input, input_len) };
+    let Some(inflated) = crate::compress::zstd(input, uncompressed_len) else {
+        return 0;
+    };
+    let (data, length) = (inflated.as_ptr(), inflated.len());
+    let buffer = unsafe { boring_sys::CRYPTO_BUFFER_new(data, length, ptr::null_mut()) };
+    if buffer.is_null() {
+        return 0;
+    }
+    unsafe { *out = buffer };
+    1
+}
+
 /// The ALPS settings the peer sent, when ALPS was negotiated on `ssl`; possibly empty.
 #[must_use]
 #[expect(
@@ -149,6 +241,37 @@ pub fn verify_with_intermediates(context: &mut X509StoreContextRef, extra: &[X50
     let verified = context.verify_cert().unwrap_or(false);
     unsafe { boring_sys::X509_STORE_CTX_set_chain(context.as_ptr(), original) };
     verified
+}
+
+/// Serves `dc`, a delegated credential for the DER certificate `leaf` with key `key`, as the only
+/// credential of every connection `builder` makes.
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "each call reads live buffers or pointers BoringSSL just returned; the setters take their own references, so freeing ours after is sound"
+)]
+pub(crate) fn add_delegated_credential(
+    builder: &mut SslContextBuilder,
+    leaf: &[u8],
+    key: &boring::pkey::PKeyRef<boring::pkey::Private>,
+    dc: &[u8],
+) -> Result<(), ErrorStack> {
+    unsafe {
+        let credential = boring_sys::SSL_CREDENTIAL_new_delegated();
+        let dc = boring_sys::CRYPTO_BUFFER_new(dc.as_ptr(), dc.len(), ptr::null_mut());
+        let leaf = boring_sys::CRYPTO_BUFFER_new(leaf.as_ptr(), leaf.len(), ptr::null_mut());
+        let chain = [leaf];
+        let allocated = !credential.is_null() && !dc.is_null() && !leaf.is_null();
+        let set = allocated
+            && boring_sys::SSL_CREDENTIAL_set1_delegated_credential(credential, dc) == 1
+            && boring_sys::SSL_CREDENTIAL_set1_private_key(credential, key.as_ptr()) == 1
+            && boring_sys::SSL_CREDENTIAL_set1_cert_chain(credential, chain.as_ptr(), 1) == 1
+            && boring_sys::SSL_CTX_add1_credential(builder.as_ptr(), credential) == 1;
+        boring_sys::CRYPTO_BUFFER_free(leaf);
+        boring_sys::CRYPTO_BUFFER_free(dc);
+        boring_sys::SSL_CREDENTIAL_free(credential);
+        succeeded(c_int::from(set))
+    }
 }
 
 fn succeeded(result: c_int) -> Result<(), ErrorStack> {

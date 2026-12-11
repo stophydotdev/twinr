@@ -118,9 +118,19 @@ pub enum Extension {
         /// Protocols in wire order, each also offered in ALPN, with the settings sent for it.
         protocols: Vec<AlpsProtocol>,
     },
-    /// `encrypted_client_hello` (65037) with a GREASE payload, as Chrome sends without an ECH config.
-    #[serde(deserialize_with = "no_fields")]
-    EncryptedClientHello,
+    /// `encrypted_client_hello` (65037) with a GREASE payload, as browsers send without an ECH
+    /// config.
+    EncryptedClientHello {
+        /// The payload's length, as NSS fixes it for a host name of up to 100 bytes; `None` lets
+        /// BoringSSL pick 144 to 240 bytes per connection, as Chrome sends. NSS sends a longer
+        /// payload for a longer name; twinr keeps this length.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload_length: Option<u16>,
+        /// Whether each connection picks AES-128-GCM or ChaCha20-Poly1305 at random, as NSS does,
+        /// rather than by whether the CPU has AES instructions, as BoringSSL does.
+        #[serde(default, skip_serializing_if = "is_false")]
+        random_aead: bool,
+    },
     /// `trust_anchors` (`0xca34`).
     TrustAnchors {
         /// Trust anchor IDs in wire order.
@@ -128,7 +138,8 @@ pub enum Extension {
     },
     /// `record_size_limit` (28).
     RecordSizeLimit {
-        /// Largest record plaintext the client accepts.
+        /// Largest record plaintext the client accepts, counting TLS 1.3's content type byte. At
+        /// least 16,385: BoringSSL holds the records it receives to no smaller limit.
         limit: u16,
     },
     /// `quic_transport_parameters` (57), which makes the spec a QUIC one: its connections run
@@ -165,6 +176,14 @@ const fn always() -> bool {
 )]
 const fn is_true(value: &bool) -> bool {
     *value
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Refuses properties beside the tag, which serde ignores on internally tagged unit variants
@@ -206,7 +225,7 @@ impl Extension {
                 ..
             } => 17_613,
             Self::TrustAnchors { .. } => 0xca34,
-            Self::EncryptedClientHello => 0xfe0d,
+            Self::EncryptedClientHello { .. } => 0xfe0d,
             Self::RenegotiationInfo => 0xff01,
         })
     }
