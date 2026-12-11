@@ -127,6 +127,14 @@ pub(crate) const NOT_PUBLIC_V6: [(Ipv6Addr, u32, &str); 13] = [
 /// IPv6 address that embeds an IPv4 one is judged by it: IPv4-mapped `::ffff:0:0/96` and
 /// IPv4-compatible `::/96` (RFC 4291), NAT64 `64:ff9b::/96` (RFC 6052) and 6to4 `2002::/16`
 /// (RFC 3056).
+///
+/// It refuses `192.0.0.0/24` and `2001::/23` whole, so a few addresses IANA lists as globally
+/// reachable inside them are refused too, among them the anycast `192.0.0.9`, `192.0.0.10` and
+/// the AS112 `2001:4:112::/48`. The other AS112 ranges stay public.
+///
+/// It judges the number, not the route: an internal service on public address space, or a NAT64
+/// gateway on an organization's own prefix, passes. Block those with egress rules where the
+/// session runs.
 #[must_use]
 pub fn is_public(ip: IpAddr) -> bool {
     match ip {

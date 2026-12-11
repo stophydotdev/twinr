@@ -64,8 +64,10 @@ pub enum Error {
     PrivateAddress {
         /// The host refused, as the URL names it.
         host: String,
-        /// The URL whose redirect led there, or `None` for the URL the request named.
-        via: Option<url::Url>,
+        /// The origin of the URL whose redirect led there, such as `https://example.com`, or `None`
+        /// for the URL the request named. Only the origin is kept: a path, query or fragment may
+        /// carry tokens or signed parameters.
+        via: Option<String>,
     },
     /// Connecting failed.
     #[error("connection failed: {0}")]

@@ -73,7 +73,7 @@ pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Erro
         followed += 1;
         let policy = ReferrerPolicy::from_headers(&response.headers);
         navigation.policy = policy.unwrap_or(navigation.policy);
-        via = Some(hop.url);
+        via = Some(hop.url.origin().ascii_serialization());
         hop = next;
         navigation.refer(&mut hop);
     }

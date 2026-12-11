@@ -2,7 +2,6 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use url::Url;
 
 use super::chromium;
 use super::server::{Reply, Server};
@@ -21,7 +20,7 @@ fn refused(
     expected_host: &str,
     expected_via: Option<&str>,
 ) {
-    let via = expected_via.map(|url| Url::parse(url).unwrap());
+    let via = expected_via.map(str::to_owned);
     assert!(
         matches!(result, Err(Error::PrivateAddress { host, via: sent }) if host == expected_host && *sent == via),
         "{result:?}"
@@ -91,11 +90,18 @@ async fn a_public_page_that_redirects_to_a_private_one_is_refused_with_its_url()
         .proxy(format!("http://127.0.0.1:{proxy_port}"))
         .build()
         .unwrap();
-    let public = format!("https://{PUBLIC_LITERAL}:{}/", server.port);
-    refused(
-        &session.get(&public).send().await,
-        "localhost",
-        Some(&public),
+    let public = format!(
+        "https://{PUBLIC_LITERAL}:{}/?token=secret#part",
+        server.port
+    );
+    let origin = format!("https://{PUBLIC_LITERAL}:{}", server.port);
+    let result = session.get(&public).send().await;
+    refused(&result, "localhost", Some(&origin));
+    let shown = result.map(|_| ()).unwrap_err();
+    let printed = format!("{shown} {shown:?}");
+    assert!(
+        !printed.contains("secret") && !printed.contains("part"),
+        "{printed}"
     );
     let authority = format!("{PUBLIC_LITERAL}:{}", server.port);
     let only_the_public_hop = [format!("CONNECT {authority} HTTP/1.1")];
