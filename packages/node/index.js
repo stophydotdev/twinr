@@ -1,6 +1,6 @@
 "use strict";
 
-const { NativeSession } = require("./twinr.node");
+const { CompletionQueue, NativeResponse, NativeSession } = require("./twinr.node");
 
 class TwinrError extends Error {
   constructor(detail) {
@@ -47,12 +47,12 @@ const errors = Object.fromEntries(
   }),
 );
 
-function raise(error) {
+function typedError(error) {
   if (error?.code === "GenericFailure" && error.message.startsWith("{")) {
     const detail = JSON.parse(error.message);
-    throw new errors[`${detail.code}Error`](detail);
+    return new errors[`${detail.code}Error`](detail);
   }
-  throw error;
+  return error;
 }
 
 class Response {
@@ -99,7 +99,40 @@ class Response {
   }
 }
 
-const wrap = (native) => new Response(native);
+const pending = new Map();
+let nextId = 0;
+
+function settle(id, value) {
+  const { resolve, reject } = pending.get(id);
+  pending.delete(id);
+  if (value instanceof NativeResponse) {
+    resolve(new Response(value));
+  } else {
+    reject(typedError(value));
+  }
+}
+
+const completions = new CompletionQueue((results, value) => {
+  if (typeof results === "number") {
+    settle(results, value);
+  } else {
+    for (let index = 0; index < results.length; index += 2) {
+      settle(results[index], results[index + 1]);
+    }
+  }
+});
+
+function send(session, url, init) {
+  let id;
+  do {
+    id = nextId;
+    nextId = (nextId + 1) >>> 0;
+  } while (pending.has(id));
+  session.send(completions, id, url, init);
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+  });
+}
 
 const pairs = (headers) =>
   headers === undefined || Array.isArray(headers) ? headers : Object.entries(headers);
@@ -115,18 +148,18 @@ class Session {
     try {
       this.#native = new NativeSession(options);
     } catch (error) {
-      raise(error);
+      throw typedError(error);
     }
   }
 
   get(url, init) {
     const native = init === undefined ? undefined : { headers: pairs(init.headers) };
-    return this.#native.send(url, native).then(wrap, raise);
+    return send(this.#native, url, native);
   }
 
   request(method, url, init) {
     const native = { method, headers: pairs(init?.headers), body: init?.body };
-    return this.#native.send(url, native).then(wrap, raise);
+    return send(this.#native, url, native);
   }
 }
 

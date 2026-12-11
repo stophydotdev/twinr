@@ -84,6 +84,22 @@ describe("Session", () => {
     assert.equal(body, "a=1&b=2");
   });
 
+  test("concurrent responses and errors reach their own promises across sessions", async () => {
+    const clients = [session(), session()];
+    const requests = Array.from({ length: 64 }, (_, index) => {
+      const client = clients[index % clients.length];
+      if (index % 3 === 0) {
+        return assert.rejects(client.get(`http://localhost/${index}`), UnsupportedSchemeError);
+      }
+      const url = `${server.url}/${index}`;
+      return client.get(url).then((page) => {
+        assert.equal(page.url, url);
+        assert.equal(page.status, 200);
+      });
+    });
+    await Promise.all(requests);
+  });
+
   test("64 requests in flight on one session all succeed", async () => {
     const client = session();
     const pages = await Promise.all(Array.from({ length: 64 }, () => client.get(`${server.url}/page`)));

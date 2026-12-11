@@ -1,8 +1,9 @@
 //! Node.js binding for twinr. `index.js` wraps it: the classes here are its native half.
 //!
-//! A request crosses into Rust once, runs on the tokio runtime [`init`] gives napi-rs,
-//! and resolves to a [`Response`] whose fields JavaScript reads only when it asks for them.
+//! A request crosses into Rust once and runs on the Tokio runtime [`init`] gives napi-rs.
+//! JavaScript receives completed requests in batches and reads response fields on demand.
 
+mod completions;
 mod error;
 mod response;
 mod session;
@@ -12,7 +13,7 @@ use napi_derive::napi;
 include!(concat!(env!("OUT_DIR"), "/kinds.rs"));
 
 /// Gives napi-rs a tokio runtime with one worker per core but the one the JavaScript thread needs,
-/// and at least one. A request wakes a worker and its response wakes the JavaScript thread, so
+/// and at least one. Workers share CPU time with the JavaScript thread, so
 /// workers that outnumber the free cores park and unpark against it: on 2 cores, 2 workers halved
 /// sequential requests per second against 1.
 #[napi_derive::module_init]
