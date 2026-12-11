@@ -9,7 +9,9 @@ impl Persona {
     /// Loads browser profile `profile`, such as `profiles/chrome/159.json`, for operating system
     /// `os` from `os_values`, such as `profiles/chrome/os.json`. Each `{placeholder}` in the
     /// profile's header values takes the value `os_values` lists for `os`: `user_agent_platform`
-    /// for the user agent's platform token, a header name for that header's whole value.
+    /// for the user agent's platform token, a header name for that header's whole value. A `null`
+    /// value marks one no capture of the browser on `os` recorded, such as a high-entropy client
+    /// hint; a header that needs it is left out of the persona rather than sent with a guess.
     ///
     /// # Errors
     ///
@@ -19,20 +21,15 @@ impl Persona {
     pub(crate) fn from_profile(profile: &str, os_values: &str, os: &str) -> Result<Self, Error> {
         let mut profile: Map<String, Value> =
             serde_json::from_str(profile).map_err(Error::PersonaJson)?;
-        let systems: BTreeMap<String, BTreeMap<String, String>> =
+        let systems: BTreeMap<String, BTreeMap<String, Option<String>>> =
             serde_json::from_str(os_values).map_err(Error::PersonaJson)?;
         let values = systems
             .get(os)
             .ok_or_else(|| Error::InvalidPersona(format!("no values for {os}")))?;
         let headers = profile.get_mut("headers").and_then(Value::as_object_mut);
         let templates = headers.into_iter().flat_map(|headers| headers.values_mut());
-        let pairs = templates.filter_map(Value::as_array_mut).flatten();
-        let texts = pairs.filter_map(|pair| match pair.get_mut(1) {
-            Some(Value::String(text)) => Some(text),
-            _ => None,
-        });
-        for text in texts {
-            *text = filled(text, values)?;
+        for template in templates.filter_map(Value::as_array_mut) {
+            fill(template, values)?;
         }
         let browser = profile
             .get("browser")
@@ -50,10 +47,37 @@ impl Persona {
     }
 }
 
-fn filled(text: &str, values: &BTreeMap<String, String>) -> Result<String, Error> {
+fn fill(template: &mut Vec<Value>, values: &BTreeMap<String, Option<String>>) -> Result<(), Error> {
+    let pairs = std::mem::take(template).into_iter();
+    let filled: Vec<Option<Value>> = pairs
+        .map(|pair| filled_pair(pair, values))
+        .collect::<Result<_, _>>()?;
+    *template = filled.into_iter().flatten().collect();
+    Ok(())
+}
+
+fn filled_pair(
+    mut pair: Value,
+    values: &BTreeMap<String, Option<String>>,
+) -> Result<Option<Value>, Error> {
+    if let Some(Value::String(text)) = pair.get_mut(1) {
+        let Some(value) = filled(text, values)? else {
+            return Ok(None);
+        };
+        *text = value;
+    }
+    Ok(Some(pair))
+}
+
+fn filled(text: &str, values: &BTreeMap<String, Option<String>>) -> Result<Option<String>, Error> {
     let mut filled = text.to_owned();
     for (placeholder, value) in values {
-        filled = filled.replace(&format!("{{{placeholder}}}"), value);
+        let placeholder = format!("{{{placeholder}}}");
+        match value {
+            Some(value) => filled = filled.replace(&placeholder, value),
+            None if filled.contains(&placeholder) => return Ok(None),
+            None => {}
+        }
     }
     let unfilled = filled.find('{').and_then(|start| filled.get(start..));
     if unfilled.is_some_and(|rest| rest.contains('}')) {
@@ -61,7 +85,7 @@ fn filled(text: &str, values: &BTreeMap<String, String>) -> Result<String, Error
             "no OS value for a placeholder in {text:?}"
         )));
     }
-    Ok(filled)
+    Ok(Some(filled))
 }
 
 #[cfg(test)]
@@ -73,14 +97,14 @@ mod tests {
         "linux": {"user_agent_platform": "X11; Linux x86_64", "sec-ch-ua-platform": "\"Linux\"",
             "sec-ch-ua-platform-version": "\"\"", "sec-ch-ua-arch": "\"x86\"", "sec-ch-ua-bitness": "\"64\""},
         "plan10": {"user_agent_platform": "Plan 10; x64", "sec-ch-ua-platform": "\"Plan 10\"",
-            "sec-ch-ua-platform-version": "\"1.0\"", "sec-ch-ua-arch": "\"x86\"", "sec-ch-ua-bitness": "\"64\""}
+            "sec-ch-ua-platform-version": "\"1.0\"", "sec-ch-ua-arch": null, "sec-ch-ua-bitness": "\"64\""}
     }"#;
 
     #[test]
     fn each_os_fills_the_profile_placeholders_with_its_own_values() {
-        for (os, agent, platform) in [
-            ("linux", "(X11; Linux x86_64)", "\"Linux\""),
-            ("plan10", "(Plan 10; x64)", "\"Plan 10\""),
+        for (os, agent, platform, arch) in [
+            ("linux", "(X11; Linux x86_64)", "\"Linux\"", Some("\"x86\"")),
+            ("plan10", "(Plan 10; x64)", "\"Plan 10\"", None),
         ] {
             let chrome = Persona::from_profile(CHROME_156, TWO_SYSTEMS, os).unwrap();
             assert_eq!(chrome.name, format!("chrome-156-{os}"));
@@ -94,6 +118,8 @@ mod tests {
                 chrome.navigation_header("sec-ch-ua-platform"),
                 Some(platform)
             );
+            assert_eq!(chrome.client_hint(b"sec-ch-ua-arch"), arch);
+            assert_eq!(chrome.client_hint(b"sec-ch-ua-bitness"), Some("\"64\""));
         }
         let unknown = Persona::from_profile(CHROME_156, OS_VALUES, "plan9");
         assert!(

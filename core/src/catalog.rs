@@ -23,28 +23,35 @@ impl Browser {
             .filter(move |(browser, ..)| *browser == self)
             .map(|(_, major, _)| *major)
     }
+
+    /// The major versions bundled for this browser with values captured on `os`, oldest first.
+    pub fn versions_for(self, os: Os) -> impl Iterator<Item = u16> {
+        OS_VALUES
+            .iter()
+            .filter(move |(browser, on, ..)| (*browser, *on) == (self, os))
+            .map(|(_, _, major, _)| *major)
+    }
 }
 
 pub(crate) fn persona(browser: Browser, os: Os, version: Option<u16>) -> Result<Persona, Error> {
-    let mut bundled = PROFILES.iter().filter(|(of, ..)| *of == browser);
-    let profile = match version {
-        Some(major) => bundled.find(|(_, bundled, _)| *bundled == major),
-        None => bundled.max_by_key(|(_, major, _)| *major),
-    };
-    let Some((_, _, profile)) = profile else {
-        let mut versions = browser.versions();
+    let major = version.or_else(|| browser.versions_for(os).last());
+    let os_values = OS_VALUES
+        .iter()
+        .find(|(of, on, bundled, _)| (*of, *on, Some(*bundled)) == (browser, os, major));
+    let profile = PROFILES
+        .iter()
+        .find(|(of, bundled, _)| (*of, Some(*bundled)) == (browser, major));
+    let (Some((.., os_values)), Some((.., profile))) = (os_values, profile) else {
+        let mut versions = browser.versions_for(os);
         let oldest = versions.next().unwrap_or_default();
         return Err(Error::NoProfile {
             browser,
-            version: version.unwrap_or_default(),
+            os,
+            version: major.unwrap_or_default(),
             oldest,
             newest: versions.last().unwrap_or(oldest),
         });
     };
-    let (_, os_values) = OS_VALUES
-        .iter()
-        .find(|(of, _)| *of == browser)
-        .ok_or_else(|| Error::InvalidPersona(format!("no OS values for {browser}")))?;
     Persona::from_profile(profile, os_values, os.key())
 }
 
@@ -54,22 +61,28 @@ mod tests {
     use crate::Error;
 
     #[test]
-    fn every_bundled_version_loads_on_every_os() {
-        let bundled = Browser::ALL
+    fn every_bundled_version_loads_on_each_os_it_was_captured_on() {
+        let pairs = Browser::ALL
             .iter()
-            .flat_map(|&browser| browser.versions().map(move |major| (browser, major)))
-            .flat_map(|(browser, major)| Os::ALL.iter().map(move |&os| (browser, major, os)));
-        for (browser, major, os) in bundled {
+            .flat_map(|&browser| Os::ALL.iter().map(move |&os| (browser, os)));
+        let bundled = pairs.flat_map(|(browser, os)| {
+            let versions = browser.versions_for(os);
+            versions.map(move |major| (browser, os, major))
+        });
+        for (browser, os, major) in bundled {
             let loaded = persona(browser, os, Some(major)).unwrap();
             assert_eq!(loaded.name, format!("{browser}-{major}-{os}"));
         }
     }
 
     #[test]
-    fn no_version_picks_the_newest_and_a_missing_one_names_the_range() {
+    fn no_version_picks_the_newest_on_that_os_and_a_missing_one_names_its_range() {
+        for &os in Os::ALL {
+            let newest = Browser::Chrome.versions_for(os).max().unwrap();
+            let picked = persona(Browser::Chrome, os, None).unwrap();
+            assert_eq!(picked.name, format!("chrome-{newest}-{os}"));
+        }
         let newest = Browser::Chrome.versions().max().unwrap();
-        let picked = persona(Browser::Chrome, Os::Linux, None).unwrap();
-        assert_eq!(picked.name, format!("chrome-{newest}-linux"));
         let missing = persona(Browser::Chrome, Os::Linux, Some(99)).unwrap_err();
         assert!(
             matches!(
@@ -84,7 +97,17 @@ mod tests {
         );
         assert_eq!(
             missing.to_string(),
-            format!("no chrome 99 profile; twinr has chrome 100 to {newest}")
+            format!("no chrome 99 on linux; twinr has chrome on linux 100 to {newest}")
+        );
+        let uncaptured = persona(Browser::Chrome, Os::Windows, Some(120)).unwrap_err();
+        assert_eq!(
+            uncaptured.to_string(),
+            "no chrome 120 on windows; twinr has chrome on windows 145 to 157"
+        );
+        let newer = persona(Browser::Chrome, Os::MacOs, Some(159)).unwrap_err();
+        assert_eq!(
+            newer.to_string(),
+            "no chrome 159 on macos; twinr has chrome on macos 145 to 158"
         );
     }
 }

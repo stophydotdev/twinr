@@ -7,6 +7,7 @@ mod hints;
 mod http1;
 mod live;
 mod navigation;
+mod os_captures;
 mod profiles;
 mod retries;
 pub(crate) mod server;

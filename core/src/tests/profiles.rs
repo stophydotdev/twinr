@@ -167,6 +167,7 @@ fn every_profile_has_a_row_and_a_golden_capture() {
             ]
             .map(str::to_owned),
         )
+        .chain(super::os_captures::os_files())
         .collect();
     expected.sort();
     assert_eq!(files, expected);

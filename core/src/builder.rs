@@ -69,14 +69,16 @@ impl SessionBuilder {
         self
     }
 
-    /// The operating system the browser runs on.
+    /// The operating system the browser runs on. Each version has only the systems it was captured
+    /// on; [`Browser::versions_for`] lists them.
     #[must_use]
     pub const fn os(mut self, os: Os) -> Self {
         self.os = Some(os);
         self
     }
 
-    /// The browser's major version, such as `159`; the newest bundled one when not set.
+    /// The browser's major version, such as `159`; when not set, the newest bundled for the
+    /// operating system.
     #[must_use]
     pub const fn version(mut self, major: u16) -> Self {
         self.version = Some(major);
@@ -145,10 +147,11 @@ impl SessionBuilder {
     /// # Errors
     ///
     /// [`Error::NoBrowser`] or [`Error::NoOs`] when the identity is not chosen,
-    /// [`Error::NoProfile`] for a version twinr does not bundle, [`Error::Conflict`] for both a
-    /// persona and a browser, [`Error::InvalidLocale`] or [`Error::Conflict`] when the locale
-    /// settings contradict each other or the persona, [`Error::Tls`] when the ClientHello has a
-    /// gap not accepted, [`Error::InvalidProxy`] for a proxy URL twinr cannot use.
+    /// [`Error::NoProfile`] for a version twinr does not bundle on that operating system,
+    /// [`Error::Conflict`] for both a persona and a browser, [`Error::InvalidLocale`] or
+    /// [`Error::Conflict`] when the locale settings contradict each other or the persona,
+    /// [`Error::Tls`] when the ClientHello has a gap not accepted, [`Error::InvalidProxy`] for a
+    /// proxy URL twinr cannot use.
     pub fn build(mut self) -> Result<Session, Error> {
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
