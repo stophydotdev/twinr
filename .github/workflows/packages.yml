@@ -146,7 +146,12 @@ jobs:
           test "$(ls built/python/dist/*.whl | wc -l)" -eq "$WHEELS"
       - name: Assemble the npm packages, one per platform and the main one
         working-directory: packages/node
+        env:
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
+          if [ "$PULL_REQUEST" = true ]; then
+            node -e 'const p = require("./package.json"); p.napi.targets = p.napi.targets.filter((t) => t !== "x86_64-apple-darwin"); require("fs").writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n")'
+          fi
           npm install --no-audit --no-fund
           npx napi create-npm-dirs
           npx napi artifacts --output-dir ../../built/node --npm-dir npm
