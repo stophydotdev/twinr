@@ -10,7 +10,7 @@ use std::{ptr, slice};
 use boring::error::ErrorStack;
 use boring::ssl::SslRef;
 use boring::stack::Stack;
-use boring::x509::{X509, X509Ref, X509StoreContextRef};
+use boring::x509::{X509, X509Ref, X509StoreContextRef, X509VerifyError};
 use foreign_types::ForeignTypeRef;
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server
@@ -118,6 +118,7 @@ pub fn peer_application_settings(ssl: &SslRef) -> Option<&[u8]> {
 )]
 pub fn verify_with_intermediates(context: &mut X509StoreContextRef, extra: &[X509]) -> bool {
     let Ok(mut untrusted) = Stack::<X509>::new() else {
+        context.set_error(Err(X509VerifyError::OUT_OF_MEM));
         return false;
     };
     let sent = context
@@ -129,6 +130,7 @@ pub fn verify_with_intermediates(context: &mut X509StoreContextRef, extra: &[X50
         .chain(extra.iter().cloned())
         .any(|cert| untrusted.push(cert).is_err())
     {
+        context.set_error(Err(X509VerifyError::OUT_OF_MEM));
         return false;
     }
     let original = unsafe { boring_sys::X509_STORE_CTX_get0_untrusted(context.as_ptr()) };
