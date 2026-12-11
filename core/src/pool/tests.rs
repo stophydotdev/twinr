@@ -80,3 +80,10 @@ async fn an_http1_origin_holds_six_connections_and_frees_a_place_for_a_waiter() 
     drop(reused);
     assert!(matches!(pool.checkout(&plain), Checkout::DialHttp1(_)));
 }
+
+#[test]
+fn any_connection_cap_builds_a_pool() {
+    for max in [0, 1, usize::MAX] {
+        drop(Pool::new(max, Duration::from_secs(1)));
+    }
+}

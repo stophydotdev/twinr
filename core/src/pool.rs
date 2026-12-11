@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, SemaphorePermit, watch};
 use twinr_h2::Client;
 use url::{Host, Url};
 
@@ -55,6 +55,7 @@ struct Shared {
     state: Mutex<State>,
     max: usize,
     idle: Duration,
+    dials: Semaphore,
 }
 
 #[derive(Debug, Default)]
@@ -86,8 +87,21 @@ pub(crate) struct Dialing<'pool> {
 
 impl Pool {
     pub(crate) fn new(max: usize, idle: Duration) -> Self {
+        let dials = Semaphore::new(max.clamp(1, Semaphore::MAX_PERMITS));
         let state = Mutex::default();
-        Self(Arc::new(Shared { state, max, idle }))
+        Self(Arc::new(Shared {
+            state,
+            max,
+            idle,
+            dials,
+        }))
+    }
+
+    /// Waits until fewer than the pool's `max` dials are in flight, and holds a place among them
+    /// until dropped, so a session reaching many origins at once opens at most that many sockets
+    /// at a time.
+    pub(crate) async fn dial_slot(&self) -> Option<SemaphorePermit<'_>> {
+        self.0.dials.acquire().await.ok()
     }
 
     pub(crate) fn checkout(&self, origin: &Origin) -> Checkout<'_> {
