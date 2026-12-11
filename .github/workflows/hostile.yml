@@ -29,7 +29,6 @@ jobs:
         with:
           workspaces: fuzz
       - run: cargo install --locked cargo-fuzz@0.13.2
-      - run: cargo xtask boringssl
       - run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -8,7 +8,7 @@ Rust HTTP client for scraping whose TLS, HTTP/2 and headers match a real browser
 - `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `tls/src/ffi.rs`.
 - `cargo xtask fuzz [seconds]` and `cargo xtask kani` run the fuzz targets and the `#[cfg(kani)]` proofs; CI runs both.
 - Enable the hook once per clone: `git config core.hooksPath .githooks`.
-- `cargo xtask boringssl` writes the patched BoringSSL every build needs to `target/boringssl`; `ci` runs it. Rerun it after `cargo clean` or a change to `tls/boringssl/`.
+- `boring-sys` on branch `vendor/boring-5.6.1` patches BoringSSL; `cargo xtask boringssl` checks it applies `tls/boringssl/`'s patches. To change one, push it there (see `twinr.series`) and bump `rev`.
 
 Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#[expect(clippy::name, reason = "...")]` on that item. The reason states the constraint.
 
