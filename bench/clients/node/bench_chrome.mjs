@@ -6,6 +6,7 @@
 // binary; Chrome is driven over the DevTools protocol without --enable-automation. BENCH_PROXY,
 // when set, goes to --proxy-server, and its credentials answer the proxy's challenge.
 import { spawn } from "node:child_process";
+import { resolve4 } from "node:dns/promises";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,14 +88,27 @@ async function answerProxy(send, on) {
   await send("Fetch.enable", { handleAuthRequests: true });
 }
 
+// Every other client dials IPv4 here, and this host's IPv6 leaves from another address, so the
+// page's host, with and without `www.`, is mapped to its IPv4 addresses.
+async function ipv4Rules(url) {
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  const rules = [];
+  for (const name of [host, `www.${host}`]) {
+    const addresses = await resolve4(name).catch(() => []);
+    if (addresses.length) rules.push(`MAP ${name} ${addresses[0]}`);
+  }
+  return rules.length ? [`--host-resolver-rules=${rules.join(",")}`] : [];
+}
+
 async function page(url, prefix) {
   const { xvfb, name } = await display();
+  const pinned = PROXY ? [] : await ipv4Rules(url);
   const proxy = PROXY ? [`--proxy-server=${PROXY.protocol}//${PROXY.host}`] : [];
   const profile = mkdtempSync(join(tmpdir(), "bench-chrome-"));
   const chrome = spawn(
     process.env.CHROME,
     ["--no-sandbox", "--no-first-run", "--no-default-browser-check", "--lang=en-US", "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`, ...proxy, "about:blank"],
+      `--user-data-dir=${profile}`, ...proxy, ...pinned, "about:blank"],
     { env: { ...process.env, DISPLAY: name }, stdio: "ignore" },
   );
   try {
