@@ -1,5 +1,6 @@
-//! Test helpers: hex, a reproducible [`Random`] and the Chrome spec.
+//! Test helpers: hex, a reproducible [`Random`], and the Chrome capture and specs.
 
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 
 use serde::Deserialize;
@@ -11,6 +12,16 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
         write!(text, "{byte:02x}").unwrap();
         text
     })
+}
+
+pub(crate) fn unhex(text: &str) -> Vec<u8> {
+    let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
+    let pairs = digits
+        .chunks(2)
+        .map(|pair| std::str::from_utf8(pair).unwrap());
+    pairs
+        .map(|pair| u8::from_str_radix(pair, 16).unwrap())
+        .collect()
 }
 
 /// `SplitMix64`: the same numbers on every run.
@@ -30,6 +41,37 @@ impl Random for Seeded {
             *byte = self.u64().to_le_bytes()[0];
         }
     }
+}
+
+/// Replays values recovered from a capture: `words` for [`Random::u64`], `bytes` for
+/// [`Random::fill`], and so for [`Random::u32`].
+#[derive(Default)]
+pub(crate) struct Scripted {
+    pub words: VecDeque<u64>,
+    pub bytes: VecDeque<u8>,
+}
+
+impl Random for Scripted {
+    fn u64(&mut self) -> u64 {
+        self.words.pop_front().expect("script ran out of words")
+    }
+
+    fn fill(&mut self, bytes: &mut [u8]) {
+        for byte in bytes {
+            *byte = self.bytes.pop_front().expect("script ran out of bytes");
+        }
+    }
+}
+
+/// What `h3/capture` recorded from Chrome.
+#[derive(Deserialize)]
+pub(crate) struct Capture {
+    pub browser: String,
+    pub first_flight: Vec<String>,
+}
+
+pub(crate) fn chrome_capture() -> Capture {
+    serde_json::from_str(include_str!("../testdata/chrome159.capture.json")).unwrap()
 }
 
 /// The QUIC and HTTP/3 halves of the Chrome 159 spec.
