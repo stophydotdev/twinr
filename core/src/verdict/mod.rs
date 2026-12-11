@@ -75,7 +75,7 @@ pub(crate) fn classify(response: &Response, now: SystemTime) -> Verdict {
     }
 }
 
-fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+pub(crate) fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
     let value = value.trim();
     if value.bytes().all(|byte| byte.is_ascii_digit()) {
         return value.parse().ok().map(Duration::from_secs);

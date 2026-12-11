@@ -38,6 +38,7 @@ fn response(status: u16, headers: &str, body: &[u8]) -> Response {
             .collect(),
         body: body.to_vec().into(),
         verdict: Verdict::Ok,
+        attempts: Vec::new(),
     }
 }
 

@@ -109,6 +109,7 @@ async fn a_stalled_dial_or_body_fails_at_its_deadline_and_a_waiter_dials_again()
     let dial = Duration::from_millis(200);
     let impatient = chromium_session(silent.roots.clone())
         .connect_timeout(dial)
+        .retries(0)
         .build()
         .unwrap();
     let started = Instant::now();

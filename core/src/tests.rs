@@ -6,6 +6,7 @@ mod headers;
 mod live;
 mod navigation;
 mod profiles;
+mod retries;
 pub(crate) mod server;
 
 use std::io::Read;
