@@ -7,7 +7,12 @@
 //! [--golden NAME.capture.json] CAPTURE...` makes a browser profile from the captures of one
 //! build, and copies its golden captures: HTTP/2 to `NAME.capture.json`, and HTTP/1.1 by TLS and by
 //! plain `http` to `NAME.http1.capture.json` and `NAME.plain.capture.json`.
+//!
+//! `twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE]
+//! CAPTURE...` reads what the same build puts in that profile on another operating system, checks
+//! it differs there in nothing else, and writes those values and its golden capture.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 use std::io::{self, Write};
@@ -15,18 +20,19 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use twinr_capture::Capture;
-use twinr_capture::profile::Profile;
+use twinr_capture::profile::{OsProfile, Profile};
 use twinr_capture::server::CaptureServer;
 
 const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--client-hints] [--http1]
-       twinr-capture profile --base PROFILE --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...";
+       twinr-capture profile --base PROFILE --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...
+       twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE] CAPTURE...";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let ran = if args.first().is_some_and(|command| command == "profile") {
-        profile(args.split_off(1))
-    } else {
-        serve(args)
+    let ran = match args.first().map(String::as_str) {
+        Some("profile") => profile(args.split_off(1)),
+        Some("os-values") => os_values(args.split_off(1)),
+        _ => serve(args),
     };
     if let Err(error) = ran {
         writeln!(io::stderr().lock(), "{error}").ok();
@@ -78,26 +84,17 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 }
 
 fn profile(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    let (mut base, mut os_values, mut os, mut out, mut golden) = (None, None, None, None, None);
-    let mut captures = Vec::new();
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        let slot = match arg.as_str() {
-            "--base" => &mut base,
-            "--os-values" => &mut os_values,
-            "--os" => &mut os,
-            "--out" => &mut out,
-            "--golden" => &mut golden,
-            _ => {
-                captures.push(Capture::from_json(&fs::read_to_string(&arg)?)?);
-                continue;
-            }
-        };
-        *slot = Some(args.next().ok_or(USAGE)?);
-    }
-    let (Some(base), Some(os_values), Some(os), Some(out)) = (base, os_values, os, out) else {
-        return Err(USAGE.into());
-    };
+    let (mut flags, captures) = parse(
+        args,
+        &["--base", "--os-values", "--os", "--out", "--golden"],
+    )?;
+    let mut take = |flag: &str| flags.remove(flag).ok_or(USAGE);
+    let (base, os_values, os, out) = (
+        take("--base")?,
+        take("--os-values")?,
+        take("--os")?,
+        take("--out")?,
+    );
     let (base, os_values) = (fs::read_to_string(base)?, fs::read_to_string(os_values)?);
     let profile = Profile::new(&base, &os_values, &os, &captures)?;
     let mut stderr = io::stderr().lock();
@@ -105,7 +102,7 @@ fn profile(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         writeln!(stderr, "{out}: {note}")?;
     }
     fs::write(&out, profile.json)?;
-    let Some(path) = golden else {
+    let Some(path) = flags.remove("--golden") else {
         return Ok(());
     };
     let name = path.strip_suffix(".capture.json").ok_or(USAGE)?;
@@ -120,4 +117,34 @@ fn profile(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+fn os_values(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let (mut flags, captures) = parse(args, &["--profile", "--os", "--out", "--golden"])?;
+    let mut take = |flag: &str| flags.remove(flag).ok_or(USAGE);
+    let (profile, os) = (fs::read_to_string(take("--profile")?)?, take("--os")?);
+    let made = OsProfile::new(&profile, &os, &captures)?;
+    if let Some(out) = flags.remove("--out") {
+        fs::write(out, &made.json)?;
+    }
+    if let Some(path) = flags.remove("--golden") {
+        let capture = captures.get(made.golden).ok_or(USAGE)?;
+        fs::write(path, capture.to_json()?)?;
+    }
+    Ok(())
+}
+
+type Parsed = (BTreeMap<String, String>, Vec<Capture>);
+
+fn parse(args: Vec<String>, known: &[&str]) -> Result<Parsed, Box<dyn Error>> {
+    let (mut flags, mut captures) = (BTreeMap::new(), Vec::new());
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if known.contains(&arg.as_str()) {
+            flags.insert(arg, args.next().ok_or(USAGE)?);
+        } else {
+            captures.push(Capture::from_json(&fs::read_to_string(&arg)?)?);
+        }
+    }
+    Ok((flags, captures))
 }

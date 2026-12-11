@@ -22,18 +22,48 @@ const MIN_FREE_BYTES: u64 = 600 << 20;
 const SPACE_CHECKS: usize = 24;
 const SPACE_WAIT: Duration = Duration::from_secs(5);
 
+/// A browser build unpacked on this machine.
+pub(super) struct Build {
+    pub(super) binary: PathBuf,
+    /// The build as `--version` prints it, for systems where Chrome prints nothing.
+    pub(super) label: String,
+}
+
+struct Host {
+    platform: &'static str,
+    binary: String,
+}
+
+fn host() -> Result<Host, String> {
+    let mac = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    let (platform, binary) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => ("linux64", "chrome-linux64/chrome".to_owned()),
+        ("macos", "aarch64") => ("mac-arm64", format!("chrome-mac-arm64/{mac}")),
+        ("macos", "x86_64") => ("mac-x64", format!("chrome-mac-x64/{mac}")),
+        ("windows", "x86_64") => ("win64", "chrome-win64/chrome.exe".to_owned()),
+        (os, arch) => return Err(format!("no Chrome for Testing for {os} on {arch}")),
+    };
+    Ok(Host { platform, binary })
+}
+
 #[derive(Default)]
 pub(super) struct Sources {
     known_good: Option<Value>,
     milestones: Option<Value>,
 }
 
-pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result<PathBuf, String> {
+pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result<Build, String> {
     room_for_a_browser()?;
+    let host = host()?;
     let candidates = if major >= FIRST_FOR_TESTING {
-        for_testing(major, cached(&mut sources.known_good, KNOWN_GOOD)?)?
-    } else {
+        let known_good = cached(&mut sources.known_good, KNOWN_GOOD)?;
+        for_testing(major, host.platform, known_good)?
+    } else if host.platform == "linux64" {
         snapshots(major, cached(&mut sources.milestones, MILESTONES)?)?
+    } else {
+        return Err(format!(
+            "before {FIRST_FOR_TESTING} only Linux snapshots exist"
+        ));
     };
     fs::create_dir_all(into).map_err(|error| format!("{}: {error}", into.display()))?;
     let archive = into.join("chrome.zip");
@@ -41,43 +71,70 @@ pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result
         say(&format!("chrome {major}: downloading {build}"));
         succeeds(Command::new("curl").arg("-sSfLo").arg(&archive).arg(url))
     });
-    if fetched.is_none() {
+    let Some((label, _)) = fetched else {
         return Err("no build downloaded".to_owned());
+    };
+    let unpacked = unpack(&archive, into);
+    fs::remove_file(&archive).ok();
+    if !unpacked {
+        return Err("unpacking the archive failed".to_owned());
+    }
+    let binary = [host.binary.as_str(), "chrome-linux/chrome"]
+        .map(|binary| into.join(binary))
+        .into_iter()
+        .find(|binary| binary.is_file())
+        .ok_or_else(|| "the archive holds no chrome binary".to_owned())?;
+    Ok(Build {
+        binary,
+        label: label.clone(),
+    })
+}
+
+fn unpack(archive: &Path, into: &Path) -> bool {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let tar = Path::new(&root).join("System32").join("tar.exe");
+        return succeeds(
+            Command::new(tar)
+                .arg("-xf")
+                .arg(archive)
+                .arg("-C")
+                .arg(into),
+        );
     }
     let unzip = |patterns: &[&str]| {
         let mut unzip = Command::new("unzip");
         unzip
             .arg("-q")
-            .arg(&archive)
+            .arg(archive)
             .args(patterns)
             .arg("-d")
             .arg(into);
         succeeds(&mut unzip)
     };
-    let unpacked = unzip(&["-x", "*/locales/*"]) && unzip(&["*/locales/en-US.pak"]);
-    fs::remove_file(&archive).ok();
-    if !unpacked {
-        return Err("unzip failed".to_owned());
+    if cfg!(target_os = "linux") {
+        unzip(&["-x", "*/locales/*"]) && unzip(&["*/locales/en-US.pak"])
+    } else {
+        unzip(&[])
     }
-    ["chrome-linux64/chrome", "chrome-linux/chrome"]
-        .map(|binary| into.join(binary))
-        .into_iter()
-        .find(|binary| binary.is_file())
-        .ok_or_else(|| "the archive holds no chrome binary".to_owned())
 }
 
-fn for_testing(major: u32, known_good: &Value) -> Result<Vec<(String, String)>, String> {
+fn for_testing(
+    major: u32,
+    platform: &str,
+    known_good: &Value,
+) -> Result<Vec<(String, String)>, String> {
     let numbers = |version: &str| -> Vec<u32> {
         version
             .split('.')
             .filter_map(|part| part.parse().ok())
             .collect()
     };
-    let linux = |entry: &Value| {
+    let on_host = |entry: &Value| {
         let downloads = entry.pointer("/downloads/chrome")?.as_array()?;
         let download = downloads.iter().find(|item| {
             item.get("platform")
-                .is_some_and(|platform| platform == "linux64")
+                .is_some_and(|listed| listed == platform)
         })?;
         Some((
             entry.get("version")?.as_str()?.to_owned(),
@@ -90,12 +147,12 @@ fn for_testing(major: u32, known_good: &Value) -> Result<Vec<(String, String)>, 
         .map_or(&[][..], Vec::as_slice);
     let latest = versions
         .iter()
-        .filter_map(linux)
+        .filter_map(on_host)
         .filter(|(version, _)| numbers(version).first() == Some(&major))
         .max_by_key(|(version, _)| numbers(version));
     let (version, url) =
-        latest.ok_or_else(|| format!("no Chrome for Testing {major} for linux64"))?;
-    Ok(vec![(format!("Chrome for Testing {version}"), url)])
+        latest.ok_or_else(|| format!("no Chrome for Testing {major} for {platform}"))?;
+    Ok(vec![(format!("Google Chrome for Testing {version}"), url)])
 }
 
 fn snapshots(major: u32, milestones: &Value) -> Result<Vec<(String, String)>, String> {
@@ -154,14 +211,17 @@ fn json(url: &str) -> Result<Value, String> {
 }
 
 fn room_for_a_browser() -> Result<(), String> {
-    let scratch = Path::new(super::WORK).parent().unwrap_or(Path::new("/"));
-    let mut free = free_bytes(scratch)?;
+    if !cfg!(target_os = "linux") {
+        return Ok(());
+    }
+    let scratch = std::env::temp_dir();
+    let mut free = free_bytes(&scratch)?;
     for _ in 0..SPACE_CHECKS {
         if free >= MIN_FREE_BYTES {
             return Ok(());
         }
         thread::sleep(SPACE_WAIT);
-        free = free_bytes(scratch)?;
+        free = free_bytes(&scratch)?;
     }
     Err(format!(
         "{} MiB free, under {} MiB",

@@ -1,4 +1,5 @@
 use std::fs;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use twinr_capture::Capture;
@@ -7,81 +8,24 @@ use twinr_capture::tls::{ClientHello, Codepoint, ExtensionBody};
 use twinr_tls::hello::{kind, read_client_hello};
 use twinr_tls::{Gap, Roots};
 
-use crate::{Persona, PrivateAddresses, Session};
+use crate::{Browser, Persona, PrivateAddresses, Session};
 
 const UNGREASED: &[Gap] = &[Gap::SignatureAlgorithmsGrease];
 const PADDED_UNGREASED: &[Gap] = &[Gap::Padding, Gap::SignatureAlgorithmsGrease];
 
-pub(crate) const PROFILES: [(u32, &[Gap]); 60] = [
-    (100, PADDED_UNGREASED),
-    (101, PADDED_UNGREASED),
-    (102, PADDED_UNGREASED),
-    (103, PADDED_UNGREASED),
-    (104, PADDED_UNGREASED),
-    (105, PADDED_UNGREASED),
-    (106, PADDED_UNGREASED),
-    (107, PADDED_UNGREASED),
-    (108, PADDED_UNGREASED),
-    (109, PADDED_UNGREASED),
-    (110, PADDED_UNGREASED),
-    (111, PADDED_UNGREASED),
-    (112, PADDED_UNGREASED),
-    (113, PADDED_UNGREASED),
-    (114, PADDED_UNGREASED),
-    (115, PADDED_UNGREASED),
-    (116, PADDED_UNGREASED),
-    (117, PADDED_UNGREASED),
-    (118, PADDED_UNGREASED),
-    (119, PADDED_UNGREASED),
-    (120, PADDED_UNGREASED),
-    (121, PADDED_UNGREASED),
-    (122, PADDED_UNGREASED),
-    (123, PADDED_UNGREASED),
-    (124, UNGREASED),
-    (125, UNGREASED),
-    (126, UNGREASED),
-    (127, UNGREASED),
-    (128, UNGREASED),
-    (129, UNGREASED),
-    (130, UNGREASED),
-    (131, UNGREASED),
-    (132, UNGREASED),
-    (133, UNGREASED),
-    (134, UNGREASED),
-    (135, UNGREASED),
-    (136, UNGREASED),
-    (137, UNGREASED),
-    (138, UNGREASED),
-    (139, UNGREASED),
-    (140, UNGREASED),
-    (141, UNGREASED),
-    (142, UNGREASED),
-    (143, UNGREASED),
-    (144, UNGREASED),
-    (145, UNGREASED),
-    (146, UNGREASED),
-    (147, UNGREASED),
-    (148, UNGREASED),
-    (149, UNGREASED),
-    (150, UNGREASED),
-    (151, UNGREASED),
-    (152, &[]),
-    (153, &[]),
-    (154, &[]),
-    (155, &[]),
-    (156, &[]),
-    (157, &[]),
-    (158, &[]),
-    (159, &[]),
-];
+const GAPS: [(RangeInclusive<u32>, &[Gap]); 2] =
+    [(100..=123, PADDED_UNGREASED), (124..=151, UNGREASED)];
+
+pub(crate) fn majors() -> impl Iterator<Item = u32> {
+    Browser::Chrome.versions().map(u32::from)
+}
 
 pub(crate) fn directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../profiles/chrome")
 }
 
 pub(crate) fn http1_majors() -> impl Iterator<Item = u32> {
-    let majors = PROFILES.iter().map(|(major, _)| *major);
-    majors.filter(|major| !profile(*major).headers.http1.is_empty())
+    majors().filter(|major| !profile(*major).headers.http1.is_empty())
 }
 
 pub(crate) fn profile(major: u32) -> Persona {
@@ -91,8 +35,8 @@ pub(crate) fn profile(major: u32) -> Persona {
 }
 
 pub(crate) fn accepted_gaps(major: u32) -> &'static [Gap] {
-    let row = PROFILES.iter().find(|(listed, _)| *listed == major);
-    row.map_or(&[], |(_, gaps)| gaps)
+    let range = GAPS.iter().find(|(range, _)| range.contains(&major));
+    range.map_or(&[], |(_, gaps)| gaps)
 }
 
 pub(crate) fn session(major: u32, roots: Roots) -> Session {
@@ -111,7 +55,11 @@ pub(crate) fn captured(major: u32) -> Capture {
 }
 
 pub(crate) fn golden(major: u32) -> Capture {
-    let mut golden = captured(major);
+    sendable(major, captured(major))
+}
+
+/// What a session can send of `golden`, a capture of Chrome `major`, given the gaps it accepts.
+pub(crate) fn sendable(major: u32, mut golden: Capture) -> Capture {
     let gaps = accepted_gaps(major);
     if gaps.contains(&Gap::Padding) {
         golden = without_padding(golden);
@@ -146,15 +94,15 @@ fn without_padding(mut golden: Capture) -> Capture {
 }
 
 #[test]
-fn every_profile_has_a_row_and_a_golden_capture() {
+fn every_profile_has_a_golden_capture() {
     let mut files: Vec<String> = fs::read_dir(directory())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     files.sort();
-    let mut expected: Vec<String> = PROFILES
-        .iter()
-        .flat_map(|(major, _)| [format!("{major}.json"), format!("{major}.capture.json")])
+    let os_captures = super::os_captures::ours().into_iter();
+    let mut expected: Vec<String> = majors()
+        .flat_map(|major| [format!("{major}.json"), format!("{major}.capture.json")])
         .chain(http1_majors().flat_map(|major| {
             ["http1", "plain"].map(|kind| format!("{major}.{kind}.capture.json"))
         }))
@@ -168,6 +116,7 @@ fn every_profile_has_a_row_and_a_golden_capture() {
             .map(str::to_owned),
         )
         .chain(super::os_captures::os_files())
+        .chain(os_captures.map(|(major, os)| format!("{major}.{os}.capture.json")))
         .collect();
     expected.sort();
     assert_eq!(files, expected);
