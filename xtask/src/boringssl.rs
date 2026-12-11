@@ -10,7 +10,12 @@ use std::process::Command;
 use crate::Problems;
 
 /// The patches boring-sys applies after its own, in order.
-const PATCHES: [&str; 1] = ["legacy-chrome-client-hello.patch"];
+const PATCHES: [&str; 4] = [
+    "legacy-chrome-client-hello.patch",
+    "firefox-client-hello-api.patch",
+    "firefox-client-hello-extensions.patch",
+    "firefox-delegated-credentials.patch",
+];
 
 pub(crate) fn check() -> Result<(), Problems> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "boring"
 version = "5.6.1"
-source = "git+https://github.com/stophydotdev/twinr?rev=07604cb336d8bd0ee17d59223174dc56e5d3e79c#07604cb336d8bd0ee17d59223174dc56e5d3e79c"
+source = "git+https://github.com/stophydotdev/twinr?rev=a03498f782194dbc7699b28977c637900ffa5975#a03498f782194dbc7699b28977c637900ffa5975"
 dependencies = [
  "bitflags",
  "boring-sys",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "boring-sys"
 version = "5.6.1"
-source = "git+https://github.com/stophydotdev/twinr?rev=07604cb336d8bd0ee17d59223174dc56e5d3e79c#07604cb336d8bd0ee17d59223174dc56e5d3e79c"
+source = "git+https://github.com/stophydotdev/twinr?rev=a03498f782194dbc7699b28977c637900ffa5975#a03498f782194dbc7699b28977c637900ffa5975"
 dependencies = [
  "bindgen",
  "cmake",
@@ -1478,7 +1478,7 @@ dependencies = [
 [[package]]
 name = "tokio-boring"
 version = "5.6.1"
-source = "git+https://github.com/stophydotdev/twinr?rev=07604cb336d8bd0ee17d59223174dc56e5d3e79c#07604cb336d8bd0ee17d59223174dc56e5d3e79c"
+source = "git+https://github.com/stophydotdev/twinr?rev=a03498f782194dbc7699b28977c637900ffa5975#a03498f782194dbc7699b28977c637900ffa5975"
 dependencies = [
  "antidote",
  "boring",
@@ -1631,6 +1631,7 @@ dependencies = [
  "foreign-types",
  "miniz_oxide",
  "rcgen",
+ "ruzstd",
  "serde",
  "serde_json",
  "tokio",
