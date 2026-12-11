@@ -63,6 +63,7 @@ pub use builder::SessionBuilder;
 pub use catalog::{Browser, Os};
 pub use cookies::{Cookie, SameSite};
 pub use error::Error;
+pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
 pub use persona::{HeaderTemplates, Persona};

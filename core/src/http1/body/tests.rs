@@ -1,0 +1,105 @@
+use bytes::BytesMut;
+
+use super::{Decoder, Step};
+use crate::http1::Http1Error;
+use crate::http1::parse::Framing;
+
+/// Decodes `pieces`, fed one at a time as the decoder asks for more, the connection closing
+/// after the last; returns the body and what was left past it of the pieces fed.
+fn decoded(framing: Framing, pieces: &[&[u8]]) -> Result<(Vec<u8>, Vec<u8>), Http1Error> {
+    let mut decoder = Decoder::new(framing);
+    let (mut unread, mut body) = (BytesMut::new(), Vec::new());
+    let mut pieces = pieces.iter();
+    let mut closed = false;
+    loop {
+        match decoder.step(&mut unread, closed)? {
+            Step::Data(bytes) => body.extend_from_slice(&bytes),
+            Step::Done => return Ok((body, unread.to_vec())),
+            Step::More => closed = !feed(&mut unread, pieces.next()),
+        }
+    }
+}
+
+/// Adds `piece` to `unread`; `false` when there is none left.
+fn feed(unread: &mut BytesMut, piece: Option<&&[u8]>) -> bool {
+    piece.map(|piece| unread.extend_from_slice(piece)).is_some()
+}
+
+fn bytewise(wire: &[u8]) -> Vec<&[u8]> {
+    wire.chunks(1).collect()
+}
+
+/// A framing, the pieces that arrive, and the body and leftover expected.
+type Case<'a> = (Framing, Vec<&'a [u8]>, &'a [u8], &'a [u8]);
+
+#[test]
+fn each_framing_reads_its_body_and_leaves_what_follows() {
+    let chunked =
+        b"5\r\nhello\r\nA;ext=1 ; b\r\n0123456789\r\n0\r\nExpires: never\r\nX-T: y\r\n\r\nnext";
+    let cases: [Case<'_>; 6] = [
+        (
+            Framing::Length(5),
+            vec![b"he", b"lloextra"],
+            b"hello",
+            b"extra",
+        ),
+        (Framing::Length(0), vec![b"next"], b"", b""),
+        (Framing::Chunked, vec![chunked], b"hello0123456789", b"next"),
+        (Framing::Chunked, bytewise(chunked), b"hello0123456789", b""),
+        (Framing::Chunked, vec![b"0000\r\n\r\n"], b"", b""),
+        (Framing::Close, vec![b"all ", b"of it"], b"all of it", b""),
+    ];
+    for (framing, pieces, body, left) in cases {
+        let (read, rest) = decoded(framing, &pieces).unwrap();
+        assert_eq!((&read[..], &rest[..]), (body, left), "{framing:?}");
+    }
+    let (empty, rest) = decoded(Framing::Empty, &[b"HTTP/1.1 200 OK"]).unwrap();
+    assert_eq!((empty, rest), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn every_broken_chunk_is_refused() {
+    let chunks: [&[u8]; 10] = [
+        b"g\r\nx\r\n0\r\n\r\n",
+        b"\r\n",
+        b"5 \r\nhello\r\n0\r\n\r\n",
+        b"-5\r\nhello\r\n0\r\n\r\n",
+        b"5\r\nhelloXX0\r\n\r\n",
+        b"5\r5\r\nhello\r\n0\r\n\r\n",
+        b"5\nhello\r\n0\r\n\r\n",
+        b"10000000000000000\r\n",
+        b"0\r\nX-A: 1\r\n folded\r\n\r\n",
+        b"0\r\nno colon\r\n\r\n",
+    ];
+    for wire in chunks {
+        let refused = decoded(Framing::Chunked, &[wire]);
+        let shown = String::from_utf8_lossy(wire);
+        assert!(
+            matches!(refused, Err(Http1Error::Malformed(_))),
+            "{shown:?}: {refused:?}"
+        );
+    }
+    let long = [b"1".repeat(5000)];
+    let refused = decoded(Framing::Chunked, &[&long[0]]);
+    assert!(
+        matches!(refused, Err(Http1Error::Malformed(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_body_cut_short_by_the_close_is_an_error() {
+    let cases: [(Framing, &[u8]); 4] = [
+        (Framing::Length(10), b"hello"),
+        (Framing::Chunked, b"5\r\nhe"),
+        (Framing::Chunked, b"5\r\nhello\r\n"),
+        (Framing::Chunked, b"0\r\nX-T: y\r\n"),
+    ];
+    for (framing, wire) in cases {
+        let cut = decoded(framing, &[wire]);
+        assert!(
+            matches!(cut, Err(Http1Error::Io(_))),
+            "{framing:?}: {cut:?}"
+        );
+    }
+}
