@@ -1,6 +1,6 @@
 # twinr for Node.js
 
-This is the Node.js package, `@stophy/twinr`, for ESM and CommonJS. It is not on npm yet: build it with `npm install && npm run build` here. `browser` and `os` are typed from the profiles bundled, so a typo fails type-checking.
+This is the Node.js package, `@stophy/twinr`, for ESM and CommonJS. It is not on npm yet: build it with `cargo xtask boringssl` at the repository root, then `npm install && npm run build` here. `browser` and `os` are typed from the profiles bundled, so a typo fails type-checking.
 
 ```ts
 import { Session, TwinrError } from "@stophy/twinr";
