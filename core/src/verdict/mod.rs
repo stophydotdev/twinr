@@ -1,7 +1,7 @@
-mod html;
+pub(crate) mod html;
 mod page;
 mod table;
-mod text;
+pub(crate) mod text;
 
 #[cfg(test)]
 mod tests;

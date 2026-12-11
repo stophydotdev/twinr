@@ -149,7 +149,7 @@ impl<'a> Scan<'a> {
     }
 }
 
-fn tag_name(bytes: &[u8]) -> &[u8] {
+pub(crate) fn tag_name(bytes: &[u8]) -> &[u8] {
     let end = bytes
         .iter()
         .position(|byte| !(byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b':' | b'_')))
@@ -157,7 +157,7 @@ fn tag_name(bytes: &[u8]) -> &[u8] {
     bytes.get(..end).unwrap_or_default()
 }
 
-fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
+pub(crate) fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
     let mut open_quote = None;
     for (index, &byte) in bytes.iter().enumerate() {
         match (open_quote, byte) {
@@ -175,7 +175,7 @@ fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
     (bytes, &[])
 }
 
-fn after_closing_tag<'a>(mut rest: &'a [u8], name: &[u8]) -> &'a [u8] {
+pub(crate) fn after_closing_tag<'a>(mut rest: &'a [u8], name: &[u8]) -> &'a [u8] {
     while let Some(at) = find_ci(rest, b"</") {
         rest = rest.get(at + 2..).unwrap_or_default();
         if tag_name(rest).eq_ignore_ascii_case(name) {
@@ -205,7 +205,7 @@ pub(super) fn declares(style: &[u8], property: &[u8], value: &[u8]) -> bool {
     })
 }
 
-pub(super) fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+pub(crate) fn attributes(mut attrs: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     std::iter::from_fn(move || -> Option<(&[u8], &[u8])> {
         attrs = attrs.trim_ascii_start();
         if attrs.is_empty() {
