@@ -1,7 +1,13 @@
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 use super::{DEFAULT_TABLE_SIZE, DynamicTable, encode_int, encode_string, static_table};
-use crate::{Field, HpackPolicy, Indexing};
+use crate::{Field, HpackPolicy, IndexLimit, Indexing, NameReference, RuleScope};
+
+/// The bytes RFC 7541 counts for each table entry beyond its name and value.
+const ENTRY_OVERHEAD: usize = 32;
+
+/// Below this table size Firefox indexes no field.
+const SMALLEST_INDEXING_TABLE: usize = 128;
 
 /// Encodes the field blocks of one connection. Its dynamic table mirrors the peer's decoder,
 /// so blocks must reach the wire in the order they were encoded.
@@ -66,11 +72,21 @@ impl Encoder {
     }
 
     fn encode_field(&mut self, name: &Bytes, value: &Bytes, dst: &mut BytesMut) {
-        let indexing = self.policy.indexing(name, value);
-        if indexing != Indexing::NeverIndexed
-            && let Some(index) = self.whole(name, value)
-        {
+        let rule = self.policy.rule(name, value).map(|rule| rule.indexing);
+        let mut indexing = rule.unwrap_or(self.policy.default_indexing);
+        let literal = indexing == Indexing::NeverIndexed
+            || (self.policy.rule_scope == RuleScope::All
+                && rule.is_some_and(|rule| rule != Indexing::Incremental));
+        if !literal && let Some(index) = self.whole(name, value) {
             return encode_int(index, 7, 0x80, dst);
+        }
+        let size = name.len() + value.len() + ENTRY_OVERHEAD;
+        let capacity = self.table.capacity;
+        if indexing == Indexing::Incremental
+            && self.policy.index_limit == IndexLimit::HalfTable
+            && (size > capacity / 2 || capacity < SMALLEST_INDEXING_TABLE)
+        {
+            indexing = Indexing::WithoutIndexing;
         }
         let (prefix_bits, flags) = match indexing {
             Indexing::Incremental => (6, 0x40),
@@ -101,6 +117,18 @@ impl Encoder {
     }
 
     fn name_index(&self, name: &[u8], value: &[u8]) -> Option<usize> {
+        if self.policy.name_reference == NameReference::Last {
+            let oldest = self
+                .table
+                .entries
+                .iter()
+                .rposition(|entry| entry.name == name);
+            let oldest = oldest.map(|index| index + static_table::LEN + 1);
+            let whole = self.whole(name, value);
+            return whole
+                .or(oldest)
+                .or_else(|| static_table::last_with_name(name));
+        }
         let in_static = static_table::find(name, value).map(|(index, _)| index);
         in_static.or_else(|| self.dynamic(|entry| entry.name == name))
     }

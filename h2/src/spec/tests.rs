@@ -40,9 +40,12 @@ fn a_persona_spec_parses_and_round_trips() {
         { "stream_id": 3, "priority": { "exclusive": false, "dependency": null, "weight": 201 } },
         { "stream_id": 13, "priority": { "exclusive": false, "dependency": null, "weight": 241 } }
     ]);
+    json["first_stream_id"] = 3.into();
     let edited = parse(&json).unwrap();
     assert_eq!(edited.setting(SettingId(0x0a0a)), Some(0xdead));
     assert_eq!(edited.first_stream_id(), 15);
+    json["priority_frames"] = json!([]);
+    assert_eq!(parse(&json).unwrap().first_stream_id(), 3);
     let first = edited.priority_frames[0];
     assert_eq!(
         (first.stream_id, first.priority.weight.get()),

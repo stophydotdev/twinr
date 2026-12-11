@@ -1,7 +1,10 @@
 use bytes::{Bytes, BytesMut};
 
 use super::{Decoder, Encoder, decode_int, encode_int};
-use crate::{Field, FieldName, HpackPolicy, Huffman, Indexing, IndexingRule, hex};
+use crate::{
+    Field, FieldName, HpackPolicy, Huffman, IndexLimit, Indexing, IndexingRule, NameReference,
+    RuleScope, hex,
+};
 
 type Fields = &'static [(&'static str, &'static str)];
 
@@ -109,6 +112,9 @@ fn policy(huffman: Huffman, max_table_size: Option<u32>) -> HpackPolicy {
         ],
         huffman,
         split_cookies: false,
+        name_reference: NameReference::First,
+        rule_scope: RuleScope::Unmatched,
+        index_limit: IndexLimit::Table,
     }
 }
 
