@@ -1,3 +1,4 @@
+mod evict;
 mod rules;
 
 use std::cmp::Reverse;
@@ -10,11 +11,6 @@ use url::Url;
 
 use crate::error::Error;
 use crate::site::{is_trustworthy, registrable};
-
-/// Chrome garbage-collects a registrable domain past 180 cookies down to 150, and the whole store
-/// past 3300 down to 3000.
-const PER_SITE: (usize, usize) = (180, 150);
-const PER_JAR: (usize, usize) = (3300, 3000);
 
 /// A cookie as browsers export it, with the field names of the Chrome `DevTools` protocol's
 /// `Network.Cookie` and Playwright's `cookies()`. Fields such as `size` are ignored.
@@ -42,6 +38,22 @@ pub struct Cookie {
     /// The `SameSite` attribute, if it had one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub same_site: Option<SameSite>,
+    /// The `Priority` attribute: what the jar keeps longest when a site or the jar is full.
+    #[serde(default)]
+    pub priority: Priority,
+}
+
+/// A cookie's `Priority` attribute, spelled as the `DevTools` protocol spells it. A cookie
+/// without one is `Medium`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Priority {
+    /// Evicted first.
+    Low,
+    /// What a cookie without the attribute gets.
+    #[default]
+    Medium,
+    /// Evicted last.
+    High,
 }
 
 /// A cookie's `SameSite` attribute.
@@ -72,8 +84,9 @@ pub(crate) struct Context {
 /// It follows RFC 6265bis as Chrome does: a cookie's identity is its name, domain, host-only flag
 /// and path; `Domain` may not name a public suffix; the `__Secure-` and `__Host-` prefixes,
 /// matched case-insensitively, and `SameSite=None` require `Secure`; a lifetime is capped at 400
-/// days. A registrable domain or the jar past its limit drops its expired cookies, then those
-/// set or sent least recently, as Chrome's `CookieMonster` does.
+/// days; a name and value past 4096 bytes are refused. A registrable domain past 180 cookies or the
+/// jar past 3300 drops its expired cookies, then evicts by priority, security and last access as
+/// Chrome's `CookieMonster` does.
 ///
 /// The jar keeps cookies in creation order, which the `cookie` header follows.
 #[derive(Debug, Default)]
@@ -168,38 +181,8 @@ fn set(cookies: &mut Vec<Stored>, cookie: Cookie, now: SystemTime) {
         }),
         (None, false) => {}
     }
-    collect(cookies, now, PER_SITE, |kept| site(kept) == home);
-    collect(cookies, now, PER_JAR, |_| true);
-}
-
-fn collect(
-    cookies: &mut Vec<Stored>,
-    now: SystemTime,
-    (high, low): (usize, usize),
-    counted: impl Fn(&Cookie) -> bool,
-) {
-    let count = |all: &[Stored]| all.iter().filter(|stored| counted(&stored.cookie)).count();
-    if count(cookies) <= high {
-        return;
-    }
-    cookies.retain(|stored| !counted(&stored.cookie) || alive(&stored.cookie, now));
-    let left = count(cookies);
-    if left <= high {
-        return;
-    }
-    let mut least_recent: Vec<(SystemTime, usize)> = cookies
-        .iter()
-        .enumerate()
-        .filter(|(_, stored)| counted(&stored.cookie))
-        .map(|(index, stored)| (stored.accessed, index))
-        .collect();
-    let (_, &mut first_kept, _) = least_recent.select_nth_unstable(left - low);
-    let mut index = 0;
-    cookies.retain(|stored| {
-        let dropped = counted(&stored.cookie) && (stored.accessed, index) < first_kept;
-        index += 1;
-        !dropped
-    });
+    evict::purge_site(cookies, now, &home);
+    evict::purge_jar(cookies, now);
 }
 
 fn alive(cookie: &Cookie, now: SystemTime) -> bool {

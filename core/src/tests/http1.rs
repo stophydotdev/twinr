@@ -6,7 +6,7 @@ use tokio::task::JoinSet;
 
 use super::server::{Quirk, Reply, Seen, Server, Then, mapping_proxy};
 use super::{PAGE, gzip};
-use crate::{Cookie, Error, Http1Error, Verdict};
+use crate::{Cookie, Error, Http1Error, Priority, Verdict};
 
 #[tokio::test]
 async fn an_http1_origin_reuses_its_connections_and_opens_at_most_six() {
@@ -133,6 +133,7 @@ fn cookie(name: &str, secure: bool) -> Cookie {
         http_only: false,
         secure,
         same_site: None,
+        priority: Priority::Medium,
     }
 }
 
