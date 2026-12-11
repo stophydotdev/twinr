@@ -11,6 +11,11 @@ mod frame;
 mod http;
 pub mod initial;
 pub mod qpack;
+#[expect(
+    dead_code,
+    reason = "the QUIC connection that uses these lands in the pull requests stacked on this one"
+)]
+mod quic;
 mod random;
 mod spec;
 mod tag;
