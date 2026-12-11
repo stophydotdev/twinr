@@ -31,6 +31,7 @@ PYTHON = BENCH / "clients/python"
 
 CLIENTS = {
     "twinr": {"binding": "Rust API", "engine": "all", "cmd": [ROOT / "target/release/twinr-bench"]},
+    "twinr-python": {"binding": "Python", "engine": "twinr-worker", "cmd": [ENV / "twinr/bin/python", PYTHON / "bench_twinr.py"]},
     "curl_cffi": {"binding": "Python", "engine": None, "cmd": [ENV / "curl_cffi/bin/python", PYTHON / "bench_curl_cffi.py"]},
     "wreq-python": {"binding": "Python", "engine": "wreq-python", "cmd": [ENV / "wreq/bin/python", PYTHON / "bench_wreq.py"]},
     "primp": {"binding": "Python", "engine": "tokio-rt-worker", "cmd": [ENV / "primp/bin/python", PYTHON / "bench_primp.py"]},
@@ -45,6 +46,8 @@ def version(name):
         git = lambda *args: subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True).stdout.strip()
         changed = git("status", "--porcelain", "--", "core", "h2", "tls", "packages/node")
         return f"git {git('rev-parse', '--short', 'HEAD')}" + (" with uncommitted changes" if changed else "")
+    if name == "twinr-python":
+        return version("twinr") + " (Python wheel)"
     if name == "wreq-js":
         return json.loads((ENV / "wreq-js/node_modules/wreq-js/package.json").read_text())["version"]
     package = {"wreq-python": "wreq"}.get(name, name)

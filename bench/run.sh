@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the server, twinr's Rust client and its Node package, installs the other clients into
-# $BENCH_ENV at pinned versions from prebuilt wheels and npm packages, then runs bench/run.py with
-# any arguments given.
+# Builds the server, twinr's Rust client, its Node package and its Python wheel, installs the other
+# clients into $BENCH_ENV at pinned versions from prebuilt wheels and npm packages, then runs
+# bench/run.py with any arguments given.
 set -euo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 env_dir="${BENCH_ENV:-/tmp/bench-env}"
@@ -11,6 +11,12 @@ CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
   --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench
 
 (cd "$bench/../packages/node" && npm install --silent --no-audit --no-fund && npm run --silent build)
+if [ ! -x "$env_dir/twinr/bin/python" ]; then
+  uv venv --quiet --python python3 "$env_dir/twinr"
+fi
+rm -rf "$env_dir/wheels"
+maturin build --release --quiet --manifest-path "$bench/../packages/python/Cargo.toml" --out "$env_dir/wheels"
+uv pip install --quiet --reinstall --python "$env_dir/twinr/bin/python" "$env_dir"/wheels/twinr-*.whl
 
 for pinned in curl_cffi==0.17.1 wreq==0.13.0 primp==2.0.2; do
   name="${pinned%%==*}"
