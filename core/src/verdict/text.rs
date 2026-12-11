@@ -1,7 +1,5 @@
 use std::ops::RangeInclusive;
 
-const SLOTS: usize = 1 << 14;
-
 struct Field {
     separator: &'static [u8],
     accepts: fn(&u8) -> bool,
@@ -31,36 +29,6 @@ const REFERENCE_FIELDS: [Field; 4] = [
         length: 5..=8,
     },
 ];
-
-pub(super) struct BigramIndex(Box<[bool; SLOTS]>);
-
-impl BigramIndex {
-    pub(super) fn new(body: &[u8]) -> Self {
-        let mut seen = Box::new([false; SLOTS]);
-        for (&first, &second) in body.iter().zip(body.iter().skip(1)) {
-            mark(seen.as_mut_slice(), slot(first, second));
-        }
-        Self(seen)
-    }
-
-    pub(super) fn may_contain(&self, marker: &[u8]) -> bool {
-        marker.windows(2).all(|pair| match pair {
-            [first, second] => self.0.get(slot(*first, *second)).copied().unwrap_or(true),
-            _ => true,
-        })
-    }
-}
-
-fn mark(seen: &mut [bool], slot: usize) {
-    if let Some(cell) = seen.get_mut(slot) {
-        *cell = true;
-    }
-}
-
-fn slot(first: u8, second: u8) -> usize {
-    let fold = |byte: u8| usize::from((byte | 0x20) & 0x7F);
-    (fold(first) << 7) | fold(second)
-}
 
 pub(crate) fn find_ci(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     let Some((&first, rest)) = needle.split_first() else {

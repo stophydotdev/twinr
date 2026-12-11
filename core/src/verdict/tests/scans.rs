@@ -1,6 +1,11 @@
+use super::EARLY_BYTES;
+use super::pages::{AKAMAI_REFERENCE, CF_CHALLENGE, HOME, IMPERVA_INCIDENT};
 use super::pages::{HOLLOW, SHOWN};
 use crate::verdict::html::{Visible, attributes, declares};
-use crate::verdict::text::{BigramIndex, contains_phrase_ci, find_ci, has_reference_number};
+use crate::verdict::markers::{WALLS, searched};
+use crate::verdict::page::Test;
+use crate::verdict::text::{contains_phrase_ci, find_ci, has_reference_number};
+use crate::verdict::walls;
 
 #[test]
 fn searches_ignore_ascii_case_and_survive_false_starts() {
@@ -60,15 +65,40 @@ fn only_a_four_field_akamai_reference_counts() {
 }
 
 #[test]
-fn the_bigram_prefilter_rejects_only_markers_that_cannot_be_there() {
-    let index = BigramIndex::new(b"<p>x</p><TITLE>Just a Moment...</title>\xC3\xA9");
-    for marker in [&b"<title>just a moment"[..], b"</p>", b"\xC3\xA9"] {
-        assert!(index.may_contain(marker));
+fn one_pass_finds_each_wall_string_where_a_search_of_each_would() {
+    let tests = || walls().flat_map(|wall| wall.rule.requires.iter().zip(&wall.searches));
+    let every: String = tests()
+        .flat_map(|(test, _)| searched(*test))
+        .copied()
+        .collect();
+    let straddling = format!("{}{}", "x".repeat(EARLY_BYTES - 5), every.to_uppercase());
+    let mut bodies = vec![
+        every.clone(),
+        every.to_uppercase(),
+        straddling,
+        String::new(),
+    ];
+    bodies.extend([CF_CHALLENGE, AKAMAI_REFERENCE, IMPERVA_INCIDENT, HOME].map(str::to_owned));
+    let cut = [1, 2, 3, 5, 9, 100, 777].map(|len| every.get(..len).unwrap_or_default().to_owned());
+    bodies.extend(cut);
+    for body in &bodies {
+        let body = body.as_bytes();
+        let early = body.get(..EARLY_BYTES).unwrap_or(body);
+        let found = WALLS.find(body, EARLY_BYTES);
+        for (test, &mask) in tests() {
+            agrees_with_find_ci(*test, mask, body, found.anywhere);
+            agrees_with_find_ci(*test, mask, early, found.early);
+        }
     }
-    let plain = BigramIndex::new(b"<html><body>hello</body></html>");
-    assert!(!plain.may_contain(b"captcha-delivery.com"));
-    let empty = BigramIndex::new(b"");
-    assert!(empty.may_contain(b"x") && empty.may_contain(b""));
+}
+
+fn agrees_with_find_ci(test: Test, mask: u128, body: &[u8], found: u128) {
+    let strings = searched(test).iter();
+    let held: Vec<bool> = strings
+        .map(|s| find_ci(body, s.as_bytes()).is_some())
+        .collect();
+    assert_eq!(found & mask != 0, held.contains(&true), "{test:?}");
+    assert_eq!(found & mask == mask, !held.contains(&false), "{test:?}");
 }
 
 #[test]
