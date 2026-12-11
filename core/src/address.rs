@@ -14,8 +14,9 @@ use crate::pool::Origin;
 /// machine's own network. Each host is resolved, every address checked, and the connection dials
 /// only an address that passed, so DNS that answers differently the second time cannot slip past.
 /// Every redirect hop is checked the same way. Through a proxy, the URL's host is resolved
-/// locally and every address it has must be public before `CONNECT` goes out; the proxy resolves
-/// the name again itself. The proxy's own address is never checked.
+/// locally and every address it has must be public before `CONNECT` goes out. `CONNECT` names the
+/// host, not the address, and the proxy resolves it again with its own DNS, so through a proxy the
+/// check covers only what local DNS answers. The proxy's own address is never checked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PrivateAddresses {
     /// Refuse hosts that are not public with [`Error::PrivateAddress`].
@@ -25,14 +26,20 @@ pub enum PrivateAddresses {
     Allow,
 }
 
-/// IPv4 ranges the IANA special-purpose registry marks not globally reachable, plus multicast.
+/// IPv4 ranges the IANA special-purpose registry marks not globally reachable, plus multicast and
+/// Azure's platform address, which answers only inside Azure as AWS's metadata address does.
 /// `192.0.0.0/24` is refused whole, its two global anycast addresses included.
-pub(crate) const NOT_PUBLIC_V4: [(Ipv4Addr, u32, &str); 15] = [
+pub(crate) const NOT_PUBLIC_V4: [(Ipv4Addr, u32, &str); 16] = [
     (Ipv4Addr::UNSPECIFIED, 8, "this network, RFC 791"),
     (Ipv4Addr::new(10, 0, 0, 0), 8, "private-use, RFC 1918"),
     (Ipv4Addr::new(100, 64, 0, 0), 10, "shared CGNAT, RFC 6598"),
     (Ipv4Addr::new(127, 0, 0, 0), 8, "loopback, RFC 1122"),
     (Ipv4Addr::new(169, 254, 0, 0), 16, "link-local, RFC 3927"),
+    (
+        Ipv4Addr::new(168, 63, 129, 16),
+        32,
+        "Azure platform services, WireServer",
+    ),
     (Ipv4Addr::new(172, 16, 0, 0), 12, "private-use, RFC 1918"),
     (
         Ipv4Addr::new(192, 0, 0, 0),
