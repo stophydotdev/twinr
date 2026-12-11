@@ -103,3 +103,45 @@ fn a_body_cut_short_by_the_close_is_an_error() {
         );
     }
 }
+
+#[test]
+fn chunk_extensions_follow_the_rfc_9112_grammar() {
+    let accepted: [&[u8]; 7] = [
+        b"5;a",
+        b"5 ; a = b",
+        b"5\t;a;b=c",
+        b"5;a=\"q \\\" ;=t\"",
+        b"5;a=\"\"",
+        b"5;a=\"\xc3\xa9t\xc3\xa9\"",
+        b"5;!#$%&'*+-.^_`|~=x",
+    ];
+    for line in accepted {
+        let wire = [line, b"\r\nhello\r\n0\r\n\r\n"].concat();
+        let shown = String::from_utf8_lossy(line);
+        let (body, _) = decoded(Framing::Chunked, &[&wire])
+            .unwrap_or_else(|error| panic!("{shown}: {error:?}"));
+        assert_eq!(body, b"hello", "{shown}");
+    }
+    let refused: [&[u8]; 11] = [
+        b"5;",
+        b"5;=b",
+        b"5;a=",
+        b"5;a b",
+        b"5;a=b c",
+        b"5;a=\"open",
+        b"5;a=\"x\"y",
+        b"5;a@",
+        b"5 x",
+        b"5;a=\"\x01\"",
+        b"5;a=\"\\\x7f\"",
+    ];
+    for line in refused {
+        let wire = [line, b"\r\nhello\r\n0\r\n\r\n"].concat();
+        let shown = String::from_utf8_lossy(line);
+        let refusal = decoded(Framing::Chunked, &[&wire]);
+        assert!(
+            matches!(refusal, Err(Http1Error::Malformed(_))),
+            "{shown}: {refusal:?}"
+        );
+    }
+}
