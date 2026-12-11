@@ -212,11 +212,14 @@ fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
         }
         (Extension::TrustAnchors { ids }, ExtensionBody::Data(sent)) => holds(&sent.0, ids),
         (Extension::RecordSizeLimit { limit }, ExtensionBody::Limit(sent)) => sent == limit,
-        (Extension::QuicTransportParameters, ExtensionBody::Data(sent)) => {
-            sent.0 == PROBE_TRANSPORT_PARAMETERS
-        }
+        (Extension::QuicTransportParameters, ExtensionBody::Data(sent)) => is_probe(sent),
         _ => false,
     }
+}
+
+/// Whether `sent` is the transport parameters the probe of a QUIC spec offered.
+fn is_probe(sent: &hello::Hex) -> bool {
+    sent.0 == PROBE_TRANSPORT_PARAMETERS
 }
 
 fn holds(data: &[u8], ids: &[TrustAnchorId]) -> bool {
