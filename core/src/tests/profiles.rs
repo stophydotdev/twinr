@@ -149,7 +149,15 @@ fn every_profile_has_a_row_and_a_golden_capture() {
     let mut expected: Vec<String> = PROFILES
         .iter()
         .flat_map(|(major, _)| [format!("{major}.json"), format!("{major}.capture.json")])
-        .chain(["156.capture-2.json".to_owned(), "os.json".to_owned()])
+        .chain(
+            [
+                "156.capture-2.json",
+                "159.accept-ch.json",
+                "159.critical-ch.json",
+                "os.json",
+            ]
+            .map(str::to_owned),
+        )
         .collect();
     expected.sort();
     assert_eq!(files, expected);

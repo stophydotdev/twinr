@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -10,11 +8,10 @@ use url::{Origin, Url};
 use crate::cookies::Context;
 use crate::error::Error;
 use crate::limiter::Slot;
-use crate::persona::Persona;
 use crate::redirect::{self, ReferrerPolicy};
 use crate::response::Response;
-use crate::retry::Retries;
-use crate::session::Inner;
+use crate::retry::{Resend, Retries, idempotent};
+use crate::session::{Exchanged, Inner};
 use crate::site::Relation;
 
 #[derive(Clone, Debug)]
@@ -29,13 +26,15 @@ struct Navigation {
     initiator: Option<Origin>,
     relation: Relation,
     policy: ReferrerPolicy,
+    restarted: Vec<Origin>,
 }
 
-/// A response's `accept-ch` replaces what its origin asked for before, an empty one clears it, and
-/// a response without one leaves it, as Chromium's `ParseAndPersistAcceptCHForNavigation` persists
-/// hints from every response of a navigation, redirects included.
-#[derive(Debug, Default)]
-pub(crate) struct AcceptCh(Mutex<HashMap<String, Vec<String>>>);
+/// The fields a hop sends, and whether its client hints go out late because `critical-ch`
+/// restarted the navigation.
+pub(crate) struct Outgoing {
+    pub(crate) fields: Vec<Field>,
+    pub(crate) hints_late: bool,
+}
 
 pub(crate) async fn follow(
     inner: &Inner,
@@ -56,17 +55,20 @@ pub(crate) async fn follow(
         initiator,
         relation: Relation::SameOrigin,
         policy: ReferrerPolicy::default(),
+        restarted: Vec::new(),
     };
     navigation.refer(&mut hop);
+    let first = hop.clone();
     let mut followed = 0;
     let mut via = None;
     let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
         let started = Instant::now();
         let mut slot = Slot::take(inner.limiter.as_ref(), &hop.url, deadline).await?;
-        let fields = navigation.fields(inner, &hop);
-        let response = match Box::pin(inner.exchange(&hop, fields, &mut slot.sent)).await {
-            Ok(response) => response,
+        let outgoing = navigation.outgoing(inner, &hop);
+        let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
+        let exchanged = match Box::pin(exchange).await {
+            Ok(exchanged) => exchanged,
             Err(Error::PrivateAddress { host, .. }) => {
                 return Err(Error::PrivateAddress { host, via });
             }
@@ -76,11 +78,22 @@ pub(crate) async fn follow(
                 continue;
             }
         };
-        slot.answered(response.status);
-        let (url, headers) = (&hop.url, &response.headers);
+        let (url, status) = (&hop.url, exchanged.response.status);
+        let headers = &exchanged.response.headers;
+        slot.answered(status);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
-        let Some(next) = redirect::next(&hop, response.status, &response.headers)? else {
+        let next = redirect::next(&hop, status, headers)?;
+        let replayable = next.is_none() && idempotent(&first.method);
+        let critical = replayable.then(|| navigation.restarts(inner, &hop, &exchanged));
+        if let Some(critical) = critical.flatten() {
+            retries.answered(url, started, status);
+            retries.resent(Resend::CriticalCh(critical));
+            (hop, via) = (first.clone(), None);
+            continue;
+        }
+        let response = exchanged.response;
+        let Some(next) = next else {
             let page = Response::read(hop.url.clone(), response, inner.limits.max_body).await?;
             slot.finished(page.verdict);
             drop(slot);
@@ -103,6 +116,36 @@ pub(crate) async fn follow(
 }
 
 impl Navigation {
+    /// The client hints the answer to `hop` makes Chrome restart the navigation for,
+    /// as Chromium's `CriticalClientHintsThrottle` restarts it from its first request at most
+    /// once per origin; never for a method that is not safe to repeat. A restart resets what the
+    /// navigation's redirects changed, but not how many it followed.
+    fn restarts(&mut self, inner: &Inner, hop: &Hop, exchanged: &Exchanged) -> Option<Vec<String>> {
+        let origin = hop.url.origin();
+        if !idempotent(&hop.method) || self.restarted.contains(&origin) {
+            return None;
+        }
+        let unsent = |hint: &str| {
+            let valued = inner.persona.client_hint(hint.as_bytes()).is_some();
+            valued && !exchanged.hints.iter().any(|name| name == hint.as_bytes())
+        };
+        let headers = &exchanged.response.headers;
+        let missing = inner.hints.missing_critical(&hop.url, headers, unsent);
+        if missing.is_empty() {
+            return None;
+        }
+        self.restarted.push(origin);
+        (self.relation, self.policy) = (Relation::SameOrigin, ReferrerPolicy::default());
+        Some(missing)
+    }
+
+    fn outgoing(&mut self, inner: &Inner, hop: &Hop) -> Outgoing {
+        Outgoing {
+            fields: self.fields(inner, hop),
+            hints_late: !self.restarted.is_empty(),
+        }
+    }
+
     fn fields(&mut self, inner: &Inner, hop: &Hop) -> Vec<Field> {
         let mut fields = hop.headers.clone();
         let here = self
@@ -148,41 +191,6 @@ impl Navigation {
                 .for_each(|field| field.value = Bytes::from(next.clone())),
             None => hop.headers.retain(|field| !is_referer(field)),
         }
-    }
-}
-
-impl AcceptCh {
-    pub(crate) fn remember(&self, url: &Url, headers: &[Field]) {
-        let values = headers.iter().filter(|field| field.name == "accept-ch");
-        let mut values = values.peekable();
-        if values.peek().is_none() {
-            return;
-        }
-        let hints = values
-            .filter_map(|field| std::str::from_utf8(&field.value).ok())
-            .flat_map(|value| value.split(','))
-            .map(|hint| hint.trim().to_ascii_lowercase())
-            .filter(|hint| !hint.is_empty())
-            .collect();
-        let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        asked.insert(url.origin().ascii_serialization(), hints);
-    }
-
-    fn fields(&self, url: &Url, persona: &Persona) -> Vec<Field> {
-        let asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if asked.is_empty() {
-            return Vec::new();
-        }
-        let Some(hints) = asked.get(&url.origin().ascii_serialization()) else {
-            return Vec::new();
-        };
-        hints
-            .iter()
-            .filter_map(|hint| {
-                let value = persona.client_hint(hint.as_bytes())?;
-                Some(Field::new(hint.clone(), value.to_owned()))
-            })
-            .collect()
     }
 }
 

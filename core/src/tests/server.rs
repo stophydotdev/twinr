@@ -2,16 +2,17 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use boring::pkey::PKey;
-use boring::ssl::{AlpnError, SslAcceptor, SslMethod, select_next_proto};
+use boring::ssl::{AlpnError, Ssl, SslAcceptor, SslMethod, select_next_proto};
 use boring::x509::X509;
 use bytes::Bytes;
 use h2::RecvStream;
 use h2::server::SendResponse;
 use tokio::net::{TcpListener, TcpStream};
-use twinr_tls::Roots;
+use twinr_tls::{Roots, ffi};
 
 use super::chromium_session;
 use crate::Session;
+use crate::hints::tests::alps;
 
 static CERTIFIED: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
 
@@ -102,6 +103,7 @@ struct Shared {
     acceptor: SslAcceptor,
     handler: Box<dyn Fn(&Seen) -> Reply + Send + Sync>,
     quirk: Quirk,
+    alps: Vec<u8>,
     seen: Mutex<Vec<Seen>>,
     connections: AtomicUsize,
     open: AtomicUsize,
@@ -114,6 +116,23 @@ impl Server {
 
     pub(crate) async fn start_with(
         quirk: Quirk,
+        handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
+    ) -> Self {
+        Self::launch(quirk, None, handler).await
+    }
+
+    /// A server whose ALPS settings, at the new codepoint, carry an `ACCEPT_CH` frame asking
+    /// for `hints` for its own origin.
+    pub(crate) async fn start_alps(
+        hints: &'static str,
+        handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
+    ) -> Self {
+        Self::launch(Quirk::None, Some(hints), handler).await
+    }
+
+    async fn launch(
+        quirk: Quirk,
+        hints: Option<&'static str>,
         handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
     ) -> Self {
         let (certificate, key) = CERTIFIED.get_or_init(|| {
@@ -142,16 +161,20 @@ impl Server {
             select_next_proto(alpn, offered).ok_or(AlpnError::NOACK)
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let origin = format!("https://localhost:{port}");
+        let settings = hints.map(|hints| alps(&[(&origin, hints)]));
         let shared = Arc::new(Shared {
             acceptor: acceptor.build(),
             handler: Box::new(handler),
             quirk,
+            alps: settings.unwrap_or_default(),
             seen: Mutex::default(),
             connections: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
         });
         let server = Self {
-            port: listener.local_addr().unwrap().port(),
+            port,
             roots: Roots::Pem(certificate.to_pem().unwrap()),
             shared: Arc::clone(&shared),
         };
@@ -198,7 +221,13 @@ async fn accept(listener: TcpListener, shared: Arc<Shared>) {
 }
 
 async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
-    let Ok(tls) = tokio_boring::accept(&shared.acceptor, tcp).await else {
+    let mut ssl = Ssl::new(shared.acceptor.context()).unwrap();
+    if !shared.alps.is_empty() {
+        ffi::set_alps_use_new_codepoint(&mut ssl, true);
+        ffi::add_application_settings(&mut ssl, b"h2", &shared.alps).unwrap();
+    }
+    let accepting = tokio_boring::SslStreamBuilder::new(ssl, tcp).accept();
+    let Ok(tls) = accepting.await else {
         return;
     };
     if tls.ssl().selected_alpn_protocol() != Some(b"h2") {

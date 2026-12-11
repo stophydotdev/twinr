@@ -26,6 +26,19 @@ pub struct Attempt {
     pub result: Result<u16, Arc<Error>>,
     /// From waiting for a limiter slot to the response read, or the failure.
     pub elapsed: Duration,
+    /// Why the navigation started again from its first request though this try was answered.
+    pub resent: Option<Resend>,
+}
+
+/// Why a navigation started again from its first request after an answer, as Chrome restarts it.
+/// Such a try spends none of [`SessionBuilder::retries`](crate::SessionBuilder::retries), only
+/// time from the request timeout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Resend {
+    /// The response's `critical-ch` named these client hints, which its `accept-ch` asks for, the
+    /// persona has values for and the request lacked.
+    CriticalCh(Vec<String>),
 }
 
 /// The tries one [`send`](crate::RequestBuilder::send) has made and may still make.
@@ -49,6 +62,13 @@ impl Retries {
     /// Records a try that got `status`.
     pub(crate) fn answered(&mut self, url: &Url, started: Instant, status: u16) {
         self.record(url, started, Ok(status));
+    }
+
+    /// Marks the last try recorded as sent again for `why`, which spends no retry.
+    pub(crate) fn resent(&mut self, why: Resend) {
+        if let Some(attempt) = self.attempts.last_mut() {
+            attempt.resent = Some(why);
+        }
     }
 
     /// Records a try at `hop` that failed with `error` and waits to send it again, or gives
@@ -136,13 +156,14 @@ impl Retries {
             url,
             result,
             elapsed,
+            resent: None,
         });
     }
 }
 
 /// Methods safe to repeat. `PUT` and `DELETE` are idempotent by the standard, but a server need
 /// not honour it, so they are not repeated.
-fn idempotent(method: &str) -> bool {
+pub(crate) fn idempotent(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
 
