@@ -6,15 +6,12 @@
 //! HTTP/3 the connection then speaks.
 
 mod chaos;
+mod client;
 mod flight;
 mod frame;
 mod http;
 pub mod initial;
 pub mod qpack;
-#[expect(
-    dead_code,
-    reason = "the QUIC connection that uses these lands in the pull requests stacked on this one"
-)]
 mod quic;
 mod random;
 mod spec;
@@ -23,6 +20,7 @@ mod transport;
 mod validate;
 pub mod varint;
 
+pub use client::{Driver, Error, H3Client, Persona, Response, connect};
 pub use flight::{ConnectionIds, first_flight, transport_parameters};
 pub use frame::{Frame, read_frames};
 pub use http::{
