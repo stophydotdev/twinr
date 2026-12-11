@@ -1,0 +1,142 @@
+"""The exceptions twinr raises, one class per variant of the Rust `twinr::Error`."""
+
+__all__ = [
+    "BodyTooLarge",
+    "ConnectTimeout",
+    "Conflict",
+    "Cookie",
+    "Decode",
+    "Error",
+    "H2",
+    "Http1",
+    "InvalidHeader",
+    "InvalidLocale",
+    "InvalidPersona",
+    "InvalidProxy",
+    "InvalidUrl",
+    "Io",
+    "NoBrowser",
+    "NoOs",
+    "NoProfile",
+    "PersonaJson",
+    "ProxyFailed",
+    "ProxyRefused",
+    "Timeout",
+    "TooManyRedirects",
+    "Tls",
+    "UnsupportedScheme",
+]
+
+
+class Error(Exception):
+    """Why a session failed to build or a request failed."""
+
+
+class PersonaJson(Error):
+    """The persona file is not persona JSON."""
+
+
+class InvalidPersona(Error):
+    """The persona contradicts itself."""
+
+
+class NoBrowser(Error):
+    """No browser was chosen."""
+
+
+class NoOs(Error):
+    """A browser was chosen without an operating system."""
+
+
+class NoProfile(Error):
+    """twinr bundles no profile for this browser version."""
+
+    browser: str
+    version: int
+    oldest: int
+    newest: int
+
+
+class InvalidLocale(Error):
+    """A locale is not a language tag such as `en-US` or `de`."""
+
+
+class Conflict(Error):
+    """Two settings contradict each other or the persona."""
+
+
+class Tls(Error):
+    """The TLS connector could not be built, or a handshake failed."""
+
+
+class InvalidUrl(Error):
+    """A URL did not parse, or has no host."""
+
+
+class UnsupportedScheme(Error):
+    """Not an `http` or `https` URL."""
+
+
+class InvalidProxy(Error):
+    """The proxy URL is not an `http://` proxy twinr can use."""
+
+
+class ProxyRefused(Error):
+    """The proxy answered `CONNECT` with `status`; its reason and body are dropped."""
+
+    status: int
+
+
+class ProxyFailed(Error):
+    """The proxy closed or broke the `CONNECT` exchange before a tunnel opened."""
+
+
+class Io(Error):
+    """Connecting failed."""
+
+
+class ConnectTimeout(Error, TimeoutError):
+    """TCP, the proxy's `CONNECT` and the TLS handshake to `origin` took too long."""
+
+    origin: str
+
+
+class Timeout(Error, TimeoutError):
+    """The request, its redirects and its body took longer than the session's timeout."""
+
+
+class BodyTooLarge(Error):
+    """A response body grew past `limit` bytes, as it arrived or after a content coding."""
+
+    limit: int
+
+
+class Http1(Error):
+    """`origin` speaks only HTTP/1.1, and the persona has no HTTP/1.1 capture."""
+
+    origin: str
+
+
+class H2(Error):
+    """The HTTP/2 connection or stream failed."""
+
+
+class TooManyRedirects(Error):
+    """The server redirected more than `limit` times."""
+
+    limit: int
+
+
+class Decode(Error):
+    """A response body did not decode with the content `coding` it declared."""
+
+    coding: str
+    reason: str
+
+
+class InvalidHeader(Error):
+    """A request header twinr sets itself, or one HTTP/2 cannot carry."""
+
+
+class Cookie(Error):
+    """A cookie could not be imported."""

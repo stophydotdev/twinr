@@ -1,2 +1,5 @@
 /target
 __pycache__/
+/packages/python/python/twinr/_catalog.py
+*.so
+.venv/

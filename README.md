@@ -18,7 +18,7 @@
 twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, HTTP/1.1 request heads, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
 
 > [!NOTE]
-> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Firefox, Safari, SOCKS5 and the Python package are next.
+> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Firefox, Safari and SOCKS5 are next.
 
 ## What you get
 
@@ -142,6 +142,26 @@ console.log(page.status, page.text());
 ```
 
 Errors are classes named for each `twinr::Error` variant, such as `NoProfileError`, all extending `TwinrError` with the variant's name in `code`.
+
+### Python
+
+`packages/python` wraps the same core for asyncio code, with `twinr.blocking` for scripts and notebooks. `browser` and `os` are literal types generated from `profiles/`, so a type checker catches a typo; `version` defaults to the newest bundled release.
+
+```python
+from twinr import Session, Walled, Throttled
+
+async with Session(browser="chrome", os="linux", version=159, locale="de-DE",
+                   proxy="http://user:pass@de.proxy.example:8000") as session:
+    page = await session.get("https://example.com")
+    match page.verdict:
+        case Walled(vendor=vendor): ...
+        case Throttled(retry_after=seconds): ...
+
+from twinr.blocking import Session   # scripts and notebooks
+page = Session(browser="chrome", os="linux").get("https://example.com")
+```
+
+Build it with `maturin develop` in `packages/python`. Linux and macOS only for now.
 
 ## Crates
 
