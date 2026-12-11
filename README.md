@@ -114,54 +114,9 @@ let page = session.get("https://example.com").send().await?;
 println!("{} {:?}", page.status, page.verdict);
 ```
 
-### TypeScript
+### Node.js and Python
 
-`packages/node` is the Node.js package, `@stophy/twinr`, for ESM and CommonJS. It is not on npm yet: build it with `npm install && npm run build` there. `browser` and `os` are typed from the profiles bundled, so a typo fails type-checking.
-
-```ts
-import { Session, TwinrError } from "@stophy/twinr";
-
-const session = new Session({
-  browser: "chrome",
-  os: "linux",
-  version: 159, // leave it out for the newest
-  locale: "de-DE",
-  proxy: "http://user:pass@de.proxy.example:8000",
-});
-
-const page = await session.get("https://example.com");
-switch (page.verdict.kind) {
-  case "walled":
-    console.log(page.verdict.vendor, page.verdict.signal);
-    break;
-  case "throttled":
-    console.log(`retry in ${page.verdict.retryAfter} s`);
-    break;
-}
-console.log(page.status, page.text());
-```
-
-Errors are classes named for each `twinr::Error` variant, such as `NoProfileError`, all extending `TwinrError` with the variant's name in `code`.
-
-### Python
-
-`packages/python` wraps the same core for asyncio code, with `twinr.blocking` for scripts and notebooks. `browser` and `os` are literal types generated from `profiles/`, so a type checker catches a typo; `version` defaults to the newest bundled release.
-
-```python
-from twinr import Session, Walled, Throttled
-
-async with Session(browser="chrome", os="linux", version=159, locale="de-DE",
-                   proxy="http://user:pass@de.proxy.example:8000") as session:
-    page = await session.get("https://example.com")
-    match page.verdict:
-        case Walled(vendor=vendor): ...
-        case Throttled(retry_after=seconds): ...
-
-from twinr.blocking import Session   # scripts and notebooks
-page = Session(browser="chrome", os="linux").get("https://example.com")
-```
-
-Build it with `maturin develop` in `packages/python`. Linux and macOS only for now.
+[`packages/node`](packages/node/README.md) is `@stophy/twinr` for ESM and CommonJS, and [`packages/python`](packages/python/README.md) is `twinr` for asyncio, with `twinr.blocking` for scripts. Both take the same browser, OS and version, return the same verdicts, and raise one error class per `twinr::Error` variant. Neither is published yet; each README says how to build it.
 
 ## Crates
 
