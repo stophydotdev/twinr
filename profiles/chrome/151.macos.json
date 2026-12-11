@@ -4,6 +4,7 @@
     "sec-ch-ua-platform": "\"macOS\"",
     "sec-ch-ua-platform-version": null,
     "sec-ch-ua-arch": null,
-    "sec-ch-ua-bitness": "\"64\""
+    "sec-ch-ua-bitness": "\"64\"",
+    "full_version": "151.0.7922.174"
   }
 }

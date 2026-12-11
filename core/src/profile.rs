@@ -12,6 +12,9 @@ impl Persona {
     /// for the user agent's platform token, a header name for that header's whole value. A `null`
     /// value marks one no capture of the browser on `os` recorded, such as a high-entropy client
     /// hint; a header that needs it is left out of the persona rather than sent with a guess.
+    /// `full_version`, such as `150.0.7871.187`, is the build captured on `os`: the
+    /// `sec-ch-ua-full-version` and `sec-ch-ua-full-version-list` hints name it in place of the
+    /// profile's. Without it they name the build the profile was captured from.
     ///
     /// # Errors
     ///
@@ -31,6 +34,9 @@ impl Persona {
         for template in templates.filter_map(Value::as_array_mut) {
             fill(template, values)?;
         }
+        if let Some(Some(full_version)) = values.get("full_version") {
+            name_build(&mut profile, full_version);
+        }
         let browser = profile
             .get("browser")
             .and_then(Value::as_str)
@@ -44,6 +50,35 @@ impl Persona {
         profile.insert("name".to_owned(), name.into());
         profile.insert("platform".to_owned(), os.into());
         Self::from_json(&Value::Object(profile).to_string())
+    }
+}
+
+/// The full-version hints with `full_version` in place of the build the profile names in
+/// `sec-ch-ua-full-version`.
+fn name_build(profile: &mut Map<String, Value>, full_version: &str) {
+    let hints = profile
+        .get_mut("headers")
+        .and_then(|headers| headers.get_mut("client_hints"));
+    let Some(hints) = hints.and_then(Value::as_array_mut) else {
+        return;
+    };
+    let named = |pair: &Value, name: &str| pair.get(0).and_then(Value::as_str) == Some(name);
+    let captured = hints
+        .iter()
+        .find(|pair| named(pair, "sec-ch-ua-full-version"))
+        .and_then(|pair| pair.get(1)?.as_str())
+        .map(|quoted| quoted.trim_matches('"').to_owned());
+    let Some(captured) = captured.filter(|captured| !captured.is_empty()) else {
+        return;
+    };
+    let full = ["sec-ch-ua-full-version", "sec-ch-ua-full-version-list"];
+    let pairs = hints
+        .iter_mut()
+        .filter(|pair| full.iter().any(|name| named(pair, name)));
+    for value in pairs.filter_map(|pair| pair.get_mut(1)) {
+        if let Value::String(text) = value {
+            *text = text.replace(&format!("\"{captured}\""), &format!("\"{full_version}\""));
+        }
     }
 }
 

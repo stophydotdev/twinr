@@ -87,6 +87,21 @@ fn each_os_capture_matches_the_linux_profile_of_its_version_and_the_persona_on_t
             .map(|(name, _)| name.as_str())
             .collect();
         assert_eq!(sent.join(", "), seen.headers, "{key} from {from}");
+        let full_version = from.split('-').nth(1).unwrap_or_default();
+        let hint = |name: &str| {
+            let mut hints = persona.headers.client_hints.iter();
+            hints
+                .find(|(hint, _)| hint.as_str() == name)
+                .map(|(_, value)| value.clone())
+        };
+        let quoted = format!("\"{full_version}\"");
+        assert_eq!(
+            hint("sec-ch-ua-full-version"),
+            Some(quoted.clone()),
+            "{key}"
+        );
+        let list = hint("sec-ch-ua-full-version-list").unwrap_or_default();
+        assert!(list.contains(&format!("v={quoted}")), "{key}: {list}");
         let header = |name| persona.navigation_header(name);
         assert_eq!(header("user-agent"), Some(seen.user_agent.as_str()));
         assert_eq!(

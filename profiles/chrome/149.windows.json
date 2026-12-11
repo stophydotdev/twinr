@@ -4,6 +4,7 @@
     "sec-ch-ua-platform": "\"Windows\"",
     "sec-ch-ua-platform-version": null,
     "sec-ch-ua-arch": "\"x86\"",
-    "sec-ch-ua-bitness": "\"64\""
+    "sec-ch-ua-bitness": "\"64\"",
+    "full_version": "149.0.7827.201"
   }
 }
