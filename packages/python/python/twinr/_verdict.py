@@ -4,7 +4,24 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
 Vendor: TypeAlias = Literal[
-    "cloudflare", "akamai", "datadome", "human", "kasada", "imperva", "aws_waf", "other"
+    "cloudflare",
+    "akamai",
+    "datadome",
+    "human",
+    "kasada",
+    "imperva",
+    "aws_waf",
+    "fastly",
+    "vercel",
+    "sucuri",
+    "anubis",
+    "siteground",
+    "hostinger",
+    "safeline",
+    "amazon",
+    "google",
+    "alibaba",
+    "other",
 ]
 
 

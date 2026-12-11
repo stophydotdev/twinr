@@ -4,9 +4,11 @@ __all__ = [
     "BodyTooLarge",
     "ConnectTimeout",
     "Conflict",
+    "Checkpoint",
     "Cookie",
     "Decode",
     "Error",
+    "H1",
     "H2",
     "Http1",
     "InvalidHeader",
@@ -18,7 +20,9 @@ __all__ = [
     "NoBrowser",
     "NoOs",
     "NoProfile",
+    "Overloaded",
     "PersonaJson",
+    "PrivateAddress",
     "ProxyFailed",
     "ProxyRefused",
     "Timeout",
@@ -49,9 +53,10 @@ class NoOs(Error):
 
 
 class NoProfile(Error):
-    """twinr bundles no profile for this browser version."""
+    """twinr bundles no profile for this browser version on this operating system."""
 
     browser: str
+    os: str
     version: int
     oldest: int
     newest: int
@@ -115,6 +120,11 @@ class Http1(Error):
     """`origin` speaks only HTTP/1.1, and the persona has no HTTP/1.1 capture."""
 
     origin: str
+    persona: str
+
+
+class H1(Error):
+    """The HTTP/1.1 connection failed, or its response broke HTTP/1.1."""
 
 
 class H2(Error):
@@ -140,3 +150,22 @@ class InvalidHeader(Error):
 
 class Cookie(Error):
     """A cookie could not be imported."""
+
+
+class Checkpoint(Error):
+    """A crawl checkpoint is not one this version of twinr wrote."""
+
+
+class PrivateAddress(Error):
+    """`host` is not a public address, and the session refuses those unless built with
+    `allow_private_addresses=True`. `via` is the origin whose redirect led there, if any."""
+
+    host: str
+    via: str | None
+
+
+class Overloaded(Error):
+    """The session's limiter had no free slot for `site` in `lane` before the timeout."""
+
+    site: str
+    lane: str
