@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use crate::config::Config;
 
 mod config;
+mod fetch;
 
 fn should_use_cmake_cross_compilation(config: &Config) -> bool {
     if config.host == config.target {
@@ -154,16 +155,11 @@ fn get_boringssl_source_path(config: &Config) -> &Path {
 
         let submodule_path = config.manifest_dir.join("deps").join(submodule_dir);
 
-        if !submodule_path.join("CMakeLists.txt").exists() {
-            println!("cargo:warning=fetching boringssl git submodule");
-
-            run_command(
-                git_command()
-                    .args(["submodule", "update", "--init", "--recursive"])
-                    .arg(&submodule_path),
-            )
-            .expect("git submodule update");
-        }
+        let submodule_path = if submodule_path.join("CMakeLists.txt").exists() {
+            submodule_path
+        } else {
+            fetch::pinned_source(config).expect("fetching the pinned BoringSSL source")
+        };
 
         let _ = fs::remove_dir_all(&src_path);
         fs_extra::dir::copy(submodule_path, &config.out_dir, &Default::default())
@@ -510,6 +506,9 @@ fn ensure_patches_applied(config: &Config) -> io::Result<()> {
 
     println!("cargo:warning=applying post quantum crypto patch to boringssl");
     apply_patch(config, "boring-pq.patch")?;
+
+    println!("cargo:warning=applying twinr's legacy Chrome ClientHello patch to boringssl");
+    apply_patch(config, "twinr-legacy-chrome-client-hello.patch")?;
 
     if config.features.rpk {
         println!("cargo:warning=applying RPK patch to boringssl");

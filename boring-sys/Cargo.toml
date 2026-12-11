@@ -92,6 +92,9 @@ bindgen = { workspace = true }
 cmake = { workspace = true }
 fs_extra = { workspace = true }
 fslock = { workspace = true }
+flate2 = "1.1"
+sha2 = "0.10"
+tar = "0.4"
 
 [lints.rust]
 unexpected_cfgs = { level = "allow", check-cfg = ['cfg(const_fn)'] }
