@@ -94,6 +94,7 @@ impl Crawl {
         }
         let mut crawl = Self::new(session, saved.settings);
         crawl.frontier = saved.frontier;
+        crawl.frontier.recount();
         saved
             .in_flight
             .into_iter()

@@ -47,7 +47,7 @@ use crate::response::Response;
 use crate::session::Session;
 pub use address::Scope;
 use address::normalize;
-use frontier::Frontier;
+use frontier::{Frontier, Seen};
 pub use robots::Robots;
 use run::{Event, Work};
 use sites::Sites;
@@ -233,6 +233,9 @@ pub struct Skipped {
     pub depth: usize,
     /// Their visible text repeated an earlier page's.
     pub duplicate: usize,
+    /// The crawl already queued 100,000 URLs, or remembered 1,000,000, when they were found.
+    #[serde(default)]
+    pub full: usize,
 }
 
 impl Crawl {
@@ -263,8 +266,13 @@ impl Crawl {
 
     /// Queues `url` unless it was seen, is out of scope or too deep, counting why it was not.
     fn enqueue(&mut self, url: &Url, depth: usize) {
-        if !self.frontier.see(url) {
-            return;
+        match self.frontier.see(url) {
+            Seen::New => {}
+            Seen::Before => return,
+            Seen::Full => {
+                self.stats.skipped.full += 1;
+                return;
+            }
         }
         if !self.settings.scope.holds(&self.seeds, url) {
             self.stats.skipped.off_scope += 1;
