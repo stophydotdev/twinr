@@ -2,6 +2,9 @@
 """Runs every client through every scenario against one bench-server and writes bench/results.md.
 
   python3 bench/run.py [--runs 5] [--warmup 1] [--measure 3] [--clients twinr,primp] [--skip-live]
+  python3 bench/run.py --sites [--rounds 3] [--gap 1200] [--clients twinr,primp] [--proxy-env NAME] [--resume]
+
+`--sites` runs only the live bot-wall test in sites.py and rewrites only its section of results.md.
 
 bench/run.sh builds the Rust binaries and installs the other clients first. The server runs on
 SERVER_CPUS and each client on CLIENT_CPUS (taskset lists, "2,3" and "0,1" by default); every
@@ -18,6 +21,7 @@ import time
 from pathlib import Path
 
 import report
+import sites_report
 
 BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parent
@@ -200,22 +204,37 @@ def live(names, ca):
     return seen
 
 
+def write_results(text):
+    results = BENCH / "results.md"
+    results.write_text(sites_report.carry(results.read_text() if results.exists() else "", text))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--warmup", type=float, default=1.0)
     parser.add_argument("--measure", type=float, default=3.0)
-    parser.add_argument("--clients", default=",".join(CLIENTS))
+    parser.add_argument("--clients", help="comma-separated; every client by default")
     parser.add_argument("--skip-live", action="store_true")
     parser.add_argument("--render", action="store_true", help="only rewrite results.md from the last run")
+    parser.add_argument("--sites", action="store_true", help="only fetch the live pages in sites.json")
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--gap", type=float, default=1200.0, help="seconds between the starts of rounds")
+    parser.add_argument("--proxy-env", help="with --sites: the environment variable holding a proxy URL")
+    parser.add_argument("--resume", action="store_true", help="with --sites: finish the last run's rounds")
     options = parser.parse_args()
-    names = options.clients.split(",")
+    names = options.clients.split(",") if options.clients else None
     workdir = Path(os.environ.get("BENCH_WORKDIR", "/tmp/bench-run"))
     workdir.mkdir(parents=True, exist_ok=True)
+    if options.sites:
+        import sites
+        sites.write(sites.run(names, options.rounds, options.gap, workdir, options.proxy_env, options.resume))
+        return
     if options.render:
         measured = json.loads((workdir / "measured.json").read_text())
-        (BENCH / "results.md").write_text(report.render(measured, ROOT))
+        write_results(report.render(measured, ROOT))
         return
+    names = names or list(CLIENTS)
     server = Server(workdir)
     try:
         measured = {
@@ -231,7 +250,7 @@ def main():
     finally:
         server.proc.kill()
     (workdir / "measured.json").write_text(json.dumps(measured))
-    (BENCH / "results.md").write_text(report.render(measured, ROOT))
+    write_results(report.render(measured, ROOT))
     print(f"wrote {BENCH / 'results.md'}; raw samples in {workdir / 'measured.json'}")
 
 

@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 bytes = "1.12.2"
+memchr = "2.8.4"
 serde = { version = "1.0.230", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["io-util", "sync", "time"] }
 

@@ -1,5 +1,6 @@
 """wreq-python through its blocking Client and its asyncio Client."""
 
+from datetime import timedelta
 from pathlib import Path
 
 import wreq
@@ -28,6 +29,14 @@ class Client:
 
     def peet(self):
         return wreq.blocking.Client(emulation=EMULATION).get("https://tls.peet.ws/api/all").text()
+
+    def page(self, url):
+        proxies = [wreq.Proxy.all(harness.PROXY)] if harness.PROXY else []
+        client = wreq.blocking.Client(emulation=EMULATION, redirect=wreq.redirect.Policy.limited(20),
+                                      timeout=timedelta(seconds=30), proxies=proxies)
+        response = client.get(url)
+        headers = [(bytes(name).decode("latin-1"), bytes(value).decode("latin-1")) for name, value in response.headers]
+        return response.status.as_int(), str(response.url), headers, response.bytes()
 
 
 if __name__ == "__main__":

@@ -208,16 +208,14 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 fn ordered(template: &[(Bytes, Option<Bytes>)], mut given: Vec<Field>) -> Vec<Field> {
-    let mut fields: Vec<Field> = template
-        .iter()
-        .filter_map(|(name, default)| {
-            let set = given.iter().find(|field| field.name == name);
-            let value = set
-                .map(|field| field.value.clone())
-                .or_else(|| default.clone())?;
-            Some(Field::new(name.clone(), value))
-        })
-        .collect();
+    let mut fields = Vec::with_capacity(template.len() + given.len());
+    fields.extend(template.iter().filter_map(|(name, default)| {
+        let set = given.iter().find(|field| field.name == name);
+        let value = set
+            .map(|field| field.value.clone())
+            .or_else(|| default.clone())?;
+        Some(Field::new(name.clone(), value))
+    }));
     given.retain(|field| !template.iter().any(|(name, _)| *name == field.name));
     fields.append(&mut given);
     fields
