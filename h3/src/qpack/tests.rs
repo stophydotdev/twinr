@@ -42,3 +42,24 @@ fn decoder_follows_the_encoder_stream_and_acknowledges() {
     assert_eq!(fields, Decoded::Fields(expected));
     assert_eq!(hex(&decoder.take_decoder_stream()), "84");
 }
+
+#[test]
+fn an_insert_longer_than_the_table_allows_is_refused_before_it_arrives() {
+    let mut decoder = Decoder::new(64);
+    decoder.on_encoder_stream(&[0x20 | 31, 33]).unwrap();
+    let mut huge_literal = vec![0x40 | 31, 0xe1, 0x07];
+    huge_literal.extend([b'a'; 300]);
+    assert_eq!(
+        decoder.on_encoder_stream(&huge_literal),
+        Err(super::QpackError::TableFull)
+    );
+}
+
+#[test]
+fn a_section_without_its_delta_base_is_truncated_not_blocked() {
+    let mut decoder = Decoder::new(4096);
+    assert_eq!(
+        decoder.decode(0, &[0x02]),
+        Err(super::QpackError::Truncated)
+    );
+}

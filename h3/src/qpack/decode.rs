@@ -63,7 +63,7 @@ impl Decoder {
     /// A [`QpackError`] for an instruction that breaks the table; the connection must close.
     pub fn on_encoder_stream(&mut self, data: &[u8]) -> Result<(), QpackError> {
         self.incoming.extend_from_slice(data);
-        let buffered = std::mem::take(&mut self.incoming);
+        let mut buffered = std::mem::take(&mut self.incoming);
         let mut input = buffered.as_slice();
         loop {
             let mut attempt = input;
@@ -73,7 +73,12 @@ impl Decoder {
                 Err(error) => return Err(error),
             }
         }
-        self.incoming = input.to_vec();
+        let consumed = buffered.len() - input.len();
+        buffered.drain(..consumed);
+        if u64::try_from(buffered.len()).unwrap_or(u64::MAX) > self.largest_instruction() {
+            return Err(QpackError::TableFull);
+        }
+        self.incoming = buffered;
         if self.inserted > self.acknowledged {
             put_int(
                 self.inserted - self.acknowledged,
@@ -93,11 +98,11 @@ impl Decoder {
     pub fn decode(&mut self, stream_id: u64, block: &[u8]) -> Result<Decoded, QpackError> {
         let mut input = block;
         let required = self.required_insert_count(take_int(&mut input, 8)?)?;
+        let negative = input.first().is_some_and(|first| first & 0x80 != 0);
+        let delta = take_int(&mut input, 7)?;
         if required > self.inserted {
             return Ok(Decoded::Blocked);
         }
-        let negative = input.first().is_some_and(|first| first & 0x80 != 0);
-        let delta = take_int(&mut input, 7)?;
         let base = if negative {
             required.checked_sub(delta + 1)
         } else {
@@ -201,6 +206,12 @@ impl Decoder {
             let field = self.relative(index).ok_or(QpackError::InvalidIndex)?;
             self.insert(field)
         }
+    }
+
+    /// The most bytes one insert instruction can take: a name and value that fit the table,
+    /// Huffman coded at up to 30 bits per byte, plus their prefixes.
+    const fn largest_instruction(&self) -> u64 {
+        self.max_capacity.saturating_mul(4).saturating_add(32)
     }
 
     fn insert_reference(&self, is_static: bool, index: u64) -> Option<Field> {
