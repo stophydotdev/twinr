@@ -47,6 +47,8 @@ mod address;
 mod builder;
 mod catalog;
 mod cookies;
+#[cfg(feature = "crawl")]
+pub mod crawl;
 mod decode;
 mod error;
 mod hints;

@@ -62,7 +62,7 @@ fn slot(first: u8, second: u8) -> usize {
     (fold(first) << 7) | fold(second)
 }
 
-pub(super) fn find_ci(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+pub(crate) fn find_ci(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     let Some((&first, rest)) = needle.split_first() else {
         return Some(0);
     };
