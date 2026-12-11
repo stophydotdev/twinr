@@ -147,10 +147,10 @@ fn a_firefox_like_policy_names_the_last_entry_and_keeps_literals_and_big_fields_
         encode(&mut firefox, &[Field::new(":path", "/a")]),
         b"\x05\x02/a"
     );
-    let referers =
-        ["a", "b", "c"].map(|referer| encode(&mut firefox, &[Field::new("referer", referer)]));
+    let referrals =
+        ["a", "b", "c"].map(|referrer| encode(&mut firefox, &[Field::new("referer", referrer)]));
     let expected: [&[u8]; 3] = [b"\x73\x01a", b"\x7e\x01b", b"\x7f\x00\x01c"];
-    assert_eq!(referers, expected);
+    assert_eq!(referrals, expected);
     let big = "x".repeat(2_048);
     assert_eq!(
         encode(&mut firefox, &[Field::new("x-big", big)]).first(),
