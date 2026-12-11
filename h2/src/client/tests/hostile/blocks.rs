@@ -4,7 +4,7 @@ use bytes::{BufMut, Bytes, BytesMut};
 use tokio::io::AsyncWriteExt;
 
 use super::super::peer::{headers, id, reset, send, start};
-use super::super::{chrome_like, get, within};
+use super::super::{chrome_like, get, spec, within};
 use super::{HELD_BOUND, beside_healthy, ok_head, repeated};
 use crate::Error;
 use crate::frame::{Continuation, ErrorCode, Frame};
@@ -50,6 +50,29 @@ async fn an_empty_continuation_flood_ends_the_connection() {
 #[tokio::test(start_paused = true)]
 async fn a_growing_continuation_flood_ends_the_connection_before_holding_more_than_a_mebibyte() {
     beside_healthy(endless_block(Bytes::from(vec![0x40; 16_384]), 100)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_headers_frame_past_a_mebibyte_ends_the_connection() {
+    let large_frames = spec(|json| {
+        let settings = json["settings"].as_array_mut().unwrap();
+        settings.push(serde_json::json!([5, 4_194_304]));
+    });
+    let (client, mut peer) = start(&large_frames, &[]).await;
+    let request = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    let (_reader, mut writer, _held) = peer.split();
+    let block = Bytes::from(vec![0x40; (1 << 20) + 1]);
+    writer
+        .write_all(&repeated(&[headers(1, block, true)], 1))
+        .await
+        .ok();
+    let error = within(request).await.unwrap().unwrap_err();
+    let calm = ErrorCode::ENHANCE_YOUR_CALM;
+    assert!(
+        matches!(error, Error::Protocol { code, .. } if code == calm),
+        "{error:?}"
+    );
 }
 
 fn hpack_int(out: &mut BytesMut, value: usize) {

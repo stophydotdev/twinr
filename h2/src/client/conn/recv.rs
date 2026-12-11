@@ -119,14 +119,8 @@ impl Conn {
             return Err(protocol("CONTINUATION on another stream"));
         }
         block.extend_from_slice(&continuation.block);
-        let continuations = start.continuations + 1;
-        if block.len() > MAX_FIELD_BLOCK || continuations > MAX_CONTINUATIONS {
-            let reason = "field block too large or in too many pieces";
-            let code = ErrorCode::ENHANCE_YOUR_CALM;
-            return Err(Error::Protocol { code, reason });
-        }
         let start = BlockStart {
-            continuations,
+            continuations: start.continuations + 1,
             ..start
         };
         self.on_fragment(start, block.freeze(), continuation.end_headers)
@@ -205,6 +199,11 @@ impl Conn {
         block: Bytes,
         end_headers: bool,
     ) -> Result<(), Error> {
+        if block.len() > MAX_FIELD_BLOCK || start.continuations > MAX_CONTINUATIONS {
+            let reason = "field block too large or in too many pieces";
+            let code = ErrorCode::ENHANCE_YOUR_CALM;
+            return Err(Error::Protocol { code, reason });
+        }
         if !end_headers {
             self.partial = Some((start, BytesMut::from(block)));
             return Ok(());
