@@ -131,3 +131,5 @@ async fn through_a_proxy_private_hosts_are_refused_before_connect() {
     let page = allowed.get(&server.url("/")).send().await.unwrap();
     assert_eq!(page.text(), "private");
 }
+
+mod protocols;
