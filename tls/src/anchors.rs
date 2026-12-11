@@ -153,11 +153,12 @@ mod intermediates {
         store.add_cert(root.clone()).unwrap();
         let store = store.build();
         let mut chain = Stack::new().unwrap();
-        sent.iter()
-            .for_each(|cert| chain.push(cert.clone()).unwrap());
+        for cert in sent {
+            chain.push(cert.clone()).unwrap();
+        }
         let mut context = X509StoreContext::new().unwrap();
-        let verify = |context: &mut boring::x509::X509StoreContextRef| {
-            Ok(ffi::verify_with_intermediates(context, extra))
+        let verify = |started: &mut boring::x509::X509StoreContextRef| {
+            Ok(ffi::verify_with_intermediates(started, extra))
         };
         context.init(&store, leaf, &chain, verify).unwrap()
     }
@@ -174,12 +175,12 @@ mod intermediates {
         let leaf_params = CertificateParams::new(vec!["example.test".to_owned()]).unwrap();
         let leaf = signed(&leaf_params, &leaf_key, &middle_issuer);
         assert!(!verifies(&root, &leaf, &[], &[]));
-        assert!(verifies(&root, &leaf, &[], &[middle.clone()]));
+        assert!(verifies(&root, &leaf, &[], std::slice::from_ref(&middle)));
         let (sub_params, sub_key) = ca("sub", None);
         let sub = signed(&sub_params, &sub_key, &middle_issuer);
         let below_sub = signed(&leaf_params, &leaf_key, &Issuer::new(sub_params, &sub_key));
         assert!(
-            !verifies(&root, &below_sub, &[sub], &[middle.clone()]),
+            !verifies(&root, &below_sub, &[sub], std::slice::from_ref(&middle)),
             "pathlen 0 holds"
         );
         let (other_params, other_key) = ca("other root", None);
