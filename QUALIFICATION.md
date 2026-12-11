@@ -24,17 +24,20 @@ Every Golden and Tested row runs in `cargo xtask ci` on every pull request.
 
 | Area | Test | Fails when |
 | --- | --- | --- |
-| Hostile HTTP/2 peers | `cargo nextest run -p twinr-h2 hostile`: PING, SETTINGS, `WINDOW_UPDATE`, empty DATA and DATA floods, empty and growing CONTINUATION, huge header block, rapid `RST_STREAM`, `GOAWAY` loop, a zero window that never opens, a slow body | A request has no typed outcome by its deadline, the connection holds 2 MiB or more of unsent output, unparsed input and partial field block, a stream outlives its request, the body queues an event per empty DATA frame, or a second connection beside the attack fails a request |
+| Hostile HTTP/2 peers | `cargo nextest run -p twinr-h2 hostile`: DATA flood, empty and growing CONTINUATION, huge header block, rapid `RST_STREAM`, a zero window that never opens, a slow body | A request has no typed outcome by its deadline, the connection holds 2 MiB or more of unsent output, unparsed input and partial field block, a stream outlives its request, or a second connection beside the attack fails a request |
+| CPU under a flood | `cargo nextest run -p twinr-h2 hostile::floods conn::idle`: PING, SETTINGS, `WINDOW_UPDATE`, empty DATA, `103` head and `GOAWAY` floods, and a body in 100,000 one-byte frames | A flood's request does not fail with `Error::Protocol` `ENHANCE_YOUR_CALM`, the last frame sent is not `GOAWAY(ENHANCE_YOUR_CALM)`, the client handles more than 1,008 frames before ending it, it takes a tenth of the deadline, one poll of the driver handles more than 1,024 frames, or a second connection beside the attack fails a request |
 | Faults in the origin | `cargo nextest run -p twinr-h2 chaos`: 300 requests, each given a reset, `GOAWAY`, stall, truncated body, malformed frame or a clean answer from a fixed seed | A request's outcome is not the typed one its fault calls for by its deadline, or a clean answer carries another request's bytes |
 | Cancellation | `cargo nextest run -p twinr cancellation`: 200 Session requests dropped by timeout, `select!` or task abort at seeded points, then 150 concurrent requests | A later request reads another response's bytes, a second connection is dialled, or a connection outlives its session |
 | Stream lifecycle | `cargo nextest run -p twinr-h2 lifecycle` | A cancelled or refused request holds its stream slot, a stream error ends the connection, or a connection error leaves a stream waiting |
 | Connections | `cargo nextest run -p twinr connections` | Refused or dead connections are not retried once, idle or evicted connections stay open, or a stalled dial or body passes its deadline |
 | Interop | `cargo nextest run -p twinr-h2 interop`: against the `h2` crate's server | A zero header table, small windows or uploads past the windows fail |
 
-Two limits come from these tests:
+Four limits come from these tests:
 
 - A field block may span at most 1,024 CONTINUATION frames and 1 MiB; past either the connection ends with `ENHANCE_YOUR_CALM`.
 - The driver stops reading once 1 MiB of its output is unsent, so a peer that floods frames needing replies and reads none stalls instead of growing memory.
+- A peer may send 1,000 frames that move no request forward, net of the frames that do, per 10 seconds; one more ends the connection with `ENHANCE_YOUR_CALM`. Frames are counted, so the bound is the same on any machine.
+- One poll of the driver handles at most 1,024 frames, then yields to the runtime.
 
 ## Measured
 
@@ -56,4 +59,3 @@ Two limits come from these tests:
 - Fuzzing, Kani proofs and loom models. None exist yet.
 - Soak and scale runs: nothing here ran longer than a benchmark's few seconds, on more than one machine, or across many hosts.
 - HTTP/1.1. twinr speaks HTTP/2 only and fails with a typed error when a server picks HTTP/1.1.
-- CPU under a flood. The hostile tests bound memory and outcomes; a peer that keeps sending PING, SETTINGS or empty DATA keeps the connection's task busy until the caller drops it.

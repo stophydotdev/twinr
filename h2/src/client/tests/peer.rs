@@ -21,19 +21,25 @@ pub(super) struct Peer {
     pub(super) held: Arc<Held>,
 }
 
-/// What the driver held after its latest poll, and the most bytes it ever held.
+/// What the driver held after its latest poll, the most bytes it ever held, the frames it
+/// handled and the most it handled in one poll.
 #[derive(Default)]
 pub(super) struct Held {
     pub(super) peak_bytes: AtomicUsize,
     pub(super) streams: AtomicUsize,
+    pub(super) frames: AtomicUsize,
+    pub(super) peak_frames_per_poll: AtomicUsize,
 }
 
 async fn watched(mut driver: Driver<DuplexStream>, held: Arc<Held>) -> Result<(), Error> {
     poll_fn(|cx| {
         let polled = Pin::new(&mut driver).poll(cx);
-        let (bytes, streams) = driver.held();
+        let (bytes, streams, frames) = driver.held();
         held.peak_bytes.fetch_max(bytes, Ordering::Relaxed);
         held.streams.store(streams, Ordering::Relaxed);
+        held.frames.fetch_add(frames, Ordering::Relaxed);
+        held.peak_frames_per_poll
+            .fetch_max(frames, Ordering::Relaxed);
         polled
     })
     .await

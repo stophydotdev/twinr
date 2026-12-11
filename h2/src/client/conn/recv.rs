@@ -1,11 +1,10 @@
 use bytes::{Bytes, BytesMut};
 
 use super::stream::{BlockStart, Remote, StreamError, malformed};
-use super::{Conn, MAX_WINDOW, Stream};
+use super::{Conn, Stream};
 use crate::Error;
 use crate::frame::{
-    Continuation, Data, ErrorCode, Frame, FrameError, GoAway, Ping, PushPromise, Reset, Setting,
-    SettingId, StreamId, WindowUpdate,
+    Continuation, Data, ErrorCode, Frame, FrameError, Ping, PushPromise, Reset, StreamId,
 };
 use crate::hpack::HpackError;
 
@@ -15,24 +14,21 @@ const MAX_FIELD_BLOCK: usize = 1 << 20;
 /// open forever.
 const MAX_CONTINUATIONS: usize = 1_024;
 
-const fn protocol(reason: &'static str) -> Error {
+pub(super) const fn protocol(reason: &'static str) -> Error {
     Error::Protocol {
         code: ErrorCode::PROTOCOL_ERROR,
         reason,
     }
 }
 
-fn window_fits(window: i64, reason: &'static str) -> Result<(), Error> {
-    if window > MAX_WINDOW {
-        let code = ErrorCode::FLOW_CONTROL_ERROR;
-        return Err(Error::Protocol { code, reason });
-    }
-    Ok(())
-}
-
 impl Conn {
-    pub(crate) fn on_bytes(&mut self, buf: &mut BytesMut) -> Result<(), Error> {
-        loop {
+    /// Handles whole frames from `buf` until it holds none or `frames_left` runs out.
+    pub(crate) fn on_bytes(
+        &mut self,
+        buf: &mut BytesMut,
+        frames_left: &mut usize,
+    ) -> Result<(), Error> {
+        while *frames_left > 0 {
             match Frame::parse(buf, self.local_max_frame_size) {
                 Ok(Some(frame)) => self.on_frame(frame)?,
                 Ok(None) => return Ok(()),
@@ -43,7 +39,9 @@ impl Conn {
                 }) => self.on_stream_error(stream_id, code, reason)?,
                 Err(error) => return Err(error.into()),
             }
+            *frames_left -= 1;
         }
+        Ok(())
     }
 
     fn on_stream_error(
@@ -55,7 +53,7 @@ impl Conn {
         self.admit(None)?;
         self.check_not_idle(stream_id)?;
         self.reset(stream_id, code, Error::Malformed(reason));
-        Ok(())
+        self.idle.charge()
     }
 
     fn admit(&mut self, frame: Option<&Frame>) -> Result<(), Error> {
@@ -69,7 +67,7 @@ impl Conn {
         Ok(())
     }
 
-    fn check_not_idle(&self, stream_id: StreamId) -> Result<(), Error> {
+    pub(super) fn check_not_idle(&self, stream_id: StreamId) -> Result<(), Error> {
         let id = stream_id.get();
         let idle = if id % 2 == 1 {
             id >= self.next_stream_id
@@ -84,6 +82,11 @@ impl Conn {
 
     fn on_frame(&mut self, frame: Frame) -> Result<(), Error> {
         self.admit(Some(&frame))?;
+        self.on_admitted(frame)?;
+        self.idle.charge()
+    }
+
+    fn on_admitted(&mut self, frame: Frame) -> Result<(), Error> {
         match frame {
             Frame::Data(data) => self.on_data(data),
             Frame::Headers(headers) => {
@@ -139,6 +142,9 @@ impl Conn {
             return self.check_not_idle(stream_id);
         };
         let payload_len = data.payload.len();
+        if payload_len > 0 || data.end_stream {
+            self.idle.progressed();
+        }
         let result = if stream.recv_window.take(len) {
             stream.on_data(data)
         } else {
@@ -229,6 +235,10 @@ impl Conn {
         } else {
             stream.on_block(start, fields, &self.commands)
         };
+        let informational = matches!(stream.remote, Remote::AwaitingHead(_));
+        if result.is_err() || !informational {
+            self.idle.progressed();
+        }
         self.settle(start.stream_id, result);
         Ok(())
     }
@@ -237,71 +247,11 @@ impl Conn {
         let Some(stream) = self.streams.remove(&reset.stream_id) else {
             return self.check_not_idle(reset.stream_id);
         };
+        self.idle.progressed();
         stream.fail(match reset.code {
             ErrorCode::REFUSED_STREAM => Error::Refused,
             code => Error::Reset(code),
         });
         Ok(())
-    }
-
-    fn on_settings(&mut self, settings: &[Setting]) -> Result<(), Error> {
-        for &setting in settings {
-            self.apply_setting(setting)?;
-        }
-        Frame::SettingsAck.encode(&mut self.out);
-        Ok(())
-    }
-
-    fn apply_setting(&mut self, setting: Setting) -> Result<(), Error> {
-        let value = setting.value();
-        match setting.id() {
-            SettingId::HEADER_TABLE_SIZE => self.encoder.set_peer_table_size(value),
-            SettingId::ENABLE_PUSH if value == 1 => return Err(protocol("server enabled push")),
-            SettingId::MAX_CONCURRENT_STREAMS => self.peer_max_concurrent = value,
-            SettingId::INITIAL_WINDOW_SIZE => return self.set_peer_initial_window(value),
-            SettingId::MAX_FRAME_SIZE => self.peer_max_frame_size = value,
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn set_peer_initial_window(&mut self, value: u32) -> Result<(), Error> {
-        let delta = i64::from(value) - i64::from(self.peer_initial_window);
-        self.peer_initial_window = value;
-        for stream in self.streams.values_mut() {
-            stream.send_window += delta;
-        }
-        let largest = self.streams.values().map(|stream| stream.send_window).max();
-        window_fits(largest.unwrap_or(0), "a stream window grew past 2^31-1")
-    }
-
-    fn on_window_update(&mut self, update: WindowUpdate) -> Result<(), Error> {
-        let increment = i64::from(update.increment.get());
-        let Some(stream_id) = update.stream_id else {
-            self.send_window += increment;
-            return window_fits(self.send_window, "connection window grew past 2^31-1");
-        };
-        let Some(stream) = self.streams.get_mut(&stream_id) else {
-            return self.check_not_idle(stream_id);
-        };
-        stream.send_window += increment;
-        if stream.send_window > MAX_WINDOW {
-            let error = Error::Malformed("stream window grew past 2^31-1");
-            self.reset(stream_id, ErrorCode::FLOW_CONTROL_ERROR, error);
-        }
-        Ok(())
-    }
-
-    fn on_go_away(&mut self, go_away: &GoAway) {
-        self.stop_accepting();
-        let first_unprocessed = go_away.last_stream_id.map_or(1, |id| id.get() + 1);
-        let unprocessed =
-            StreamId::new(first_unprocessed).map(|from| self.streams.split_off(&from));
-        for stream in unprocessed.unwrap_or_default().into_values() {
-            stream.fail(Error::Refused);
-        }
-        if go_away.code != ErrorCode::NO_ERROR {
-            self.peer_go_away = Some(go_away.code);
-        }
     }
 }

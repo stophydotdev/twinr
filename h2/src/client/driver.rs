@@ -15,6 +15,10 @@ const READ_CHUNK: usize = 16 * 1024;
 const COMMAND_BUDGET: usize = 64;
 const READ_PAUSE: usize = 1 << 20;
 
+/// The most frames one poll handles before the driver yields to the runtime, so a peer
+/// sending frames faster than they are handled cannot starve other tasks on its thread.
+pub(super) const FRAMES_PER_POLL: usize = 1_024;
+
 /// Runs one connection; spawn it.
 ///
 /// It resolves to `Ok(())` once every handle and body is dropped and every stream finished,
@@ -25,6 +29,7 @@ pub struct Driver<T> {
     conn: Conn,
     commands: mpsc::UnboundedReceiver<Command>,
     read_buf: BytesMut,
+    frames_left: usize,
     closing: Option<Result<(), Error>>,
     commands_closed: bool,
     unflushed: bool,
@@ -37,6 +42,7 @@ impl<T> Driver<T> {
             conn,
             commands,
             read_buf: BytesMut::new(),
+            frames_left: FRAMES_PER_POLL,
             closing: None,
             commands_closed: false,
             unflushed: false,
@@ -46,10 +52,12 @@ impl<T> Driver<T> {
 
 #[cfg(test)]
 impl<T> Driver<T> {
-    /// Bytes the connection holds and the streams it tracks, for tests that bound them.
-    pub(super) fn held(&self) -> (usize, usize) {
+    /// Bytes the connection holds, the streams it tracks and the frames its latest poll
+    /// handled, for tests that bound them.
+    pub(super) fn held(&self) -> (usize, usize, usize) {
         let (bytes, streams) = self.conn.held();
-        (bytes + self.read_buf.len(), streams)
+        let frames = FRAMES_PER_POLL - self.frames_left;
+        (bytes + self.read_buf.len(), streams, frames)
     }
 }
 
@@ -58,7 +66,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let driver = self.get_mut();
-        while driver.closing.is_none() && driver.step(cx) {}
+        driver.frames_left = FRAMES_PER_POLL;
+        while driver.closing.is_none() && driver.frames_left > 0 && driver.step(cx) {}
+        if driver.closing.is_none() && driver.frames_left == 0 {
+            cx.waker().wake_by_ref();
+        }
         driver.poll_close(cx)
     }
 }
@@ -103,6 +115,12 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         if self.conn.out.len() >= READ_PAUSE {
             return false;
         }
+        let before = self.frames_left;
+        self.on_bytes();
+        self.closing.is_some() || self.frames_left < before || self.poll_io(cx)
+    }
+
+    fn poll_io(&mut self, cx: &mut Context<'_>) -> bool {
         self.read_buf.reserve(READ_CHUNK);
         let Poll::Ready(read) = pin!(self.io.read_buf(&mut self.read_buf)).poll(cx) else {
             return false;
@@ -112,13 +130,17 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             Ok(0) => self.peer_gone(Some(
                 self.conn.peer_go_away.map_or(Error::Closed, Error::GoAway),
             )),
-            Ok(_) => {
-                let applied = self.conn.on_bytes(&mut self.read_buf);
-                applied.unwrap_or_else(|error| self.fail(error));
-            }
+            Ok(_) => self.on_bytes(),
             Err(error) => self.peer_gone(Some(Error::Io(error.into()))),
         }
         true
+    }
+
+    fn on_bytes(&mut self) {
+        let applied = self
+            .conn
+            .on_bytes(&mut self.read_buf, &mut self.frames_left);
+        applied.unwrap_or_else(|error| self.fail(error));
     }
 
     fn peer_gone(&mut self, error: Option<Error>) {
