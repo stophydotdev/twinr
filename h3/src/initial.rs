@@ -21,6 +21,9 @@ const SALT_V1: [u8; 20] = [
 const TAG_LEN: usize = 16;
 const SAMPLE_LEN: usize = 16;
 const LENGTH_FIELD_LEN: usize = 2;
+/// RFC 9001 section 5.4.2: packet number and payload together hold at least 4 bytes, so the
+/// header protection sample, 4 bytes past the packet number's start, has 16 bytes to take.
+const MIN_SAMPLED_LEN: usize = 4;
 
 /// One direction's Initial keys.
 #[derive(Clone, Debug)]
@@ -127,14 +130,17 @@ impl InitialPacket {
             + self.packet_number_len
     }
 
-    /// The protected packet: header, encrypted payload and tag.
+    /// The protected packet: header, encrypted payload and tag. A payload too short for header
+    /// protection to sample gets PADDING.
     ///
     /// # Errors
     ///
     /// BoringSSL's error stack if encryption fails, which it only does when memory runs out.
     pub fn seal(&self, keys: &InitialKeys) -> Result<Vec<u8>, ErrorStack> {
         let number_len = self.packet_number_len.clamp(1, 4);
-        let length = u16::try_from(number_len + self.payload.len() + TAG_LEN).unwrap_or(u16::MAX);
+        let mut payload = self.payload.clone();
+        payload.resize(payload.len().max(MIN_SAMPLED_LEN - number_len), 0);
+        let length = u64::try_from(number_len + payload.len() + TAG_LEN).unwrap_or(u64::MAX);
         let mut packet = vec![0xc0 | u8::try_from(number_len - 1).unwrap_or(3)];
         packet.extend(self.version.to_be_bytes());
         for id in [&self.dcid, &self.scid] {
@@ -144,7 +150,11 @@ impl InitialPacket {
         let token_len = u64::try_from(self.token.len()).unwrap_or(u64::MAX);
         varint::put(token_len, &mut packet).ok();
         packet.extend(&self.token);
-        packet.extend((0x4000 | length).to_be_bytes());
+        if length < 0x4000 {
+            packet.extend((0x4000 | u16::try_from(length).unwrap_or(0)).to_be_bytes());
+        } else {
+            varint::put(length, &mut packet).ok();
+        }
         let number_offset = packet.len();
         packet.extend(
             self.packet_number
@@ -153,7 +163,7 @@ impl InitialPacket {
                 .unwrap_or_default(),
         );
         let header_len = packet.len();
-        let mut ciphertext = self.payload.clone();
+        let mut ciphertext = payload;
         let mut tag = [0; TAG_LEN];
         let mut aead = AeadCtx::new_default_tag(&Algorithm::aes_128_gcm(), &keys.key)?;
         let nonce = keys.nonce(self.packet_number);

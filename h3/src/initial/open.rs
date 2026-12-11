@@ -12,6 +12,9 @@ pub enum OpenError {
     NotInitial,
     /// The keys do not open it: another connection, or tampered with.
     Undecryptable,
+    /// It opened, but its reserved header bits are set: a `PROTOCOL_VIOLATION` (RFC 9000
+    /// section 17.2).
+    ReservedBits,
 }
 
 impl fmt::Display for OpenError {
@@ -19,6 +22,7 @@ impl fmt::Display for OpenError {
         f.write_str(match self {
             Self::NotInitial => "not an Initial packet",
             Self::Undecryptable => "Initial packet does not decrypt",
+            Self::ReservedBits => "Initial packet sets its reserved bits",
         })
     }
 }
@@ -39,7 +43,9 @@ impl InitialPacket {
         largest: Option<u64>,
     ) -> Result<(Self, &'a [u8]), OpenError> {
         let header = Header::read(datagram).ok_or(OpenError::NotInitial)?;
-        let end = header.number_offset + header.length;
+        let end = (header.number_offset)
+            .checked_add(header.length)
+            .ok_or(OpenError::NotInitial)?;
         let mut packet = datagram.get(..end).ok_or(OpenError::NotInitial)?.to_vec();
         let rest = datagram.get(end..).unwrap_or_default();
         let sample_at = header.number_offset + 4;
@@ -65,6 +71,9 @@ impl InitialPacket {
         let nonce = keys.nonce(packet_number);
         aead.open_in_place_mut(&nonce, payload, tag, protected_header)
             .map_err(|_| OpenError::Undecryptable)?;
+        if first & 0x0c != 0 {
+            return Err(OpenError::ReservedBits);
+        }
         let opened = Self {
             version: header.version,
             dcid: header.dcid.to_vec(),
@@ -77,6 +86,9 @@ impl InitialPacket {
         Ok((opened, rest))
     }
 }
+
+/// RFC 9000 section 17.2: QUIC version 1 connection IDs hold at most 20 bytes.
+const MAX_CID_LEN: usize = 20;
 
 struct Header<'a> {
     version: u32,
@@ -97,7 +109,10 @@ impl<'a> Header<'a> {
         input = after_version;
         let mut id = || {
             let (&len, after_len) = input.split_first()?;
-            let (id, after_id) = after_len.split_at_checked(usize::from(len))?;
+            let len = usize::from(len);
+            let (id, after_id) = after_len
+                .split_at_checked(len)
+                .filter(|_| len <= MAX_CID_LEN)?;
             input = after_id;
             Some(id)
         };

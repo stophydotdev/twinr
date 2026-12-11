@@ -111,8 +111,12 @@ fn our_first_flight_has_chromes_headers_byte_for_byte() {
     let ours = first_flight(&spec, &ids, &hello, &mut Seeded(7)).unwrap();
     assert_eq!(ours.len(), chrome.len());
     let our_packets = open_all(&ours, &ids.destination);
-    for ((datagram, packet), chrome_datagram) in ours.iter().zip(&our_packets).zip(&chrome) {
+    for ((datagram, packet), (chrome_datagram, chrome_packet)) in
+        (ours.iter().zip(&our_packets)).zip(chrome.iter().zip(&chrome_packets))
+    {
         assert_eq!(datagram.len(), chrome_datagram.len());
+        assert_eq!(packet.packet_number, chrome_packet.packet_number);
+        assert_eq!(packet.packet_number_len, chrome_packet.packet_number_len);
         let header_len = packet.header_len() - packet.packet_number_len;
         assert_eq!(datagram[1..header_len], chrome_datagram[1..header_len]);
         assert_eq!(datagram[0] & 0xf0, chrome_datagram[0] & 0xf0);
@@ -237,4 +241,38 @@ fn our_transport_parameters_carry_chromes_values() {
             "{reserved:?}"
         );
     }
+}
+
+#[test]
+fn a_tiny_payload_is_padded_for_its_sample_and_opens() {
+    let (keys, _) = InitialKeys::derive(&[7; 8]).unwrap();
+    let packet = InitialPacket {
+        version: 1,
+        dcid: vec![7; 8],
+        scid: Vec::new(),
+        token: Vec::new(),
+        packet_number: 0,
+        packet_number_len: 1,
+        payload: vec![0x01],
+    };
+    let sealed = packet.seal(&keys).unwrap();
+    let (opened, rest) = InitialPacket::open(&sealed, &keys, None).unwrap();
+    assert_eq!(rest, b"");
+    assert_eq!(read_frames(&opened.payload).unwrap()[0], Frame::Ping);
+}
+
+#[test]
+fn malformed_frames_are_refused() {
+    for payload in [
+        &[0x01, 0x40][..],
+        &[0x40, 0x01],
+        &[0x02, 0x05, 0x00, 0x00, 0x06],
+        &[0x02, 0x05, 0x00, 0x01, 0x01, 0x02, 0x01],
+        &[
+            0x06, 0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00,
+        ],
+    ] {
+        assert_eq!(read_frames(payload), None, "{payload:02x?}");
+    }
+    assert!(read_frames(&[0x02, 0x05, 0x00, 0x01, 0x01, 0x01, 0x01]).is_some());
 }

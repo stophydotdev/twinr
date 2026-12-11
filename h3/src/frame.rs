@@ -78,7 +78,12 @@ pub enum Frame<'a> {
 pub fn read_frames(payload: &[u8]) -> Option<Vec<Frame<'_>>> {
     let mut input = payload;
     let mut frames = Vec::new();
-    while let Some(kind) = varint::take(&mut input) {
+    while !input.is_empty() {
+        let before = input.len();
+        let kind = varint::take(&mut input)?;
+        if varint::len(kind) != Some(before - input.len()) {
+            return None;
+        }
         frames.push(match kind {
             0x00 => {
                 let zeros = input.iter().take_while(|&&byte| byte == 0).count();
@@ -89,8 +94,9 @@ pub fn read_frames(payload: &[u8]) -> Option<Vec<Frame<'_>>> {
             0x02 | 0x03 => read_ack(&mut input, kind == 0x03)?,
             0x06 => {
                 let offset = varint::take(&mut input)?;
-                let len = usize::try_from(varint::take(&mut input)?).ok()?;
-                let (data, rest) = input.split_at_checked(len)?;
+                let len = varint::take(&mut input)?;
+                offset.checked_add(len).filter(|end| *end <= varint::MAX)?;
+                let (data, rest) = input.split_at_checked(usize::try_from(len).ok()?)?;
                 input = rest;
                 Frame::Crypto { offset, data }
             }
@@ -107,14 +113,19 @@ pub fn read_frames(payload: &[u8]) -> Option<Vec<Frame<'_>>> {
     Some(frames)
 }
 
+/// An ACK frame, refused when a range reaches below packet number 0.
 fn read_ack<'a>(input: &mut &[u8], with_ecn: bool) -> Option<Frame<'a>> {
     let largest = varint::take(input)?;
     varint::take(input)?;
     let ranges = varint::take(input)?;
-    varint::take(input)?;
+    let mut smallest = largest.checked_sub(varint::take(input)?)?;
     for _ in 0..ranges {
-        varint::take(input)?;
-        varint::take(input)?;
+        let gap = varint::take(input)?;
+        let len = varint::take(input)?;
+        smallest = smallest
+            .checked_sub(gap)?
+            .checked_sub(2)?
+            .checked_sub(len)?;
     }
     if with_ecn {
         for _ in 0..3 {
