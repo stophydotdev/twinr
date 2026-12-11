@@ -3,11 +3,13 @@ use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use bytes::Bytes;
+use tokio::time::Instant;
 use twinr_h2::Field;
 use url::{Origin, Url};
 
 use crate::cookies::Context;
 use crate::error::Error;
+use crate::limiter::Slot;
 use crate::persona::Persona;
 use crate::redirect::{self, ReferrerPolicy};
 use crate::response::Response;
@@ -34,7 +36,11 @@ struct Navigation {
 #[derive(Debug, Default)]
 pub(crate) struct AcceptCh(Mutex<HashMap<String, Vec<String>>>);
 
-pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Error> {
+pub(crate) async fn follow(
+    inner: &Inner,
+    mut hop: Hop,
+    deadline: Option<Instant>,
+) -> Result<Response, Error> {
     let initiator = initiator(&hop.headers)?;
     let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
     let origin = initiator.as_ref().filter(|_| unsafe_method);
@@ -54,18 +60,22 @@ pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Erro
     let mut followed = 0;
     let mut via = None;
     loop {
+        let mut slot = Slot::take(inner.limiter.as_ref(), &hop.url, deadline).await?;
         let fields = navigation.fields(inner, &hop);
-        let response = match Box::pin(inner.exchange(&hop, fields)).await {
+        let response = match Box::pin(inner.exchange(&hop, fields, &mut slot.sent)).await {
             Err(Error::PrivateAddress { host, .. }) => {
                 return Err(Error::PrivateAddress { host, via });
             }
             exchanged => exchanged?,
         };
+        slot.answered(response.status);
         let (url, headers) = (&hop.url, &response.headers);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
         let Some(next) = redirect::next(&hop, response.status, &response.headers)? else {
-            return Response::read(hop.url, response, inner.limits.max_body).await;
+            let page = Response::read(hop.url, response, inner.limits.max_body).await?;
+            slot.finished(page.verdict);
+            return Ok(page);
         };
         if followed == inner.limits.max_redirects {
             return Err(Error::TooManyRedirects(followed));

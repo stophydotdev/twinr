@@ -81,6 +81,15 @@ pub enum Error {
     /// The request, its redirects and its body took longer than the session's timeout.
     #[error("request timed out")]
     Timeout,
+    /// The session's [`Limiter`](crate::Limiter) had no free slot for the site before the
+    /// request's timeout, or the site's `Retry-After` outlasts it.
+    #[error("no request slot freed for {site} in lane {lane:?} before the timeout")]
+    Overloaded {
+        /// The registrable domain, or the host when it has none.
+        site: String,
+        /// The lane the session was given.
+        lane: String,
+    },
     /// A response body, as it arrived or after a content coding, grew past the session's limit.
     #[error("body larger than {limit} bytes")]
     BodyTooLarge {

@@ -8,6 +8,7 @@ use crate::address::PrivateAddresses;
 use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
+use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::AcceptCh;
 use crate::persona::Persona;
@@ -41,6 +42,7 @@ pub struct SessionBuilder {
     accepted_gaps: Vec<Gap>,
     private_addresses: PrivateAddresses,
     limits: Limits,
+    limiter: Option<(Limiter, String)>,
 }
 
 impl SessionBuilder {
@@ -56,6 +58,7 @@ impl SessionBuilder {
             accept_language: None,
             accepted_gaps: Vec::new(),
             private_addresses: PrivateAddresses::Block,
+            limiter: None,
             limits: Limits {
                 max_redirects: 20,
                 max_body: 20 * 1024 * 1024,
@@ -201,6 +204,13 @@ impl SessionBuilder {
         self
     }
 
+    /// Holds requests to `limiter`'s per-site limit for `lane`.
+    #[must_use]
+    pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
+        self.limiter = Some((limiter.clone(), lane.into()));
+        self
+    }
+
     /// Builds the session.
     ///
     /// # Errors
@@ -224,6 +234,7 @@ impl SessionBuilder {
                 proxy: self.proxy?,
                 private_addresses: self.private_addresses,
                 limits,
+                limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),
                 hints: AcceptCh::default(),
