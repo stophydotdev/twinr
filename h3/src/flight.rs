@@ -1,6 +1,7 @@
 use boring::error::ErrorStack;
 
 use crate::chaos::lay_out;
+use crate::frame::FlightFrame;
 use crate::initial::{InitialKeys, InitialPacket};
 use crate::random::Random;
 use crate::spec::QuicSpec;
@@ -59,6 +60,23 @@ pub fn first_flight(
     client_hello: &[u8],
     random: &mut dyn Random,
 ) -> Result<Vec<Vec<u8>>, ErrorStack> {
+    let packets = first_flight_packets(spec, ids, client_hello, random)?;
+    Ok(packets.into_iter().map(|packet| packet.datagram).collect())
+}
+
+/// One datagram of the first flight and the ClientHello ranges, offset and length, it carries.
+pub(crate) struct FlightPacket {
+    pub(crate) datagram: Vec<u8>,
+    pub(crate) crypto: Vec<(u64, u64)>,
+}
+
+/// [`first_flight`], with what each datagram carries for loss recovery.
+pub(crate) fn first_flight_packets(
+    spec: &QuicSpec,
+    ids: &ConnectionIds,
+    client_hello: &[u8],
+    random: &mut dyn Random,
+) -> Result<Vec<FlightPacket>, ErrorStack> {
     let (keys, _) = InitialKeys::derive(&ids.destination)?;
     let packet = |index: usize, payload: Vec<u8>| {
         let lengths = &spec.packet_number_lengths;
@@ -82,10 +100,20 @@ pub fn first_flight(
     let mut datagrams = Vec::with_capacity(packets.len());
     for (index, frames) in packets.into_iter().enumerate() {
         let mut payload = Vec::with_capacity(size);
-        for frame in frames {
+        for frame in &frames {
             frame.write(client_hello, &mut payload);
         }
-        datagrams.push(packet(index, payload).seal(&keys)?);
+        let crypto = frames.iter().filter_map(crypto_range).collect();
+        let datagram = packet(index, payload).seal(&keys)?;
+        datagrams.push(FlightPacket { datagram, crypto });
     }
     Ok(datagrams)
+}
+
+/// The ClientHello bytes a CRYPTO frame carries, as offset and length.
+fn crypto_range(frame: &FlightFrame) -> Option<(u64, u64)> {
+    let FlightFrame::Crypto { offset, len } = *frame else {
+        return None;
+    };
+    Some((u64::try_from(offset).ok()?, u64::try_from(len).ok()?))
 }

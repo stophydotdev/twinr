@@ -45,5 +45,33 @@
     "priority_update": true,
     "pseudo_order": [":method", ":authority", ":scheme", ":path"],
     "qpack": { "huffman": "when_shorter", "cookie_crumbling": true }
+  },
+  "quic_tls": {
+    "cipher_suites": ["0x1301", "0x1302", "0x1303"],
+    "min_version": "TLSv1.3",
+    "max_version": "TLSv1.3",
+    "grease": false,
+    "extension_order": "permuted",
+    "padding": "never",
+    "extensions": [
+      { "type": "server_name" },
+      { "type": "supported_groups", "groups": ["0x11ec", "0x001d", "0x0017", "0x0018"] },
+      { "type": "alpn", "protocols": ["h3"] },
+      { "type": "signature_algorithms", "schemes": ["0x0403", "0x0804", "0x0401", "0x0503", "0x0805", "0x0501", "0x0806", "0x0601", "0x0201"], "grease": false },
+      { "type": "key_share", "groups": ["0x11ec", "0x001d"] },
+      { "type": "psk_key_exchange_modes", "modes": ["psk_dhe_ke"] },
+      { "type": "supported_versions" },
+      { "type": "compress_certificate", "algorithms": ["brotli"] },
+      { "type": "application_settings", "codepoint": "new", "protocols": [{ "protocol": "h3", "settings": "" }] },
+      { "type": "encrypted_client_hello" },
+      { "type": "trust_anchors", "ids": [
+          "82df130201", "82df130206", "82df13020d", "82df13020e", "82df13020f", "82df130212",
+          "82df130213", "82df130214", "839a648c9b2d0107", "839a648c9b2d0108", "839a648c9b2d0109", "839a648c9b2d010a",
+          "839a648c9b2d010b", "839a648c9b2d010c", "839a648c9b2d010d", "839a648c9b2d0112", "839a648c9b2d0113", "d6790901",
+          "d6790904", "d6790905", "d6790906", "d6790907", "d6790908", "d679090a",
+          "d679090b", "d679090c", "d679090d", "d679090f"
+      ] },
+      { "type": "quic_transport_parameters" }
+    ]
   }
 }

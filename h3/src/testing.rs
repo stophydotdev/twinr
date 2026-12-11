@@ -82,6 +82,7 @@ pub(crate) fn chrome_capture() -> Capture {
 pub(crate) struct ChromeSpec {
     pub quic: QuicSpec,
     pub h3: H3Spec,
+    pub quic_tls: twinr_tls::TlsSpec,
 }
 
 pub(crate) fn chrome_spec() -> ChromeSpec {
