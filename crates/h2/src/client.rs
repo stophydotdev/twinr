@@ -1,6 +1,7 @@
 mod body;
 mod conn;
 mod driver;
+mod slot;
 
 #[cfg(test)]
 mod tests;
@@ -10,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 pub use body::{Body, Response};
 pub use driver::Driver;
@@ -77,7 +78,7 @@ impl Client {
 
     async fn open(&self, request: Request, buffer: Option<usize>) -> Result<Response, Error> {
         request.validate()?;
-        let (respond, response) = oneshot::channel();
+        let (respond, response) = slot::channel();
         let open = Box::new(Open {
             request,
             respond,
@@ -122,7 +123,7 @@ struct Open {
     buffer: Option<usize>,
 }
 
-type Responder = oneshot::Sender<Result<Response, Error>>;
+type Responder = slot::Sender<Result<Response, Error>>;
 
 /// A request: the values of the four pseudo-headers, the header fields in the exact order
 /// they go out, and a body. The persona's [`PseudoOrder`](crate::PseudoOrder) places the
