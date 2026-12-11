@@ -1,8 +1,9 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use twinr_h2::Field;
-use url::Url;
+use url::{Position, Url};
 
 use crate::persona::Persona;
 use crate::site::is_trustworthy;
@@ -78,7 +79,7 @@ impl AcceptCh {
             return;
         }
         if let Some(hints) = listed(headers, "accept-ch") {
-            self.lock().header.insert(key(url), hints);
+            self.lock().header.insert(key(url).into_owned(), hints);
         }
     }
 
@@ -89,7 +90,7 @@ impl AcceptCh {
         let hints = settings.and_then(|settings| frame_hints(settings, url));
         let mut asked = self.lock();
         match hints {
-            Some(hints) => asked.frame.insert(key(url), hints),
+            Some(hints) => asked.frame.insert(key(url).into_owned(), hints),
             None => asked.frame.remove(&key(url)),
         }
     }
@@ -146,8 +147,17 @@ pub(crate) fn send_late(headers: Vec<Field>, late: impl Fn(&Field) -> bool) -> V
     kept
 }
 
-fn key(url: &Url) -> String {
-    url.origin().ascii_serialization()
+/// `url`'s origin as [`url::Origin::ascii_serialization`] writes it. An `http` or `https` URL
+/// without credentials already starts with exactly that text, so it is borrowed from the URL.
+fn key(url: &Url) -> Cow<'_, str> {
+    let plain = matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none();
+    if plain {
+        Cow::Borrowed(&url[..Position::AfterPort])
+    } else {
+        Cow::Owned(url.origin().ascii_serialization())
+    }
 }
 
 fn valued(hints: &[String], persona: &Persona, sent: &[Field]) -> Vec<Field> {
