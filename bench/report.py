@@ -158,8 +158,6 @@ def machine():
 def render(measured, root):
     names = list(measured["versions"])
     options = measured["options"]
-    with open(root / "bench/method.md") as method:
-        method_text = method.read().strip()
     return "\n\n".join([
         "# twinr against other browser-impersonating clients",
         f"Machine: {machine()}. Every number is a median over {options['runs']} runs per client "
@@ -171,5 +169,5 @@ def render(measured, root):
         throughput_tables(measured["throughput"], names),
         "## Cold start and memory",
         startup_table(startup(measured, names), names),
-        method_text,
+        "## Method\n\nHow each number is measured, and what the numbers do not show, is in [method.md](method.md).",
     ]) + "\n"

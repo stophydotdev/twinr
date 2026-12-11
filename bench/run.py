@@ -34,15 +34,16 @@ CLIENTS = {
     "curl_cffi": {"binding": "Python", "engine": None, "cmd": [ENV / "curl_cffi/bin/python", PYTHON / "bench_curl_cffi.py"]},
     "wreq-python": {"binding": "Python", "engine": "wreq-python", "cmd": [ENV / "wreq/bin/python", PYTHON / "bench_wreq.py"]},
     "primp": {"binding": "Python", "engine": "tokio-rt-worker", "cmd": [ENV / "primp/bin/python", PYTHON / "bench_primp.py"]},
-    "wreq-js": {"binding": "Node.js", "engine": "tokio-rt-worker", "cmd": ["node", "--expose-gc", BENCH / "clients/node/bench.mjs"]},
+    "twinr-node": {"binding": "Node.js", "engine": "twinr-worker", "cmd": ["node", "--expose-gc", BENCH / "clients/node/bench_twinr.mjs"]},
+    "wreq-js": {"binding": "Node.js", "engine": "tokio-rt-worker", "cmd": ["node", "--expose-gc", BENCH / "clients/node/bench_wreq.mjs"]},
 }
 SCENARIOS = [("sequential", 1, 1), ("64 in flight, one session", 1, 64), ("32 sessions x 8 in flight", 32, 8)]
 
 
 def version(name):
-    if name == "twinr":
+    if name in ("twinr", "twinr-node"):
         git = lambda *args: subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True).stdout.strip()
-        changed = git("status", "--porcelain", "--", "core", "h2", "tls")
+        changed = git("status", "--porcelain", "--", "core", "h2", "tls", "packages/node")
         return f"git {git('rev-parse', '--short', 'HEAD')}" + (" with uncommitted changes" if changed else "")
     if name == "wreq-js":
         return json.loads((ENV / "wreq-js/node_modules/wreq-js/package.json").read_text())["version"]
