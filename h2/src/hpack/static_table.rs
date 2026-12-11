@@ -82,3 +82,10 @@ pub(crate) fn find(name: &[u8], value: &[u8]) -> Option<(usize, bool)> {
     }
     name_match
 }
+
+/// The highest static index holding `name`, as Firefox names a literal.
+pub(crate) fn last_with_name(name: &[u8]) -> Option<usize> {
+    let indices = (1..).zip(ENTRIES);
+    let named = indices.filter(|(_, (entry_name, _))| *entry_name == name);
+    named.last().map(|(index, _)| index)
+}
