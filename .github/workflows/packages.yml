@@ -1,0 +1,165 @@
+name: packages
+
+# Builds the Node addon and the Python wheels for every platform twinr ships prebuilt. A pull
+# request that touches the packages, the lockfile or this file runs it as a dry run: every build,
+# the npm packages assembled and `npm pack --dry-run`, the wheels checked. A `v*` tag, which
+# only the maintainer pushes, publishes to npm (NPM_TOKEN) and PyPI (trusted publishing).
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packages/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/packages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04, image: quay.io/pypa/manylinux_2_28_x86_64, wheel: manylinux_2_28, node: linux-x64-gnu }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm, image: quay.io/pypa/manylinux_2_28_aarch64, wheel: manylinux_2_28, node: linux-arm64-gnu }
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04, image: quay.io/pypa/musllinux_1_2_x86_64, wheel: musllinux_1_2, node: linux-x64-musl }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, image: quay.io/pypa/musllinux_1_2_aarch64, wheel: musllinux_1_2, node: linux-arm64-musl }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the addon and the wheel inside ${{ matrix.image }}, natively for its ${{ matrix.target }}
+        env:
+          WHEEL: ${{ matrix.wheel }}
+          NODE_PLATFORM: ${{ matrix.node }}
+        run: |
+          docker run --rm -v "$PWD:/io" -w /io \
+            -e WHEEL -e NODE_PLATFORM -e CARGO_TERM_COLOR \
+            ${{ matrix.image }} bash -euxo pipefail -c '
+              if command -v apk; then
+                apk add --no-cache bash clang-dev cmake curl g++ git linux-headers make perl
+                export RUSTFLAGS="-C target-feature=-crt-static"
+              else
+                dnf -y install clang-devel cmake git perl
+              fi
+              git config --global --add safe.directory /io
+              curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rustup toolchain install
+              cargo fetch --locked
+              cargo build --release --locked --package twinr-node
+              cp target/release/libtwinr_node.so "packages/node/twinr.$NODE_PLATFORM.node"
+              /opt/python/cp312-cp312/bin/pip install maturin==1.16.0
+              (cd packages/python && /opt/python/cp312-cp312/bin/maturin build --release --compatibility "$WHEEL" --out dist)
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.target }}
+          path: |
+            packages/node/twinr.*.node
+            packages/python/dist/*.whl
+          if-no-files-found: error
+
+  native:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-apple-darwin, runner: macos-15, wheel: true }
+          - { target: aarch64-apple-darwin, runner: macos-15, wheel: true }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025, wheel: false }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
+      - if: runner.os == 'Windows'
+        name: BoringSSL's Windows assembly needs NASM
+        run: choco install nasm --no-progress -y && echo "C:\Program Files\NASM" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: cargo fetch --locked
+      - working-directory: packages/node
+        run: npm install --no-audit --no-fund && npx napi build --platform --no-js --release --target ${{ matrix.target }} --no-const-enum --dts native.d.ts
+      - if: matrix.wheel
+        name: The Python wheel, on Unix only, as its asyncio waker uses a Unix socket
+        working-directory: packages/python
+        run: uvx maturin@1.16.0 build --release --target ${{ matrix.target }} --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.target }}
+          path: |
+            packages/node/twinr.*.node
+            packages/python/dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: built
+          merge-multiple: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Every platform built its addon, and every Unix one its wheel
+        run: |
+          ls -R built
+          test "$(ls built/node/twinr.*.node | wc -l)" -eq 7
+          test "$(ls built/python/dist/*.whl | wc -l)" -eq 6
+      - name: Assemble the npm packages, one per platform and the main one
+        working-directory: packages/node
+        run: |
+          npm install --no-audit --no-fund
+          npx napi create-npm-dirs
+          npx napi artifacts --output-dir ../../built/node --npm-dir npm
+          npx napi pre-publish -t npm --skip-optional-publish
+      - name: Publish to npm on a tag, or pack each package to show what would go
+        working-directory: packages/node
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          SHIP: ${{ github.event_name == 'push' && 'publish --access public' || 'pack --dry-run' }}
+        run: |
+          for platform in npm/*/; do (cd "$platform" && npm $SHIP); done
+          npm $SHIP
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uvx twine@6.2.0 check --strict built/python/dist/*.whl
+      - if: github.event_name == 'push'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: built/python/dist

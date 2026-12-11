@@ -22,9 +22,25 @@
       }
     }
   },
-  "files": ["index.js", "index.mjs", "index.d.ts", "index.d.mts", "native.d.ts", "twinr.node"],
+  "files": [
+    "index.js",
+    "index.mjs",
+    "index.d.ts",
+    "index.d.mts",
+    "native.d.ts"
+  ],
   "napi": {
-    "binaryName": "twinr"
+    "binaryName": "twinr",
+    "packageName": "@stophy/twinr",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-unknown-linux-musl",
+      "x86_64-apple-darwin",
+      "aarch64-apple-darwin",
+      "x86_64-pc-windows-msvc"
+    ]
   },
   "engines": {
     "node": ">=20"
@@ -32,7 +48,8 @@
   "scripts": {
     "build": "napi build --release --no-const-enum --dts native.d.ts",
     "build:debug": "napi build --no-const-enum --dts native.d.ts",
-    "test": "node --test test/*.test.mjs test/*.test.cjs && tsc -p test"
+    "test": "node --test test/*.test.mjs test/*.test.cjs && tsc -p test",
+    "build:platform": "napi build --platform --no-js --release --no-const-enum --dts native.d.ts"
   },
   "devDependencies": {
     "@napi-rs/cli": "3.12.0",
