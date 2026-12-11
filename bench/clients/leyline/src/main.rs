@@ -3,7 +3,7 @@
 //! client does for `bench/sites.py`. HTTP/3 is left out: a fresh session's first request goes over
 //! HTTP/2 or HTTP/1.1 either way. The host is dialled on its IPv4 addresses only, as every other
 //! client here dials it: leyline's Happy Eyeballs tries IPv6 first, and this host's IPv6 route
-//! times out leyline's connects.
+//! times out leyline's connects. `BENCH_PROXY`, when set, is the proxy every page goes through.
 
 use std::fmt::Write as _;
 use std::net::{SocketAddr, ToSocketAddrs};
@@ -28,13 +28,18 @@ fn main() -> Result<(), BoxError> {
 }
 
 async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {
-    let host = url.split('/').nth(2).ok_or("no host in the url")?;
-    let ipv4: Vec<SocketAddr> = (host, 443)
-        .to_socket_addrs()?
-        .filter(SocketAddr::is_ipv4)
-        .collect();
-    let session = Session::builder()
-        .resolve(host, ipv4)
+    let mut builder = Session::builder();
+    if let Ok(proxy) = std::env::var("BENCH_PROXY") {
+        builder = builder.proxy(proxy);
+    } else {
+        let host = url.split('/').nth(2).ok_or("no host in the url")?;
+        let ipv4: Vec<SocketAddr> = (host, 443)
+            .to_socket_addrs()?
+            .filter(SocketAddr::is_ipv4)
+            .collect();
+        builder = builder.resolve(host, ipv4);
+    }
+    let session = builder
         .browser(Browser::Chrome158)
         .platform(Platform::Linux)
         .timeout(Duration::from_secs(30))

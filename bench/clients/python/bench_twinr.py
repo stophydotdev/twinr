@@ -29,7 +29,7 @@ class Client:
         return twinr.blocking.Session(**PROFILE).get("https://tls.peet.ws/api/all").text
 
     def page(self, url):
-        response = twinr.blocking.Session(**PROFILE, timeout=30).get(url)
+        response = twinr.blocking.Session(**PROFILE, timeout=30, proxy=harness.PROXY).get(url)
         return response.status, response.url, response.headers, response.content
 
 

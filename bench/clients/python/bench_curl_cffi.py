@@ -31,7 +31,8 @@ class Client:
         return requests.get("https://tls.peet.ws/api/all", impersonate=PROFILE, timeout=30).text
 
     def page(self, url):
-        session = requests.Session(impersonate=PROFILE, curl_options={CurlOpt.IPRESOLVE: IPV4_ONLY})
+        session = requests.Session(impersonate=PROFILE, curl_options={CurlOpt.IPRESOLVE: IPV4_ONLY},
+                                   proxy=harness.PROXY)
         response = session.get(url, timeout=30)
         return response.status_code, response.url, response.headers.multi_items(), response.content
 

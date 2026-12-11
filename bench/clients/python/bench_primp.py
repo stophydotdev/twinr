@@ -26,7 +26,7 @@ class Client:
         return primp.Client(**PROFILE).get("https://tls.peet.ws/api/all").text
 
     def page(self, url):
-        response = primp.Client(**PROFILE, timeout=30).get(url)
+        response = primp.Client(**PROFILE, timeout=30, proxy=harness.PROXY).get(url)
         cookies = [("set-cookie", f"{name}={value}") for name, value in response.cookies.items()]
         headers = [(name, value) for name, value in response.headers.items() if name.lower() != "set-cookie"]
         return response.status_code, response.url, headers + cookies, response.content

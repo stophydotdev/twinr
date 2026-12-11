@@ -156,6 +156,10 @@ def idle(client, url, ca, body_bytes, count):
     return held
 
 
+PROXY = os.environ.get("BENCH_PROXY") or None
+"""The proxy bench/sites.py routes live pages through, if any; never printed."""
+
+
 def write_page(prefix, status, url, headers, body):
     """Writes what bench/sites.py judges: `<prefix>.head`, the status and final URL then one
     `name: value` line per header, and `<prefix>.body`, the decoded body."""

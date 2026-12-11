@@ -8,6 +8,11 @@ TITLE = "## Gets through bot walls (live sites)"
 VENDORS = {"Cloudflare": "Cloudflare", "Akamai": "Akamai", "DataDome": "DataDome", "Human": "HUMAN",
            "Kasada": "Kasada", "Imperva": "Imperva", "AwsWaf": "AWS WAF", "none": "no wall (control)"}
 TWINR = ("twinr", "twinr-python", "twinr-node")
+EGRESS = {
+    "direct": "The requests leave from a Cloudflare datacenter address, which some walls refuse whatever the "
+              "fingerprint.",
+    "residential proxy": "The requests leave through a residential proxy.",
+}
 
 
 def answers(measured, name, url):
@@ -78,12 +83,12 @@ def render(measured):
         f"Each client fetched {len(sites)} public home pages once per round, a fresh session each time with its "
         f"newest Chrome on Linux and no retries, in {len(measured['rounds'])} rounds starting {starts} UTC. Every "
         "answer is judged by `twinr::verdict`; a page counts as passed when the verdict is `ok` in most rounds. "
-        "The requests leave from a Cloudflare datacenter address, which some walls refuse whatever the "
-        "fingerprint. The pages and how each wall was confirmed are in [sites.json](sites.json).",
+        + EGRESS[measured.get("egress", "direct")] + " The pages and how each wall was confirmed are in [sites.json](sites.json).",
         summary(measured, names, sites),
         "Pages that blocked a twinr client but let another client through:\n\n" + ("\n".join(lost) or "- none"),
-        "Pages that blocked every client, the datacenter address rather than the fingerprint: "
-        + (", ".join(walled_all) or "none") + ".",
+        "Pages that blocked every client"
+        + (", the datacenter address rather than the fingerprint" if measured.get("egress", "direct") == "direct" else "")
+        + ": " + (", ".join(walled_all) or "none") + ".",
         "Per page, rounds passed and the most common failure (status and verdict):",
         pages(measured, names, sites),
     ]

@@ -2,7 +2,7 @@
 """Runs every client through every scenario against one bench-server and writes bench/results.md.
 
   python3 bench/run.py [--runs 5] [--warmup 1] [--measure 3] [--clients twinr,primp] [--skip-live]
-  python3 bench/run.py --sites [--rounds 3] [--gap 1200] [--clients twinr,primp]
+  python3 bench/run.py --sites [--rounds 3] [--gap 1200] [--clients twinr,primp] [--proxy-env NAME]
 
 `--sites` runs only the live bot-wall test in sites.py and rewrites only its section of results.md.
 
@@ -220,13 +220,14 @@ def main():
     parser.add_argument("--sites", action="store_true", help="only fetch the live pages in sites.json")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--gap", type=float, default=1200.0, help="seconds between the starts of rounds")
+    parser.add_argument("--proxy-env", help="with --sites: the environment variable holding a proxy URL")
     options = parser.parse_args()
     names = options.clients.split(",") if options.clients else None
     workdir = Path(os.environ.get("BENCH_WORKDIR", "/tmp/bench-run"))
     workdir.mkdir(parents=True, exist_ok=True)
     if options.sites:
         import sites
-        sites.write(sites.run(names, options.rounds, options.gap, workdir))
+        sites.write(sites.run(names, options.rounds, options.gap, workdir, options.proxy_env))
         return
     if options.render:
         measured = json.loads((workdir / "measured.json").read_text())

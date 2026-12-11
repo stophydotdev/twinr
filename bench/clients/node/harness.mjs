@@ -119,6 +119,9 @@ async function idle(url, bodyBytes, count) {
   return held;
 }
 
+/** The proxy bench/sites.py routes live pages through, if any; never printed. */
+export const PROXY = process.env.BENCH_PROXY || undefined;
+
 function writePage(prefix, [status, url, headers, body]) {
   const lines = [`${status} ${url}`, ...headers.map(([name, value]) => `${name.toLowerCase()}: ${value}`)];
   writeFileSync(`${prefix}.head`, `${lines.join("\n")}\n`);
@@ -130,7 +133,14 @@ export async function main(client) {
   session = () => client.session(ca);
   get = client.get;
   const bodyBytes = Number(body);
-  if (scenario === "page") writePage(ca, await client.page(url));
+  if (scenario === "page") {
+    try {
+      writePage(ca, await client.page(url));
+    } catch (error) {
+      console.error(`${error.code ?? error.name}: ${String(error.message).split("\n")[0]}`);
+      process.exit(1);
+    }
+  }
   else if (scenario === "peet") console.log((await client.peet()).replaceAll("\n", ""));
   else if (scenario === "cold") emit(await cold(url, bodyBytes));
   else if (scenario === "burst") emit(await burst(url, bodyBytes, Number(rest[0])));
