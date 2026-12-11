@@ -92,6 +92,7 @@ jobs:
           path: captures
           merge-multiple: true
       - name: Write the profiles
+        shell: bash
         run: |
           for major in $MAJORS; do
             cargo xtask land "$major" "captures/$major" | tee -a landed.txt
