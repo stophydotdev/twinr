@@ -40,6 +40,8 @@ Chromium 156 measured by [tls.peet.ws](https://tls.peet.ws/api/all):
 | JA4 | `t13d1517h2_8daaf6152771_cb7bf5808d99` | identical |
 | peetprint | `fc97c1cdfb1409c9a9326c1b726d1dee` | identical |
 
+All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The plain JA3 hash changes with every connection for both, because Chrome shuffles its extension order each time.
+
 Firefox 153 (ESR), driven there through geckodriver, measured the same way:
 
 | | Real Firefox 153 | twinr |
@@ -49,7 +51,7 @@ Firefox 153 (ESR), driven there through geckodriver, measured the same way:
 | peetprint | `fd4547eeb41f073156b7bc8125a79a3c` | identical |
 | Header order | `:method, :path, :authority, :scheme, user-agent, …, priority, te` | identical |
 
-All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The plain JA3 hash changes with every connection for both, because Chrome shuffles its extension order each time.
+Firefox sends its extensions in one order and no GREASE, so its JA3 stays the same from one connection to the next.
 
 `twinr-h2` against the `h2` crate, same server, median of 5 runs (`cargo run --release -p twinr-h2 --example bench`):
 
