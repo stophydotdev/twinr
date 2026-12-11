@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-boring = "5.6.1"
+boring.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
 twinr-h2 = { path = "../h2", version = "0.1.0" }
 
