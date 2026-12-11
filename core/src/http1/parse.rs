@@ -67,7 +67,10 @@ impl Head {
             framing.note(name?, value)?;
         }
         let framing_kind = framing.framing(status, head_request)?;
-        let keep_alive = http11 && !framing.close && framing_kind != Framing::Close;
+        let keep_alive = http11
+            && !framing.close
+            && framing_kind != Framing::Close
+            && !framing.names_an_ignored_body(status);
         Ok(Self {
             status,
             framing: framing_kind,
@@ -178,6 +181,12 @@ impl Seen {
             self.close |= options().any(|option| option.eq_ignore_ascii_case(b"close"));
         }
         Ok(())
+    }
+
+    /// A 204 that still names a body: any bytes it sends would be read as the next response, so
+    /// its connection is not reused.
+    fn names_an_ignored_body(&self, status: u16) -> bool {
+        status == 204 && (self.chunked || self.length.is_some_and(|length| length > 0))
     }
 
     fn framing(&self, status: u16, head_request: bool) -> Result<Framing, Http1Error> {
