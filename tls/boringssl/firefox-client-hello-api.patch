@@ -43,7 +43,7 @@ diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
 diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
 --- a/include/openssl/ssl.h
 +++ b/include/openssl/ssl.h
-@@ -5700,6 +5700,61 @@ OPENSSL_EXPORT void SSL_set_client_hello_padding(SSL *ssl, int enabled);
+@@ -5700,6 +5700,62 @@ OPENSSL_EXPORT void SSL_set_client_hello_padding(SSL *ssl, int enabled);
  // enabled by default.
  OPENSSL_EXPORT void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled);
  
@@ -89,8 +89,9 @@ diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
 +// SSL_set_record_size_limit configures `ssl`, as a client, to send `limit` in
 +// the record_size_limit extension (RFC 8449), and to keep the records it sends
 +// within the limit a server answers with. Zero, the default, sends none. It
-+// returns one on success and zero if `limit` is between 1 and 63, which RFC
-+// 8449 forbids, or `ssl` has shed its handshake configuration.
++// returns one on success and zero if `limit` is between 1 and 16384, which
++// BoringSSL would not enforce on the records it receives, or `ssl` has shed its
++// handshake configuration.
 +OPENSSL_EXPORT int SSL_set_record_size_limit(SSL *ssl, uint16_t limit);
 +
 +// SSL_set_ech_grease_shape configures the GREASE encrypted_client_hello
@@ -166,7 +167,7 @@ diff --git a/ssl/internal.h b/ssl/internal.h
 diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
 --- a/ssl/ssl_lib.cc
 +++ b/ssl/ssl_lib.cc
-@@ -3342,6 +3342,60 @@ void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled) {
+@@ -3342,6 +3342,61 @@ void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled) {
    ssl_impl->config->no_grease_signature_algorithm = !enabled;
  }
  
@@ -207,7 +208,8 @@ diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
 +
 +int SSL_set_record_size_limit(SSL *ssl, uint16_t limit) {
 +  auto *ssl_impl = FromOpaque(ssl);
-+  if (!ssl_impl->config || (limit != 0 && limit < 64)) {
++  if (!ssl_impl->config ||
++      (limit != 0 && limit < SSL3_RT_MAX_PLAIN_LENGTH + 1)) {
 +    return 0;
 +  }
 +  ssl_impl->config->record_size_limit = limit;

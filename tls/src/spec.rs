@@ -138,7 +138,8 @@ pub enum Extension {
     },
     /// `record_size_limit` (28).
     RecordSizeLimit {
-        /// Largest record plaintext the client accepts.
+        /// Largest record plaintext the client accepts, counting TLS 1.3's content type byte. At
+        /// least 16,385: BoringSSL holds the records it receives to no smaller limit.
         limit: u16,
     },
     /// `delegated_credentials` (34).

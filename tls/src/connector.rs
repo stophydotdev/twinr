@@ -15,6 +15,11 @@ use crate::protocol::{Alpn, AlpsCodepoint};
 use crate::roots::Roots;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
+/// The TLS 1.3 suites in the order BoringSSL offers them on a CPU with AES instructions, as
+/// Chrome does; without them it puts `ChaCha20` first, as Chrome does too, so a spec in this order
+/// keeps that choice.
+const BORINGSSL_TLS13_ORDER: [u16; 3] = [0x1301, 0x1302, 0x1303];
+
 /// A TLS client stream over `S`.
 pub type TlsStream<S> = tokio_boring::SslStream<S>;
 
@@ -92,7 +97,7 @@ impl TlsConnector {
             .filter(|suite| is_tls13(**suite) && SslCipher::from_value(suite.0).is_some())
             .map(|suite| suite.0)
             .collect();
-        if !tls13.is_empty() {
+        if !tls13.is_empty() && tls13 != BORINGSSL_TLS13_ORDER {
             ffi::set_tls13_ciphers(&mut ssl, &tls13)?;
         }
         if self.spec.extension_order == ExtensionOrder::Listed {

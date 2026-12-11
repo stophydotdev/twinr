@@ -261,7 +261,9 @@ pub(crate) fn add_delegated_credential(
         let dc = boring_sys::CRYPTO_BUFFER_new(dc.as_ptr(), dc.len(), ptr::null_mut());
         let leaf = boring_sys::CRYPTO_BUFFER_new(leaf.as_ptr(), leaf.len(), ptr::null_mut());
         let chain = [leaf];
-        let set = boring_sys::SSL_CREDENTIAL_set1_delegated_credential(credential, dc) == 1
+        let allocated = !credential.is_null() && !dc.is_null() && !leaf.is_null();
+        let set = allocated
+            && boring_sys::SSL_CREDENTIAL_set1_delegated_credential(credential, dc) == 1
             && boring_sys::SSL_CREDENTIAL_set1_private_key(credential, key.as_ptr()) == 1
             && boring_sys::SSL_CREDENTIAL_set1_cert_chain(credential, chain.as_ptr(), 1) == 1
             && boring_sys::SSL_CTX_add1_credential(builder.as_ptr(), credential) == 1;

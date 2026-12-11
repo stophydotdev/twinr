@@ -36,13 +36,15 @@ impl CertificateCompressor for Zlib {
 }
 
 /// The certificate `input` holds compressed with zstd, if it inflates to exactly `length` bytes,
-/// at most 1 MiB.
+/// at most 1 MiB, from a frame whose window is at most 1 MiB.
 pub(crate) fn zstd(input: &[u8], length: usize) -> Option<Vec<u8>> {
     if length > MAX_INFLATED_BYTES {
         return None;
     }
     let mut reader = input;
-    let decoder = ruzstd::decoding::StreamingDecoder::new(&mut reader).ok()?;
+    let window = u64::try_from(MAX_INFLATED_BYTES).ok()?;
+    let decoder =
+        ruzstd::decoding::StreamingDecoder::new_with_max_window_size(&mut reader, window).ok()?;
     let mut inflated = Vec::with_capacity(length);
     let limit = u64::try_from(length).ok()?.saturating_add(1);
     decoder.take(limit).read_to_end(&mut inflated).ok()?;
