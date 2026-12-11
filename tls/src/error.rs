@@ -21,6 +21,11 @@ pub enum Invalid {
     KeyShareNotOffered,
     /// The ALPS protocol is missing from ALPN, which BoringSSL requires.
     ApplicationSettingsNotOffered(Alpn),
+    /// A QUIC spec used for a TCP connection, or a TCP spec for a QUIC one.
+    WrongTransport,
+    /// ALPN offers this protocol over a transport it does not run on: `h3` without
+    /// `quic_transport_parameters`, or `h2` or `http/1.1` with it.
+    AlpnTransport(Alpn),
     /// A trust anchor ID is over 255 bytes or the list over 65,535, too long to frame.
     TrustAnchorTooLong,
 }

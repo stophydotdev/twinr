@@ -5,7 +5,7 @@ Rust HTTP client for scraping whose TLS, HTTP/2 and headers match a real browser
 ## Gates
 
 - `cargo xtask ci` runs every gate CI runs. Done means it exits 0.
-- `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `tls/src/ffi.rs`.
+- `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `tls/src/ffi*`.
 - `cargo xtask fuzz [seconds]` and `cargo xtask kani` run the fuzz targets and the `#[cfg(kani)]` proofs; CI runs both.
 - Enable the hook once per clone: `git config core.hooksPath .githooks`.
 - `boring-sys` on branch `vendor/boring-5.6.1` patches BoringSSL; `cargo xtask boringssl` checks it applies `tls/boringssl/`'s patches. To change one, push it there (see `twinr.series`) and bump `rev`.
@@ -39,7 +39,7 @@ Tool configs live in `Cargo.toml` and `.cargo/`.
 
 ## Code
 
-- Unsafe code lives only in `tls/src/ffi.rs`, each item under `#[expect(unsafe_code, reason = "...")]` stating the C contract it relies on.
+- Unsafe code lives only in `tls/src/ffi*`, each item under `#[expect(unsafe_code, reason = "...")]` stating the C contract it relies on.
 - Names carry the meaning. `///` docs on public items are the only comments; a constraint we cannot change goes in the docs of the item it binds.
 - Each file stays under 3,000 tokens. Split a growing file into siblings named for each job.
 - Tests cover behaviour that matters, next to the code in `#[cfg(test)] mod tests`.

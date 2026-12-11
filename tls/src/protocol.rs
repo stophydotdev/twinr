@@ -40,7 +40,7 @@ impl TlsVersion {
     }
 }
 
-/// An ALPN protocol a browser offers over TCP.
+/// An ALPN protocol a browser offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Alpn {
     /// HTTP/2.
@@ -49,6 +49,9 @@ pub enum Alpn {
     /// HTTP/1.1.
     #[serde(rename = "http/1.1")]
     Http11,
+    /// HTTP/3, offered only over QUIC.
+    #[serde(rename = "h3")]
+    H3,
 }
 
 impl Alpn {
@@ -58,6 +61,7 @@ impl Alpn {
         match self {
             Self::H2 => b"h2",
             Self::Http11 => b"http/1.1",
+            Self::H3 => b"h3",
         }
     }
 }

@@ -7,7 +7,7 @@ use crate::compress::{Brotli, Zlib};
 use crate::error::{Error, Invalid};
 use crate::ffi;
 use crate::gap::Gap;
-use crate::protocol::CertCompression;
+use crate::protocol::{Alpn, CertCompression};
 use crate::spec::{Extension, ExtensionOrder, TlsSpec};
 
 /// Group names `SSL_CTX_set1_curves_list` accepts, from `kNamedGroups` in `ssl/ssl_key_share.cc`.
@@ -154,6 +154,12 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
     } else {
         &[]
     };
+    if let Some(&protocol) = alpn
+        .iter()
+        .find(|protocol| (**protocol == Alpn::H3) != spec.is_quic())
+    {
+        return Err(Invalid::AlpnTransport(protocol));
+    }
     for extension in &spec.extensions {
         if let Extension::CompressCertificate { algorithms } = extension
             && let Some(&algorithm) = repeated(algorithms)

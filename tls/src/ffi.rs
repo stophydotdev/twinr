@@ -1,4 +1,5 @@
-//! twinr's only unsafe code: safe calls into the BoringSSL functions `boring` does not wrap.
+//! twinr's only unsafe code, here and in `ffi/`: safe calls into the BoringSSL functions
+//! `boring` does not wrap.
 //!
 //! Each takes the connection as a [`SslRef`], whose pointer `boring` keeps valid for the borrow;
 //! a setter takes it by `&mut`, so nothing else touches the `SSL` during the call. BoringSSL
@@ -9,9 +10,19 @@ use std::{ptr, slice};
 
 use boring::error::ErrorStack;
 use boring::ssl::{SslContextBuilder, SslRef};
-use boring::stack::Stack;
-use boring::x509::{X509, X509Ref, X509StoreContextRef, X509VerifyError};
 use foreign_types::ForeignTypeRef;
+
+mod chacha;
+mod quic;
+mod verify;
+
+pub use chacha::chacha20_mask;
+pub use quic::{Level, QuicEvents, Secret};
+pub(crate) use quic::{
+    do_handshake, peer_quic_transport_params, process_quic_post_handshake, provide_quic_data,
+    set_quic, take_events,
+};
+pub use verify::verify_with_intermediates;
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server
 /// negotiates it. Call it before the handshake, once per protocol, in ClientHello order;
@@ -199,37 +210,6 @@ pub fn peer_application_settings(ssl: &SslRef) -> Option<&[u8]> {
         return Some(&[]);
     }
     Some(unsafe { slice::from_raw_parts(data, length) })
-}
-
-/// Verifies the chain in `context` as BoringSSL would, with `extra` certificates offered as
-/// untrusted intermediates beside the ones the peer sent: they can complete a path but never
-/// end one, so the path still needs a trusted root and every constraint on the way holds.
-#[expect(
-    unsafe_code,
-    reason = "X509_STORE_CTX_get0_untrusted returns the context's untrusted stack without passing ownership; X509_STORE_CTX_set_chain stores a stack pointer without taking ownership, so the stack built here outlives its use by verify_cert and the original pointer is put back before that stack drops"
-)]
-pub fn verify_with_intermediates(context: &mut X509StoreContextRef, extra: &[X509]) -> bool {
-    let Ok(mut untrusted) = Stack::<X509>::new() else {
-        context.set_error(Err(X509VerifyError::OUT_OF_MEM));
-        return false;
-    };
-    let sent = context
-        .untrusted()
-        .into_iter()
-        .flatten()
-        .map(X509Ref::to_owned);
-    if sent
-        .chain(extra.iter().cloned())
-        .any(|cert| untrusted.push(cert).is_err())
-    {
-        context.set_error(Err(X509VerifyError::OUT_OF_MEM));
-        return false;
-    }
-    let original = unsafe { boring_sys::X509_STORE_CTX_get0_untrusted(context.as_ptr()) };
-    unsafe { boring_sys::X509_STORE_CTX_set_chain(context.as_ptr(), untrusted.as_ptr()) };
-    let verified = context.verify_cert().unwrap_or(false);
-    unsafe { boring_sys::X509_STORE_CTX_set_chain(context.as_ptr(), original) };
-    verified
 }
 
 /// Serves `dc`, a delegated credential for the DER certificate `leaf` with key `key`, as the only

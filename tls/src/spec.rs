@@ -142,6 +142,11 @@ pub enum Extension {
         /// least 16,385: BoringSSL holds the records it receives to no smaller limit.
         limit: u16,
     },
+    /// `quic_transport_parameters` (57), which makes the spec a QUIC one: its connections run
+    /// over QUIC through [`TlsConnector::quic`](crate::TlsConnector::quic), which supplies the
+    /// parameters, and BoringSSL then offers TLS 1.3 alone.
+    #[serde(deserialize_with = "no_fields")]
+    QuicTransportParameters,
     /// `delegated_credentials` (34).
     DelegatedCredentials {
         /// Schemes accepted for delegated credentials, in preference order.
@@ -210,6 +215,7 @@ impl Extension {
             Self::SupportedVersions => 43,
             Self::PskKeyExchangeModes { .. } => 45,
             Self::KeyShare { .. } => 51,
+            Self::QuicTransportParameters => 57,
             Self::ApplicationSettings {
                 codepoint: AlpsCodepoint::Old,
                 ..
@@ -226,6 +232,12 @@ impl Extension {
 }
 
 impl TlsSpec {
+    /// Whether connections run over QUIC: the spec lists `quic_transport_parameters`.
+    #[must_use]
+    pub fn is_quic(&self) -> bool {
+        self.extension(ExtensionType(57)).is_some()
+    }
+
     /// The listed extension of this type, if any.
     #[must_use]
     pub fn extension(&self, kind: ExtensionType) -> Option<&Extension> {
