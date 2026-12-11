@@ -106,6 +106,14 @@ impl Stream {
         }
     }
 
+    /// Hands the body what arrived for it since the last call.
+    pub(super) fn flush(&mut self) -> Result<(), StreamError> {
+        match &mut self.remote {
+            Remote::Streaming(inbound) => inbound.flush(),
+            Remote::AwaitingHead(..) | Remote::Closed => Ok(()),
+        }
+    }
+
     pub(super) fn on_data(&mut self, data: Data) -> Result<(), StreamError> {
         let inbound = match &mut self.remote {
             Remote::Streaming(inbound) => inbound,

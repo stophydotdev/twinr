@@ -22,8 +22,39 @@ pub(super) struct Inbound {
 }
 
 enum Sink {
-    Streaming(mpsc::UnboundedSender<BodyEvent>),
+    Streaming(Held),
     Buffered(Box<Buffer>),
+}
+
+/// A streamed body's channel, and what arrived for it since the connection last handed it over:
+/// the first chunk as it came, and every later one copied onto it.
+struct Held {
+    events: mpsc::UnboundedSender<BodyEvent>,
+    first: Option<Bytes>,
+    joined: BytesMut,
+}
+
+impl Held {
+    fn hold(&mut self, chunk: Bytes) {
+        match self.first.take() {
+            None if self.joined.is_empty() => self.first = Some(chunk),
+            first => {
+                self.joined.extend_from_slice(&first.unwrap_or_default());
+                self.joined.extend_from_slice(&chunk);
+            }
+        }
+    }
+
+    fn flush(&mut self) -> Result<(), StreamError> {
+        let chunk = match self.first.take() {
+            Some(first) => first,
+            None if self.joined.is_empty() => return Ok(()),
+            None => self.joined.split().freeze(),
+        };
+        self.events
+            .send(BodyEvent::Data(chunk))
+            .map_err(|_| CANCELLED)
+    }
 }
 
 struct Buffer {
@@ -53,7 +84,12 @@ impl Inbound {
         let (sink, events) = match buffer {
             None => {
                 let (events, listener) = mpsc::unbounded_channel();
-                (Sink::Streaming(events), Events::Streaming(listener))
+                let held = Held {
+                    events,
+                    first: None,
+                    joined: BytesMut::new(),
+                };
+                (Sink::Streaming(held), Events::Streaming(listener))
             }
             Some(limit) => {
                 let (done, listener) = oneshot::channel();
@@ -92,8 +128,9 @@ impl Inbound {
             return Ok(());
         }
         let buffer = match &mut self.sink {
-            Sink::Streaming(events) => {
-                return events.send(BodyEvent::Data(chunk)).map_err(|_| CANCELLED);
+            Sink::Streaming(held) => {
+                held.hold(chunk);
+                return Ok(());
             }
             Sink::Buffered(buffer) => buffer,
         };
@@ -118,9 +155,20 @@ impl Inbound {
         Ok(())
     }
 
+    /// Hands a streamed body what arrived for it since the last call.
+    pub(super) fn flush(&mut self) -> Result<(), StreamError> {
+        match &mut self.sink {
+            Sink::Streaming(held) => held.flush(),
+            Sink::Buffered(_) => Ok(()),
+        }
+    }
+
     pub(super) fn end(self, trailers: Option<Vec<Field>>) {
         match self.sink {
-            Sink::Streaming(events) => drop(events.send(BodyEvent::End(trailers))),
+            Sink::Streaming(mut held) => {
+                drop(held.flush());
+                drop(held.events.send(BodyEvent::End(trailers)));
+            }
             Sink::Buffered(mut buffer) => {
                 let body = buffer.body();
                 drop(buffer.done.send(Ok(Whole { body, trailers })));
@@ -130,7 +178,10 @@ impl Inbound {
 
     pub(super) fn fail(self, error: Error) {
         match self.sink {
-            Sink::Streaming(events) => drop(events.send(BodyEvent::Failed(error))),
+            Sink::Streaming(mut held) => {
+                drop(held.flush());
+                drop(held.events.send(BodyEvent::Failed(error)));
+            }
             Sink::Buffered(buffer) => drop(buffer.done.send(Err(error))),
         }
     }

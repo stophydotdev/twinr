@@ -53,6 +53,7 @@ pub(super) struct Conn {
     pseudo_order: PseudoOrder,
     block: BytesMut,
     idle: IdleFrames,
+    held: Vec<StreamId>,
 }
 
 impl Conn {
@@ -100,6 +101,7 @@ impl Conn {
             pseudo_order: spec.pseudo_order,
             block: BytesMut::new(),
             idle: IdleFrames::new(),
+            held: Vec::new(),
         }
     }
 
