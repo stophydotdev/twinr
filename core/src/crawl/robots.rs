@@ -46,6 +46,7 @@ struct Group {
     agents: Vec<String>,
     rules: Vec<Rule>,
     crawl_delay: Option<Duration>,
+    ruled: bool,
 }
 
 impl Rules {
@@ -74,15 +75,15 @@ impl Rules {
     }
 
     /// The groups whose `user-agent` is `token`, compared without case, merged; or the `*` groups
-    /// when none is. A group's `user-agent` lines run until its first rule, and only `allow` and
-    /// `disallow` are rules: a `crawl-delay` or `sitemap` line between two `user-agent` lines
+    /// when none is. A group's `user-agent` lines run until its first rule, an empty one included, and
+    /// only `allow` and `disallow` are rules: a `crawl-delay` or `sitemap` line between two `user-agent` lines
     /// leaves them one group.
     pub(crate) fn parse(body: &[u8], token: Option<&str>) -> Self {
         let body = body.get(..MAX_ROBOTS_BYTES).unwrap_or(body);
         let mut file = File::default();
         let text = String::from_utf8_lossy(body);
         let records = text
-            .lines()
+            .split(['\n', '\r'])
             .filter_map(|line| line.split('#').next()?.split_once(':'));
         for (key, value) in records {
             file.record(&key.trim().to_ascii_lowercase(), value.trim());
@@ -130,7 +131,7 @@ impl File {
     fn record(&mut self, key: &str, value: &str) {
         match key {
             "user-agent" => self.agent(product_token(value).to_ascii_lowercase()),
-            "allow" | "disallow" if !value.is_empty() => self.rule(key == "allow", value),
+            "allow" | "disallow" => self.rule(key == "allow", value),
             "crawl-delay" => self.delay(value),
             "sitemap" if !value.is_empty() => self.sitemaps.push(value.to_owned()),
             _ => {}
@@ -140,7 +141,9 @@ impl File {
     fn rule(&mut self, allow: bool, value: &str) {
         let pattern = escapes(&encode_non_ascii(value)).into_bytes();
         if let Some(group) = self.groups.last_mut() {
-            group.rules.push(Rule { allow, pattern });
+            group.ruled = true;
+            let rule = (!pattern.is_empty()).then_some(Rule { allow, pattern });
+            group.rules.extend(rule);
         }
     }
 
@@ -156,11 +159,7 @@ impl File {
         if agent.is_empty() {
             return;
         }
-        match self
-            .groups
-            .last_mut()
-            .filter(|group| group.rules.is_empty())
-        {
+        match self.groups.last_mut().filter(|group| !group.ruled) {
             Some(group) => group.agents.push(agent),
             None => self.groups.push(Group {
                 agents: vec![agent],

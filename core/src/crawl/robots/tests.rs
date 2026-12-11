@@ -100,6 +100,15 @@ fn crawl_delay_and_sitemap_lines_do_not_split_a_group() {
 }
 
 #[test]
+fn an_empty_disallow_ends_a_group_and_bare_cr_ends_a_line() {
+    let body = b"User-agent: *\nDisallow:\nUser-agent: b\nDisallow: /private\n";
+    assert!(allowed(&Rules::parse(body, None), "/private"));
+    assert!(!allowed(&Rules::parse(body, Some("b")), "/private"));
+    let old_mac = Rules::parse(b"User-agent: *\rDisallow: /private\r", None);
+    assert!(!allowed(&old_mac, "/private"));
+}
+
+#[test]
 fn rules_past_the_size_limit_and_before_any_group_are_ignored() {
     let mut body = b"disallow: /early\nuser-agent: *\n".to_vec();
     body.resize(MAX_ROBOTS_BYTES, b'\n');
