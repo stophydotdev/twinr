@@ -84,6 +84,7 @@ async fn a_request_may_repeat_but_never_contradict_what_the_session_sends() {
         );
     }
     for name in [
+        "host",
         "connection",
         "keep-alive",
         "transfer-encoding",

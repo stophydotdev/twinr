@@ -4,7 +4,7 @@ use url::{Host, Url};
 
 use super::{Context, Cookie, SameSite, Stored, alive, session_end};
 use crate::error::Error;
-use crate::site::registrable;
+use crate::site::{is_trustworthy, registrable};
 
 /// Chrome caps a cookie's lifetime at 400 days from when it is set.
 const MAX_LIFETIME: Duration = Duration::from_hours(400 * 24);
@@ -36,7 +36,29 @@ pub(super) fn goes_to(stored: &Stored, url: &Url, context: Context, now: SystemT
     let below = url.path().strip_prefix(path.as_str());
     let path_matches =
         below.is_some_and(|rest| rest.is_empty() || path.ends_with('/') || rest.starts_with('/'));
-    alive(cookie, now) && same_site && covers && path_matches
+    let secure = !cookie.secure || is_trustworthy(url);
+    alive(cookie, now) && same_site && covers && path_matches && secure
+}
+
+/// Whether `cookie`, set from a URL that is not potentially trustworthy, would overlay a live
+/// `Secure` cookie of the same name: their domains cover one another and its path is at or below
+/// the `Secure` one's. RFC 6265bis and Chrome leave such a `Secure` cookie alone.
+pub(super) fn overlays_secure(cookies: &[Stored], cookie: &Cookie) -> bool {
+    let bare = |domain: &str| domain.strip_prefix('.').unwrap_or(domain).to_owned();
+    let within = |host: &str, domain: &str| {
+        host.strip_suffix(domain)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+    };
+    let domain = bare(&cookie.domain);
+    cookies.iter().map(|stored| &stored.cookie).any(|kept| {
+        let kept_domain = bare(&kept.domain);
+        let related = within(&domain, &kept_domain) || within(&kept_domain, &domain);
+        let below = cookie.path.strip_prefix(kept.path.as_str());
+        let below = below.is_some_and(|rest| {
+            rest.is_empty() || kept.path.ends_with('/') || rest.starts_with('/')
+        });
+        kept.secure && kept.name == cookie.name && related && below
+    })
 }
 
 /// The cookie `line` sets from a response from `url`, or `None` when the rules refuse it.
@@ -89,7 +111,7 @@ pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
         }),
     };
     allowed(&cookie, parsed.path() == Some("/")).ok()?;
-    Some(cookie)
+    (!cookie.secure || is_trustworthy(url)).then_some(cookie)
 }
 
 pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {

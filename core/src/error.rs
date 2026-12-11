@@ -44,8 +44,8 @@ pub enum Error {
     /// A URL did not parse, or has no host.
     #[error("invalid URL: {0}")]
     InvalidUrl(String),
-    /// Not an `https` URL: plain `http` needs HTTP/1.1, which twinr does not speak yet.
-    #[error("only https URLs are supported so far: {0}")]
+    /// Neither an `https` nor an `http` URL.
+    #[error("only https and http URLs are supported: {0}")]
     UnsupportedScheme(String),
     /// The proxy URL is not an `http://` proxy twinr can use.
     #[error("invalid proxy: {0}")]
@@ -96,12 +96,18 @@ pub enum Error {
         /// The limit in bytes.
         limit: usize,
     },
-    /// The server chose HTTP/1.1, or no protocol, over ALPN; twinr speaks only HTTP/2 so far.
-    #[error("{origin} did not choose h2 over ALPN; twinr speaks only HTTP/2 so far")]
+    /// The origin speaks only HTTP/1.1, by ALPN or a plain `http` URL, and the persona has no
+    /// HTTP/1.1 template: it was captured before twinr recorded HTTP/1.1.
+    #[error("{origin} speaks HTTP/1.1, which persona {persona} has no capture of")]
     Http1 {
         /// The `host:port` that chose it.
         origin: String,
+        /// The persona's name.
+        persona: String,
     },
+    /// The HTTP/1.1 connection failed, or its response broke HTTP/1.1.
+    #[error("HTTP/1.1: {0}")]
+    H1(#[source] crate::Http1Error),
     /// The HTTP/2 connection or stream failed.
     #[error("HTTP/2: {0}")]
     H2(#[source] twinr_h2::Error),

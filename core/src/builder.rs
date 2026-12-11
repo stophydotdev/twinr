@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use twinr_tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
@@ -9,6 +8,7 @@ use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
 use crate::hints::AcceptCh;
+use crate::http1;
 use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::persona::Persona;
@@ -151,7 +151,14 @@ impl SessionBuilder {
     /// gap not accepted, [`Error::InvalidProxy`] for a proxy URL twinr cannot use.
     pub fn build(mut self) -> Result<Session, Error> {
         let persona = self.identity()?;
-        let (locale, template) = self.template(&persona)?;
+        let (locale, accept_language) = self.language(&persona)?;
+        let localize =
+            |slots: &[(String, Option<String>)]| localized(slots, accept_language.as_deref());
+        let navigation = persona.headers.navigation.iter();
+        let navigation = navigation.map(|(name, value)| (name.as_str().to_owned(), value.clone()));
+        let template = localize(&navigation.collect::<Vec<_>>());
+        let http1 = localize(&persona.headers.http1);
+        let http1_insecure = localize(&persona.headers.http1_insecure);
         let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
         Ok(Session {
@@ -159,6 +166,8 @@ impl SessionBuilder {
                 persona,
                 locale,
                 template,
+                http1,
+                http1_insecure,
                 connector,
                 proxy: self.proxy?,
                 private_addresses: self.private_addresses,
@@ -184,7 +193,8 @@ impl SessionBuilder {
         }
     }
 
-    fn template(&self, persona: &Persona) -> Result<(Locale, Template), Error> {
+    /// The session's locale and the `accept-language` it sends, if the persona sends one.
+    fn language(&self, persona: &Persona) -> Result<(Locale, Option<String>), Error> {
         let locale = match &self.locale {
             Some(tag) => Locale::new(tag.clone())?,
             None => persona.locale.clone(),
@@ -204,18 +214,22 @@ impl SessionBuilder {
             (None, Some(template)) => Some(locale.accept_language(template, &persona.locale)),
             (None, None) => None,
         };
-        let template = persona.headers.navigation.iter().map(|(name, value)| {
-            let value = match name.as_str() {
-                "accept-language" => accept_language.clone(),
-                _ => value.clone(),
-            };
-            (
-                Bytes::from(name.as_str().to_owned()),
-                value.map(Bytes::from),
-            )
-        });
-        Ok((locale, template.collect()))
+        Ok((locale, accept_language))
     }
+}
+
+/// A template with `accept_language` in place of its default.
+fn localized(slots: &[(String, Option<String>)], accept_language: Option<&str>) -> Template {
+    let slots = slots.iter().map(|(name, value)| {
+        let language = name.eq_ignore_ascii_case("accept-language");
+        let value = if language {
+            accept_language.map(str::to_owned)
+        } else {
+            value.clone()
+        };
+        (name.clone(), value)
+    });
+    http1::template(&slots.collect::<Vec<_>>())
 }
 
 mod limits;

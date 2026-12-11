@@ -7,18 +7,26 @@ use twinr_h2::Client;
 use url::{Host, Url};
 
 use crate::error::Error;
+use crate::http1::Conn;
+use http1::Http1Conns;
+pub(crate) use http1::Lease;
 
+/// A scheme, host and port, as Chrome groups connections.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Origin {
+    /// Whether the scheme is `https`; `http` otherwise.
+    pub(crate) tls: bool,
     pub(crate) host: String,
     pub(crate) port: u16,
 }
 
 impl Origin {
     pub(crate) fn of(url: &Url) -> Result<Self, Error> {
-        if url.scheme() != "https" {
-            return Err(Error::UnsupportedScheme(url.to_string()));
-        }
+        let tls = match url.scheme() {
+            "https" => true,
+            "http" => false,
+            _ => return Err(Error::UnsupportedScheme(url.to_string())),
+        };
         let host = match url.host() {
             Some(Host::Domain(name)) => name.to_owned(),
             Some(Host::Ipv4(ip)) => ip.to_string(),
@@ -26,7 +34,7 @@ impl Origin {
             None => return Err(Error::InvalidUrl(format!("{url} has no host"))),
         };
         let port = url.port_or_known_default().unwrap_or(443);
-        Ok(Self { host, port })
+        Ok(Self { tls, host, port })
     }
 
     /// `host:port`, with an IPv6 address in brackets, as `CONNECT` names it.
@@ -59,12 +67,15 @@ struct State {
 enum Entry {
     Dialing(watch::Receiver<()>),
     Open { client: Client, used: Instant },
+    Http1(Http1Conns),
 }
 
 pub(crate) enum Checkout<'pool> {
     Reuse(Client),
+    Http1(Conn, Lease),
     Wait(watch::Receiver<()>),
     Dial(Dialing<'pool>),
+    DialHttp1(Lease),
 }
 
 pub(crate) struct Dialing<'pool> {
@@ -89,6 +100,7 @@ impl Pool {
                 return Checkout::Reuse(client.clone());
             }
             Some(Entry::Dialing(done)) => return Checkout::Wait(done.clone()),
+            Some(Entry::Http1(conns)) => return conns.checkout(self, origin),
             Some(Entry::Open { .. }) | None => {}
         }
         let (done, waiting) = watch::channel(());
@@ -113,10 +125,7 @@ impl Dialing<'_> {
             .entries
             .insert(self.origin.clone(), Entry::Open { client, used });
         state.evict(shared.max);
-        if !state.sweeping {
-            state.sweeping = true;
-            tokio::spawn(sweep(Arc::downgrade(shared)));
-        }
+        State::start_sweeping(&mut state, shared);
     }
 }
 
@@ -140,18 +149,32 @@ impl State {
         self.entries.retain(|_, entry| match entry {
             Entry::Dialing(_) => true,
             Entry::Open { client, used } => client.is_open() && now.duration_since(*used) < idle,
+            Entry::Http1(conns) => conns.sweep(now, idle),
         });
     }
 
-    fn open(&self) -> impl Iterator<Item = (&Origin, Instant)> {
-        self.entries
-            .iter()
-            .filter_map(|(origin, entry)| match entry {
-                Entry::Open { used, .. } => Some((origin, *used)),
-                Entry::Dialing(_) => None,
-            })
+    fn start_sweeping(state: &mut MutexGuard<'_, Self>, shared: &Arc<Shared>) {
+        if !state.sweeping {
+            state.sweeping = true;
+            tokio::spawn(sweep(Arc::downgrade(shared)));
+        }
     }
 
+    /// Each idle connection by when it was last used: an HTTP/2 one per origin, and every idle
+    /// HTTP/1.1 one.
+    fn open(&self) -> impl Iterator<Item = (&Origin, Instant)> {
+        self.entries.iter().flat_map(|(origin, entry)| {
+            let used: Vec<Instant> = match entry {
+                Entry::Open { used, .. } => vec![*used],
+                Entry::Http1(conns) => conns.idle.iter().map(|(_, used)| *used).collect(),
+                Entry::Dialing(_) => Vec::new(),
+            };
+            used.into_iter().map(move |used| (origin, used))
+        })
+    }
+
+    /// Closes the least recently used idle connections past `max`: an HTTP/2 origin's, or an
+    /// HTTP/1.1 origin's oldest idle one.
     fn evict(&mut self, max: usize) {
         let mut open: Vec<(Instant, Origin)> = self
             .open()
@@ -160,7 +183,15 @@ impl State {
         open.sort_by_key(|(used, _)| *used);
         let surplus = open.len().saturating_sub(max);
         for (_, origin) in open.into_iter().take(surplus) {
-            self.entries.remove(&origin);
+            self.close_oldest(&origin);
+        }
+    }
+
+    fn close_oldest(&mut self, origin: &Origin) {
+        match self.entries.get_mut(origin) {
+            Some(Entry::Http1(conns)) => drop(conns.idle.drain(..conns.idle.len().min(1))),
+            Some(Entry::Open { .. }) => drop(self.entries.remove(origin)),
+            Some(Entry::Dialing(_)) | None => {}
         }
     }
 
@@ -189,5 +220,6 @@ async fn sweep(pool: Weak<Shared>) {
     }
 }
 
+mod http1;
 #[cfg(test)]
 mod tests;

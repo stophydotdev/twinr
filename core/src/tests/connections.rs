@@ -170,7 +170,7 @@ async fn a_server_that_picks_http1_is_a_typed_error() {
     let refused = server.session().get(&server.url("/")).send().await;
     let expected = format!("localhost:{}", server.port);
     assert!(
-        matches!(&refused, Err(Error::Http1 { origin }) if *origin == expected),
+        matches!(&refused, Err(Error::Http1 { origin, .. }) if *origin == expected),
         "{refused:?}"
     );
 }

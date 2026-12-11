@@ -1,14 +1,10 @@
 use std::fmt;
-use std::future::{Future, poll_fn};
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::Poll;
 
 use bytes::Bytes;
-use tokio::net::TcpStream;
 use tokio::time::Instant;
-use twinr_h2::{Client, Driver, Field, Request};
-use twinr_tls::{Alpn, TlsConnector, TlsStream, ffi, negotiated_alpn};
+use twinr_h2::{Field, Request};
+use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
 use crate::address::PrivateAddresses;
@@ -16,20 +12,25 @@ use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
 use crate::hints::{AcceptCh, is_client_hint, send_late};
+use crate::http1;
 use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::{Hop, Outgoing};
 use crate::persona::Persona;
-use crate::pool::{Checkout, Dialing, Origin, Pool};
+use crate::pool::{Origin, Pool};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
-use wire::Wire;
+use crate::response::{Answer, Body};
+use crate::site::is_trustworthy;
+use line::Line;
 
-/// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin,
-/// one cookie jar. Clones share everything; a retry with another identity is a new session.
+/// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
+/// or up to six HTTP/1.1 ones, one cookie jar. Clones share everything; a retry with another
+/// identity is a new session.
 ///
-/// Requests need a tokio runtime with IO and time enabled; each connection runs as its own task,
-/// and one more task closes idle connections while the session holds any.
+/// Requests need a tokio runtime with IO and time enabled; each HTTP/2 connection runs as its own
+/// task, an HTTP/1.1 one is driven by the request on it, and one more task closes idle
+/// connections while the session holds any.
 #[derive(Clone)]
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
@@ -41,6 +42,8 @@ pub(crate) struct Inner {
     pub(crate) persona: Persona,
     pub(crate) locale: Locale,
     pub(crate) template: Template,
+    pub(crate) http1: Template,
+    pub(crate) http1_insecure: Template,
     pub(crate) connector: TlsConnector,
     pub(crate) proxy: Option<Proxy>,
     pub(crate) private_addresses: PrivateAddresses,
@@ -132,113 +135,68 @@ impl Inner {
         if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
             fields.push(Field::new("content-length", hop.body.len().to_string()));
         }
-        let headers = ordered(&self.template, fields);
-        let headers = send_late(headers, |field| {
-            is_client_hint(field) && (hints_late || late.contains(&field.name))
-        });
-        let hints = headers.iter().filter(|field| is_client_hint(field));
-        let hints = hints.map(|field| field.name.clone()).collect();
         let (authority, path) = pseudo_headers(&hop.url);
-        let request = Request {
-            headers,
-            body: hop.body.clone(),
-            ..Request::new(hop.method.clone(), "https", authority, path)
+        let is_late =
+            |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
+        let (conn, lease) = match line {
+            Line::Http1(conn, lease) => (conn, lease),
+            Line::H2(line) => {
+                let headers = send_late(ordered(&self.template, fields), is_late);
+                let hints = hint_names(&headers);
+                let request = Request {
+                    headers,
+                    body: hop.body.clone(),
+                    ..Request::new(hop.method.clone(), "https", authority, path)
+                };
+                let response = line.send(request, self.limits.max_body, sent).await?;
+                return Ok(Exchanged {
+                    response: response.into(),
+                    hints,
+                });
+            }
         };
-        let response = line.send(request, self.limits.max_body, sent).await?;
+        fields.push(Field::new("host", authority));
+        let template = self.http1_template(&hop.url, &origin)?;
+        let headers = send_late(http1::ordered(template, &self.template, fields), is_late);
+        let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
+        *sent = Some(Instant::now());
+        let park = Box::new(move |parked| lease.put(parked));
+        let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
+        let (head, body) = exchanged.map_err(Error::H1)?;
+        let response = Answer {
+            status: head.status,
+            headers: head.fields(),
+            body: Body::H1(body),
+        };
+        let hints = hint_names(&headers);
         Ok(Exchanged { response, hints })
     }
 
-    /// A connection to `origin`: the pool's, or one dialed now whose ALPS settings `url`'s
-    /// origin is asked about.
-    async fn line(&self, origin: &Origin, url: &Url) -> Result<Line<'_>, Error> {
-        let dialing = loop {
-            match self.pool.checkout(origin) {
-                Checkout::Reuse(client) => return Ok(Line::Open(client)),
-                Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
-                Checkout::Dial(dialing) => break dialing,
-            }
-        };
-        let limit = self.limits.connect_timeout;
-        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(origin, url))).await;
-        let Ok(dialed) = dialed else {
-            let origin = origin.authority();
-            return Err(Error::ConnectTimeout { origin });
-        };
-        let (client, driver) = dialed?;
-        Ok(Line::Dialed(client, Box::new(driver), dialing))
-    }
-
-    async fn dial(
-        &self,
-        origin: &Origin,
-        url: &Url,
-    ) -> Result<(Client, Driver<TlsStream<Wire>>), Error> {
-        let tcp = if let Some(proxy) = &self.proxy {
-            self.private_addresses.check_tunnel(origin).await?;
-            let agent = self.persona.navigation_header("user-agent");
-            proxy.connect(origin, agent).await?
+    /// The HTTP/1.1 template for `url`: the plain `http` one unless the origin is potentially
+    /// trustworthy.
+    fn http1_template(&self, url: &Url, origin: &Origin) -> Result<&Template, Error> {
+        let template = if is_trustworthy(url) {
+            &self.http1
         } else {
-            let addresses = self.private_addresses.dialable(origin).await?;
-            TcpStream::connect(addresses.as_slice()).await?
+            &self.http1_insecure
         };
-        tcp.set_nodelay(true)?;
-        let tls = self
-            .connector
-            .connect(&origin.host, Wire::new(tcp))
-            .await
-            .map_err(Error::Tls)?;
-        if negotiated_alpn(&tls) != Some(Alpn::H2) {
-            return Err(Error::Http1 {
-                origin: origin.authority(),
-            });
+        if template.is_empty() {
+            let (origin, persona) = (origin.authority(), self.persona.name.clone());
+            return Err(Error::Http1 { origin, persona });
         }
-        let settings = ffi::peer_application_settings(tls.ssl());
-        self.hints.connected(url, settings);
-        Ok(twinr_h2::connect(tls, &self.persona.h2))
+        Ok(template)
     }
 }
 
 /// A response head and the names of the client hints its request sent.
 pub(crate) struct Exchanged {
-    pub(crate) response: twinr_h2::Response,
+    pub(crate) response: Answer,
     pub(crate) hints: Vec<Bytes>,
 }
 
-/// An HTTP/2 connection a request goes out on.
-enum Line<'pool> {
-    Open(Client),
-    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Dialing<'pool>),
-}
-
-impl Line<'_> {
-    /// A request on a connection just dialed is queued before the connection starts, so its
-    /// HEADERS go out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the
-    /// ACK of the server's SETTINGS, as Chrome sends the request that was waiting for the
-    /// connection.
-    async fn send(
-        self,
-        request: Request,
-        max_body: usize,
-        sent: &mut Option<Instant>,
-    ) -> Result<twinr_h2::Response, Error> {
-        *sent = Some(Instant::now());
-        let (client, driver, dialing) = match self {
-            Self::Open(client) => {
-                let response = client.send_buffered(request, max_body).await;
-                return response.map_err(Error::H2);
-            }
-            Self::Dialed(client, driver, dialing) => (client, driver, dialing),
-        };
-        let mut response = pin!(client.send_buffered(request, max_body));
-        let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
-        tokio::spawn(*driver);
-        dialing.open(client.clone());
-        let response = match queued {
-            Poll::Ready(done) => done,
-            Poll::Pending => response.await,
-        };
-        response.map_err(Error::H2)
-    }
+fn hint_names(headers: &[Field]) -> Vec<Bytes> {
+    let hints = headers.iter().filter(|field| is_client_hint(field));
+    hints.map(|field| field.name.clone()).collect()
 }
 
 /// `:authority` and `:path` as browsers send them: the port only when it is not 443, and the path
@@ -265,4 +223,5 @@ fn ordered(template: &[(Bytes, Option<Bytes>)], mut given: Vec<Field>) -> Vec<Fi
     fields
 }
 
+mod line;
 mod wire;

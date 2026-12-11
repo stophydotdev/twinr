@@ -1,7 +1,7 @@
 //! twinr: an HTTP client that is indistinguishable from a real browser.
 //!
 //! One [`Persona`] describes one browser identity: its TLS `ClientHello`, HTTP/2 frames, header
-//! order, client hints, locale and timezone. A [`Session`] holds exactly one persona for life and
+//! order over HTTP/2 and HTTP/1.1, client hints, locale and timezone. A [`Session`] holds exactly one persona for life and
 //! refuses settings that contradict it. Pick a bundled one by [`Browser`], [`Os`] and version, or
 //! bring your own with [`SessionBuilder::persona`].
 //!
@@ -26,14 +26,22 @@
 //! every redirect hop, with [`Error::PrivateAddress`]; [`SessionBuilder::private_addresses`] turns
 //! that off.
 //!
-//! HTTP/2 over TLS is the only transport so far: a server that picks HTTP/1.1 over ALPN fails
-//! with [`Error::Http1`], and `http://` URLs with [`Error::UnsupportedScheme`].
+//! A session speaks what the server chooses over ALPN: HTTP/2, or HTTP/1.1 when the server picks
+//! it or none, as Chrome does. `http://` URLs go over HTTP/1.1 in plain TCP, with the headers
+//! Chrome sends to an origin that is not potentially trustworthy: no client hints, no
+//! `sec-fetch-*`, no `Secure` cookies. A persona captured before twinr recorded HTTP/1.1, every
+//! bundled Chrome before 159, fails such an origin with [`Error::Http1`].
 //!
 //! # Where a session still differs from Chrome
 //!
 //! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
 //!   address and a certificate is not modelled.
 //! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
+//! - An `http://` URL is never upgraded to `https`: HSTS and Chrome's HTTPS-Upgrades are not
+//!   modelled, and through a proxy it goes in a `CONNECT` tunnel where Chrome sends the proxy an
+//!   absolute-form request. Only the proxy sees that difference.
+//! - A redirect's HTTP/1.1 body is not drained: unless it is empty, its connection closes rather
+//!   than going back to the pool.
 
 mod address;
 mod builder;

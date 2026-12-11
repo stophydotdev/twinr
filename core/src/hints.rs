@@ -5,6 +5,7 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::persona::Persona;
+use crate::site::is_trustworthy;
 
 const ACCEPT_CH_FRAME: u8 = 0x89;
 const STREAM_ID: u32 = 0x7fff_ffff;
@@ -28,7 +29,12 @@ struct Asked {
 }
 
 impl AcceptCh {
+    /// Keeps the hints a response from `url` asks for by `accept-ch`; only a potentially
+    /// trustworthy origin may ask, as Chrome ignores the header elsewhere.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field]) {
+        if !is_trustworthy(url) {
+            return;
+        }
         if let Some(hints) = listed(headers, "accept-ch") {
             self.lock().header.insert(key(url), hints);
         }
@@ -88,15 +94,16 @@ pub(crate) fn is_client_hint(field: &Field) -> bool {
     field.name.starts_with(CLIENT_HINT)
 }
 
-/// Moves the fields `late` picks to just before the first `sec-fetch-` header, keeping their
-/// order. Chromium adds a hint the navigation began without to the headers it already set, so it
+/// Moves the fields `late` picks to just before the first `sec-fetch-` header in any case,
+/// keeping their order. Chromium adds a hint the navigation began without to the headers it already set, so it
 /// goes out after `accept` and before the fetch metadata the network service adds: a hint an
 /// `ACCEPT_CH` frame asks for, and every hint of a navigation restarted for `critical-ch`.
 pub(crate) fn send_late(headers: Vec<Field>, late: impl Fn(&Field) -> bool) -> Vec<Field> {
     let (moved, mut kept): (Vec<Field>, Vec<Field>) = headers.into_iter().partition(late);
-    let fetch = kept
-        .iter()
-        .position(|field| field.name.starts_with(FETCH_METADATA));
+    let fetch = kept.iter().position(|field| {
+        let prefix = field.name.get(..FETCH_METADATA.len());
+        prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case(FETCH_METADATA))
+    });
     let at = fetch.unwrap_or(kept.len());
     kept.splice(at..at, moved);
     kept

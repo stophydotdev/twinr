@@ -6,6 +6,7 @@ use tokio::time::Instant;
 use url::Url;
 
 use crate::error::Error;
+use crate::http1::Http1Error;
 use crate::navigation::Hop;
 use crate::response::Response;
 use crate::verdict::{self, Verdict};
@@ -88,7 +89,7 @@ impl Retries {
             error,
             Error::H2(
                 twinr_h2::Error::Closed | twinr_h2::Error::Io(_) | twinr_h2::Error::GoAway(_)
-            )
+            ) | Error::H1(Http1Error::Lost(_))
         );
         let wait = if undialed {
             self.backoff()
