@@ -17,6 +17,9 @@ const PATCHES: [&str; 4] = [
     "tls/boringssl/firefox-delegated-credentials.patch",
 ];
 const STAMP: &str = ".twinr-patched";
+/// Every workspace that builds boring-sys from the tree, each with its own target directory and
+/// so its own build of the old tree to drop; boring-sys rebuilds only when its environment changes.
+const WORKSPACES: [&str; 2] = ["Cargo.toml", "fuzz/Cargo.toml"];
 
 pub(crate) fn prepare() -> Result<(), Problems> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -39,12 +42,23 @@ pub(crate) fn prepare() -> Result<(), Problems> {
     for applied in std::iter::once(&pq).chain(&patches) {
         git(&tree, &[OsStr::new("apply"), applied.as_os_str()])?;
     }
-    let cleaned = Command::new("cargo")
-        .args(["clean", "--quiet", "--package", "boring-sys"])
-        .current_dir(&root)
-        .status();
-    if !cleaned.is_ok_and(|status| status.success()) {
-        return Err(vec!["cargo clean --package boring-sys failed".to_owned()]);
+    for manifest in WORKSPACES {
+        let cleaned = Command::new("cargo")
+            .args([
+                "clean",
+                "--quiet",
+                "--package",
+                "boring-sys",
+                "--manifest-path",
+            ])
+            .arg(manifest)
+            .current_dir(&root)
+            .status();
+        if !cleaned.is_ok_and(|status| status.success()) {
+            return Err(vec![format!(
+                "cargo clean --package boring-sys --manifest-path {manifest} failed"
+            )]);
+        }
     }
     fs::write(tree.join(STAMP), stamp).map_err(|error| problem(STAMP, &error))
 }
