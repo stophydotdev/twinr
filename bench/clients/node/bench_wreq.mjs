@@ -13,6 +13,11 @@ await main({
     const response = await client.fetch(url);
     return [response.status, (await response.arrayBuffer()).byteLength];
   },
+  async page(url) {
+    const response = await (await createSession({ ...PROFILE, timeout: 30_000 })).fetch(url);
+    const headers = [...response.headers.entries()];
+    return [response.status, response.url, headers, Buffer.from(await response.arrayBuffer())];
+  },
   async peet() {
     const response = await (await createSession(PROFILE)).fetch("https://tls.peet.ws/api/all");
     return response.text();

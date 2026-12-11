@@ -156,10 +156,24 @@ def idle(client, url, ca, body_bytes, count):
     return held
 
 
+def write_page(prefix, status, url, headers, body):
+    """Writes what bench/sites.py judges: `<prefix>.head`, the status and final URL then one
+    `name: value` line per header, and `<prefix>.body`, the decoded body."""
+    lines = [f"{status} {url}", *(f"{name.lower()}: {' '.join(str(value).splitlines())}" for name, value in headers)]
+    with open(f"{prefix}.head", "w") as head:
+        head.write("\n".join(lines) + "\n")
+    with open(f"{prefix}.body", "wb") as out:
+        out.write(body)
+
+
 def main(client):
     scenario, *args = sys.argv[1:]
     if scenario == "peet":
         print(client.peet().replace("\n", ""), flush=True)
+        return
+    if scenario == "page":
+        url, prefix = args
+        write_page(prefix, *client.page(url))
         return
     url, ca, body_bytes, *rest = args
     body_bytes = int(body_bytes)

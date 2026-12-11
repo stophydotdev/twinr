@@ -1,11 +1,15 @@
 """curl_cffi through its requests-style Session and its AsyncSession."""
 
-from curl_cffi import requests
+from curl_cffi import CurlOpt, requests
 from curl_cffi.requests import AsyncSession
 
 import harness
 
 PROFILE = "chrome154"
+IPV4_ONLY = 1
+"""libcurl's CURL_IPRESOLVE_V4. Alone among the clients, curl races IPv6 first on a host whose only
+IPv6 address is a ULA, where the system's address order and Chrome pick IPv4; live sites would
+otherwise judge it from another address."""
 
 
 class Client:
@@ -25,6 +29,11 @@ class Client:
 
     def peet(self):
         return requests.get("https://tls.peet.ws/api/all", impersonate=PROFILE, timeout=30).text
+
+    def page(self, url):
+        session = requests.Session(impersonate=PROFILE, curl_options={CurlOpt.IPRESOLVE: IPV4_ONLY})
+        response = session.get(url, timeout=30)
+        return response.status_code, response.url, response.headers.multi_items(), response.content
 
 
 if __name__ == "__main__":

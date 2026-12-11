@@ -28,6 +28,10 @@ class Client:
     def peet(self):
         return twinr.blocking.Session(**PROFILE).get("https://tls.peet.ws/api/all").text
 
+    def page(self, url):
+        response = twinr.blocking.Session(**PROFILE, timeout=30).get(url)
+        return response.status, response.url, response.headers, response.content
+
 
 if __name__ == "__main__":
     harness.main(Client())

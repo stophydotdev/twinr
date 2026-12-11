@@ -7,8 +7,10 @@
 //! - `burst <url> <ca.pem> <body bytes> <in flight>`: one new session, every request at once
 //! - `idle <url> <ca.pem> <body bytes> <sessions>`: holds the sessions until stdin closes
 //! - `peet`: prints what <https://tls.peet.ws/api/all> saw
+//! - `page <url> <prefix>` and `judge <prefix>`: see [`sites`]
 
 mod measure;
+mod sites;
 
 use std::io::Write;
 use std::sync::Arc;
@@ -20,7 +22,7 @@ use twinr::{Browser, Os, PrivateAddresses, Roots, Session};
 
 use crate::measure::{Tally, cpu_seconds, rss_kib};
 
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 const SETTLE: Duration = Duration::from_millis(500);
 
@@ -52,7 +54,9 @@ fn main() -> Result<(), BoxError> {
                 idle(&target(url, ca, body)?, sessions.parse()?).await
             }
             ["peet"] => print(&peet().await?),
-            _ => Err("usage: twinr-bench run|cold|idle|peet ...".into()),
+            ["page", url, prefix] => sites::page(url, prefix).await,
+            ["judge", prefix] => print(&sites::judge(prefix)?),
+            _ => Err("usage: twinr-bench run|cold|idle|peet|page|judge ...".into()),
         }
     })
 }

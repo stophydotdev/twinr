@@ -16,6 +16,10 @@ await main({
     const page = await client.get(url);
     return [page.status, page.body.length];
   },
+  async page(url) {
+    const page = await new Session(PROFILE).get(url);
+    return [page.status, page.url, page.headers, page.body];
+  },
   async peet() {
     return (await new Session(PROFILE).get("https://tls.peet.ws/api/all")).text();
   },

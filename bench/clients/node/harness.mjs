@@ -1,6 +1,7 @@
 // The scenarios bench/run.py runs, for any Node client. Each bench_<client>.mjs calls main with
-// session(ca) for a new session, get(session, url) resolving to [status, body bytes], and peet().
-import { readdirSync, readFileSync } from "node:fs";
+// session(ca) for a new session, get(session, url) resolving to [status, body bytes], peet(), and
+// page(url) resolving to [status, final url, [[name, value]], body] from a fresh session.
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 
 const SETTLE_MS = 500;
@@ -118,12 +119,19 @@ async function idle(url, bodyBytes, count) {
   return held;
 }
 
+function writePage(prefix, [status, url, headers, body]) {
+  const lines = [`${status} ${url}`, ...headers.map(([name, value]) => `${name.toLowerCase()}: ${value}`)];
+  writeFileSync(`${prefix}.head`, `${lines.join("\n")}\n`);
+  writeFileSync(`${prefix}.body`, body);
+}
+
 export async function main(client) {
   const [scenario, url, ca, body, ...rest] = process.argv.slice(2);
   session = () => client.session(ca);
   get = client.get;
   const bodyBytes = Number(body);
-  if (scenario === "peet") console.log((await client.peet()).replaceAll("\n", ""));
+  if (scenario === "page") writePage(ca, await client.page(url));
+  else if (scenario === "peet") console.log((await client.peet()).replaceAll("\n", ""));
   else if (scenario === "cold") emit(await cold(url, bodyBytes));
   else if (scenario === "burst") emit(await burst(url, bodyBytes, Number(rest[0])));
   else if (scenario === "idle") await idle(url, bodyBytes, Number(rest[0]));
