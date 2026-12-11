@@ -9,14 +9,14 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-boring = "5.6.1"
-boring-sys = "5.6.1"
+boring.workspace = true
+boring-sys.workspace = true
 brotli-decompressor = "6.4.2"
 foreign-types = "0.5.0"
 miniz_oxide = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
 tokio = "1.54.1"
-tokio-boring = "5.6.1"
+tokio-boring.workspace = true
 
 [dev-dependencies]
 brotli = "9.1.5"

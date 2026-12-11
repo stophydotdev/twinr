@@ -35,13 +35,13 @@ fuzzing = []
 serde_json = "1.0.157"
 
 [dev-dependencies]
-boring = "5.6.1"
+boring.workspace = true
 brotli = "9.1.5"
 h2 = "0.4.21"
 http = "1.6.0"
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
-tokio-boring = "5.6.1"
+tokio-boring.workspace = true
 twinr-capture = { path = "../capture", version = "0.1.0" }
 
 [lints]

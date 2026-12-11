@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-boring = "5.6.1"
+boring.workspace = true
 bytes = "1.12.2"
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std"] }

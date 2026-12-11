@@ -1,45 +1,29 @@
-//! `cargo xtask boringssl` writes the BoringSSL source `.cargo/config.toml` points boring-sys
-//! at: the tree boring-sys ships, from the crate whose checksum `Cargo.lock` pins, with its own
-//! post-quantum patch and then twinr's applied.
+//! `cargo xtask boringssl` checks that the boring-sys twinr builds with, from the
+//! `vendor/boring-5.6.1` branch, applies the same legacy Chrome patch as `tls/boringssl/`, so the
+//! patch reviewed here is the one compiled.
 
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Problems;
 
-const TREE: &str = "target/boringssl";
 const PATCH: &str = "tls/boringssl/legacy-chrome-client-hello.patch";
-const STAMP: &str = ".twinr-patched";
+const BUILT: &str = "patches/twinr-legacy-chrome-client-hello.patch";
 
-pub(crate) fn prepare() -> Result<(), Problems> {
+pub(crate) fn check() -> Result<(), Problems> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let boring_sys = boring_sys_dir(&root)?;
-    let patch = root.join(PATCH);
-    let mut stamp = boring_sys.display().to_string().into_bytes();
-    stamp.extend(fs::read(&patch).map_err(|error| problem(PATCH, &error))?);
-    let tree = root.join(TREE);
-    if fs::read(tree.join(STAMP)).is_ok_and(|done| done == stamp) {
-        return Ok(());
+    let built = boring_sys_dir(&root)?.join(BUILT);
+    let ours = fs::read(root.join(PATCH)).map_err(|error| problem(PATCH, &error))?;
+    let theirs = fs::read(&built).map_err(|error| problem(&built.display().to_string(), &error))?;
+    if ours == theirs {
+        Ok(())
+    } else {
+        Err(vec![format!(
+            "{PATCH} differs from {}, the patch boring-sys builds with: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml",
+            built.display()
+        )])
     }
-    if tree.exists() {
-        fs::remove_dir_all(&tree).map_err(|error| problem(TREE, &error))?;
-    }
-    copy(&boring_sys.join("deps/boringssl"), &tree).map_err(|error| problem(TREE, &error))?;
-    let pq = boring_sys.join("patches/boring-pq.patch");
-    git(&tree, &["init", "--quiet"])?;
-    for applied in [&pq, &patch] {
-        git(&tree, &[OsStr::new("apply"), applied.as_os_str()])?;
-    }
-    let cleaned = Command::new("cargo")
-        .args(["clean", "--quiet", "--package", "boring-sys"])
-        .current_dir(&root)
-        .status();
-    if !cleaned.is_ok_and(|status| status.success()) {
-        return Err(vec!["cargo clean --package boring-sys failed".to_owned()]);
-    }
-    fs::write(tree.join(STAMP), stamp).map_err(|error| problem(STAMP, &error))
 }
 
 fn boring_sys_dir(root: &Path) -> Result<PathBuf, Problems> {
@@ -66,39 +50,6 @@ fn boring_sys_dir(root: &Path) -> Result<PathBuf, Problems> {
             )
         })
         .ok_or_else(|| vec!["cargo metadata lists no boring-sys".to_owned()])
-}
-
-fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
-
-fn git<S: AsRef<OsStr>>(tree: &Path, args: &[S]) -> Result<(), Problems> {
-    let status = Command::new("git")
-        .args(args)
-        .current_dir(tree)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .status()
-        .map_err(|error| problem("git", &error))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(vec![format!(
-            "git {:?} failed in {TREE}",
-            args.first().map(AsRef::as_ref)
-        )])
-    }
 }
 
 fn problem(what: &str, error: &dyn std::fmt::Display) -> Problems {

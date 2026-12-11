@@ -22,7 +22,7 @@ Open an issue first. A wire-level change has to move a detection result or match
 
 ## Pull requests
 
-1. Enable the hooks once: `git config core.hooksPath .githooks`, and run `cargo xtask boringssl`, which writes the patched BoringSSL source every build needs.
+1. Enable the hooks once: `git config core.hooksPath .githooks`.
 2. Make your change. [AGENTS.md](../AGENTS.md) has the code rules; they apply to people and coding agents alike.
 3. Run `cargo xtask ci`. It runs every gate CI runs, and it must exit 0.
 4. Title the PR `type(scope): what changed`, in lowercase, and fill in the template, including proof that it works.

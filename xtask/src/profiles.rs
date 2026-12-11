@@ -21,7 +21,6 @@ const LINUX: &str = "linux";
 const HEADFUL: &str = "-headful";
 
 pub(crate) fn run(range: Option<&str>) -> Result<(), Problems> {
-    crate::boringssl::prepare()?;
     let majors = range
         .and_then(parse)
         .ok_or_else(|| vec![USAGE.to_owned()])?;
@@ -43,7 +42,6 @@ pub(crate) fn run(range: Option<&str>) -> Result<(), Problems> {
 
 /// Captures Chrome `major` on this machine into a directory, for `land` on another.
 pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
-    crate::boringssl::prepare()?;
     let usage = || vec![USAGE.to_owned()];
     let (major, run, window) = match args {
         [major, run] => (major, run, Window::Headless),
@@ -64,7 +62,6 @@ pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
 /// Writes the profile of Chrome `major` from its Linux captures, then each other OS's values and
 /// golden capture from that OS's, and says whether each headful capture differs from headless.
 pub(crate) fn land(args: &[String]) -> Result<(), Problems> {
-    crate::boringssl::prepare()?;
     let [major, root] = args else {
         return Err(vec![USAGE.to_owned()]);
     };
