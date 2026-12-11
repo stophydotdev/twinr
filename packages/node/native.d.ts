@@ -41,13 +41,19 @@ export declare class NativeSession {
    */
   constructor(options: SessionOptions)
   /**
+   * Sends a navigation and resolves to its final response.
+   *
+   * # Errors
+   * The promise rejects with every error `twinr::RequestBuilder::send` returns.
+   */
+  send(url: string, init?: RequestInit | undefined | null): Promise<NativeResponse>
+  /**
    * Sends a navigation and queues its response after following redirects.
    *
    * # Errors
-   *
    * Node may reject referencing the completion queue during shutdown.
    */
-  send(completions: CompletionQueue, id: number, url: string, init?: RequestInit | undefined | null): void
+  sendBatched(completions: CompletionQueue, id: number, url: string, init?: RequestInit | undefined | null): void
 }
 export type Session = NativeSession
 

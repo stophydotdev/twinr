@@ -1,9 +1,10 @@
-use napi::bindgen_prelude::{Buffer, Either};
+use napi::bindgen_prelude::{Buffer, Either, PromiseRaw};
 use napi::{Env, Result};
 use napi_derive::napi;
 
 use crate::completions::CompletionQueue;
 use crate::error::to_js;
+use crate::response::Response;
 use crate::{Browser, Os};
 
 /// How a session is built; only `browser` and `os` are required.
@@ -92,13 +93,33 @@ impl Session {
         Ok(Self { inner })
     }
 
+    /// Sends a navigation and resolves to its final response.
+    ///
+    /// # Errors
+    /// The promise rejects with every error `twinr::RequestBuilder::send` returns.
+    #[napi(ts_return_type = "Promise<NativeResponse>")]
+    pub fn send<'env>(
+        &self,
+        env: &'env Env,
+        url: String,
+        init: Option<RequestInit>,
+    ) -> Result<PromiseRaw<'env, Response>> {
+        let request = self.request(&url, init);
+        env.spawn_future(async move {
+            request
+                .send()
+                .await
+                .map(Response::new)
+                .map_err(|error| to_js(&error))
+        })
+    }
+
     /// Sends a navigation and queues its response after following redirects.
     ///
     /// # Errors
-    ///
     /// Node may reject referencing the completion queue during shutdown.
     #[napi]
-    pub fn send(
+    pub fn send_batched(
         &self,
         env: Env,
         completions: &CompletionQueue,
@@ -106,12 +127,18 @@ impl Session {
         url: String,
         init: Option<RequestInit>,
     ) -> Result<()> {
+        completions.send(env, id, self.request(&url, init))
+    }
+}
+
+impl Session {
+    fn request(&self, url: &str, init: Option<RequestInit>) -> twinr::RequestBuilder {
         let RequestInit {
             method,
             headers,
             body,
         } = init.unwrap_or_default();
-        let mut request = self.inner.request(method.as_deref().unwrap_or("GET"), &url);
+        let mut request = self.inner.request(method.as_deref().unwrap_or("GET"), url);
         for (name, value) in headers.into_iter().flatten() {
             request = request.header(&name, value);
         }
@@ -120,6 +147,6 @@ impl Session {
             Some(Either::B(bytes)) => request = request.body(bytes.to_vec()),
             None => {}
         }
-        completions.send(env, id, request)
+        request
     }
 }

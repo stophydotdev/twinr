@@ -101,10 +101,12 @@ class Response {
 
 const pending = new Map();
 let nextId = 0;
+let activeSessions = 0;
 
 function settle(id, value) {
-  const { resolve, reject } = pending.get(id);
+  const { resolve, reject, finish } = pending.get(id);
   pending.delete(id);
+  finish();
   if (value instanceof NativeResponse) {
     resolve(new Response(value));
   } else {
@@ -122,15 +124,15 @@ const completions = new CompletionQueue((results, value) => {
   }
 });
 
-function send(session, url, init) {
+function sendBatched(session, url, init, finish) {
   let id;
   do {
     id = nextId;
     nextId = (nextId + 1) >>> 0;
   } while (pending.has(id));
-  session.send(completions, id, url, init);
+  session.sendBatched(completions, id, url, init);
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, finish });
   });
 }
 
@@ -139,6 +141,22 @@ const pairs = (headers) =>
 
 class Session {
   #native;
+  #activeRequests = 0;
+
+  #finish = () => {
+    this.#activeRequests -= 1;
+    if (this.#activeRequests === 0) activeSessions -= 1;
+  };
+
+  #resolveUnbatched = (native) => {
+    this.#finish();
+    return new Response(native);
+  };
+
+  #rejectUnbatched = (error) => {
+    this.#finish();
+    throw typedError(error);
+  };
 
   constructor(options) {
     const version = options?.version;
@@ -152,14 +170,28 @@ class Session {
     }
   }
 
+  #send(url, init) {
+    if (this.#activeRequests === 0) activeSessions += 1;
+    this.#activeRequests += 1;
+    try {
+      if (activeSessions === 1) {
+        return this.#native.send(url, init).then(this.#resolveUnbatched, this.#rejectUnbatched);
+      }
+      return sendBatched(this.#native, url, init, this.#finish);
+    } catch (error) {
+      this.#finish();
+      throw error;
+    }
+  }
+
   get(url, init) {
     const native = init === undefined ? undefined : { headers: pairs(init.headers) };
-    return send(this.#native, url, native);
+    return this.#send(url, native);
   }
 
   request(method, url, init) {
     const native = { method, headers: pairs(init?.headers), body: init?.body };
-    return send(this.#native, url, native);
+    return this.#send(url, native);
   }
 }
 

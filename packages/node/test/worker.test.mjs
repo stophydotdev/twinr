@@ -6,20 +6,22 @@ import { Worker } from "node:worker_threads";
 import { Session } from "../index.mjs";
 import { h2Server } from "./server.mjs";
 
-test("a worker exits after its last request even when its session stays reachable", { timeout: 5000 }, async (t) => {
+test("a worker exits after its last request even when its sessions stay reachable", { timeout: 5000 }, async (t) => {
   const server = await h2Server((_, response) => response.end("done"));
   t.after(server.close);
   const binding = new URL("../index.mjs", import.meta.url).href;
   const source = `
     import { parentPort, workerData } from "node:worker_threads";
     import { Session } from ${JSON.stringify(binding)};
-    globalThis.session = new Session({ browser: "chrome", os: "linux", ca: workerData.ca });
-    parentPort.postMessage((await session.get(workerData.url)).text());
+    globalThis.sessions = Array.from({ length: 2 }, () =>
+      new Session({ browser: "chrome", os: "linux", ca: workerData.ca }));
+    const pages = await Promise.all(sessions.map((session) => session.get(workerData.url)));
+    parentPort.postMessage(pages.map((page) => page.text()));
   `;
   const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
   t.after(() => worker.terminate());
   const exit = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["done"]);
+  assert.deepEqual(await once(worker, "message"), [["done", "done"]]);
   assert.deepEqual(await exit, [0]);
 });
 
@@ -35,14 +37,16 @@ test("terminating a worker with a request in flight leaves other sessions usable
   const source = `
     import { workerData } from "node:worker_threads";
     import { Session } from ${JSON.stringify(binding)};
-    const session = new Session({ browser: "chrome", os: "linux", ca: workerData.ca });
-    await session.get(workerData.url + "/pending");
+    const sessions = Array.from({ length: 2 }, () =>
+      new Session({ browser: "chrome", os: "linux", ca: workerData.ca }));
+    await Promise.all([sessions[0].get(workerData.url), sessions[1].get(workerData.url + "/pending")]);
   `;
   const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
   t.after(() => worker.terminate());
   const finish = await started;
   await worker.terminate();
   finish();
-  const session = new Session({ browser: "chrome", os: "linux", ca: server.ca });
-  assert.equal((await session.get(server.url)).text(), "done");
+  const clients = Array.from({ length: 2 }, () => new Session({ browser: "chrome", os: "linux", ca: server.ca }));
+  const pages = await Promise.all(clients.map((client) => client.get(server.url)));
+  assert.deepEqual(pages.map((page) => page.text()), ["done", "done"]);
 });
