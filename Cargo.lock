@@ -1510,6 +1510,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "twinr-h3"
+version = "0.1.0"
+dependencies = [
+ "boring",
+ "serde",
+ "serde_json",
+ "twinr-h2",
+ "twinr-tls",
+]
+
+[[package]]
 name = "twinr-node"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,47 @@
+{
+  "quic": {
+    "version": 1,
+    "destination_cid_len": 8,
+    "source_cid_len": 0,
+    "initial_datagram_size": 1250,
+    "first_packet_number": 1,
+    "packet_number_lengths": [1, 2],
+    "crypto": {
+      "type": "chaos",
+      "first_frame_min": 55,
+      "first_frame_random": 32,
+      "crypto_splits": [2, 10],
+      "pings": [2, 10]
+    },
+    "transport_parameters": {
+      "order": "shuffled",
+      "grease": true,
+      "parameters": [
+        { "type": "max_idle_timeout", "millis": 30000 },
+        { "type": "max_udp_payload_size", "bytes": 1472 },
+        { "type": "initial_max_data", "bytes": 15728640 },
+        { "type": "initial_max_stream_data_bidi_local", "bytes": 6291456 },
+        { "type": "initial_max_stream_data_bidi_remote", "bytes": 6291456 },
+        { "type": "initial_max_stream_data_uni", "bytes": 6291456 },
+        { "type": "initial_max_streams_bidi", "streams": 100 },
+        { "type": "initial_max_streams_uni", "streams": 103 },
+        { "type": "max_datagram_frame_size", "bytes": 65536 },
+        { "type": "initial_source_connection_id" },
+        { "type": "google_connection_options", "tags": ["ORIG"] },
+        { "type": "version_information", "grease": true }
+      ]
+    }
+  },
+  "h3": {
+    "settings": [
+      { "id": "qpack_max_table_capacity", "value": 65536 },
+      { "id": "max_field_section_size", "value": 262144 },
+      { "id": "qpack_blocked_streams", "value": 100 },
+      { "id": "h3_datagram", "value": 1 }
+    ],
+    "grease": { "setting": true, "frame": true },
+    "priority_update": true,
+    "pseudo_order": [":method", ":authority", ":scheme", ":path"],
+    "qpack": { "huffman": "when_shorter", "cookie_crumbling": true }
+  }
+}
