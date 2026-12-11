@@ -11,6 +11,8 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+unmaintained = "all"
+unsound = "all"
 
 [licenses]
 version = 2
@@ -21,6 +23,11 @@ unused-allowed-license = "allow"
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+deny = [
+  { crate = "openssl" },
+  { crate = "openssl-sys" },
+  { crate = "native-tls" },
+]
 skip = [
   { crate = "syn@2", reason = "boring-sys 5.6 builds with bindgen 0.72 and boring uses openssl-macros, both on syn 2" },
   { crate = "shlex@1", reason = "bindgen 0.72, pinned by boring-sys 5.6, uses shlex 1" },
@@ -29,3 +36,5 @@ skip = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

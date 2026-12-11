@@ -18,8 +18,8 @@ Each top-level folder is lowercase, one word, and exists only once it holds code
 - `tls/` `twinr-tls`: the BoringSSL connector driven by a `TlsSpec`.
 - `h2/` `twinr-h2`: HTTP/2 frames, HPACK and the client connection, driven by an `H2Spec`.
 - `capture/` `twinr-capture`: the server CI points real browsers at, recording golden bytes.
-- `xtask/` the repository gates, and `cargo xtask profiles 100..=159`, which downloads each Chrome release, captures it and writes its profile.
-- `.github/` CI, templates and the contributing, security and trademark policies.
+- `xtask/` the repository gates, `cargo xtask advisories` (the daily advisory watch for the BoringSSL revision and dependency tree), and `cargo xtask profiles 100..=159`, which downloads each Chrome release, captures it and writes its profile.
+- `.github/` CI, the security workflow (gitleaks, advisory watch), templates and the contributing, security and trademark policies.
 - `profiles/` browser profiles made by `twinr-capture profile`: `chrome/<major>.json` with OS values as placeholders, `chrome/os.json` holding those valid for every version, `chrome/<major>.<os>.json` those of an OS only that version was captured on, `chrome/<major>.capture.json`, the real browser's bytes golden tests compare against, and `chrome/159.accept-ch.json` and `159.critical-ch.json`, its hinted requests.
 
 Planned, added with its first code: `packages/` (napi-rs and PyO3 wrappers).
