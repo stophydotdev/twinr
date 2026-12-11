@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/twinr-h2"
+keywords = ["http2", "hpack", "http-client", "fingerprint"]
+categories = ["network-programming", "web-programming::http-client"]
 publish = false
 
 [dependencies]

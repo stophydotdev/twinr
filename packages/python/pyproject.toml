@@ -4,22 +4,32 @@ build-backend = "maturin"
 
 [project]
 name = "twinr"
-description = "An HTTP client that looks like a real browser, down to the TLS and HTTP/2 bytes."
+description = "An HTTP client whose TLS, HTTP/2 and headers match a real Chrome byte for byte, with a verdict on every response."
+keywords = ["http", "http-client", "http2", "scraping", "web-scraping", "tls", "ja4", "fingerprint", "chrome", "impersonate"]
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
     "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Rust",
+    "Topic :: Internet :: WWW/HTTP",
     "Typing :: Typed",
 ]
 dynamic = ["version"]
 
 [project.urls]
+Homepage = "https://github.com/stophydotdev/twinr"
 Repository = "https://github.com/stophydotdev/twinr"
+Issues = "https://github.com/stophydotdev/twinr/issues"
+Documentation = "https://github.com/stophydotdev/twinr/tree/main/packages/python#readme"
 
 [dependency-groups]
 test = ["hypercorn==0.18.0", "mypy==2.4.1", "pytest==9.2.0", "pytest-asyncio==1.3.0", "trustme==1.2.1"]

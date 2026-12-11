@@ -1,17 +1,37 @@
-# twinr for Python
+# twinr
 
-An HTTP client whose TLS handshake, HTTP/2 frames and headers match a real browser byte for byte, over twinr's Rust core.
+An HTTP client for Python whose TLS handshake, HTTP/2 frames and header order match a real Chrome byte for byte, with a verdict on every response. It runs on twinr's Rust core.
+
+```sh
+pip install twinr
+```
+
+Python 3.10 or later, on Linux and macOS, fully typed. Until it is on PyPI, build it from the repository with `maturin develop` in `packages/python`.
 
 ```python
-from twinr import Session, Walled, Throttled
+from twinr import Ok, Session, Throttled, Walled
 
 async with Session(browser="chrome", os="linux", version=159, locale="de-DE") as session:
     page = await session.get("https://example.com")
     match page.verdict:
-        case Walled(vendor=vendor): ...
-        case Throttled(retry_after=seconds): ...
+        case Ok():
+            print(page.text)
+        case Walled(vendor=vendor, signal=signal):
+            print("blocked by", vendor, signal)
+        case Throttled(retry_after=seconds):
+            print("retry in", seconds)
 ```
 
-`twinr.blocking.Session` takes the same arguments and returns the response directly. See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches and what it does not.
+For scripts and notebooks, `twinr.blocking.Session` takes the same arguments and returns the response directly:
 
-Build it with `maturin develop` here. Linux and macOS only for now.
+```python
+from twinr.blocking import Session
+
+with Session(browser="chrome", os="linux") as session:
+    page = session.get("https://example.com")
+    print(page.status, page.verdict)
+```
+
+A verdict is `Ok`, `Hollow`, `Walled`, `Refused` or `Throttled`. A session takes a proxy (`http://`, `socks5://` or `socks5h://`), a locale, timeouts and body size limits, and `import_cookies` and `export_cookies` carry cookies a real browser earned. Errors are classes in `twinr.errors`, one per `twinr::Error` variant such as `NoProfile`, all subclassing `twinr.Error`.
+
+See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches, what it doesn't, and its benchmarks against curl_cffi, wreq-python and primp. MIT licensed.

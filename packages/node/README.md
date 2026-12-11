@@ -1,20 +1,29 @@
-# twinr for Node.js
+# @stophy/twinr
 
-This is the Node.js package, `@stophy/twinr`, for ESM and CommonJS. It is not on npm yet: build it with `npm install && npm run build` here. `browser` and `os` are typed from the profiles bundled, so a typo fails type-checking.
+An HTTP client for Node.js whose TLS handshake, HTTP/2 frames and header order match a real Chrome byte for byte, with a verdict on every response. It runs on twinr's Rust core.
+
+```sh
+npm install @stophy/twinr
+```
+
+Node.js 20 or later, ESM and CommonJS. `browser`, `os` and `version` are typed from the bundled profiles, so a typo fails type-checking. Until it is on npm, build it from the repository with `npm install && npm run build` in `packages/node`.
 
 ```ts
-import { Session, TwinrError } from "@stophy/twinr";
+import { Session } from "@stophy/twinr";
 
 const session = new Session({
   browser: "chrome",
   os: "linux",
   version: 159, // leave it out for the newest
   locale: "de-DE",
-  proxy: "http://user:pass@de.proxy.example:8000",
+  proxy: "socks5h://user:pass@de.proxy.example:1080",
 });
 
 const page = await session.get("https://example.com");
 switch (page.verdict.kind) {
+  case "ok":
+    console.log(page.text());
+    break;
   case "walled":
     console.log(page.verdict.vendor, page.verdict.signal);
     break;
@@ -22,9 +31,20 @@ switch (page.verdict.kind) {
     console.log(`retry in ${page.verdict.retryAfter} s`);
     break;
 }
-console.log(page.status, page.text());
 ```
 
-Errors are classes named for each `twinr::Error` variant, such as `NoProfileError`, all extending `TwinrError` with the variant's name in `code`.
+A verdict is `ok`, `hollow`, `walled`, `refused` or `throttled`. `session.importCookies` and `exportCookies` carry cookies a real browser earned, in the DevTools format. Errors are classes named for each `twinr::Error` variant, such as `NoProfileError` or `ConnectTimeoutError`, all extending `TwinrError` with the variant's name in `code`.
 
-See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches and what it does not.
+## Performance
+
+From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): one 4-core AMD EPYC 9684X VM, twinr at git cfb7d20 with uncommitted changes, the median of 5 runs against one local HTTPS server.
+
+| | twinr-node | wreq-js 3.3.0 |
+|---|---:|---:|
+| Newest Chrome vs the real one | 159: matches | 149: matches |
+| req/s, 64 in flight, one session | **61,232** | 40,523 |
+| Engine-thread CPU µs/req, 64 in flight | **14.7** | 23.9 |
+| Cold start, ms | **48.2** | 72.3 |
+| KiB per idle session | **49.1** | 65.0 |
+
+See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches, what it doesn't, and how each profile is proven. MIT licensed.

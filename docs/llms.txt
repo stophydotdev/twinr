@@ -1,0 +1,31 @@
+# twinr
+
+> Rust HTTP client for scraping whose TLS ClientHello, HTTP/2 frames, HTTP/1.1 heads, header order and client hints match a real browser byte for byte, with a block verdict on every response. Crate `twinr`; Node.js package `@stophy/twinr`; Python package `twinr`. Pre-alpha: depend on the crate by git.
+
+## Core types
+
+- `Session`: one browser identity for life (profile, cookie jar, connection pool, proxy, locale). Build with `Session::builder().browser(Browser::Chrome).os(Os::Linux).version(159).build()?`; leave out `version` for the newest captured on that OS. `Browser::Firefox` works the same way; Firefox sends no client hints. Clone it across tasks.
+- `RequestBuilder`: `session.get(url)` or `session.request(method, url)`, then `.header(name, value)`, `.body(bytes)`, `.send().await`.
+- `Response`: public fields `url`, `status`, `verdict`; `header(name)`, `text()`.
+- `Verdict`: `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused`, `Throttled { retry_after }`. `twinr::verdict(status, headers, body)` judges a response fetched by any client.
+- `Error`: one variant per failure, such as `NoProfile`, `Conflict`, `PrivateAddress`, `Overloaded`.
+- `Limiter`: learns how many requests may be in flight to each site from how it answers; one limiter given to many sessions with `SessionBuilder::limiter` holds them to one limit per site.
+- `twinr::crawl` (feature `crawl`): `session.crawl(seed)` with `scope`, `max_pages`, `max_depth`, `robots`, `sitemaps`, then `build()?`, `next().await`, `save(path)` and `Crawl::resume(&session, path)`.
+
+## Rules that prevent mistakes
+
+- A session never changes profile. To retry after a block, build a new session; twinr never rotates exits or escalates.
+- `Browser::versions_for(os)` lists what was captured; any other version on that OS fails with `Error::NoProfile`, with no fallback to another OS.
+- A locale or `accept-language` that contradicts the profile fails `build` with a conflict.
+- If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with `Error::Tls(twinr_tls::Error::Unsupported(gaps))`, unless `SessionBuilder::accept_tls_gaps` lists it.
+- Hosts that resolve to private or loopback addresses are refused on every redirect hop; `SessionBuilder::private_addresses` turns that off for tests.
+- Proxies: `http://` (CONNECT), `socks5://`, `socks5h://`, each with optional `user:password@`.
+- Cookies import and export in the Chrome DevTools format.
+- twinr runs no JavaScript: pages scored by a JS sensor need a real browser, such as stophium, whose cookies can be imported.
+
+## Docs
+
+- [README](../README.md)
+- [Profiles](../profiles/README.md)
+- [Qualification](../QUALIFICATION.md)
+- [Benchmarks](../bench/results.md)
