@@ -78,9 +78,16 @@ async def test_failures_raise_the_variant_with_its_fields(server: Server) -> Non
         await session(server).get("ftp://localhost/")
     with pytest.raises(errors.NoProfile) as missing:
         twinr.Session(browser="chrome", os="linux", version=99)
-    assert (missing.value.version, missing.value.oldest) == (99, 100)
+    assert (missing.value.os, missing.value.version, missing.value.oldest) == ("linux", 99, 100)
     with pytest.raises(errors.Conflict):
         blocking(server).get(server.url + "/", headers={"user-agent": "curl/8"})
+
+
+async def test_a_private_host_raises_private_address_unless_allowed(server: Server) -> None:
+    guarded = twinr.Session(browser="chrome", os="linux", roots=server.roots)
+    with pytest.raises(errors.PrivateAddress) as refused:
+        await guarded.get(server.url + "/")
+    assert (refused.value.host, refused.value.via) == ("localhost", None)
 
 
 def test_unknown_names_and_closed_sessions_fail_plainly(server: Server) -> None:

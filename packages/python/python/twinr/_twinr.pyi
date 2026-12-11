@@ -38,7 +38,9 @@ class Session:
     `http://[user:password@]host:port` proxy. `roots` is a PEM bundle trusted in place of the
     system's roots. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
-    connection may sit unused (300). Only `allow_private_addresses` reaches `localhost` or a LAN.
+    connection may sit unused (300). Hosts that are not public, such as `localhost`, a private
+    network or a cloud metadata address, fail with `twinr.errors.PrivateAddress` unless
+    `allow_private_addresses` is true.
     """
 
     def __init__(
