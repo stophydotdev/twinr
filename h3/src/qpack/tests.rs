@@ -63,3 +63,12 @@ fn a_section_without_its_delta_base_is_truncated_not_blocked() {
         Err(super::QpackError::Truncated)
     );
 }
+
+#[test]
+fn an_impossible_base_is_refused_before_waiting_for_inserts() {
+    let mut decoder = Decoder::new(4096);
+    assert_eq!(
+        decoder.decode(0, &[0x02, 0x85]),
+        Err(super::QpackError::InvalidPrefix)
+    );
+}

@@ -139,13 +139,13 @@ fn out_of_range(parameter: &TransportParameter) -> bool {
         TransportParameter::AckDelayExponent { exponent } => *exponent > 20,
         TransportParameter::MaxAckDelay { millis } => *millis >= 1 << 14,
         TransportParameter::ActiveConnectionIdLimit { limit } => !(2..=varint::MAX).contains(limit),
+        TransportParameter::InitialMaxStreamsBidi { streams }
+        | TransportParameter::InitialMaxStreamsUni { streams } => *streams > 1 << 60,
         TransportParameter::MaxIdleTimeout { millis: value }
         | TransportParameter::InitialMaxData { bytes: value }
         | TransportParameter::InitialMaxStreamDataBidiLocal { bytes: value }
         | TransportParameter::InitialMaxStreamDataBidiRemote { bytes: value }
         | TransportParameter::InitialMaxStreamDataUni { bytes: value }
-        | TransportParameter::InitialMaxStreamsBidi { streams: value }
-        | TransportParameter::InitialMaxStreamsUni { streams: value }
         | TransportParameter::MaxDatagramFrameSize { bytes: value } => *value > varint::MAX,
         TransportParameter::DisableActiveMigration
         | TransportParameter::InitialSourceConnectionId
