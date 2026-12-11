@@ -100,8 +100,12 @@ fn a_build_that_neither_shuffles_nor_drops_padding_lists_and_pads() {
     let hinted = asked_for_hints(&navigation, CHROME_100);
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &[hinted, navigation]).unwrap();
     assert_eq!(made.golden, 1);
-    assert_eq!(made.json, CHROME_100);
     let profile: Value = serde_json::from_str(&made.json).unwrap();
+    let mut saved: Value = serde_json::from_str(CHROME_100).unwrap();
+    let headers = saved["headers"].as_object_mut().unwrap();
+    headers.remove("http1").unwrap();
+    headers.remove("http1_insecure").unwrap();
+    assert_eq!(profile, saved);
     assert_eq!(profile["tls"]["extension_order"], "listed");
     assert_eq!(profile["tls"]["padding"], "to512");
 }

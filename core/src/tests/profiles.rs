@@ -75,8 +75,13 @@ pub(crate) const PROFILES: [(u32, &[Gap]); 60] = [
     (159, &[]),
 ];
 
-fn directory() -> PathBuf {
+pub(crate) fn directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../profiles/chrome")
+}
+
+pub(crate) fn http1_majors() -> impl Iterator<Item = u32> {
+    let majors = PROFILES.iter().map(|(major, _)| *major);
+    majors.filter(|major| !profile(*major).headers.http1.is_empty())
 }
 
 pub(crate) fn profile(major: u32) -> Persona {
@@ -150,13 +155,14 @@ fn every_profile_has_a_row_and_a_golden_capture() {
     let mut expected: Vec<String> = PROFILES
         .iter()
         .flat_map(|(major, _)| [format!("{major}.json"), format!("{major}.capture.json")])
+        .chain(http1_majors().flat_map(|major| {
+            ["http1", "plain"].map(|kind| format!("{major}.{kind}.capture.json"))
+        }))
         .chain(
             [
                 "156.capture-2.json",
                 "159.accept-ch.json",
                 "159.critical-ch.json",
-                "159.http1.capture.json",
-                "159.plain.capture.json",
                 "os.json",
             ]
             .map(str::to_owned),

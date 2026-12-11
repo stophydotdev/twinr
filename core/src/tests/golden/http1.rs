@@ -1,3 +1,4 @@
+use std::fs;
 use std::sync::Arc;
 use std::thread;
 
@@ -9,11 +10,17 @@ use twinr_h2::Field;
 use twinr_tls::Roots;
 
 use crate::http1::{encode, ordered, template};
+use crate::tests::profiles::{accepted_gaps, directory, http1_majors, profile};
 use crate::tests::server::mapping_proxy;
-use crate::{Browser, Os, PrivateAddresses, Session};
+use crate::{PrivateAddresses, Session};
 
-const HTTP1: &str = include_str!("../../../../profiles/chrome/159.http1.capture.json");
-const PLAIN: &str = include_str!("../../../../profiles/chrome/159.plain.capture.json");
+fn captures(major: u32) -> (String, String) {
+    let read = |kind: &str| {
+        let name = format!("{major}.{kind}.capture.json");
+        fs::read_to_string(directory().join(name)).unwrap()
+    };
+    (read("http1"), read("plain"))
+}
 
 /// What the session adds to a navigation, lowercased as it names them: the form's fields, and
 /// `sec-fetch-site`, which only a secure context sends.
@@ -57,8 +64,15 @@ fn user_submitted(form: &Http1Request, secure: bool) -> String {
 }
 
 #[test]
-fn chrome_159_http1_navigations_and_forms_match_the_capture_byte_for_byte() {
-    let chrome = crate::catalog::persona(Browser::Chrome, Os::Linux, Some(159)).unwrap();
+fn every_profiles_http1_navigations_and_forms_match_its_capture_byte_for_byte() {
+    for major in http1_majors() {
+        navigations_and_forms_match(major);
+    }
+}
+
+fn navigations_and_forms_match(major: u32) {
+    let chrome = profile(major);
+    let (http1, plain) = captures(major);
     let navigation = template(
         &chrome
             .headers
@@ -68,8 +82,8 @@ fn chrome_159_http1_navigations_and_forms_match_the_capture_byte_for_byte() {
             .collect::<Vec<_>>(),
     );
     for (capture, slots, secure) in [
-        (HTTP1, &chrome.headers.http1, true),
-        (PLAIN, &chrome.headers.http1_insecure, false),
+        (&http1, &chrome.headers.http1, true),
+        (&plain, &chrome.headers.http1_insecure, false),
     ] {
         let template = template(slots);
         let (get, form) = requests(capture);
@@ -80,7 +94,7 @@ fn chrome_159_http1_navigations_and_forms_match_the_capture_byte_for_byte() {
             String::from_utf8(head).unwrap()
         };
         let headed = get.head.replace("HeadlessChrome/", "Chrome/");
-        assert_eq!(sent(&get), headed, "secure: {secure}");
+        assert_eq!(sent(&get), headed, "chrome {major}, secure: {secure}");
         let expected = [user_submitted(&form, secure).as_bytes(), &form.body.0].concat();
         assert_eq!(sent(&form), String::from_utf8(expected).unwrap());
     }
@@ -89,8 +103,15 @@ fn chrome_159_http1_navigations_and_forms_match_the_capture_byte_for_byte() {
 /// A session sends the capture's navigation and then its form on the same connection, by TLS and
 /// by plain `http` to the host the capture used, which a proxy maps to a local capture server.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chrome_159_session_over_http1_sends_the_capture_byte_for_byte() {
-    for (golden, secure) in [(HTTP1, true), (PLAIN, false)] {
+async fn every_profiles_session_over_http1_sends_the_capture_byte_for_byte() {
+    for major in http1_majors() {
+        session_sends_the_capture(major).await;
+    }
+}
+
+async fn session_sends_the_capture(major: u32) {
+    let (http1, plain) = captures(major);
+    for (golden, secure) in [(&http1, true), (&plain, false)] {
         let (get, form) = requests(golden);
         let host = get.header("host").unwrap();
         let url = format!("{}://{host}/", if secure { "https" } else { "http" });
@@ -101,9 +122,8 @@ async fn a_chrome_159_session_over_http1_sends_the_capture_byte_for_byte() {
             .unwrap();
         let proxy = mapping_proxy(server.local_addr().unwrap().port()).await;
         let session = Session::builder()
-            .browser(Browser::Chrome)
-            .os(Os::Linux)
-            .version(159);
+            .persona(profile(major))
+            .accept_tls_gaps(accepted_gaps(major).to_vec());
         let session = session
             .roots(Roots::Pem(pem))
             .private_addresses(PrivateAddresses::Allow)
@@ -124,7 +144,7 @@ async fn a_chrome_159_session_over_http1_sends_the_capture_byte_for_byte() {
         assert_eq!(
             heads,
             [navigation, user_submitted(&form, secure)],
-            "secure: {secure}"
+            "chrome {major}, secure: {secure}"
         );
         assert_eq!(ours[1].body, form.body);
     }
