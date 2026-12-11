@@ -120,14 +120,15 @@ class Response {
   }
 }
 
-const pending = new Map();
-let nextId = 0;
-let activeSessions = 0;
+const resolvers = [];
+const rejecters = [];
+const freeIds = [];
 
 function settle(id, value) {
-  const { resolve, reject, finish } = pending.get(id);
-  pending.delete(id);
-  finish();
+  const resolve = resolvers[id];
+  const reject = rejecters[id];
+  resolvers[id] = rejecters[id] = undefined;
+  freeIds.push(id);
   if (value instanceof NativeResponse) {
     resolve(new Response(value));
   } else {
@@ -145,39 +146,11 @@ const completions = new CompletionQueue((results, value) => {
   }
 });
 
-function sendBatched(session, url, init, finish) {
-  let id;
-  do {
-    id = nextId;
-    nextId = (nextId + 1) >>> 0;
-  } while (pending.has(id));
-  session.sendBatched(completions, id, url, init);
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, finish });
-  });
-}
-
 const pairs = (headers) =>
   headers === undefined || Array.isArray(headers) ? headers : Object.entries(headers);
 
 class Session {
   #native;
-  #activeRequests = 0;
-
-  #finish = () => {
-    this.#activeRequests -= 1;
-    if (this.#activeRequests === 0) activeSessions -= 1;
-  };
-
-  #resolveUnbatched = (native) => {
-    this.#finish();
-    return new Response(native);
-  };
-
-  #rejectUnbatched = (error) => {
-    this.#finish();
-    throw typedError(error);
-  };
 
   constructor(options) {
     const version = options?.version;
@@ -192,17 +165,17 @@ class Session {
   }
 
   #send(url, init) {
-    if (this.#activeRequests === 0) activeSessions += 1;
-    this.#activeRequests += 1;
+    const id = freeIds.length > 0 ? freeIds.pop() : resolvers.length;
     try {
-      if (activeSessions === 1) {
-        return this.#native.send(completions, url, init).then(this.#resolveUnbatched, this.#rejectUnbatched);
-      }
-      return sendBatched(this.#native, url, init, this.#finish);
+      this.#native.send(completions, id, url, init);
     } catch (error) {
-      this.#finish();
+      freeIds.push(id);
       throw error;
     }
+    return new Promise((resolve, reject) => {
+      resolvers[id] = resolve;
+      rejecters[id] = reject;
+    });
   }
 
   importCookies(cookies) {

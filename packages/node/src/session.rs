@@ -1,11 +1,10 @@
-use napi::bindgen_prelude::{Buffer, Either, PromiseRaw};
+use napi::bindgen_prelude::{Buffer, Either};
 use napi::{Env, Result, Status};
 use napi_derive::napi;
 
-use crate::completions::{CompletionQueue, unless_stopped};
+use crate::completions::CompletionQueue;
 use crate::error::to_js;
 use crate::limiter::{Limiter, count, seconds};
-use crate::response::Response;
 use crate::{Browser, Os};
 
 /// How a session is built; only `browser` and `os` are required.
@@ -122,26 +121,6 @@ impl Session {
         Ok(Self { inner })
     }
 
-    /// Sends a navigation and resolves to its final response; it stops when the JavaScript
-    /// environment that owns `completions` does.
-    ///
-    /// # Errors
-    /// The promise rejects with every error `twinr::RequestBuilder::send` returns.
-    #[napi(ts_return_type = "Promise<NativeResponse>")]
-    pub fn send<'env>(
-        &self,
-        env: &'env Env,
-        completions: &CompletionQueue,
-        url: String,
-        init: Option<RequestInit>,
-    ) -> Result<PromiseRaw<'env, Response>> {
-        let request = self.request(&url, init);
-        env.spawn_future(unless_stopped(completions.stopped(), async move {
-            let sent = request.send().await;
-            sent.map(Response::new).map_err(|error| to_js(&error))
-        }))
-    }
-
     /// Adds cookies to the jar from `json`, an array in the `DevTools` `Network.Cookie` format.
     ///
     /// # Errors
@@ -167,12 +146,13 @@ impl Session {
             .map_err(|error| napi::Error::from_reason(error.to_string()))
     }
 
-    /// Sends a navigation and queues its response after following redirects.
+    /// Sends a navigation and queues its final response for `completions` to deliver under `id`;
+    /// it stops when the JavaScript environment that owns `completions` does.
     ///
     /// # Errors
     /// Node may reject referencing the completion queue during shutdown.
     #[napi]
-    pub fn send_batched(
+    pub fn send(
         &self,
         env: Env,
         completions: &CompletionQueue,

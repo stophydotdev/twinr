@@ -152,19 +152,14 @@ impl CompletionQueue {
             let sent = request.send().await;
             sent.map(Response::new).map_err(|error| to_js(&error))
         };
-        let send = unless_stopped(self.stopped(), send);
+        let send = unless_stopped(self.stopped.clone(), send);
         drop(spawn(async move { completion.finish(send.await) }));
         Ok(())
-    }
-
-    /// What tells a request the JavaScript environment stopped.
-    pub(crate) fn stopped(&self) -> watch::Receiver<()> {
-        self.stopped.clone()
     }
 }
 
 /// `work`, ended early with a cancellation once `stopped` says the JavaScript environment did.
-pub(crate) async fn unless_stopped<T>(
+async fn unless_stopped<T>(
     mut stopped: watch::Receiver<()>,
     work: impl Future<Output = Result<T>>,
 ) -> Result<T> {

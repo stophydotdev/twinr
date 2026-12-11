@@ -64,14 +64,6 @@ export declare class NativeSession {
    */
   constructor(options: SessionOptions, limiter?: Limiter | undefined | null)
   /**
-   * Sends a navigation and resolves to its final response; it stops when the JavaScript
-   * environment that owns `completions` does.
-   *
-   * # Errors
-   * The promise rejects with every error `twinr::RequestBuilder::send` returns.
-   */
-  send(completions: CompletionQueue, url: string, init?: RequestInit | undefined | null): Promise<NativeResponse>
-  /**
    * Adds cookies to the jar from `json`, an array in the `DevTools` `Network.Cookie` format.
    *
    * # Errors
@@ -89,12 +81,13 @@ export declare class NativeSession {
    */
   exportCookies(): string
   /**
-   * Sends a navigation and queues its response after following redirects.
+   * Sends a navigation and queues its final response for `completions` to deliver under `id`;
+   * it stops when the JavaScript environment that owns `completions` does.
    *
    * # Errors
    * Node may reject referencing the completion queue during shutdown.
    */
-  sendBatched(completions: CompletionQueue, id: number, url: string, init?: RequestInit | undefined | null): void
+  send(completions: CompletionQueue, id: number, url: string, init?: RequestInit | undefined | null): void
 }
 export type Session = NativeSession
 
