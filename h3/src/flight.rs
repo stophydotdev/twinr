@@ -1,6 +1,12 @@
+use boring::error::ErrorStack;
+
+use crate::chaos::lay_out;
+use crate::initial::{InitialKeys, InitialPacket};
 use crate::random::Random;
 use crate::spec::QuicSpec;
 use crate::transport;
+
+const TAG_LEN: usize = 16;
 
 /// The connection IDs a client picks for a new connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,4 +44,48 @@ pub fn transport_parameters(
         &ids.source,
         random,
     )
+}
+
+/// The datagrams of the client's first flight: `client_hello` in Initial packets, cut into
+/// CRYPTO frames and padded the way `spec` says, one packet per datagram.
+///
+/// # Errors
+///
+/// BoringSSL's error stack if deriving keys or sealing fails, which it only does when memory
+/// runs out.
+pub fn first_flight(
+    spec: &QuicSpec,
+    ids: &ConnectionIds,
+    client_hello: &[u8],
+    random: &mut dyn Random,
+) -> Result<Vec<Vec<u8>>, ErrorStack> {
+    let (keys, _) = InitialKeys::derive(&ids.destination)?;
+    let packet = |index: usize, payload: Vec<u8>| {
+        let lengths = &spec.packet_number_lengths;
+        let last = lengths.last().copied().unwrap_or(1);
+        let offset = u64::try_from(index).unwrap_or(u64::MAX);
+        InitialPacket {
+            version: spec.version,
+            dcid: ids.destination.clone(),
+            scid: ids.source.clone(),
+            token: Vec::new(),
+            packet_number: spec.first_packet_number + offset,
+            packet_number_len: usize::from(lengths.get(index).copied().unwrap_or(last)),
+            payload,
+        }
+    };
+    let size = usize::from(spec.initial_datagram_size);
+    let capacities: Vec<usize> = (0..spec.packet_number_lengths.len().max(1))
+        .map(|index| size.saturating_sub(packet(index, Vec::new()).header_len() + TAG_LEN))
+        .collect();
+    let packets = lay_out(client_hello.len(), &capacities, spec.crypto, random);
+    let mut datagrams = Vec::with_capacity(packets.len());
+    for (index, frames) in packets.into_iter().enumerate() {
+        let mut payload = Vec::with_capacity(size);
+        for frame in frames {
+            frame.write(client_hello, &mut payload);
+        }
+        datagrams.push(packet(index, payload).seal(&keys)?);
+    }
+    Ok(datagrams)
 }
