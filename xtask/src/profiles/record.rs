@@ -44,6 +44,7 @@ struct Run<'a> {
     browser: Browser,
     major: u32,
     binary: &'a Path,
+    ca: Option<&'a Path>,
     window: Window,
     profile: &'a Path,
 }
@@ -73,6 +74,7 @@ pub(super) fn navigate(
         browser,
         major,
         binary: &build.binary,
+        ca: build.ca.as_deref(),
         window,
         profile,
     };
@@ -126,6 +128,7 @@ fn browse(
     let mut launched = match run.browser {
         Browser::Chrome => chrome(run, &user_data),
         Browser::Firefox => firefox(run, &user_data)?,
+        Browser::Safari => safari(run)?,
     };
     let mut browser = launched
         .arg(url)
@@ -148,6 +151,12 @@ fn browse(
         say(&line);
     }
     stop(&mut browser);
+    if run.browser == Browser::Safari {
+        Command::new("osascript")
+            .args(["-e", "quit app \"Safari\""])
+            .status()
+            .ok();
+    }
     if navigations == 0 {
         return Err(format!("no navigation to {url} captured"));
     }
@@ -187,6 +196,30 @@ fn firefox(run: &Run<'_>, user_data: &Path) -> Result<Command, String> {
         .args(headless)
         .args(["--no-remote", "--profile"])
         .arg(user_data);
+    Ok(command)
+}
+
+/// Safari, through `open`, once the system keychain trusts the authority the capture server just
+/// wrote: Safari has no profile of its own to trust it in. Needs passwordless `sudo`, as CI has.
+fn safari(run: &Run<'_>) -> Result<Command, String> {
+    let ca = run.ca.ok_or("Safari needs the capture authority")?;
+    let trusted = Command::new("sudo")
+        .args([
+            "security",
+            "add-trusted-cert",
+            "-d",
+            "-r",
+            "trustRoot",
+            "-k",
+        ])
+        .arg("/Library/Keychains/System.keychain")
+        .arg(ca)
+        .status();
+    if !trusted.is_ok_and(|status| status.success()) {
+        return Err("the system keychain refused the capture authority".to_owned());
+    }
+    let mut command = Command::new("open");
+    command.args(["-W", "-a", "Safari"]);
     Ok(command)
 }
 

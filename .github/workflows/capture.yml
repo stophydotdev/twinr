@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       browser:
-        description: chrome or firefox
+        description: chrome, firefox or safari (macOS only, the Safari the runner has)
         default: chrome
         type: choice
-        options: [chrome, firefox]
+        options: [chrome, firefox, safari]
       majors:
         description: Majors to capture, comma separated, such as 159,160
         required: true
@@ -42,7 +42,8 @@ jobs:
           case "$BROWSER" in
             chrome) oldest=113 ;;
             firefox) oldest=115 ;;
-            *) echo "browser must be chrome or firefox" >&2; exit 1 ;;
+            safari) oldest=17 ;;
+            *) echo "browser must be chrome, firefox or safari" >&2; exit 1 ;;
           esac
           json=$(jq -cn --arg majors "$MAJORS" --argjson oldest "$oldest" '$majors | split(",") | map(gsub("\\s"; "") | select(. != "") | tonumber) | if length > 0 and all(. >= $oldest) then . else error("majors must be \($oldest) or later") end')
           echo "json=$json" >> "$GITHUB_OUTPUT"
@@ -53,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         major: ${{ fromJSON(needs.plan.outputs.majors) }}
-        runner: [ubuntu-latest, windows-latest, macos-latest]
+        runner: ${{ fromJSON(inputs.browser == 'safari' && '["macos-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
@@ -71,12 +72,16 @@ jobs:
       - name: Firefox's libraries
         if: runner.os == 'Linux' && inputs.browser == 'firefox'
         run: sudo apt-get update -q && sudo apt-get install -yq libdbus-glib-1-2 libgtk-3-0t64
+      - name: Safari's plain host
+        if: inputs.browser == 'safari'
+        run: echo "127.0.0.1 h1.test" | sudo tee -a /etc/hosts
       - name: Capture headless
         run: |
           os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
           echo "OS=$os" >> "$GITHUB_ENV"
           cargo xtask capture "$BROWSER" "$MAJOR" "captures/$MAJOR/$os"
       - name: Capture headful, to compare
+        if: inputs.browser != 'safari'
         continue-on-error: true
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

@@ -2,6 +2,7 @@ mod browser;
 mod fetch;
 mod firefox;
 mod record;
+mod safari;
 
 use std::io::Write;
 use std::ops::RangeInclusive;
@@ -15,9 +16,8 @@ use record::Window;
 use crate::Problems;
 
 const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox] <from>..=<to> (Chrome 100 or later, Firefox 115 or later)
-       cargo xtask capture [chrome|firefox] <major> <directory> [--headful]
-       cargo xtask land [chrome|firefox] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
-const LINUX: &str = "linux";
+       cargo xtask capture [chrome|firefox|safari] <major> <directory> [--headful]
+       cargo xtask land [chrome|firefox|safari] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
 const HEADFUL: &str = "-headful";
 
 pub(crate) fn run(args: &[String]) -> Result<(), Problems> {
@@ -73,15 +73,15 @@ pub(crate) fn land(args: &[String]) -> Result<(), Problems> {
     let fail = |problem: String| vec![format!("{name} {major}: {problem}")];
     let root = Path::new(root);
     build_capture()?;
-    let linux = root.join(LINUX);
-    if linux.is_dir() {
+    let home = root.join(browser.home());
+    if home.is_dir() {
         refuse_base(browser, major).map_err(fail)?;
-        generate(browser, major, &linux).map_err(fail)?;
+        generate(browser, major, &home).map_err(fail)?;
     }
     let mut systems: Vec<String> = fs::read_dir(root)
         .map_err(|error| fail(format!("{}: {error}", root.display())))?
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|os| os != LINUX)
+        .filter(|os| os != browser.home())
         .collect();
     systems.sort();
     let profiles = browser.profiles();
@@ -153,6 +153,7 @@ fn record(
     let build = match browser {
         Browser::Chrome => fetch::download(major, sources, &unpacked),
         Browser::Firefox => firefox::download(major, &unpacked),
+        Browser::Safari => safari::installed(major, &unpacked),
     };
     let recorded =
         build.and_then(|build| record::navigate((browser, major), (&build, window), run, &profile));
@@ -187,7 +188,14 @@ fn generate(browser: Browser, major: &str, run: &Path) -> Result<(), String> {
             "--os-values",
             &os_values,
         ])
-        .args(["--os", LINUX, "--out", &profile, "--golden", &golden])
+        .args([
+            "--os",
+            browser.home(),
+            "--out",
+            &profile,
+            "--golden",
+            &golden,
+        ])
         .args(captures(run)?)
         .status()
         .map_err(|error| format!("twinr-capture profile: {error}"))?;
