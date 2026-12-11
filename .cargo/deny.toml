@@ -31,6 +31,7 @@ deny = [
 skip = [
   { crate = "syn@2", reason = "boring-sys 5.6 builds with bindgen 0.72 and boring uses openssl-macros, both on syn 2" },
   { crate = "shlex@1", reason = "bindgen 0.72, pinned by boring-sys 5.6, uses shlex 1" },
+  { crate = "libloading@0.8", reason = "bindgen 0.72, pinned by boring-sys 5.6, loads libclang with libloading 0.8; napi-sys 3 loads Node's symbols with 0.9" },
 ]
 
 [sources]

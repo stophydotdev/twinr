@@ -18,7 +18,7 @@
 twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, HTTP/1.1 request heads, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
 
 > [!NOTE]
-> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Firefox, Safari, SOCKS5 and the Node and Python packages are next.
+> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Firefox, Safari, SOCKS5 and the Python package are next.
 
 ## What you get
 
@@ -97,6 +97,35 @@ let page = session.get("https://example.com").send().await?;
 println!("{} {:?}", page.status, page.verdict);
 ```
 
+### TypeScript
+
+`packages/node` is the Node.js package, `@stophy/twinr`, for ESM and CommonJS. It is not on npm yet: build it with `npm install && npm run build` there. `browser` and `os` are typed from the profiles bundled, so a typo fails type-checking.
+
+```ts
+import { Session, TwinrError } from "@stophy/twinr";
+
+const session = new Session({
+  browser: "chrome",
+  os: "linux",
+  version: 159, // leave it out for the newest
+  locale: "de-DE",
+  proxy: "http://user:pass@de.proxy.example:8000",
+});
+
+const page = await session.get("https://example.com");
+switch (page.verdict.kind) {
+  case "walled":
+    console.log(page.verdict.vendor, page.verdict.signal);
+    break;
+  case "throttled":
+    console.log(`retry in ${page.verdict.retryAfter} s`);
+    break;
+}
+console.log(page.status, page.text());
+```
+
+Errors are classes named for each `twinr::Error` variant, such as `NoProfileError`, all extending `TwinrError` with the variant's name in `code`.
+
 ## Crates
 
 | Crate | What it does |
@@ -105,6 +134,7 @@ println!("{} {:?}", page.status, page.verdict);
 | `twinr-tls` (`tls/`) | BoringSSL connector driven by a `TlsSpec`, the `ClientHello` parser, and safe wrappers for the BoringSSL calls the `boring` crate lacks, such as ALPS and `trust_anchors` |
 | `twinr-h2` (`h2/`) | HTTP/2 frames, HPACK and a client connection, written from scratch |
 | `twinr-capture` (`capture/`) | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
+| `twinr-node` (`packages/node/`) | The napi-rs binding behind the Node.js package `@stophy/twinr` |
 
 ## Contributing
 
