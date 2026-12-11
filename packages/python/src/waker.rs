@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Read, Write};
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -73,7 +73,7 @@ impl Waker {
     /// Resolves every future whose request finished since the last call.
     fn drain(&self, py: Python<'_>) -> PyResult<()> {
         let mut sink = [0_u8; 256];
-        while read_more((&self.wakeups).read(&mut sink)) {}
+        (&self.wakeups).read(&mut sink).ok();
         let finished = std::mem::take(&mut *lock(&self.queue.finished));
         for (future, result) in finished {
             resolve(future.bind(py), result)?;
@@ -90,13 +90,6 @@ pub(crate) struct Abort(AbortHandle);
 impl Abort {
     fn __call__(&self) {
         self.0.abort();
-    }
-}
-
-fn read_more(read: std::io::Result<usize>) -> bool {
-    match read {
-        Ok(read) => read > 0,
-        Err(error) => error.kind() == ErrorKind::Interrupted,
     }
 }
 
