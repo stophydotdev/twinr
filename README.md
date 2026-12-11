@@ -18,7 +18,7 @@
 twinr is a Rust HTTP client for scraping. Its TLS handshake, HTTP/2 frames, HTTP/1.1 request heads, header order and client hints match a real browser, so a bot wall sees a browser instead of a script. Most protected pages then load over plain HTTP, without paying for a headless browser.
 
 > [!NOTE]
-> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2, each captured from the real build on Linux, and Chrome 159 also over HTTP/1.1, by TLS and by plain `http`. Firefox, Safari, SOCKS5 and the Node and Python packages are next.
+> twinr is pre-alpha. Chrome 100 through 159 work today over HTTP/2 and HTTP/1.1, by TLS and by plain `http`, each captured from the real build on Linux. Firefox, Safari, SOCKS5 and the Node and Python packages are next.
 
 ## What you get
 

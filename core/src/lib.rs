@@ -29,8 +29,8 @@
 //! A session speaks what the server chooses over ALPN: HTTP/2, or HTTP/1.1 when the server picks
 //! it or none, as Chrome does. `http://` URLs go over HTTP/1.1 in plain TCP, with the headers
 //! Chrome sends to an origin that is not potentially trustworthy: no client hints, no
-//! `sec-fetch-*`, no `Secure` cookies. A persona captured before twinr recorded HTTP/1.1, every
-//! bundled Chrome before 159, fails such an origin with [`Error::Http1`].
+//! `sec-fetch-*`, no `Secure` cookies. A persona captured before twinr recorded HTTP/1.1 fails such
+//! an origin with [`Error::Http1`]; every bundled Chrome has been recorded.
 //!
 //! # Where a session still differs from Chrome
 //!
