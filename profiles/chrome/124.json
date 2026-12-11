@@ -85,6 +85,51 @@
       ["sec-ch-ua-full-version-list", "\"Not-A.Brand\";v=\"99.0.0.0\", \"Chromium\";v=\"124.0.6367.207\""],
       ["sec-ch-ua-form-factors", "\"Desktop\""]
     ],
-    "post": [["cache-control", "max-age=0"]]
+    "post": [["cache-control", "max-age=0"]],
+    "http1": [
+      ["Host", null],
+      ["Connection", "keep-alive"],
+      ["Content-Length", null],
+      ["Cache-Control", null],
+      ["sec-ch-ua", "\"Not-A.Brand\";v=\"99\", \"Chromium\";v=\"124\""],
+      ["sec-ch-ua-mobile", "?0"],
+      ["sec-ch-ua-full-version", null],
+      ["sec-ch-ua-arch", null],
+      ["sec-ch-ua-platform", "{sec-ch-ua-platform}"],
+      ["sec-ch-ua-platform-version", null],
+      ["sec-ch-ua-model", null],
+      ["sec-ch-ua-bitness", null],
+      ["sec-ch-ua-wow64", null],
+      ["sec-ch-ua-full-version-list", null],
+      ["sec-ch-ua-form-factors", null],
+      ["Upgrade-Insecure-Requests", "1"],
+      ["Origin", null],
+      ["Content-Type", null],
+      ["User-Agent", "Mozilla/5.0 ({user_agent_platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"],
+      ["Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"],
+      ["Sec-Fetch-Site", "none"],
+      ["Sec-Fetch-Mode", "navigate"],
+      ["Sec-Fetch-User", "?1"],
+      ["Sec-Fetch-Dest", "document"],
+      ["Referer", null],
+      ["Accept-Encoding", "gzip, deflate, br, zstd"],
+      ["Accept-Language", "en-US,en;q=0.9"],
+      ["Cookie", null]
+    ],
+    "http1_insecure": [
+      ["Host", null],
+      ["Connection", "keep-alive"],
+      ["Content-Length", null],
+      ["Cache-Control", null],
+      ["Upgrade-Insecure-Requests", "1"],
+      ["Origin", null],
+      ["Content-Type", null],
+      ["User-Agent", "Mozilla/5.0 ({user_agent_platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"],
+      ["Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"],
+      ["Referer", null],
+      ["Accept-Encoding", "gzip, deflate"],
+      ["Accept-Language", "en-US,en;q=0.9"],
+      ["Cookie", null]
+    ]
   }
 }
