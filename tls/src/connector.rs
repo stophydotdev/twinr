@@ -3,13 +3,14 @@ use boring::x509::X509VerifyError;
 use boring::x509::verify::X509CheckFlags;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::check::{self, PROBE_HOST};
+use crate::check::{self, PROBE_HOST, PROBE_TRANSPORT_PARAMETERS};
 use crate::codepoint::{ExtensionType, TrustAnchorId};
 use crate::configure::configure;
-use crate::error::Error;
+use crate::error::{Error, Invalid};
 use crate::ffi;
 use crate::gap::Gap;
 use crate::protocol::{Alpn, AlpsCodepoint};
+use crate::quic;
 use crate::roots::Roots;
 use crate::spec::{Extension, Padding, TlsSpec};
 
@@ -42,7 +43,13 @@ impl TlsConnector {
             connector: builder.build(),
             spec: spec.clone(),
         };
-        match check::client_hello(connector.ssl(PROBE_HOST)?) {
+        let probe = connector.ssl(PROBE_HOST)?;
+        let hello = if spec.is_quic() {
+            quic::client_hello(probe, PROBE_TRANSPORT_PARAMETERS)
+        } else {
+            check::client_hello(probe)
+        };
+        match hello {
             Ok(hello) => gaps.extend(check::compare(spec, &hello, &gaps)),
             Err(error) => gaps.push(Gap::NoClientHello(error.to_string())),
         }
@@ -61,11 +68,15 @@ impl TlsConnector {
     ///
     /// # Errors
     ///
-    /// [`Error::Certificate`] if verification fails, [`Error::Handshake`] for any other failure.
+    /// [`Invalid::WrongTransport`] for a QUIC spec, [`Error::Certificate`] if verification
+    /// fails, [`Error::Handshake`] for any other failure.
     pub async fn connect<S>(&self, server_name: &str, stream: S) -> Result<TlsStream<S>, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
+        if self.spec.is_quic() {
+            return Err(Invalid::WrongTransport.into());
+        }
         tokio_boring::SslStreamBuilder::new(self.ssl(server_name)?, stream)
             .connect()
             .await
@@ -75,6 +86,10 @@ impl TlsConnector {
                 }
                 _ => Error::Handshake(error.to_string()),
             })
+    }
+
+    pub(crate) const fn spec(&self) -> &TlsSpec {
+        &self.spec
     }
 
     pub(crate) fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
@@ -115,8 +130,11 @@ fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> 
 /// The ALPN protocol the server chose, if it chose one this crate knows.
 #[must_use]
 pub fn negotiated_alpn<S>(stream: &TlsStream<S>) -> Option<Alpn> {
-    let chosen = stream.ssl().selected_alpn_protocol()?;
-    [Alpn::H2, Alpn::Http11]
+    known_alpn(stream.ssl().selected_alpn_protocol()?)
+}
+
+pub(crate) fn known_alpn(chosen: &[u8]) -> Option<Alpn> {
+    [Alpn::H2, Alpn::Http11, Alpn::H3]
         .into_iter()
         .find(|protocol| protocol.id() == chosen)
 }
