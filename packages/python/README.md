@@ -6,7 +6,7 @@ An HTTP client for Python whose TLS handshake, HTTP/2 frames and header order ma
 pip install twinr
 ```
 
-Python 3.10 or later, on Linux and macOS, fully typed. Until it is on PyPI, build it from the repository with `maturin develop` in `packages/python`.
+Python 3.10 or later, on Linux and macOS, fully typed: one abi3 wheel covers every version from 3.10, and CI tests 3.10. Until it is on PyPI, build it from the repository with `maturin develop` in `packages/python`.
 
 ```python
 from twinr import Ok, Session, Throttled, Walled
