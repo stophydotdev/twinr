@@ -49,3 +49,22 @@ jobs:
       - name: native.d.ts matches the Rust it is generated from
         run: git diff --exit-code native.d.ts
       - run: npm test
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.10"
+          activate-environment: true
+      - run: uvx maturin@1.16.0 build --out dist
+      - run: uv pip install dist/*.whl --group test
+      - run: python -m pytest
+      - run: python -m mypy python/twinr tests

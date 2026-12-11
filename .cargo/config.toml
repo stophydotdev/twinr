@@ -3,3 +3,4 @@ xtask = "run --quiet --package xtask --"
 
 [env]
 CLIPPY_CONF_DIR = { value = ".cargo", relative = true }
+PYO3_BUILD_EXTENSION_MODULE = "1"

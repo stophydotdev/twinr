@@ -1,0 +1,38 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "twinr"
+description = "An HTTP client that looks like a real browser, down to the TLS and HTTP/2 bytes."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+classifiers = [
+    "Framework :: AsyncIO",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Typing :: Typed",
+]
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/stophydotdev/twinr"
+
+[dependency-groups]
+test = ["hypercorn==0.18.0", "mypy==2.4.1", "pytest==9.2.0", "pytest-asyncio==1.3.0", "trustme==1.2.1"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "twinr._twinr"
+features = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.mypy]
+strict = true

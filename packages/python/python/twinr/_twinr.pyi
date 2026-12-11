@@ -1,0 +1,130 @@
+import asyncio
+from collections.abc import Mapping
+from types import TracebackType
+
+from twinr._catalog import Browser, Os
+from twinr._verdict import Verdict
+
+class Response:
+    """The response a navigation ended on, after every redirect."""
+
+    @property
+    def url(self) -> str:
+        """The URL that answered: the request's, or the last redirect's."""
+    @property
+    def status(self) -> int:
+        """The status code."""
+    @property
+    def headers(self) -> list[tuple[str, str]]:
+        """Header fields in the order received, names lowercase; a new list on each read."""
+    def header(self, name: str) -> str | None:
+        """The first value of the header `name`, if it is UTF-8."""
+    @property
+    def content(self) -> bytes:
+        """The body with its content codings undone."""
+    @property
+    def text(self) -> str:
+        """The body as text, with invalid UTF-8 replaced."""
+    @property
+    def verdict(self) -> Verdict:
+        """Whether the response is a wall, a throttle or an empty shell."""
+
+class Session:
+    """A browser identity for asyncio code: one persona for life, one HTTP/2 connection per
+    origin, one cookie jar. A retry with another identity is a new session.
+
+    `version` is the browser's major version, the newest bundled one when left out. `locale`
+    replaces the persona's language, and `accept-language` follows it. `proxy` is an
+    `http://[user:password@]host:port` proxy. `roots` is a PEM bundle trusted in place of the
+    system's roots. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
+    (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
+    connection may sit unused (300).
+    """
+
+    def __init__(
+        self,
+        *,
+        browser: Browser,
+        os: Os,
+        version: int | None = None,
+        locale: str | None = None,
+        accept_language: str | None = None,
+        proxy: str | None = None,
+        roots: bytes | None = None,
+        timeout: float | None = None,
+        connect_timeout: float | None = None,
+        idle_timeout: float | None = None,
+        max_redirects: int | None = None,
+        max_body_size: int | None = None,
+        max_connections: int | None = None,
+    ) -> None: ...
+    def get(
+        self, url: str, *, headers: Mapping[str, str | bytes] | None = None
+    ) -> asyncio.Future[Response]:
+        """A `GET` navigation to `url`. The future fails with a `twinr.errors.Error`;
+        cancelling it stops the request."""
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: Mapping[str, str | bytes] | None = None,
+        body: str | bytes | None = None,
+    ) -> asyncio.Future[Response]:
+        """A navigation to `url` with `method`, such as `POST` for a form."""
+    def close(self) -> None:
+        """Drops the session's connections once their requests finish; later requests fail."""
+    async def __aenter__(self) -> Session: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+class BlockingSession:
+    """`Session` for scripts and notebooks: each request blocks until its response is read, with
+    the GIL released while it runs. It takes the same arguments as `Session`."""
+
+    def __init__(
+        self,
+        *,
+        browser: Browser,
+        os: Os,
+        version: int | None = None,
+        locale: str | None = None,
+        accept_language: str | None = None,
+        proxy: str | None = None,
+        roots: bytes | None = None,
+        timeout: float | None = None,
+        connect_timeout: float | None = None,
+        idle_timeout: float | None = None,
+        max_redirects: int | None = None,
+        max_body_size: int | None = None,
+        max_connections: int | None = None,
+    ) -> None: ...
+    def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
+        """A `GET` navigation to `url`; raises a `twinr.errors.Error` when it fails."""
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: Mapping[str, str | bytes] | None = None,
+        body: str | bytes | None = None,
+    ) -> Response:
+        """A navigation to `url` with `method`, such as `POST` for a form."""
+    def close(self) -> None:
+        """Drops the session's connections; later requests fail."""
+    def __enter__(self) -> BlockingSession: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+class Waker:
+    def __init__(self) -> None: ...
+    def fileno(self) -> int: ...
+    def drain(self) -> None: ...
