@@ -39,7 +39,7 @@ Tool configs live in `Cargo.toml` and `.cargo/`.
 
 ## Code
 
-- Unsafe code lives only in `tls/src/ffi.rs` and `tls/src/ffi/`, each item under `#[expect(unsafe_code, reason = "...")]` stating the C contract it relies on.
+- Unsafe code lives only in `tls/src/ffi*`, each item under `#[expect(unsafe_code, reason = "...")]` stating the C contract it relies on.
 - Names carry the meaning. `///` docs on public items are the only comments; a constraint we cannot change goes in the docs of the item it binds.
 - Each file stays under 3,000 tokens. Split a growing file into siblings named for each job.
 - Tests cover behaviour that matters, next to the code in `#[cfg(test)] mod tests`.
