@@ -4,6 +4,9 @@ mod decode;
 mod encode;
 mod values;
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests;
 

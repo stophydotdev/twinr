@@ -1,9 +1,12 @@
 //! Repository gates: `cargo xtask ci` runs every gate, `cargo xtask repo` runs the fast ones.
 //! `cargo xtask advisories` checks the BoringSSL revision and dependency tree against current advisories
-//! and prints a report only when it finds something. `cargo xtask profiles 100..=159` captures Chrome releases into browser profiles, a dev tool
-//! that downloads each build and needs `curl`, `unzip` and `df`.
+//! and prints a report only when it finds something. `cargo xtask fuzz [seconds]` runs every fuzz
+//! target, 30 seconds each by default, and `cargo xtask kani` checks every Kani proof; both need the
+//! tools the fuzz job in CI installs. `cargo xtask profiles 100..=159` captures Chrome releases into
+//! browser profiles, a dev tool that downloads each build and needs `curl`, `unzip` and `df`.
 
 mod advisories;
+mod hostile;
 mod pr;
 mod profiles;
 mod repo;
@@ -15,6 +18,7 @@ type Problems = Vec<String>;
 
 const CI_STEPS: &[&str] = &[
     "cargo fmt --all --check",
+    "cargo fmt --manifest-path fuzz/Cargo.toml --check",
     "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
     "cargo nextest run --workspace --all-features --locked --no-tests=pass",
     "cargo deny check",
@@ -30,8 +34,11 @@ fn main() -> ExitCode {
         Some("repo") => repo::check(),
         Some("advisories") => advisories::run(),
         Some("profiles") => profiles::run(args.next().as_deref()),
+        Some("fuzz") => hostile::fuzz(args.next().as_deref()),
+        Some("kani") => hostile::kani(),
         _ => Err(vec![
-            "usage: cargo xtask ci | repo | advisories | profiles <from>..=<to>".to_owned(),
+            "usage: cargo xtask ci | repo | advisories | fuzz [seconds] | kani | profiles <from>..=<to>"
+                .to_owned(),
         ]),
     };
     let Err(problems) = result else {

@@ -29,6 +29,7 @@ url = "2.5.9"
 
 [features]
 crawl = ["dep:encoding_rs"]
+fuzzing = []
 
 [build-dependencies]
 serde_json = "1.0.157"

@@ -42,7 +42,8 @@ fn changed_lines(numstat: &str) -> usize {
             let mut fields = line.splitn(3, '\t');
             let added = fields.next()?.parse::<usize>().ok()?;
             let deleted = fields.next()?.parse::<usize>().ok()?;
-            (!SKIPPED.contains(&fields.next()?)).then_some(added + deleted)
+            let name = fields.next()?.rsplit('/').next()?;
+            (!SKIPPED.contains(&name)).then_some(added + deleted)
         })
         .sum()
 }
@@ -53,8 +54,7 @@ mod tests {
 
     #[test]
     fn lockfiles_and_binaries_do_not_count_toward_fifteen_hundred_lines() {
-        let numstat =
-            "10\t5\tcore/src/lib.rs\n900\t0\tCargo.lock\n-\t-\tassets/icon.png\n2\t1\tREADME.md\n";
+        let numstat = "10\t5\tcore/src/lib.rs\n900\t0\tCargo.lock\n800\t0\tfuzz/Cargo.lock\n-\t-\tassets/icon.png\n2\t1\tREADME.md\n";
         assert_eq!(changed_lines(numstat), 18);
         assert!(within_limit(1_500, "main").is_ok());
         assert!(within_limit(1_501, "main").is_err());

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use bytes::{Buf, Bytes, BytesMut};
 
 use super::{
@@ -6,12 +8,23 @@ use super::{
     WindowIncrement, WindowUpdate, kind,
 };
 
-const HEAD_LEN: usize = 9;
+pub(super) const HEAD_LEN: usize = 9;
 pub(super) const END_STREAM: u8 = 0x1;
 pub(super) const ACK: u8 = 0x1;
 pub(super) const END_HEADERS: u8 = 0x4;
 pub(super) const PADDED: u8 = 0x8;
 pub(super) const PRIORITY: u8 = 0x20;
+
+impl FrameHead {
+    pub(super) fn from_bytes([l0, l1, l2, kind, flags, s0, s1, s2, s3]: [u8; HEAD_LEN]) -> Self {
+        Self {
+            length: u32::from_be_bytes([0, l0, l1, l2]),
+            kind,
+            flags,
+            stream_id: word([s0, s1, s2, s3]),
+        }
+    }
+}
 
 impl Frame {
     /// Takes one whole frame off the front of `buf`, or `Ok(None)` while it is still arriving.
@@ -37,30 +50,21 @@ impl Frame {
         buf: &mut BytesMut,
         max_frame_size: u32,
     ) -> Result<Option<(FrameHead, Bytes)>, FrameError> {
-        let Some(&[l0, l1, l2, kind, flags, s0, s1, s2, s3]) = buf.first_chunk() else {
+        let Some(&bytes) = buf.first_chunk() else {
             return Ok(None);
         };
-        let length = u32::from_be_bytes([0, l0, l1, l2]);
-        if length > max_frame_size {
+        let head = FrameHead::from_bytes(bytes);
+        if head.length > max_frame_size {
             let reason = "frame longer than SETTINGS_MAX_FRAME_SIZE";
             return Err(error(ErrorCode::FRAME_SIZE_ERROR, reason));
         }
-        let total = usize::try_from(length).map_or(usize::MAX, |length| length + HEAD_LEN);
+        let total = usize::try_from(head.length).map_or(usize::MAX, |length| length + HEAD_LEN);
         if buf.len() < total {
             return Ok(None);
         }
-        let stream_id = word([s0, s1, s2, s3]);
         let mut payload = buf.split_to(total).freeze();
         payload.advance(HEAD_LEN);
-        Ok(Some((
-            FrameHead {
-                length,
-                kind,
-                flags,
-                stream_id,
-            },
-            payload,
-        )))
+        Ok(Some((head, payload)))
     }
 
     /// Decodes a frame from its header and its payload.
@@ -204,15 +208,23 @@ fn take<const N: usize>(payload: &mut Bytes, reason: &'static str) -> Result<[u8
     Ok(fields)
 }
 
-fn unpad(padded: bool, mut payload: Bytes) -> Result<(Bytes, Option<u8>), FrameError> {
+fn unpad(padded: bool, payload: Bytes) -> Result<(Bytes, Option<u8>), FrameError> {
     if !padded {
         return Ok((payload, None));
     }
-    let [pad_len] = take(&mut payload, "padded frame without a pad length")?;
-    let content = payload.len().checked_sub(usize::from(pad_len));
+    let (pad_len, content) = padded_content(&payload)?;
+    Ok((payload.slice(content), Some(pad_len)))
+}
+
+pub(super) fn padded_content(payload: &[u8]) -> Result<(u8, Range<usize>), FrameError> {
+    let Some((&pad_len, rest)) = payload.split_first() else {
+        let reason = "padded frame without a pad length";
+        return Err(error(ErrorCode::FRAME_SIZE_ERROR, reason));
+    };
+    let content = rest.len().checked_sub(usize::from(pad_len));
     let reason = "padding as long as the payload";
-    payload.truncate(content.ok_or(error(ErrorCode::PROTOCOL_ERROR, reason))?);
-    Ok((payload, Some(pad_len)))
+    let content = content.ok_or(error(ErrorCode::PROTOCOL_ERROR, reason))?;
+    Ok((pad_len, 1..1 + content))
 }
 
 fn priority(

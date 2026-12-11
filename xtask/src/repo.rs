@@ -20,7 +20,7 @@ pub(crate) fn check() -> Result<(), Problems> {
     }
     let problems: Problems = String::from_utf8_lossy(&listed.stdout)
         .split('\0')
-        .filter(|path| !path.is_empty() && *path != "Cargo.lock")
+        .filter(|path| !path.is_empty() && path.rsplit('/').next() != Some("Cargo.lock"))
         .flat_map(check_file)
         .collect();
     if problems.is_empty() {

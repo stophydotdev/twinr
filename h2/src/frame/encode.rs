@@ -1,10 +1,18 @@
 use bytes::{BufMut, BytesMut};
 
-use super::decode::{ACK, END_HEADERS, END_STREAM, PADDED, PRIORITY};
+use super::decode::{ACK, END_HEADERS, END_STREAM, HEAD_LEN, PADDED, PRIORITY};
 use super::{
-    Continuation, Frame, Headers, MAX_31_BIT, MIN_MAX_FRAME_SIZE, Priority, Setting, StreamId,
-    Unknown, kind,
+    Continuation, Frame, FrameHead, Headers, MAX_31_BIT, MIN_MAX_FRAME_SIZE, Priority, Setting,
+    StreamId, Unknown, kind,
 };
+
+impl FrameHead {
+    pub(super) fn to_bytes(self) -> [u8; HEAD_LEN] {
+        let [_, l0, l1, l2] = self.length.to_be_bytes();
+        let [s0, s1, s2, s3] = (self.stream_id & MAX_31_BIT).to_be_bytes();
+        [l0, l1, l2, self.kind, self.flags, s0, s1, s2, s3]
+    }
+}
 
 impl Frame {
     /// Appends the frame's wire bytes to `dst`. The payload must fit the peer's
@@ -125,9 +133,13 @@ fn put(
 ) {
     let padding = pad.map_or(0, |pad| usize::from(pad) + 1);
     let length = parts.iter().map(|part| part.len()).sum::<usize>() + padding;
-    let [_, l0, l1, l2] = u32::try_from(length).unwrap_or(u32::MAX).to_be_bytes();
-    dst.put_slice(&[l0, l1, l2, kind, flags | bit(pad.is_some(), PADDED)]);
-    dst.put_u32(stream_id & MAX_31_BIT);
+    let head = FrameHead {
+        length: u32::try_from(length).unwrap_or(u32::MAX),
+        kind,
+        flags: flags | bit(pad.is_some(), PADDED),
+        stream_id,
+    };
+    dst.put_slice(&head.to_bytes());
     dst.put_slice(pad.as_slice());
     for part in parts {
         dst.put_slice(part);

@@ -6,6 +6,7 @@ Rust HTTP client for scraping whose TLS, HTTP/2 and headers match a real browser
 
 - `cargo xtask ci` runs every gate CI runs. Done means it exits 0.
 - `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `tls/src/ffi.rs`.
+- `cargo xtask fuzz [seconds]` and `cargo xtask kani` run the fuzz targets and the `#[cfg(kani)]` proofs; CI runs both.
 - Enable the hook once per clone: `git config core.hooksPath .githooks`.
 
 Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#[expect(clippy::name, reason = "...")]` on that item. The reason states the constraint.
@@ -18,6 +19,7 @@ Each top-level folder is lowercase, one word, and exists only once it holds code
 - `tls/` `twinr-tls`: the BoringSSL connector driven by a `TlsSpec`.
 - `h2/` `twinr-h2`: HTTP/2 frames, HPACK and the client connection, driven by an `H2Spec`.
 - `capture/` `twinr-capture`: the server CI points real browsers at, recording golden bytes.
+- `fuzz/` cargo-fuzz targets for the parsers a hostile server feeds, with seed corpora in `fuzz/seeds/`.
 - `xtask/` the repository gates, `cargo xtask advisories` (the daily advisory watch for the BoringSSL revision and dependency tree), and `cargo xtask profiles 100..=159`, which downloads each Chrome release, captures it and writes its profile.
 - `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests.
 - `.github/` CI, the security workflow (gitleaks, advisory watch), templates and the contributing, security and trademark policies.
