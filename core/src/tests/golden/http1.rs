@@ -10,7 +10,7 @@ use twinr_h2::Field;
 use twinr_tls::Roots;
 
 use crate::http1::{encode, ordered, template};
-use crate::tests::profiles::{accepted_gaps, directory, http1_majors, profile};
+use crate::tests::profiles::{directory, http1_majors, profile};
 use crate::tests::server::mapping_proxy;
 use crate::{PrivateAddresses, Session};
 
@@ -121,9 +121,7 @@ async fn session_sends_the_capture(major: u32) {
             .to_pem()
             .unwrap();
         let proxy = mapping_proxy(server.local_addr().unwrap().port()).await;
-        let session = Session::builder()
-            .persona(profile(major))
-            .accept_tls_gaps(accepted_gaps(major).to_vec());
+        let session = Session::builder().persona(profile(major));
         let session = session
             .roots(Roots::Pem(pem))
             .private_addresses(PrivateAddresses::Allow)

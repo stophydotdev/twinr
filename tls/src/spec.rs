@@ -86,7 +86,7 @@ pub enum Extension {
         /// Schemes in preference order, without GREASE.
         schemes: Vec<SignatureScheme>,
         /// Whether a GREASE scheme leads the list when the spec greases, as Chromium sends since
-        /// 152. Stock BoringSSL always sends it then.
+        /// 152.
         #[serde(default = "always", skip_serializing_if = "is_true")]
         grease: bool,
     },

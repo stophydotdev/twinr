@@ -11,7 +11,7 @@ use crate::ffi;
 use crate::gap::Gap;
 use crate::protocol::{Alpn, AlpsCodepoint};
 use crate::roots::Roots;
-use crate::spec::{Extension, TlsSpec};
+use crate::spec::{Extension, Padding, TlsSpec};
 
 /// A TLS client stream over `S`.
 pub type TlsStream<S> = tokio_boring::SslStream<S>;
@@ -32,7 +32,7 @@ impl TlsConnector {
     /// # Errors
     ///
     /// [`Error::Invalid`] if the spec contradicts itself, [`Error::Unsupported`] with every gap if
-    /// stock BoringSSL sends a different ClientHello or none, [`Error::NoRoots`] if `roots` hold
+    /// BoringSSL sends a different ClientHello or none, [`Error::NoRoots`] if `roots` hold
     /// no certificate, [`Error::Tls`] if BoringSSL refuses a setting.
     pub fn new(spec: &TlsSpec, roots: &Roots) -> Result<Self, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls())?;
@@ -85,13 +85,15 @@ impl TlsConnector {
         ssl.param_mut().set_hostflags(
             X509CheckFlags::NO_PARTIAL_WILDCARDS | X509CheckFlags::NEVER_CHECK_SUBJECT,
         );
+        ffi::set_client_hello_padding(&mut ssl, self.spec.padding == Padding::To512);
         (self.spec.extensions.iter())
             .try_for_each(|extension| per_connection(&mut ssl, extension))?;
         Ok(ssl)
     }
 }
 
-/// Applies what BoringSSL takes only per connection: ALPS and `trust_anchors`.
+/// Applies what BoringSSL takes only per connection: ALPS, `trust_anchors` and whether GREASE
+/// leads `signature_algorithms`.
 fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> {
     if let Extension::ApplicationSettings {
         codepoint,
@@ -104,6 +106,8 @@ fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> 
         }
     } else if let Extension::TrustAnchors { ids } = extension {
         ffi::set_requested_trust_anchors(ssl, &TrustAnchorId::wire_list(ids)?)?;
+    } else if let Extension::SignatureAlgorithms { grease, .. } = extension {
+        ffi::set_grease_signature_algorithm(ssl, *grease);
     }
     Ok(())
 }

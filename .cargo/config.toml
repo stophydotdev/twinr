@@ -4,3 +4,5 @@ xtask = "run --quiet --package xtask --"
 [env]
 CLIPPY_CONF_DIR = { value = ".cargo", relative = true }
 PYO3_BUILD_EXTENSION_MODULE = "1"
+BORING_BSSL_SOURCE_PATH = { value = "target/boringssl", relative = true }
+BORING_BSSL_ASSUME_PATCHED = "1"

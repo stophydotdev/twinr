@@ -4,7 +4,7 @@ use tokio::net::TcpStream;
 use twinr_capture::Capture;
 use twinr_tls::{Roots, TlsConnector};
 
-use super::profiles::{captured, golden, session};
+use super::profiles::{captured, session};
 use super::{chromium, chromium_session};
 
 const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
@@ -71,7 +71,6 @@ async fn live_fingerprints_of_each_profile_match_its_browser() {
             &report["http2"]["akamai_fingerprint"],
         );
         let browser = captured(major).fingerprints.unwrap();
-        let sendable = golden(major).fingerprints.unwrap();
         writeln!(
             std::io::stdout().lock(),
             "chrome {major}: status={} ja4={ja4} peetprint={} akamai={akamai}\n  browser on localhost: ja4={} akamai={}",
@@ -82,7 +81,7 @@ async fn live_fingerprints_of_each_profile_match_its_browser() {
         )
         .unwrap();
         let same =
-            ja4.as_str() == Some(&sendable.ja4) && akamai.as_str() == sendable.akamai.as_deref();
+            ja4.as_str() == Some(&browser.ja4) && akamai.as_str() == browser.akamai.as_deref();
         differ.extend((!same).then_some(major));
     }
     assert_eq!(

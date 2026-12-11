@@ -7,7 +7,7 @@ use crate::compress::{Brotli, Zlib};
 use crate::error::{Error, Invalid};
 use crate::gap::Gap;
 use crate::protocol::CertCompression;
-use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
+use crate::spec::{Extension, ExtensionOrder, TlsSpec};
 
 /// Group names `SSL_CTX_set1_curves_list` accepts, from `kNamedGroups` in `ssl/ssl_key_share.cc`.
 const GROUP_NAMES: [(u16, &str); 8] = [
@@ -36,9 +36,6 @@ pub(crate) fn configure(
     let mut gaps = cipher_suites(builder, &spec.cipher_suites);
     for extension in &spec.extensions {
         gaps.extend(extension_settings(builder, extension)?);
-    }
-    if spec.padding == Padding::To512 {
-        gaps.push(Gap::Padding);
     }
     Ok(gaps)
 }

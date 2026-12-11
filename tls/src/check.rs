@@ -73,7 +73,7 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
         };
         let view = ExtensionView::new(extension);
         if !carries(spec, listed, &view.body) {
-            gaps.push(data_gap(spec, listed, view));
+            gaps.push(Gap::ExtensionData(view));
         }
     }
     let is_listed = |kind: &u16| spec.extension(ExtensionType(*kind)).is_some();
@@ -91,23 +91,17 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
         && !spec.grease
         && sent.iter().any(|extension| extension.data.is_empty());
     let padded = hello.extension(hello::kind::PADDING).is_some();
-    if spec.padding == Padding::Never && (padded || may_pad) {
+    let short = hello
+        .to_bytes()
+        .is_ok_and(|message| (0x100..0x200).contains(&message.len()));
+    let unfollowed = match spec.padding {
+        Padding::Never => padded || may_pad,
+        Padding::To512 => short,
+    };
+    if unfollowed {
         gaps.push(Gap::Padding);
     }
     gaps
-}
-
-fn data_gap(spec: &TlsSpec, listed: &Extension, view: ExtensionView) -> Gap {
-    if let Extension::SignatureAlgorithms { schemes, .. } = listed {
-        let greased = Extension::SignatureAlgorithms {
-            schemes: schemes.clone(),
-            grease: true,
-        };
-        if carries(spec, &greased, &view.body) {
-            return Gap::SignatureAlgorithmsGrease;
-        }
-    }
-    Gap::ExtensionData(view)
 }
 
 /// `spec` less what `refused` names, which BoringSSL therefore leaves out: unknown suites, groups

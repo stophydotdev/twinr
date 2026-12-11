@@ -48,6 +48,27 @@ pub fn set_alps_use_new_codepoint(ssl: &mut SslRef, use_new: bool) {
     unsafe { boring_sys::SSL_set_alps_use_new_codepoint(ssl.as_ptr(), c_int::from(use_new)) }
 }
 
+/// Pads a cleartext ClientHello of 256 to 511 bytes to 512 with the `padding` extension (RFC
+/// 7685) when `enabled`, as BoringSSL did before it dropped this padding. Off by default; twinr's
+/// BoringSSL patch adds the call.
+#[expect(
+    unsafe_code,
+    reason = "SSL_set_client_hello_padding only stores a flag in the SSL's configuration, and takes no buffer"
+)]
+pub fn set_client_hello_padding(ssl: &mut SslRef, enabled: bool) {
+    unsafe { boring_sys::SSL_set_client_hello_padding(ssl.as_ptr(), c_int::from(enabled)) }
+}
+
+/// Puts a GREASE scheme first in `signature_algorithms` when GREASE is on and `enabled`, the
+/// default; off, GREASE stays everywhere else. Twinr's BoringSSL patch adds the call.
+#[expect(
+    unsafe_code,
+    reason = "SSL_set_grease_signature_algorithm only stores a flag in the SSL's configuration, and takes no buffer"
+)]
+pub fn set_grease_signature_algorithm(ssl: &mut SslRef, enabled: bool) {
+    unsafe { boring_sys::SSL_set_grease_signature_algorithm(ssl.as_ptr(), c_int::from(enabled)) }
+}
+
 /// Sends `ids`, the wire-format list without its 16-bit length, in the `trust_anchors` extension
 /// of a client `ssl`'s ClientHello. It does not change how the certificate is verified.
 ///

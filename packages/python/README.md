@@ -14,4 +14,4 @@ async with Session(browser="chrome", os="linux", version=159, locale="de-DE") as
 
 `twinr.blocking.Session` takes the same arguments and returns the response directly. See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches and what it does not.
 
-Build it with `maturin develop` here. Linux and macOS only for now.
+Build it with `cargo xtask boringssl` at the repository root, then `maturin develop` here. Linux and macOS only for now.
