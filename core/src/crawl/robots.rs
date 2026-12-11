@@ -20,7 +20,7 @@ pub enum Robots {
 }
 
 /// The rules one origin's robots.txt gives one crawler, read as RFC 9309 says.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Rules {
     patterns: Vec<Rule>,
     /// The `Crawl-delay` of the groups that apply, the first one given.
@@ -56,8 +56,17 @@ impl Rules {
     pub(crate) fn answered(status: u16, body: &[u8], token: Option<&str>) -> Self {
         match status {
             200..=299 => Self::parse(body, token),
-            400..=499 if status != 429 => Self::default(),
+            400..=499 if status != 429 => Self::allow_all(),
             _ => Self::disallow_all(),
+        }
+    }
+
+    /// Rules that allow every path.
+    pub(crate) const fn allow_all() -> Self {
+        Self {
+            patterns: Vec::new(),
+            crawl_delay: None,
+            sitemaps: Vec::new(),
         }
     }
 
@@ -70,7 +79,7 @@ impl Rules {
         };
         Self {
             patterns: vec![rule],
-            ..Self::default()
+            ..Self::allow_all()
         }
     }
 
