@@ -217,9 +217,11 @@ mod tests {
             let parameters = decode(&encode(&spec, 1, &[], &mut Seeded(seed))).unwrap();
             parameters.iter().map(|(id, _)| *id).collect()
         };
-        assert_ne!(order(1), order(2));
+        let without_grease =
+            |ids: Vec<u64>| -> Vec<u64> { ids.into_iter().filter(|id| id % 31 != 27).collect() };
+        assert_ne!(without_grease(order(1)), without_grease(order(2)));
         let ids = order(1);
         assert_eq!(ids.len(), spec.parameters.len() + 1);
-        assert_eq!(ids.iter().filter(|id| *id % 31 == 27).count(), 1);
+        assert_eq!(without_grease(ids).len(), spec.parameters.len());
     }
 }

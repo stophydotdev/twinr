@@ -1,11 +1,10 @@
-//! Records what a real browser sends over HTTP/3, for twinr-h3's golden tests: the datagrams of
-//! its first flight, and the control and request streams of the first connection that carried a
-//! request.
+//! Records what a real browser sends over HTTP/3, for twinr-h3's golden tests: its first
+//! flight, and the control and request streams of the first connection with a request.
 //!
 //! `cargo run --manifest-path h3/capture/Cargo.toml -- <chrome> <out.json> [qpack capacity]`
-//! starts a QUIC server for `example.test` on a free UDP port, points the browser at it with
+//! serves `example.test` over QUIC on a free UDP port, points the browser at it with
 //! `--origin-to-force-quic-on`, answers each request with `200`, and writes the capture. The
-//! server's SETTINGS advertise `qpack capacity` bytes of dynamic table, 0 by default.
+//! server's SETTINGS advertise `qpack capacity` bytes of QPACK table, 0 by default.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -38,6 +37,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("usage: capture <chrome> <out.json> [qpack capacity]".into());
     };
     let capacity = rest.first().map_or(Ok(0), |text| text.parse::<u64>())?;
+    if capacity >= 1 << 62 {
+        return Err("capacity must be under 2^62".into());
+    }
     let dir = env::temp_dir().join(format!("twinr-h3-capture-{}", std::process::id()));
     fs::create_dir_all(&dir)?;
     let (mut config, spki) = server_config(&dir)?;
@@ -65,7 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         server_qpack_capacity: capacity,
         first_flight: first.flight.iter().map(|datagram| hex(datagram)).collect(),
         control: stream(2),
-        request: stream(0),
+        request: stream(answered.answered.first().copied().ok_or("no request")?),
     };
     fs::write(out, serde_json::to_string_pretty(&capture)? + "\n")?;
     writeln!(io::stderr(), "wrote {out}")?;
