@@ -226,3 +226,23 @@ async fn refusals_and_broken_replies_are_typed() {
     .await;
     assert!(matches!(http, Error::ProxyFailed(_)), "{http:?}");
 }
+
+async fn http_answer(answer: &[u8]) -> Result<tokio::net::TcpStream, Error> {
+    let connect =
+        b"CONNECT a.test:443 HTTP/1.1\r\nHost: a.test:443\r\nProxy-Connection: keep-alive\r\n\r\n";
+    let port = scripted(vec![(connect.to_vec(), answer.to_vec())], false).await;
+    tunnel("http://", port, "a.test").await
+}
+
+#[tokio::test]
+async fn an_http_refusal_with_a_body_keeps_its_status_and_a_tunnel_must_start_clean() {
+    let blocked =
+        http_answer(b"HTTP/1.1 452 status code 452\r\nContent-Length: 7\r\n\r\nblocked").await;
+    assert!(
+        matches!(blocked, Err(Error::ProxyRefused(452))),
+        "{blocked:?}"
+    );
+    let early = http_answer(b"HTTP/1.1 200 OK\r\n\r\nearly").await;
+    assert!(matches!(early, Err(Error::ProxyFailed(_))), "{early:?}");
+    assert!(http_answer(b"HTTP/1.1 200 OK\r\n\r\n").await.is_ok());
+}
