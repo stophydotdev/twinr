@@ -2,14 +2,17 @@
 //!
 //! One [`Persona`] describes one browser identity: its TLS `ClientHello`, HTTP/2 frames, header
 //! order, client hints, locale and timezone. A [`Session`] holds exactly one persona for life and
-//! refuses settings that contradict it.
+//! refuses settings that contradict it. Pick a bundled one by [`Browser`], [`Os`] and version, or
+//! bring your own with [`SessionBuilder::persona`].
 //!
 //! ```no_run
-//! # async fn run(persona_json: &str) -> Result<(), twinr::Error> {
-//! use twinr::{Persona, Session};
+//! # async fn run() -> Result<(), twinr::Error> {
+//! use twinr::{Browser, Os, Session};
 //!
-//! let persona = Persona::from_json(persona_json)?;
-//! let session = Session::builder(persona)
+//! let session = Session::builder()
+//!     .browser(Browser::Chrome)
+//!     .os(Os::Linux)
+//!     .version(159)
 //!     .locale("de-DE")
 //!     .proxy("http://user:pass@de.proxy.example:8000")
 //!     .build()?;
@@ -33,6 +36,7 @@
 //! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 
 mod builder;
+mod catalog;
 mod cookies;
 mod decode;
 mod error;
@@ -50,6 +54,7 @@ mod site;
 mod verdict;
 
 pub use builder::SessionBuilder;
+pub use catalog::{Browser, Os};
 pub use cookies::{Cookie, SameSite};
 pub use error::Error;
 pub use locale::Locale;

@@ -55,7 +55,7 @@ All 19 `ClientHello` extensions go out, ALPS and `trust_anchors` included. The p
 
 `profiles/chrome/` holds Chrome 100 through 159, one file per major release, each made by `cargo xtask profiles 100..=159` from the release's own build: Chromium snapshots at each branch point for 100 to 112, the last Chrome for Testing build of each major from 113, and Debian's Chromium 156.0.8078.129 for 156. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
 
-Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Linux values are captured; the Windows and macOS values in `os.json` are not yet.
+Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Every profile is bundled into the crate. `Os` lists only operating systems captured from the real browser, so today that is Linux; Windows and macOS join once their captures land.
 
 Stock BoringSSL 5.6.1 cannot send two things older releases did, so those profiles accept them as gaps:
 
@@ -71,11 +71,12 @@ twinr does not run JavaScript. Vendors that score a page with a JS sensor, like 
 ## Try it
 
 ```rust
-use twinr::{Persona, Session};
+use twinr::{Browser, Os, Session};
 
-let read = |path| std::fs::read_to_string(path);
-let chrome = Persona::from_profile(&read("profiles/chrome/159.json")?, &read("profiles/chrome/os.json")?, "linux")?;
-let session = Session::builder(chrome)
+let session = Session::builder()
+    .browser(Browser::Chrome)
+    .os(Os::Linux)
+    .version(159) // leave it out for the newest
     .proxy("http://user:pass@de.proxy.example:8000")
     .locale("de-DE")
     .build()?;

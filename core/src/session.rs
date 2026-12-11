@@ -53,10 +53,11 @@ pub(crate) struct Inner {
 }
 
 impl Session {
-    /// Starts a session for `persona`.
+    /// Starts a session. Choose its browser with [`SessionBuilder::browser`] and
+    /// [`SessionBuilder::os`], or give it a [`SessionBuilder::persona`] of your own.
     #[must_use]
-    pub fn builder(persona: Persona) -> SessionBuilder {
-        SessionBuilder::new(persona)
+    pub fn builder() -> SessionBuilder {
+        SessionBuilder::new()
     }
 
     /// The persona this session holds.

@@ -5,19 +5,5 @@
     "sec-ch-ua-platform-version": "\"\"",
     "sec-ch-ua-arch": "\"x86\"",
     "sec-ch-ua-bitness": "\"64\""
-  },
-  "windows": {
-    "user_agent_platform": "Windows NT 10.0; Win64; x64",
-    "sec-ch-ua-platform": "\"Windows\"",
-    "sec-ch-ua-platform-version": "\"19.0.0\"",
-    "sec-ch-ua-arch": "\"x86\"",
-    "sec-ch-ua-bitness": "\"64\""
-  },
-  "macos": {
-    "user_agent_platform": "Macintosh; Intel Mac OS X 10_15_7",
-    "sec-ch-ua-platform": "\"macOS\"",
-    "sec-ch-ua-platform-version": "\"26.7.2\"",
-    "sec-ch-ua-arch": "\"arm\"",
-    "sec-ch-ua-bitness": "\"64\""
   }
 }

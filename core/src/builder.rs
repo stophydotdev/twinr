@@ -4,6 +4,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use twinr_tls::{Extension, Gap, Padding, Roots, TlsConnector, TlsSpec};
 
+use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
 use crate::locale::Locale;
@@ -27,7 +28,10 @@ pub(crate) struct Limits {
 /// instead of being fixed silently. Its `Debug` output never shows proxy credentials.
 #[derive(Debug)]
 pub struct SessionBuilder {
-    persona: Persona,
+    persona: Option<Persona>,
+    browser: Option<Browser>,
+    os: Option<Os>,
+    version: Option<u16>,
     roots: Roots,
     proxy: Result<Option<Proxy>, Error>,
     locale: Option<String>,
@@ -37,9 +41,12 @@ pub struct SessionBuilder {
 }
 
 impl SessionBuilder {
-    pub(crate) fn new(persona: Persona) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            persona,
+            persona: None,
+            browser: None,
+            os: None,
+            version: None,
             roots: Roots::System,
             proxy: Ok(None),
             locale: None,
@@ -54,6 +61,35 @@ impl SessionBuilder {
                 idle_timeout: Duration::from_secs(300),
             },
         }
+    }
+
+    /// The browser the session is, from the profiles twinr bundles. Needs [`os`](Self::os).
+    #[must_use]
+    pub const fn browser(mut self, browser: Browser) -> Self {
+        self.browser = Some(browser);
+        self
+    }
+
+    /// The operating system the browser runs on.
+    #[must_use]
+    pub const fn os(mut self, os: Os) -> Self {
+        self.os = Some(os);
+        self
+    }
+
+    /// The browser's major version, such as `159`; the newest bundled one when not set.
+    #[must_use]
+    pub const fn version(mut self, major: u16) -> Self {
+        self.version = Some(major);
+        self
+    }
+
+    /// A persona of your own, such as one read with [`Persona::from_json`], in place of a
+    /// bundled browser.
+    #[must_use]
+    pub fn persona(mut self, persona: Persona) -> Self {
+        self.persona = Some(persona);
+        self
     }
 
     /// Sends every connection through an `http://[user:password@]host:port` proxy with `CONNECT`.
@@ -157,16 +193,19 @@ impl SessionBuilder {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidLocale`] or [`Error::Conflict`] when the locale settings contradict each
-    /// other or the persona, [`Error::Tls`] when the ClientHello has a gap not accepted,
-    /// [`Error::InvalidProxy`] for a proxy URL twinr cannot use.
-    pub fn build(self) -> Result<Session, Error> {
-        let (locale, template) = self.template()?;
-        let connector = connector(&self.persona.tls, &self.roots, &self.accepted_gaps)?;
+    /// [`Error::NoBrowser`] or [`Error::NoOs`] when the identity is not chosen,
+    /// [`Error::NoProfile`] for a version twinr does not bundle, [`Error::Conflict`] for both a
+    /// persona and a browser, [`Error::InvalidLocale`] or [`Error::Conflict`] when the locale
+    /// settings contradict each other or the persona, [`Error::Tls`] when the ClientHello has a
+    /// gap not accepted, [`Error::InvalidProxy`] for a proxy URL twinr cannot use.
+    pub fn build(mut self) -> Result<Session, Error> {
+        let persona = self.identity()?;
+        let (locale, template) = self.template(&persona)?;
+        let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
         Ok(Session {
             inner: Arc::new(Inner {
-                persona: self.persona,
+                persona,
                 locale,
                 template,
                 connector,
@@ -179,8 +218,20 @@ impl SessionBuilder {
         })
     }
 
-    fn template(&self) -> Result<(Locale, Template), Error> {
-        let persona = &self.persona;
+    fn identity(&mut self) -> Result<Persona, Error> {
+        let chose_browser = self.browser.is_some() || self.os.is_some() || self.version.is_some();
+        match (self.persona.take(), self.browser, self.os) {
+            (Some(_), ..) if chose_browser => Err(Error::Conflict(
+                "a session takes a persona or a browser, not both".to_owned(),
+            )),
+            (Some(persona), ..) => Ok(persona),
+            (None, None, _) => Err(Error::NoBrowser),
+            (None, Some(_), None) => Err(Error::NoOs),
+            (None, Some(browser), Some(os)) => catalog::persona(browser, os, self.version),
+        }
+    }
+
+    fn template(&self, persona: &Persona) -> Result<(Locale, Template), Error> {
         let locale = match &self.locale {
             Some(tag) => Locale::new(tag.clone())?,
             None => persona.locale.clone(),

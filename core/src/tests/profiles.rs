@@ -91,7 +91,8 @@ pub(crate) fn accepted_gaps(major: u32) -> &'static [Gap] {
 }
 
 pub(crate) fn session(major: u32, roots: Roots) -> Session {
-    Session::builder(profile(major))
+    Session::builder()
+        .persona(profile(major))
         .roots(roots)
         .accept_tls_gaps(accepted_gaps(major).to_vec())
         .build()

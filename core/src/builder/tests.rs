@@ -1,49 +1,57 @@
 use twinr_tls::{Extension, ExtensionType, Gap, Padding};
 
 use super::SessionBuilder;
-use crate::Error;
 use crate::tests::chromium;
+use crate::{Browser, Error, Os};
 
 #[test]
 fn a_missing_extension_runs_only_once_accepted() {
-    assert!(SessionBuilder::new(chromium()).build().is_ok());
+    assert!(SessionBuilder::new().persona(chromium()).build().is_ok());
     let mut persona = chromium();
     let record_size_limit = Extension::RecordSizeLimit { limit: 0x4001 };
     persona.tls.extensions.push(record_size_limit);
     let gap = Gap::MissingExtension(ExtensionType(28));
-    let refused = SessionBuilder::new(persona.clone()).build();
+    let refused = SessionBuilder::new().persona(persona.clone()).build();
     let Err(Error::Tls(twinr_tls::Error::Unsupported(gaps))) = refused else {
         panic!("{refused:?}");
     };
     assert_eq!(gaps, std::slice::from_ref(&gap));
-    let accepted = SessionBuilder::new(persona).accept_tls_gaps([gap]).build();
+    let accepted = SessionBuilder::new()
+        .persona(persona)
+        .accept_tls_gaps([gap])
+        .build();
     assert!(accepted.is_ok(), "{accepted:?}");
     let unused = Gap::MissingExtension(ExtensionType(0x0001));
     assert!(
-        SessionBuilder::new(chromium())
+        SessionBuilder::new()
+            .persona(chromium())
             .accept_tls_gaps([unused])
             .build()
             .is_ok()
     );
     let mut plain = chromium();
     plain.tls.grease = false;
-    let padding = SessionBuilder::new(plain)
+    let padding = SessionBuilder::new()
+        .persona(plain)
         .accept_tls_gaps([Gap::Padding])
         .build();
     assert!(matches!(padding, Err(Error::Conflict(_))), "{padding:?}");
     let mut padded = chromium();
     padded.tls.padding = Padding::To512;
-    let unpadded = SessionBuilder::new(padded.clone()).build();
+    let unpadded = SessionBuilder::new().persona(padded.clone()).build();
     assert!(matches!(unpadded, Err(Error::Tls(_))), "{unpadded:?}");
-    let short = SessionBuilder::new(padded).accept_tls_gaps([Gap::Padding]);
+    let short = SessionBuilder::new()
+        .persona(padded)
+        .accept_tls_gaps([Gap::Padding]);
     assert!(short.build().is_ok());
 }
 
 #[test]
 fn a_locale_updates_accept_language_and_contradictions_fail() {
-    let base = || SessionBuilder::new(chromium());
-    let sent = |builder: SessionBuilder| {
-        let (_, template) = builder.template().unwrap();
+    let base = || SessionBuilder::new().persona(chromium());
+    let sent = |mut builder: SessionBuilder| {
+        let persona = builder.identity().unwrap();
+        let (_, template) = builder.template(&persona).unwrap();
         let (_, value) = template
             .into_iter()
             .find(|(name, _)| name == "accept-language")
@@ -72,7 +80,9 @@ fn a_locale_updates_accept_language_and_contradictions_fail() {
 
 #[test]
 fn debug_output_never_shows_credentials() {
-    let builder = SessionBuilder::new(chromium()).proxy("http://alice:hunter2@proxy.example:8000");
+    let builder = SessionBuilder::new()
+        .persona(chromium())
+        .proxy("http://alice:hunter2@proxy.example:8000");
     let shown = format!("{builder:?}");
     let session = builder.build().unwrap();
     let request = session
@@ -86,4 +96,24 @@ fn debug_output_never_shows_credentials() {
     for visible in ["proxy.example", "preemptive_basic", "proxy-authorization"] {
         assert!(shown.contains(visible), "{shown}");
     }
+}
+
+#[test]
+fn a_session_is_an_identity_someone_chose() {
+    let chosen = SessionBuilder::new()
+        .browser(Browser::Chrome)
+        .os(Os::Linux)
+        .version(159)
+        .build()
+        .unwrap();
+    assert_eq!(chosen.persona().name, "chrome-159-linux");
+    let unchosen = SessionBuilder::new().build();
+    assert!(matches!(unchosen, Err(Error::NoBrowser)), "{unchosen:?}");
+    let no_os = SessionBuilder::new().browser(Browser::Chrome).build();
+    assert!(matches!(no_os, Err(Error::NoOs)), "{no_os:?}");
+    let both = SessionBuilder::new()
+        .persona(chromium())
+        .browser(Browser::Chrome)
+        .build();
+    assert!(matches!(both, Err(Error::Conflict(_))), "{both:?}");
 }
