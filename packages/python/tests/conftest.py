@@ -86,3 +86,66 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     yield Server(url=f"https://localhost:{port}", roots=ca.cert_pem.bytes())
     stop.set()
     thread.join(5)
+
+
+@dataclass(frozen=True)
+class Socks:
+    port: int
+    asked: list[str]
+
+
+async def _socks(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, target: int, asked: list[str]
+) -> None:
+    _, methods = await reader.readexactly(2)
+    await reader.readexactly(methods)
+    writer.write(bytes([5, 2]))
+    _, length = await reader.readexactly(2)
+    user = await reader.readexactly(length)
+    password = await reader.readexactly((await reader.readexactly(1))[0])
+    accepted = (user, password) == (b"alice", b"s3cret")
+    writer.write(bytes([1, 0 if accepted else 1]))
+    if not accepted:
+        writer.close()
+        return
+    _, _, _, kind = await reader.readexactly(4)
+    size = (await reader.readexactly(1))[0] if kind == 3 else 4 if kind == 1 else 16
+    host = await reader.readexactly(size)
+    port = int.from_bytes(await reader.readexactly(2), "big")
+    asked.append(f"{host.decode() if kind == 3 else host.hex()}:{port}")
+    up_reader, up_writer = await asyncio.open_connection("127.0.0.1", target)
+    writer.write(bytes([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
+
+    async def pipe(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
+        while chunk := await source.read(65536):
+            sink.write(chunk)
+            await sink.drain()
+        sink.close()
+
+    await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer), return_exceptions=True)
+
+
+@pytest.fixture
+def socks(server: Server) -> Iterator[Socks]:
+    """A SOCKS5 proxy that wants `alice:s3cret` and tunnels every destination to the server."""
+    target = int(server.url.rsplit(":", 1)[1])
+    asked: list[str] = []
+    started: list[int] = []
+    ready, stop = threading.Event(), threading.Event()
+
+    async def run() -> None:
+        listening = await asyncio.start_server(
+            lambda reader, writer: _socks(reader, writer, target, asked), "127.0.0.1", 0
+        )
+        started.append(listening.sockets[0].getsockname()[1])
+        ready.set()
+        while not stop.is_set():
+            await asyncio.sleep(0.05)
+        listening.close()
+
+    thread = threading.Thread(target=asyncio.run, args=(run(),), daemon=True)
+    thread.start()
+    ready.wait(10)
+    yield Socks(port=started[0], asked=asked)
+    stop.set()
+    thread.join(5)

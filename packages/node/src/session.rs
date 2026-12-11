@@ -20,7 +20,8 @@ pub struct SessionOptions {
     pub locale: Option<String>,
     /// An exact `accept-language`, which must prefer the locale.
     pub accept_language: Option<String>,
-    /// An `http://[user:password@]host:port` proxy every connection goes through.
+    /// A proxy every connection goes through: `http://`, `socks5://` (names resolved here) or
+    /// `socks5h://` (names resolved by the proxy), as `scheme://[user:password@]host:port`.
     pub proxy: Option<String>,
     /// PEM certificates trusted as roots in place of the system's.
     pub ca: Option<Either<String, Buffer>>,

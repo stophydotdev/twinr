@@ -11,6 +11,7 @@ mod os_captures;
 mod profiles;
 mod retries;
 pub(crate) mod server;
+mod socks;
 
 use std::io::Read;
 

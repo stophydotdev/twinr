@@ -4,11 +4,12 @@ import { after, before, describe, test } from "node:test";
 import {
   NoProfileError,
   PrivateAddressError,
+  ProxyRefusedError,
   Session,
   TwinrError,
   UnsupportedSchemeError,
 } from "../index.mjs";
-import { NEWEST_CHROME, h2Server, http1Server } from "./server.mjs";
+import { NEWEST_CHROME, h2Server, http1Server, socksServer } from "./server.mjs";
 
 const seen = [];
 let server;
@@ -155,5 +156,16 @@ describe("errors", () => {
 
   test("an unknown browser is a TypeError from the binding, before any twinr error", () => {
     assert.throws(() => new Session({ browser: "chrom", os: "linux" }), (error) => !(error instanceof TwinrError));
+  });
+
+  test("goes through a socks5h proxy with a login, and a wrong login is refused", async (t) => {
+    const port = Number(new URL(server.url).port);
+    const socks = await socksServer(port, "alice", "s3cret");
+    t.after(socks.close);
+    const page = await session({ proxy: `socks5h://alice:s3cret@127.0.0.1:${socks.port}` }).get(`${server.url}/socks`);
+    assert.equal(page.status, 200);
+    assert.deepEqual(socks.asked, [`localhost:${port}`]);
+    const wrong = session({ proxy: `socks5h://alice:nope@127.0.0.1:${socks.port}` });
+    await assert.rejects(wrong.get(`${server.url}/socks`), (error) => error instanceof ProxyRefusedError && error.status === 407);
   });
 });

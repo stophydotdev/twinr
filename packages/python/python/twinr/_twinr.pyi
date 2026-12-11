@@ -35,7 +35,8 @@ class Session:
 
     `version` is the browser's major version, the newest bundled one when left out. `locale`
     replaces the persona's language, and `accept-language` follows it. `proxy` is an
-    `http://[user:password@]host:port` proxy. `roots` is a PEM bundle trusted in place of the
+    `http://`, `socks5://` (names resolved here) or `socks5h://` (names resolved by the proxy)
+    proxy, as `scheme://[user:password@]host:port`. `roots` is a PEM bundle trusted in place of the
     system's roots. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
     connection may sit unused (300). Hosts that are not public, such as `localhost`, a private

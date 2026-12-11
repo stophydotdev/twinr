@@ -13,10 +13,12 @@ use crate::pool::Origin;
 /// [`Block`](Self::Block) is the default, so a URL from an untrusted user cannot reach the
 /// machine's own network. Each host is resolved, every address checked, and the connection dials
 /// only an address that passed, so DNS that answers differently the second time cannot slip past.
-/// Every redirect hop is checked the same way. Through a proxy, the URL's host is resolved
-/// locally and every address it has must be public before `CONNECT` goes out. `CONNECT` names the
-/// host, not the address, and the proxy resolves it again with its own DNS, so through a proxy the
-/// check covers only what local DNS answers. The proxy's own address is never checked.
+/// Every redirect hop is checked the same way. Through an `http://` or `socks5h://` proxy, the
+/// URL's host is resolved locally and every address it has must be public before `CONNECT` goes
+/// out. `CONNECT` names the host, not the address, and the proxy resolves it again with its own
+/// DNS, so through such a proxy the check covers only what local DNS answers. Through a
+/// `socks5://` proxy the host is resolved locally and the proxy is asked only for addresses that
+/// passed, as a direct connection dials them. The proxy's own address is never checked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PrivateAddresses {
     /// Refuse hosts that are not public with [`Error::PrivateAddress`].

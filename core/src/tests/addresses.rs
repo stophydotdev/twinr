@@ -7,7 +7,7 @@ use super::chromium;
 use super::server::{Reply, Server};
 use crate::{Error, Session};
 
-const PUBLIC_LITERAL: &str = "1.1.1.1";
+pub(super) const PUBLIC_LITERAL: &str = "1.1.1.1";
 
 fn blocking(server: &Server) -> crate::SessionBuilder {
     Session::builder()
@@ -15,7 +15,7 @@ fn blocking(server: &Server) -> crate::SessionBuilder {
         .roots(server.roots.clone())
 }
 
-fn refused(
+pub(super) fn refused(
     result: &Result<crate::Response, Error>,
     expected_host: &str,
     expected_via: Option<&str>,
