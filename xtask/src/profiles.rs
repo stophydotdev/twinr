@@ -1,4 +1,6 @@
+mod browser;
 mod fetch;
+mod firefox;
 mod record;
 
 use std::io::Write;
@@ -7,31 +9,32 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
 
+use browser::Browser;
 use record::Window;
 
 use crate::Problems;
 
-const USAGE: &str = "usage: cargo xtask profiles <from>..=<to> (Chrome majors, 100 or later)
-       cargo xtask capture <major> <directory> [--headful]
-       cargo xtask land <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
-const PROFILES: &str = "profiles/chrome";
-const BASE: &str = "profiles/chrome/156.json";
-const OS_VALUES: &str = "profiles/chrome/os.json";
+const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox] <from>..=<to> (Chrome 100 or later, Firefox 115 or later)
+       cargo xtask capture [chrome|firefox] <major> <directory> [--headful]
+       cargo xtask land [chrome|firefox] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
 const LINUX: &str = "linux";
 const HEADFUL: &str = "-headful";
 
-pub(crate) fn run(range: Option<&str>) -> Result<(), Problems> {
+pub(crate) fn run(args: &[String]) -> Result<(), Problems> {
     crate::boringssl::prepare()?;
-    let majors = range
-        .and_then(parse)
+    let (browser, args) = Browser::take(args);
+    let majors = args
+        .first()
+        .and_then(|range| parse(range, browser.oldest()))
         .ok_or_else(|| vec![USAGE.to_owned()])?;
     build_capture()?;
     let mut sources = fetch::Sources::default();
+    let name = browser.name();
     let problems: Problems = majors
         .filter_map(|major| {
-            let made = profile(major, &mut sources);
+            let made = profile(browser, major, &mut sources);
             made.err()
-                .map(|problem| format!("chrome {major}: {problem}"))
+                .map(|problem| format!("{name} {major}: {problem}"))
         })
         .collect();
     if problems.is_empty() {
@@ -41,10 +44,11 @@ pub(crate) fn run(range: Option<&str>) -> Result<(), Problems> {
     }
 }
 
-/// Captures Chrome `major` on this machine into a directory, for `land` on another.
+/// Captures a release on this machine into a directory, for `land` on another.
 pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
     crate::boringssl::prepare()?;
     let usage = || vec![USAGE.to_owned()];
+    let (browser, args) = Browser::take(args);
     let (major, run, window) = match args {
         [major, run] => (major, run, Window::Headless),
         [major, run, flag] if flag == "--headful" => (major, run, Window::Headful),
@@ -52,29 +56,27 @@ pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
     };
     let major = major.parse().map_err(|_| usage())?;
     build_capture()?;
-    record(
-        major,
-        &mut fetch::Sources::default(),
-        window,
-        Path::new(run),
-    )
-    .map_err(|problem| vec![format!("chrome {major}: {problem}")])
+    let mut sources = fetch::Sources::default();
+    record((browser, major), &mut sources, window, Path::new(run))
+        .map_err(|problem| vec![format!("{} {major}: {problem}", browser.name())])
 }
 
-/// Writes the profile of Chrome `major` from its Linux captures, then each other OS's values and
+/// Writes the profile of a release from its Linux captures, then each other OS's values and
 /// golden capture from that OS's, and says whether each headful capture differs from headless.
 pub(crate) fn land(args: &[String]) -> Result<(), Problems> {
     crate::boringssl::prepare()?;
+    let (browser, args) = Browser::take(args);
     let [major, root] = args else {
         return Err(vec![USAGE.to_owned()]);
     };
-    let fail = |problem: String| vec![format!("chrome {major}: {problem}")];
+    let name = browser.name();
+    let fail = |problem: String| vec![format!("{name} {major}: {problem}")];
     let root = Path::new(root);
     build_capture()?;
     let linux = root.join(LINUX);
     if linux.is_dir() {
-        refuse_base(major).map_err(fail)?;
-        generate(major, &linux).map_err(fail)?;
+        refuse_base(browser, major).map_err(fail)?;
+        generate(browser, major, &linux).map_err(fail)?;
     }
     let mut systems: Vec<String> = fs::read_dir(root)
         .map_err(|error| fail(format!("{}: {error}", root.display())))?
@@ -82,72 +84,79 @@ pub(crate) fn land(args: &[String]) -> Result<(), Problems> {
         .filter(|os| os != LINUX)
         .collect();
     systems.sort();
+    let profiles = browser.profiles();
     for os in systems {
         let captures = captures(&root.join(&os)).map_err(fail)?;
         if let Some(os) = os.strip_suffix(HEADFUL) {
-            let differs = os_values(major, os, &captures, false).err();
+            let differs = os_values((browser, major), os, &captures, false).err();
             let verdict = differs.map_or_else(
                 || "the same".to_owned(),
                 |why| format!("not the same: {why}"),
             );
             say(&format!(
-                "chrome {major} on {os}: headful sends {verdict} as headless"
+                "{name} {major} on {os}: headful sends {verdict} as headless"
             ));
         } else {
-            os_values(major, &os, &captures, true).map_err(fail)?;
+            os_values((browser, major), &os, &captures, true).map_err(fail)?;
             say(&format!(
-                "chrome {major}: wrote {PROFILES}/{major}.{os}.json and its capture"
+                "{name} {major}: wrote {profiles}/{major}.{os}.json and its capture"
             ));
         }
     }
     Ok(())
 }
 
-fn parse(range: &str) -> Option<RangeInclusive<u32>> {
+fn parse(range: &str, oldest: u32) -> Option<RangeInclusive<u32>> {
     let (from, to) = range.split_once("..=").unwrap_or((range, range));
     let (from, to) = (from.parse().ok()?, to.parse().ok()?);
-    (100 <= from && from <= to).then_some(from..=to)
+    (oldest <= from && from <= to).then_some(from..=to)
 }
 
 fn work() -> PathBuf {
     std::env::temp_dir().join("twinr-profiles")
 }
 
-fn refuse_base(major: impl std::fmt::Display) -> Result<(), String> {
-    if format!("{PROFILES}/{major}.json") == BASE {
+fn refuse_base(browser: Browser, major: impl std::fmt::Display) -> Result<(), String> {
+    let base = browser.base();
+    if format!("{}/{major}.json", browser.profiles()) == base {
         return Err(format!(
-            "{BASE} is the base every other profile derives from; remake it by hand"
+            "{base} is the base every other profile derives from; remake it by hand"
         ));
     }
     Ok(())
 }
 
-fn profile(major: u32, sources: &mut fetch::Sources) -> Result<(), String> {
-    refuse_base(major)?;
-    let run = work().join(major.to_string());
+fn profile(browser: Browser, major: u32, sources: &mut fetch::Sources) -> Result<(), String> {
+    refuse_base(browser, major)?;
+    let run = work().join(format!("{}-{major}", browser.name()));
     let captured = fs::read_dir(&run).is_ok_and(|mut entries| entries.next().is_some());
     if captured {
+        let name = browser.name();
         say(&format!(
-            "chrome {major}: reusing the captures in {}",
+            "{name} {major}: reusing the captures in {}",
             run.display()
         ));
     } else {
-        record(major, sources, Window::Headless, &run)?;
+        record((browser, major), sources, Window::Headless, &run)?;
     }
-    generate(&major.to_string(), &run)
+    generate(browser, &major.to_string(), &run)
 }
 
 fn record(
-    major: u32,
+    (browser, major): (Browser, u32),
     sources: &mut fetch::Sources,
     window: Window,
     run: &Path,
 ) -> Result<(), String> {
-    let browser = work().join("browser");
+    let unpacked = work().join("browser");
     let profile = work().join(format!("profile-{}", std::process::id()));
-    let recorded = fetch::download(major, sources, &browser)
-        .and_then(|chrome| record::navigate(major, (&chrome, window), run, &profile));
-    for scratch in [&browser, &profile] {
+    let build = match browser {
+        Browser::Chrome => fetch::download(major, sources, &unpacked),
+        Browser::Firefox => firefox::download(major, &unpacked),
+    };
+    let recorded =
+        build.and_then(|build| record::navigate((browser, major), (&build, window), run, &profile));
+    for scratch in [&unpacked, &profile] {
         fs::remove_dir_all(scratch).ok();
     }
     if recorded.is_err() {
@@ -165,35 +174,47 @@ fn captures(run: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(captures)
 }
 
-fn generate(major: &str, run: &Path) -> Result<(), String> {
-    let profile = format!("{PROFILES}/{major}.json");
-    let golden = format!("{PROFILES}/{major}.capture.json");
+fn generate(browser: Browser, major: &str, run: &Path) -> Result<(), String> {
+    let profiles = browser.profiles();
+    let profile = format!("{profiles}/{major}.json");
+    let golden = format!("{profiles}/{major}.capture.json");
+    let os_values = format!("{profiles}/os.json");
     let made = Command::new(record::capture_binary())
-        .args(["profile", "--base", BASE, "--os-values", OS_VALUES])
+        .args([
+            "profile",
+            "--base",
+            browser.base(),
+            "--os-values",
+            &os_values,
+        ])
         .args(["--os", LINUX, "--out", &profile, "--golden", &golden])
         .args(captures(run)?)
         .status()
         .map_err(|error| format!("twinr-capture profile: {error}"))?;
     if made.success() {
-        say(&format!("chrome {major}: wrote {profile} and {golden}"));
+        say(&format!(
+            "{} {major}: wrote {profile} and {golden}",
+            browser.name()
+        ));
         Ok(())
     } else {
         Err("twinr-capture profile failed".to_owned())
     }
 }
 
-fn os_values(major: &str, os: &str, captures: &[PathBuf], write: bool) -> Result<(), String> {
+fn os_values(
+    (browser, major): (Browser, &str),
+    os: &str,
+    captures: &[PathBuf],
+    write: bool,
+) -> Result<(), String> {
+    let profiles = browser.profiles();
     let mut command = Command::new(record::capture_binary());
-    command.args([
-        "os-values",
-        "--profile",
-        &format!("{PROFILES}/{major}.json"),
-        "--os",
-        os,
-    ]);
+    let profile = format!("{profiles}/{major}.json");
+    command.args(["os-values", "--profile", &profile, "--os", os]);
     if write {
-        command.args(["--out", &format!("{PROFILES}/{major}.{os}.json")]);
-        command.args(["--golden", &format!("{PROFILES}/{major}.{os}.capture.json")]);
+        command.args(["--out", &format!("{profiles}/{major}.{os}.json")]);
+        command.args(["--golden", &format!("{profiles}/{major}.{os}.capture.json")]);
     }
     let made = command
         .args(captures)

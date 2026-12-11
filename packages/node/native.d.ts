@@ -58,10 +58,10 @@ export declare class NativeSession {
 export type Session = NativeSession
 
 /** A browser twinr bundles profiles for. */
-export type Browser = 'chrome'
+export type Browser = 'chrome' | 'firefox'
 
 /** An operating system whose values twinr captured from the real browser. */
-export type Os = 'linux'
+export type Os = 'linux' | 'macos' | 'windows'
 
 /** What to send besides the URL: a `GET` with the persona's headers when left out. */
 export interface RequestInit {

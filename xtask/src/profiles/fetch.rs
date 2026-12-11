@@ -25,8 +25,11 @@ const SPACE_WAIT: Duration = Duration::from_secs(5);
 /// A browser build unpacked on this machine.
 pub(super) struct Build {
     pub(super) binary: PathBuf,
-    /// The build as `--version` prints it, for systems where Chrome prints nothing.
+    /// The build as `--version` prints it, for systems where the browser prints nothing.
     pub(super) label: String,
+    /// Where the capture server writes the authority the build trusts, for a browser with no
+    /// switch to ignore certificate errors.
+    pub(super) ca: Option<PathBuf>,
 }
 
 struct Host {
@@ -87,6 +90,7 @@ pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result
     Ok(Build {
         binary,
         label: label.clone(),
+        ca: None,
     })
 }
 
@@ -210,7 +214,7 @@ fn json(url: &str) -> Result<Value, String> {
     serde_json::from_slice(&fetched.stdout).map_err(|error| format!("{url}: {error}"))
 }
 
-fn room_for_a_browser() -> Result<(), String> {
+pub(super) fn room_for_a_browser() -> Result<(), String> {
     if !cfg!(target_os = "linux") {
         return Ok(());
     }
@@ -244,6 +248,6 @@ fn free_bytes(path: &Path) -> Result<u64, String> {
         .ok_or_else(|| format!("df printed {text:?}"))
 }
 
-fn succeeds(command: &mut Command) -> bool {
+pub(super) fn succeeds(command: &mut Command) -> bool {
     command.status().is_ok_and(|status| status.success())
 }

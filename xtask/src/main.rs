@@ -3,9 +3,9 @@
 //! and prints a report only when it finds something. `cargo xtask boringssl` prepares the patched
 //! BoringSSL source every build needs; `ci` runs it. `cargo xtask fuzz [seconds]` runs every fuzz
 //! target, 30 seconds each by default, and `cargo xtask kani` checks every Kani proof; both need the
-//! tools the fuzz job in CI installs. `cargo xtask profiles 100..=159` captures Chrome releases into
-//! browser profiles, a dev tool that downloads each build and needs `curl`, `unzip` and `df`.
-//! `cargo xtask capture` records one Chrome for Testing release on this machine's OS, and
+//! tools the fuzz job in CI installs. `cargo xtask profiles [firefox] 100..=159` captures Chrome or
+//! Firefox releases into browser profiles, a dev tool that downloads each build and needs `curl`,
+//! `unzip` or `tar`, and `df`. `cargo xtask capture` records one release on this machine's OS, and
 //! `cargo xtask land` turns the Linux, Windows and macOS captures of a release into its profile
 //! files; `.github/workflows/capture.yml` runs both.
 
@@ -39,13 +39,13 @@ fn main() -> ExitCode {
         Some("repo") => repo::check(),
         Some("advisories") => advisories::run(),
         Some("boringssl") => boringssl::prepare(),
-        Some("profiles") => profiles::run(args.next().as_deref()),
+        Some("profiles") => profiles::run(&args.collect::<Vec<_>>()),
         Some("fuzz") => hostile::fuzz(args.next().as_deref()),
         Some("kani") => hostile::kani(),
         Some("capture") => profiles::capture(&args.collect::<Vec<_>>()),
         Some("land") => profiles::land(&args.collect::<Vec<_>>()),
         _ => Err(vec![
-            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles <from>..=<to> | capture | land"
+            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles [firefox] <from>..=<to> | capture | land"
                 .to_owned(),
         ]),
     };

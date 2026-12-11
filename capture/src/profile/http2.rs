@@ -1,7 +1,9 @@
 use twinr_h2::frame::{
     Priority, PriorityFrame, Setting, SettingId, StreamId, Weight, WindowIncrement,
 };
-use twinr_h2::{H2Spec, HeadersPriority, HpackPolicy, Indexing, PseudoHeader, PseudoOrder};
+use twinr_h2::{
+    Dependency, H2Spec, HeadersPriority, HpackPolicy, Indexing, PseudoHeader, PseudoOrder,
+};
 
 use crate::Error;
 use crate::http2::{Body, HeaderBlock, HeaderField, Http2Capture, Representation};
@@ -50,10 +52,16 @@ pub(super) fn spec(golden: &Http2Capture, base: &H2Spec) -> Result<H2Spec, Error
             Body::Settings(_) | Body::Increment(_) | Body::Headers(_) | Body::Payload(_) => {}
         }
     }
+    spec.first_stream_id = first_stream_id(golden, &spec.priority_frames);
     spec.headers_priority = match (request.priority, base.headers_priority) {
         (Some(priority), Some(policy)) => Some(HeadersPriority {
             exclusive: priority.exclusive,
-            dependency: policy.dependency,
+            dependency: match policy.dependency {
+                Dependency::LatestOpen => Dependency::LatestOpen,
+                Dependency::Root | Dependency::Stream(_) => {
+                    StreamId::new(priority.depends_on).map_or(Dependency::Root, Dependency::Stream)
+                }
+            },
             weight: weight(priority.weight)?,
         }),
         (None, _) => None,
@@ -71,6 +79,16 @@ pub(super) fn spec(golden: &Http2Capture, base: &H2Spec) -> Result<H2Spec, Error
         )));
     }
     Ok(spec)
+}
+
+/// The stream of the first request, when the PRIORITY frames before it do not imply it.
+fn first_stream_id(golden: &Http2Capture, frames: &[PriorityFrame]) -> Option<StreamId> {
+    let mut frames_with_blocks = golden.frames.iter();
+    let first = frames_with_blocks.find(|frame| frame.body.header_block().is_some());
+    let first = StreamId::new(first?.stream_id)?;
+    let implied = frames.iter().map(|frame| frame.stream_id.get());
+    let implied = implied.max().map_or(1, |highest| (highest + 2) | 1);
+    (first.get() != implied).then_some(first)
 }
 
 fn pseudo_order(request: &HeaderBlock) -> Result<PseudoOrder, Error> {

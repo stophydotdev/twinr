@@ -54,6 +54,13 @@ describe("Session", () => {
     assert.equal(sent["sec-ch-ua-platform"], '"Linux"');
   });
 
+  test("firefox sends its user agent and no client hints", async () => {
+    await session({ browser: "firefox" }).get(`${server.url}/page`);
+    const sent = seen.at(-1).headers;
+    assert.match(sent["user-agent"], /X11; Linux x86_64; rv:\d+\.0\) Gecko\/20100101 Firefox\//);
+    assert.deepEqual(Object.keys(sent).filter((name) => name.startsWith("sec-ch-ua")), []);
+  });
+
   test("an older version and a locale change what goes out", async () => {
     await session({ version: 155, locale: "de-DE" }).get(`${server.url}/page`);
     const sent = seen.at(-1).headers;

@@ -9,7 +9,7 @@ new Session({ browser: "chrome", os: "windows-xp" });
 // @ts-expect-error the operating system is required
 new Session({ browser: "chrome" });
 
-const browser: Browser = "chrome";
+const browser: Browser = "firefox";
 const os: Os = "linux";
 new Session({ browser, os });
 
