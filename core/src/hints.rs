@@ -43,7 +43,12 @@ struct Origins {
 }
 
 impl Origins {
-    fn insert(&mut self, origin: String, hints: Vec<String>) {
+    /// Keeps `hints` for `origin`, the first `MAX_HINTS` of them; an empty ask forgets it.
+    fn insert(&mut self, origin: String, mut hints: Vec<String>) {
+        if hints.is_empty() {
+            return self.remove(&origin);
+        }
+        hints.truncate(MAX_HINTS);
         if self.hints.insert(origin.clone(), hints).is_some() {
             return;
         }
@@ -167,10 +172,7 @@ fn hint_list<'a>(values: impl Iterator<Item = &'a [u8]>) -> Vec<String> {
     let texts = values.filter_map(|value| std::str::from_utf8(value).ok());
     let hints = texts.flat_map(|value| value.split(','));
     let hints = hints.map(|hint| hint.trim().to_ascii_lowercase());
-    hints
-        .filter(|hint| !hint.is_empty())
-        .take(MAX_HINTS)
-        .collect()
+    hints.filter(|hint| !hint.is_empty()).collect()
 }
 
 /// The hints the first `ACCEPT_CH` frame entry for `url`'s origin asks for, when `settings` are

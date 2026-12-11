@@ -174,4 +174,13 @@ fn the_origin_that_asked_first_is_forgotten_past_the_cap_and_asks_stay_short() {
     assert_eq!(hints.fields(&asking(0), &persona), []);
     assert_eq!(names(&hints.fields(&asking(1), &persona)).len(), MAX_HINTS);
     assert_eq!(hints.lock().header.order.len(), MAX_ORIGINS);
+    hints.remember(&asking(MAX_ORIGINS + 1), &[Field::new("accept-ch", "")]);
+    assert_eq!(names(&hints.fields(&asking(1), &persona)).len(), MAX_HINTS);
+    let unknown = vec!["x"; 100].join(",");
+    let critical = [Field::new(
+        "critical-ch",
+        format!("{unknown},sec-ch-ua-arch"),
+    )];
+    let missing = hints.missing_critical(&asking(1), &critical, |_| true);
+    assert_eq!(missing, ["sec-ch-ua-arch"]);
 }
