@@ -190,10 +190,11 @@ impl Request {
 }
 
 fn check_field(Field { name, value }: &Field) -> Result<(), Error> {
-    let token = |byte: &u8| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"!#$%&'*+-.^_`|~".contains(byte)
-    };
-    if name.is_empty() || !name.iter().all(token) {
+    if name.is_empty()
+        || !name
+            .iter()
+            .fold(true, |token, &byte| token & is_token(byte))
+    {
         return Err(Error::InvalidRequest(
             "field names must be lowercase tokens",
         ));
@@ -212,5 +213,14 @@ fn check_field(Field { name, value }: &Field) -> Result<(), Error> {
 fn valid_value(value: &[u8]) -> bool {
     let blank = |byte: &u8| *byte == b' ' || *byte == b'\t';
     let padded = value.first().is_some_and(blank) || value.last().is_some_and(blank);
-    !padded && !value.iter().any(|&byte| matches!(byte, 0 | b'\r' | b'\n'))
+    !padded && memchr::memchr3(0, b'\r', b'\n', value).is_none()
+}
+
+/// Whether `byte` may be in a field name: a token character other than an uppercase letter
+/// (RFC 9110 section 5.6.2, RFC 9113 section 8.2.1).
+const fn is_token(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'a'..=b'z' | b'0'..=b'9' | b'!' | b'#'..=b'\'' | b'*' | b'+' | b'-' | b'.' | b'^'..=b'`' | b'|' | b'~'
+    )
 }

@@ -33,3 +33,11 @@ async fn within<F: Future>(future: F) -> F::Output {
         .await
         .expect("still waiting")
 }
+
+#[test]
+fn field_names_hold_only_lowercase_token_bytes() {
+    let tokens = b"abcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~";
+    for byte in 0..=u8::MAX {
+        assert_eq!(super::is_token(byte), tokens.contains(&byte), "{byte:#04x}");
+    }
+}
