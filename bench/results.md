@@ -13,25 +13,28 @@ Machine: AMD EPYC 9684X 96-Core Processor, 4 cores, Linux 6.18.66-cloudflare-mic
 
 ## Gets through bot walls (live sites)
 
-Each client fetched 27 public home pages once per round, a fresh session each time with its newest Chrome on Linux and no retries, in 3 rounds starting 2026-12-11 18:26, 2026-12-11 18:46, 2026-12-11 19:09 UTC. Every answer is judged by `twinr::verdict`; a page counts as passed when the verdict is `ok` in most rounds. The requests leave from a Cloudflare datacenter address, which some walls refuse whatever the fingerprint. The pages and how each wall was confirmed are in [sites.json](sites.json).
+Each client fetched 27 public home pages once per round, a fresh session each time with its newest Chrome on Linux and no retries, in 3 rounds starting 2026-12-11 21:30, 2026-12-11 21:50, 2026-12-11 22:10 UTC. Every answer is judged by `twinr::verdict`; a page counts as passed when the verdict is `ok` in most rounds. The requests leave from a Cloudflare datacenter address, which some walls refuse whatever the fingerprint. The pages and how each wall was confirmed are in [sites.json](sites.json).
 
 | Client | Pages passed | Cloudflare | Akamai | DataDome | HUMAN | Kasada | Imperva | AWS WAF | no wall (control) |
 |---|---|---|---|---|---|---|---|---|---|
 | twinr | **13/27** | 2/4 | 4/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
 | twinr-python | **13/27** | 2/4 | 4/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
 | curl_cffi | 11/27 | 1/4 | 4/4 | 1/4 | 1/3 | 0/3 | 1/3 | 0/3 | 3/3 |
-| wreq-python | 11/27 | 1/4 | 2/4 | 2/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
+| wreq-python | 10/27 | 1/4 | 2/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
 | primp | 11/27 | 1/4 | 3/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
 | twinr-node | **13/27** | 2/4 | 4/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
-| wreq-js | 11/27 | 2/4 | 2/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
-| leyline-http | 11/27 | 1/4 | 3/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
+| wreq-js | 12/27 | 2/4 | 3/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
+| leyline-http | 10/27 | 1/4 | 2/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
+| chrome | 12/27 | 1/4 | 4/4 | 1/4 | 2/3 | 0/3 | 1/3 | 0/3 | 3/3 |
+| chrome after JS | **13/27** | 1/4 | 4/4 | 1/4 | 2/3 | 0/3 | 1/3 | 1/3 | 3/3 |
 
 Pages that blocked a twinr client but let another client through:
 
 - glassdoor.com (Cloudflare): blocked twinr, twinr-python, twinr-node; let through wreq-js.
-- leboncoin.fr (DataDome): blocked twinr, twinr-python, twinr-node; let through wreq-python.
 
-Pages that blocked every client, the datacenter address rather than the fingerprint: bunnings.com.au, etsy.com, reuters.com, wayfair.com, hyatt.com, realestate.com.au, realcommercial.com.au, davidjones.com, harveynorman.com.au, imdb.com, binance.com, officeworks.com.au.
+Pages real Chrome got through only by running their JavaScript challenge, which no HTTP client here runs: binance.com.
+
+Pages that blocked every client, real Chrome included, the datacenter address rather than the fingerprint: bunnings.com.au, etsy.com, leboncoin.fr, reuters.com, wayfair.com, hyatt.com, realestate.com.au, realcommercial.com.au, davidjones.com, harveynorman.com.au, imdb.com, officeworks.com.au.
 
 Each page, each client's rounds passed and its most common failure, is in [sites-results.md](sites-results.md).
 

@@ -34,7 +34,7 @@
     {"url": "https://www.imdb.com/", "vendor": "AwsWaf", "seen": "x-amzn-waf-action"},
     {"url": "https://www.binance.com/", "vendor": "AwsWaf", "seen": "x-amzn-waf-action"},
     {"url": "https://www.officeworks.com.au/", "vendor": "AwsWaf", "seen": "x-amzn-waf-action"},
-    {"url": "https://www.gnu.org/", "vendor": "none", "seen": "no bot wall"},
+    {"url": "https://en.wikipedia.org/wiki/Main_Page", "vendor": "none", "seen": "no bot wall"},
     {"url": "https://www.kernel.org/", "vendor": "none", "seen": "no bot wall"},
     {"url": "https://www.debian.org/", "vendor": "none", "seen": "no bot wall"}
   ]
