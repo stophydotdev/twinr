@@ -41,10 +41,8 @@ impl InitialKeys {
     /// BoringSSL's error stack if HKDF fails, which it only does when memory runs out.
     pub fn derive(dcid: &[u8]) -> Result<(Self, Self), ErrorStack> {
         let hkdf = HkdfSuite::new(MessageDigest::sha256());
-        let initial = hkdf.extract(&SALT_V1, dcid)?;
-        let side = |label: &[u8]| -> Result<Self, ErrorStack> {
-            let mut secret = [0; 32];
-            expand_label(hkdf, &initial, label, &mut secret)?;
+        let (client, server) = secrets(dcid)?;
+        let side = |secret: [u8; 32]| -> Result<Self, ErrorStack> {
             let mut keys = Self {
                 key: [0; 16],
                 iv: [0; 12],
@@ -55,7 +53,7 @@ impl InitialKeys {
             expand_label(hkdf, &secret, b"quic hp", &mut keys.hp)?;
             Ok(keys)
         };
-        Ok((side(b"client in")?, side(b"server in")?))
+        Ok((side(client)?, side(server)?))
     }
 
     fn nonce(&self, packet_number: u64) -> [u8; 12] {
@@ -78,8 +76,19 @@ impl InitialKeys {
     }
 }
 
+/// The client's and the server's Initial secrets for a connection whose client picked `dcid`.
+pub(crate) fn secrets(dcid: &[u8]) -> Result<([u8; 32], [u8; 32]), ErrorStack> {
+    let hkdf = HkdfSuite::new(MessageDigest::sha256());
+    let initial = hkdf.extract(&SALT_V1, dcid)?;
+    let mut client = [0; 32];
+    let mut server = [0; 32];
+    expand_label(hkdf, &initial, b"client in", &mut client)?;
+    expand_label(hkdf, &initial, b"server in", &mut server)?;
+    Ok((client, server))
+}
+
 /// HKDF-Expand-Label from TLS 1.3 (RFC 8446 section 7.1) with an empty context.
-fn expand_label(
+pub(crate) fn expand_label(
     hkdf: HkdfSuite,
     secret: &[u8],
     label: &[u8],
