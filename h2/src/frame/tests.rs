@@ -98,6 +98,16 @@ fn malformed_frames_are_rejected_with_their_code() {
         let error = decode(frame).unwrap_err();
         assert_eq!((error.code, error.stream_id), (code, None), "{frame}");
     }
+    let settings = |count: usize| {
+        let length = format!("{:06x}", count * 6);
+        decode(&format!(
+            "{length} 04 00 00000000 {}",
+            "0003 00000064 ".repeat(count)
+        ))
+    };
+    assert!(settings(32).is_ok());
+    let flood = settings(33).unwrap_err();
+    assert_eq!(flood.code, ErrorCode::ENHANCE_YOUR_CALM);
     let on_stream = decode("000004 08 00 00000001 00000000").unwrap_err();
     assert_eq!(
         (on_stream.code, on_stream.stream_id),
