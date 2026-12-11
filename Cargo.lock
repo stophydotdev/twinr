@@ -1584,6 +1584,7 @@ dependencies = [
  "bytes",
  "h2",
  "http",
+ "memchr",
  "serde",
  "serde_json",
  "tokio",
