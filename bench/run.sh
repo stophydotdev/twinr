@@ -5,6 +5,18 @@
 set -euo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 env_dir="${BENCH_ENV:-/tmp/bench-env}"
+python="${BENCH_PYTHON:-3.13}"
+
+# Every Python client runs on the same CPython: asyncio alone differs by tens of percent between
+# minor versions. A venv on another version is made again.
+fresh_venv() {
+  if ! "$1/bin/python" -c 'import sys; raise SystemExit(sys.argv[1] != "%d.%d" % sys.version_info[:2])' "$python" 2>/dev/null; then
+    rm -rf "$1"
+    uv venv --quiet --python "$python" "$1"
+    return 0
+  fi
+  return 1
+}
 
 [ -f "$bench/Cargo.lock" ] || cp "$bench/../Cargo.lock" "$bench/Cargo.lock"
 cd "$bench/.."
@@ -13,17 +25,14 @@ CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
   --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench -p leyline-bench
 
 (cd "$bench/../packages/node" && npm install --silent --no-audit --no-fund && npm run --silent build)
-if [ ! -x "$env_dir/twinr/bin/python" ]; then
-  uv venv --quiet --python python3 "$env_dir/twinr"
-fi
+fresh_venv "$env_dir/twinr" || true
 rm -rf "$env_dir/wheels"
 maturin build --release --quiet --manifest-path "$bench/../packages/python/Cargo.toml" --out "$env_dir/wheels"
 uv pip install --quiet --reinstall --python "$env_dir/twinr/bin/python" "$env_dir"/wheels/twinr-*.whl
 
 for pinned in curl_cffi==0.17.1 wreq==0.13.0 primp==2.0.2; do
   name="${pinned%%==*}"
-  if [ ! -x "$env_dir/$name/bin/python" ]; then
-    uv venv --quiet --python python3 "$env_dir/$name"
+  if fresh_venv "$env_dir/$name"; then
     uv pip install --quiet --only-binary :all: --python "$env_dir/$name/bin/python" "$pinned"
   fi
 done
