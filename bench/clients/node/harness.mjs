@@ -1,14 +1,8 @@
-// wreq-js through createSession and session.fetch.
-// Usage matches every client in bench/run.py. WREQ_JS_DIR names the folder wreq-js is installed
-// in; the certificate is trusted through SSL_CERT_FILE, which "defaultPaths" reads.
+// The scenarios bench/run.py runs, for any Node client. Each bench_<client>.mjs calls main with
+// session(ca) for a new session, get(session, url) resolving to [status, body bytes], and peet().
 import { readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { once } from "node:events";
 
-const require = createRequire(`${process.env.WREQ_JS_DIR}/`);
-const { createSession } = require("wreq-js");
-
-const PROFILE = { browser: "chrome_149", os: "linux" };
 const SETTLE_MS = 500;
 const LINUX_TICKS_PER_SECOND = 100;
 
@@ -41,13 +35,13 @@ const since = (before, after) =>
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const emit = (fields) => process.stdout.write(`${JSON.stringify(fields)}\n`);
-const session = () => createSession({ ...PROFILE, trustStore: "defaultPaths" });
+let session;
+let get;
 
 async function good(client, url, bodyBytes) {
   try {
-    const response = await client.fetch(url);
-    const body = await response.arrayBuffer();
-    return response.status === 200 && body.byteLength === bodyBytes;
+    const [status, bytes] = await get(client, url);
+    return status === 200 && bytes === bodyBytes;
   } catch {
     return false;
   }
@@ -124,18 +118,16 @@ async function idle(url, bodyBytes, count) {
   return held;
 }
 
-async function peet() {
-  const client = await createSession(PROFILE);
-  const response = await client.fetch("https://tls.peet.ws/api/all");
-  return (await response.text()).replaceAll("\n", "");
+export async function main(client) {
+  const [scenario, url, ca, body, ...rest] = process.argv.slice(2);
+  session = () => client.session(ca);
+  get = client.get;
+  const bodyBytes = Number(body);
+  if (scenario === "peet") console.log((await client.peet()).replaceAll("\n", ""));
+  else if (scenario === "cold") emit(await cold(url, bodyBytes));
+  else if (scenario === "burst") emit(await burst(url, bodyBytes, Number(rest[0])));
+  else if (scenario === "idle") await idle(url, bodyBytes, Number(rest[0]));
+  else if (scenario === "run") emit(await run(url, bodyBytes, ...rest.map(Number)));
+  else throw new Error(`unknown scenario ${scenario}`);
+  process.exit(0);
 }
-
-const [scenario, url, , body, ...rest] = process.argv.slice(2);
-const bodyBytes = Number(body);
-if (scenario === "peet") console.log(await peet());
-else if (scenario === "cold") emit(await cold(url, bodyBytes));
-else if (scenario === "burst") emit(await burst(url, bodyBytes, Number(rest[0])));
-else if (scenario === "idle") await idle(url, bodyBytes, Number(rest[0]));
-else if (scenario === "run") emit(await run(url, bodyBytes, ...rest.map(Number)));
-else throw new Error(`unknown scenario ${scenario}`);
-process.exit(0);
