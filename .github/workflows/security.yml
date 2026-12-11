@@ -63,6 +63,7 @@ jobs:
         with:
           tool: cargo-deny
       - name: Check the BoringSSL revision and the dependency tree
+        shell: bash
         run: cargo xtask advisories | tee report.md
       - name: Open or update the advisory issue
         run: |
