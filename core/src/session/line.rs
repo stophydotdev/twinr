@@ -72,9 +72,8 @@ impl Inner {
     /// before the protocol is chosen, so none dials an address the policy refuses.
     async fn dial(&self, origin: &Origin, url: &Url) -> Result<Dialed, Error> {
         let tcp = if let Some(proxy) = &self.proxy {
-            self.private_addresses.check_tunnel(origin).await?;
             let agent = self.persona.navigation_header("user-agent");
-            proxy.connect(origin, agent).await?
+            proxy.connect(origin, agent, self.private_addresses).await?
         } else {
             let addresses = self.private_addresses.dialable(origin).await?;
             TcpStream::connect(addresses.as_slice()).await?

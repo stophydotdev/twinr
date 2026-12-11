@@ -49,15 +49,17 @@ pub enum Error {
     /// Neither an `https` nor an `http` URL.
     #[error("only https and http URLs are supported: {0}")]
     UnsupportedScheme(String),
-    /// The proxy URL is not an `http://` proxy twinr can use.
+    /// The proxy URL is not an `http://`, `socks5://` or `socks5h://` proxy twinr can use.
     #[error("invalid proxy: {0}")]
     InvalidProxy(String),
-    /// The proxy answered `CONNECT` with this status. Only the code is kept: a proxy's reason
-    /// phrase or body may echo the credentials sent to it.
-    #[error("proxy refused CONNECT with {0}")]
+    /// The proxy refused the tunnel. From an `http://` proxy, the status it answered `CONNECT`
+    /// with; only the code is kept, since a reason phrase or body may echo the credentials sent
+    /// to it. From a SOCKS5 proxy, its reply code (1 to 8, RFC 1928), or `407` when it refused
+    /// the username and password or asked for some when none were given.
+    #[error("proxy refused the tunnel with {0}")]
     ProxyRefused(u16),
-    /// The proxy closed or broke the `CONNECT` exchange before a tunnel opened.
-    #[error("proxy broke CONNECT: {0}")]
+    /// The proxy closed or broke the `CONNECT` or SOCKS5 exchange before a tunnel opened.
+    #[error("proxy broke the tunnel: {0}")]
     ProxyFailed(&'static str),
     /// Every address `host` resolves to is one [`is_public`](crate::is_public) refuses, or
     /// through a proxy any one is, and the session blocks them; see

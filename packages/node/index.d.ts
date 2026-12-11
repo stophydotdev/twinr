@@ -126,16 +126,19 @@ export declare class InvalidUrlError extends TwinrError {
 export declare class UnsupportedSchemeError extends TwinrError {
   readonly code: "UnsupportedScheme";
 }
-/** The proxy URL is not an `http://` proxy twinr can use. */
+/** The proxy URL is not an `http://`, `socks5://` or `socks5h://` proxy twinr can use. */
 export declare class InvalidProxyError extends TwinrError {
   readonly code: "InvalidProxy";
 }
-/** The proxy answered `CONNECT` with `status`. */
+/**
+ * The proxy refused the tunnel: an HTTP proxy's `CONNECT` status, or a SOCKS5 reply code (1 to 8),
+ * with `407` when a SOCKS5 proxy refused the username and password.
+ */
 export declare class ProxyRefusedError extends TwinrError {
   readonly code: "ProxyRefused";
   readonly status: number;
 }
-/** The proxy closed or broke the `CONNECT` exchange before a tunnel opened. */
+/** The proxy closed or broke the `CONNECT` or SOCKS5 exchange before a tunnel opened. */
 export declare class ProxyFailedError extends TwinrError {
   readonly code: "ProxyFailed";
 }
