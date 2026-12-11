@@ -1,11 +1,13 @@
 use std::future::Future;
 use std::io;
 use std::pin::{Pin, pin};
-use std::task::{Context, Poll, ready};
+use std::task::{Context, Poll};
+use std::time::Duration;
 
 use bytes::{Buf, BytesMut};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::mpsc;
+use tokio::time::{Sleep, sleep};
 
 use super::Command;
 use super::conn::{Conn, refuse};
@@ -14,6 +16,11 @@ use crate::Error;
 const READ_CHUNK: usize = 16 * 1024;
 const COMMAND_BUDGET: usize = 64;
 const READ_PAUSE: usize = 1 << 20;
+
+/// How long a closing connection may take to write what it still holds, its GOAWAY included,
+/// and shut down. Past it the transport is dropped, so a peer that stops reading cannot keep the
+/// driver alive.
+pub(super) const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// The most frames one poll handles before the driver yields to the runtime, so a peer
 /// sending frames faster than they are handled cannot starve other tasks on its thread.
@@ -33,6 +40,7 @@ pub struct Driver<T> {
     closing: Option<Result<(), Error>>,
     commands_closed: bool,
     unflushed: bool,
+    close_by: Option<Pin<Box<Sleep>>>,
 }
 
 impl<T> Driver<T> {
@@ -46,6 +54,7 @@ impl<T> Driver<T> {
             closing: None,
             commands_closed: false,
             unflushed: false,
+            close_by: None,
         }
     }
 }
@@ -194,11 +203,13 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         if self.write_out(cx).is_err() {
             self.conn.out.clear();
         }
-        if !self.conn.out.is_empty() {
-            return Poll::Pending;
+        if self.conn.out.is_empty() && Pin::new(&mut self.io).poll_shutdown(cx).is_ready() {
+            return Poll::Ready(result);
         }
-        ready!(Pin::new(&mut self.io).poll_shutdown(cx)).ok();
-        Poll::Ready(result)
+        let close_by = self
+            .close_by
+            .get_or_insert_with(|| Box::pin(sleep(CLOSE_DEADLINE)));
+        close_by.as_mut().poll(cx).map(|()| result)
     }
 }
 
