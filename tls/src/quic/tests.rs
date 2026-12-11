@@ -8,7 +8,7 @@ use crate::hello::{ClientHello, ExtensionView, Hex, kind};
 use crate::{Alpn, Error, Invalid, Roots, TlsConnector, TlsSpec};
 
 const HOST: &str = "example.test";
-const SERVER_PARAMETERS: &[u8] = b"\x00\x08server-id";
+const SERVER_PARAMETERS: &[u8] = b"\x00\x09server-id";
 /// An outer ECH extension's bytes besides its payload: type, KDF, AEAD, config ID, a 32-byte
 /// `enc` and two lengths, plus the payload's 16-byte AEAD tag. BoringSSL pads the GREASE
 /// payload's plaintext to a multiple of 32 bytes from 128 to 224.
@@ -41,6 +41,8 @@ fn chromes_quic_client_hello_comes_out_apart_from_what_it_draws() {
     let connector = TlsConnector::new(&chrome_159_quic(), &Roots::System).unwrap();
     let parameters = chrome.extension(kind::QUIC_TRANSPORT_PARAMETERS).unwrap();
     let ours = super::client_hello(connector.ssl(HOST).unwrap(), parameters).unwrap();
+    assert_eq!(ours.legacy_version, chrome.legacy_version);
+    assert_eq!(ours.compression_methods, chrome.compression_methods);
     assert_eq!(ours.cipher_suites, chrome.cipher_suites);
     assert_eq!(ours.session_id, chrome.session_id);
     let ech_payloads = [128, 160, 192, 224].map(|padded| ECH_OVERHEAD + padded);
@@ -81,6 +83,19 @@ fn quic_and_tcp_specs_refuse_the_other_transport() {
     let tcp_connector = TlsConnector::new(&tcp_spec, &Roots::System).unwrap();
     let refused = tcp_connector.quic(HOST, &[]).err().unwrap();
     assert!(matches!(refused, Error::Invalid(Invalid::WrongTransport)));
+    let mut h3_over_tcp = tcp_spec;
+    for extension in &mut h3_over_tcp.extensions {
+        if let crate::Extension::Alpn { protocols } = extension {
+            protocols.push(Alpn::H3);
+        }
+    }
+    let h3_refused = TlsConnector::new(&h3_over_tcp, &Roots::System)
+        .err()
+        .unwrap();
+    assert!(matches!(
+        h3_refused,
+        Error::Invalid(Invalid::AlpnTransport(Alpn::H3))
+    ));
 }
 
 struct Server {

@@ -91,6 +91,7 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
     }
     let may_pad = spec.extension_order == ExtensionOrder::Permuted
         && !spec.grease
+        && !spec.is_quic()
         && sent.iter().any(|extension| extension.data.is_empty());
     let padded = hello.extension(hello::kind::PADDING).is_some();
     let short = hello

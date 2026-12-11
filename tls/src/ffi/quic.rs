@@ -2,7 +2,9 @@
 //! `SSL_QUIC_METHOD`, and the calls that feed it the peer's bytes.
 //!
 //! The callbacks record into a [`QuicEvents`] kept in the `SSL`'s ex data, which the stack takes
-//! after each call that may run them.
+//! after each call that may run them. The calls that run the handshake stay inside the crate:
+//! only [`QuicTls`](crate::QuicTls), which owns its `SSL` and installs no callback of its own,
+//! drives them, so BoringSSL is never entered again while a callback runs.
 
 use std::ffi::c_int;
 use std::sync::LazyLock;
@@ -79,8 +81,12 @@ pub struct QuicEvents {
     pub alert: Option<u8>,
 }
 
-static EVENTS: LazyLock<Option<Index<Ssl, QuicEvents>>> =
-    LazyLock::new(|| Ssl::new_ex_index().ok());
+static EVENTS: LazyLock<Result<Index<Ssl, QuicEvents>, ErrorStack>> =
+    LazyLock::new(Ssl::new_ex_index);
+
+fn events_index() -> Result<Index<Ssl, QuicEvents>, ErrorStack> {
+    EVENTS.as_ref().copied().map_err(Clone::clone)
+}
 
 static QUIC_METHOD: ssl_quic_method_st = ssl_quic_method_st {
     set_read_secret: Some(set_read_secret),
@@ -101,13 +107,16 @@ static QUIC_METHOD: ssl_quic_method_st = ssl_quic_method_st {
     unsafe_code,
     reason = "SSL_set_quic_method stores a pointer to QUIC_METHOD, a static that outlives every SSL; SSL_set_quic_transport_params copies transport_parameters.len() bytes from a live slice before it returns; SSL_set_connect_state and SSL_set_accept_state only set the role"
 )]
-pub fn set_quic(
+pub(crate) fn set_quic(
     ssl: &mut SslRef,
     transport_parameters: &[u8],
     client: bool,
 ) -> Result<(), ErrorStack> {
-    let index = (*EVENTS).ok_or_else(ErrorStack::get)?;
+    let index = events_index()?;
     ssl.set_ex_data(index, QuicEvents::default());
+    if ssl.ex_data_mut(index).is_none() {
+        return Err(ErrorStack::get());
+    }
     succeeded(unsafe { boring_sys::SSL_set_quic_method(ssl.as_ptr(), &raw const QUIC_METHOD) })?;
     succeeded(unsafe {
         boring_sys::SSL_set_quic_transport_params(
@@ -126,8 +135,8 @@ pub fn set_quic(
 
 /// Takes what the callbacks recorded on a QUIC `ssl` since the last call.
 #[must_use]
-pub fn take_events(ssl: &mut SslRef) -> QuicEvents {
-    (*EVENTS)
+pub(crate) fn take_events(ssl: &mut SslRef) -> QuicEvents {
+    (events_index().ok())
         .and_then(|index| ssl.ex_data_mut(index))
         .map_or_default(std::mem::take)
 }
@@ -142,14 +151,19 @@ pub fn take_events(ssl: &mut SslRef) -> QuicEvents {
     unsafe_code,
     reason = "SSL_provide_quic_data copies data.len() bytes from a live slice into the SSL's buffer before it returns"
 )]
-pub fn provide_quic_data(ssl: &mut SslRef, level: Level, data: &[u8]) -> Result<(), ErrorStack> {
+pub(crate) fn provide_quic_data(
+    ssl: &mut SslRef,
+    level: Level,
+    data: &[u8],
+) -> Result<(), ErrorStack> {
     succeeded(unsafe {
         boring_sys::SSL_provide_quic_data(ssl.as_ptr(), level.boring(), data.as_ptr(), data.len())
     })
 }
 
 /// Runs the handshake on a QUIC `ssl` as far as the bytes provided allow: `Ok(true)` once it is
-/// done, `Ok(false)` while it waits for the peer.
+/// done, `Ok(false)` while it waits for the peer. The `SSL` enables neither 0-RTT nor an
+/// asynchronous verifier or key, so waiting for the peer is the only reason to stop early.
 ///
 /// # Errors
 ///
@@ -158,7 +172,7 @@ pub fn provide_quic_data(ssl: &mut SslRef, level: Level, data: &[u8]) -> Result<
     unsafe_code,
     reason = "SSL_do_handshake and SSL_get_error take the SSL `boring` keeps alive for the borrow; the QUIC callbacks it runs reach the SSL only through the pointer it passes them"
 )]
-pub fn do_handshake(ssl: &mut SslRef) -> Result<bool, ErrorStack> {
+pub(crate) fn do_handshake(ssl: &mut SslRef) -> Result<bool, ErrorStack> {
     let result = unsafe { boring_sys::SSL_do_handshake(ssl.as_ptr()) };
     if result == 1 {
         return Ok(true);
@@ -181,7 +195,7 @@ pub fn do_handshake(ssl: &mut SslRef) -> Result<bool, ErrorStack> {
     unsafe_code,
     reason = "SSL_process_quic_post_handshake takes the SSL `boring` keeps alive for the borrow and reads only bytes it buffered itself"
 )]
-pub fn process_quic_post_handshake(ssl: &mut SslRef) -> Result<(), ErrorStack> {
+pub(crate) fn process_quic_post_handshake(ssl: &mut SslRef) -> Result<(), ErrorStack> {
     succeeded(unsafe { boring_sys::SSL_process_quic_post_handshake(ssl.as_ptr()) })
 }
 
@@ -189,9 +203,9 @@ pub fn process_quic_post_handshake(ssl: &mut SslRef) -> Result<(), ErrorStack> {
 #[must_use]
 #[expect(
     unsafe_code,
-    reason = "SSL_get_peer_quic_transport_params points into the SSL's handshake or session, which stays until the SSL is next modified; the slice borrows ssl, so no safe call can modify it meanwhile"
+    reason = "SSL_get_peer_quic_transport_params points into ssl->s3->peer_quic_transport_params, which stays until the SSL is next modified or freed; the slice borrows ssl, so no safe call can modify or free it meanwhile"
 )]
-pub fn peer_quic_transport_params(ssl: &SslRef) -> &[u8] {
+pub(crate) fn peer_quic_transport_params(ssl: &SslRef) -> &[u8] {
     let mut data = ptr::null();
     let mut length = 0;
     unsafe {
@@ -207,31 +221,6 @@ pub fn peer_quic_transport_params(ssl: &SslRef) -> &[u8] {
     unsafe { slice::from_raw_parts(data, length) }
 }
 
-/// The `ChaCha20` header protection mask (RFC 9001 section 5.4.4): the first five bytes of
-/// `ChaCha20` under `key`, counter and nonce taken from `sample`.
-#[must_use]
-#[expect(
-    unsafe_code,
-    reason = "CRYPTO_chacha_20 writes five bytes to a five-byte array from five zero bytes, reading a 32-byte key and a 12-byte nonce from arrays of those sizes"
-)]
-pub fn chacha20_mask(key: &[u8; 32], sample: &[u8; 16]) -> [u8; 5] {
-    let (counter, nonce) = sample.split_at(4);
-    let counter = u32::from_le_bytes(counter.try_into().unwrap_or_default());
-    let zeros = [0; 5];
-    let mut mask = [0; 5];
-    unsafe {
-        boring_sys::CRYPTO_chacha_20(
-            mask.as_mut_ptr(),
-            zeros.as_ptr(),
-            zeros.len(),
-            key.as_ptr(),
-            nonce.as_ptr(),
-            counter,
-        );
-    }
-    mask
-}
-
 /// # Safety
 ///
 /// `ssl` is the live `SSL` BoringSSL passed a callback, which no other reference touches until
@@ -242,7 +231,7 @@ pub fn chacha20_mask(key: &[u8; 32], sample: &[u8; 16]) -> [u8; 5] {
 )]
 unsafe fn record(ssl: *mut SSL, write: impl FnOnce(&mut QuicEvents)) -> c_int {
     let ssl = unsafe { SslRef::from_ptr_mut(ssl) };
-    match (*EVENTS).and_then(|index| ssl.ex_data_mut(index)) {
+    match events_index().ok().and_then(|index| ssl.ex_data_mut(index)) {
         Some(events) => {
             write(events);
             1

@@ -12,11 +12,14 @@ use boring::error::ErrorStack;
 use boring::ssl::SslRef;
 use foreign_types::ForeignTypeRef;
 
+mod chacha;
 mod quic;
 
-pub use quic::{
-    Level, QuicEvents, Secret, chacha20_mask, do_handshake, peer_quic_transport_params,
-    process_quic_post_handshake, provide_quic_data, set_quic, take_events,
+pub use chacha::chacha20_mask;
+pub use quic::{Level, QuicEvents, Secret};
+pub(crate) use quic::{
+    do_handshake, peer_quic_transport_params, process_quic_post_handshake, provide_quic_data,
+    set_quic, take_events,
 };
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server
