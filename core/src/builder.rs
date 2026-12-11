@@ -93,12 +93,19 @@ impl SessionBuilder {
         self
     }
 
-    /// Sends every connection through an `http://[user:password@]host:port` proxy with `CONNECT`.
-    /// A URL twinr cannot use fails [`build`](Self::build).
+    /// Sends every connection through a proxy: `http://[user:password@]host:port` with
+    /// `CONNECT`, or SOCKS5 as `socks5://` or `socks5h://[user:password@]host:port` (port 1080
+    /// when left out). A URL twinr cannot use fails [`build`](Self::build).
     ///
-    /// The user and password go out as `Proxy-Authorization: Basic` on every `CONNECT`, before the
-    /// proxy asks for them; Chrome sends its first `CONNECT` without them and adds them after the
-    /// proxy answers 407. Only the proxy sees the difference, never the origin.
+    /// Over HTTP the user and password go out as `Proxy-Authorization: Basic` on every
+    /// `CONNECT`, before the proxy asks for them; Chrome sends its first `CONNECT` without them
+    /// and adds them after the proxy answers 407. Only the proxy sees the difference, never the
+    /// origin. Over SOCKS5 they go out with the username and password method (RFC 1929), and
+    /// each takes 1 to 255 bytes.
+    ///
+    /// `socks5h://` lets the proxy resolve the host, as Chrome's `socks5://` does, so the
+    /// [`PrivateAddresses`] check covers only what local DNS answers, as through an HTTP proxy.
+    /// `socks5://` resolves the host here and asks the proxy for an address that passed.
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
         self.proxy = Proxy::parse(url.as_ref()).map(Some);

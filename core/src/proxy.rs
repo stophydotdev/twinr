@@ -4,8 +4,9 @@ use data_encoding::BASE64;
 use percent_encoding::percent_decode_str;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use url::Url;
+use url::{Host, Url};
 
+use crate::address::PrivateAddresses;
 use crate::error::Error;
 use crate::pool::Origin;
 
@@ -14,15 +15,25 @@ const MAX_HEAD: usize = 16 * 1024;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Proxy {
     address: Origin,
-    preemptive_basic: Option<String>,
+    kind: Kind,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Kind {
+    Http { preemptive_basic: Option<String> },
+    Socks5(socks::Socks5),
 }
 
 impl fmt::Debug for Proxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let preemptive_basic = self.preemptive_basic.as_ref().map(|_| "<redacted>");
+        let (scheme, credentials) = match &self.kind {
+            Kind::Http { preemptive_basic } => ("http", preemptive_basic.is_some()),
+            Kind::Socks5(socks) => (socks.scheme(), socks.has_credentials()),
+        };
         f.debug_struct("Proxy")
+            .field("scheme", &scheme)
             .field("address", &self.address)
-            .field("preemptive_basic", &preemptive_basic)
+            .field("credentials", &credentials.then_some("<redacted>"))
             .finish()
     }
 }
@@ -31,55 +42,84 @@ impl Proxy {
     pub(crate) fn parse(text: &str) -> Result<Self, Error> {
         let invalid = |reason: &str| Error::InvalidProxy(reason.to_owned());
         let url = Url::parse(text).map_err(|_| invalid("not a URL"))?;
-        if url.scheme() != "http" {
-            return Err(invalid("only http:// proxies are supported so far"));
-        }
+        let decode = |part: &str| percent_decode_str(part).collect::<Vec<u8>>();
         let host = url.host_str().ok_or_else(|| invalid("no host"))?;
-        let host = host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_owned();
-        let port = url.port_or_known_default().unwrap_or(80);
-        let decode = |part: &str| percent_decode_str(part).decode_utf8_lossy().into_owned();
-        let preemptive_basic = match (url.username(), url.password()) {
-            ("", None) => None,
-            (user, password) => {
-                let credentials = format!("{}:{}", decode(user), decode(password.unwrap_or("")));
-                Some(BASE64.encode(credentials.as_bytes()))
-            }
+        let host = String::from_utf8(decode(host)).map_err(|_| invalid("host is not UTF-8"))?;
+        let host = match Host::parse(&host).map_err(|_| invalid("not a host name or address"))? {
+            Host::Domain(name) => name,
+            Host::Ipv4(ip) => ip.to_string(),
+            Host::Ipv6(ip) => ip.to_string(),
         };
-        Ok(Self {
-            address: Origin {
-                tls: false,
-                host,
-                port,
-            },
-            preemptive_basic,
-        })
+        let credentials = match (url.username(), url.password()) {
+            ("", None) => None,
+            (user, password) => Some((decode(user), decode(password.unwrap_or("")))),
+        };
+        let (kind, default_port) = match url.scheme() {
+            "http" => {
+                let preemptive_basic = credentials.map(basic);
+                (Kind::Http { preemptive_basic }, 80)
+            }
+            "socks5" => (Kind::Socks5(socks::Socks5::new(false, credentials)?), 1080),
+            "socks5h" => (Kind::Socks5(socks::Socks5::new(true, credentials)?), 1080),
+            _ => return Err(invalid("only http://, socks5:// and socks5h:// proxies")),
+        };
+        let port = url.port().unwrap_or(default_port);
+        let address = Origin {
+            tls: false,
+            host,
+            port,
+        };
+        Ok(Self { address, kind })
     }
 
-    /// Opens a tunnel to `target`, sending `user_agent` the way Chrome does on `CONNECT`.
+    /// Opens a tunnel to `target` after checking it against `private`. Over HTTP it sends
+    /// `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
     pub(crate) async fn connect(
         &self,
         target: &Origin,
         user_agent: Option<&str>,
+        private: PrivateAddresses,
     ) -> Result<TcpStream, Error> {
-        let mut stream =
-            TcpStream::connect((self.address.host.as_str(), self.address.port)).await?;
-        let authority = target.authority();
-        let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
-        let credentials = self.preemptive_basic.as_ref();
-        let credentials =
-            credentials.map_or_default(|basic| format!("Proxy-Authorization: Basic {basic}\r\n"));
-        let head = format!(
-            "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: keep-alive\r\n\
-             {agent}{credentials}\r\n"
-        );
-        stream.write_all(head.as_bytes()).await?;
-        match read_status(&mut stream).await? {
-            200..=299 => Ok(stream),
-            status => Err(Error::ProxyRefused(status)),
+        match &self.kind {
+            Kind::Http { preemptive_basic } => {
+                private.check_tunnel(target).await?;
+                let stream = self.dial().await?;
+                http_connect(stream, target, user_agent, preemptive_basic.as_deref()).await
+            }
+            Kind::Socks5(socks) => socks.connect(self, target, private).await,
         }
+    }
+
+    async fn dial(&self) -> Result<TcpStream, Error> {
+        let address = (self.address.host.as_str(), self.address.port);
+        Ok(TcpStream::connect(address).await?)
+    }
+}
+
+fn basic((mut pair, password): (Vec<u8>, Vec<u8>)) -> String {
+    pair.push(b':');
+    pair.extend(password);
+    BASE64.encode(&pair)
+}
+
+async fn http_connect(
+    mut stream: TcpStream,
+    target: &Origin,
+    user_agent: Option<&str>,
+    preemptive_basic: Option<&str>,
+) -> Result<TcpStream, Error> {
+    let authority = target.authority();
+    let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
+    let credentials =
+        preemptive_basic.map_or_default(|basic| format!("Proxy-Authorization: Basic {basic}\r\n"));
+    let head = format!(
+        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: keep-alive\r\n\
+         {agent}{credentials}\r\n"
+    );
+    stream.write_all(head.as_bytes()).await?;
+    match read_status(&mut stream).await? {
+        200..=299 => Ok(stream),
+        status => Err(Error::ProxyRefused(status)),
     }
 }
 
@@ -122,53 +162,6 @@ fn status_code(head: &[u8]) -> Result<u16, Error> {
         .fold(0, |code, digit| code * 10 + u16::from(digit - b'0')))
 }
 
+mod socks;
 #[cfg(test)]
-mod tests {
-    use super::{Proxy, status_code};
-    use crate::Error;
-
-    #[test]
-    fn proxy_urls_give_an_address_and_basic_credentials() {
-        let proxy = Proxy::parse("http://us%40er:p%3Ass@de.proxy.example:8000").unwrap();
-        assert_eq!(proxy.address.authority(), "de.proxy.example:8000");
-        assert_eq!(proxy.preemptive_basic.as_deref(), Some("dXNAZXI6cDpzcw=="));
-        assert!(!format!("{proxy:?}").contains("dXN"));
-        assert_eq!(
-            Proxy::parse("http://[::1]:3128").unwrap().address.host,
-            "::1"
-        );
-        assert_eq!(
-            Proxy::parse("http://proxy.example")
-                .unwrap()
-                .preemptive_basic,
-            None
-        );
-        for text in [
-            "socks5://proxy.example:1080",
-            "https://proxy.example",
-            "proxy:80",
-        ] {
-            let refused = Proxy::parse(text);
-            assert!(matches!(refused, Err(Error::InvalidProxy(_))), "{text}");
-        }
-    }
-
-    #[test]
-    fn status_lines_need_three_digits() {
-        let code = |line: &str| status_code(format!("{line}\r\n\r\n").as_bytes()).ok();
-        assert_eq!(code("HTTP/1.1 200 Connection established"), Some(200));
-        assert_eq!(
-            code("HTTP/1.0 407 Proxy Authentication Required"),
-            Some(407)
-        );
-        assert_eq!(code("HTTP/1.1 204"), Some(204));
-        for broken in [
-            "HTTP/1.1 2xx OK",
-            "HTTP/1.1 20 OK",
-            "HTTP/1.1 2000 OK",
-            "HTTP/2 200 OK",
-        ] {
-            assert_eq!(code(broken), None, "{broken}");
-        }
-    }
-}
+mod tests;

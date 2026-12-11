@@ -83,17 +83,18 @@ class UnsupportedScheme(Error):
 
 
 class InvalidProxy(Error):
-    """The proxy URL is not an `http://` proxy twinr can use."""
+    """The proxy URL is not an `http://`, `socks5://` or `socks5h://` proxy twinr can use."""
 
 
 class ProxyRefused(Error):
-    """The proxy answered `CONNECT` with `status`; its reason and body are dropped."""
+    """The proxy refused the tunnel: an HTTP proxy's `CONNECT` status, its reason and body
+    dropped, or a SOCKS5 reply code (1 to 8), with 407 when a SOCKS5 proxy refused the login."""
 
     status: int
 
 
 class ProxyFailed(Error):
-    """The proxy closed or broke the `CONNECT` exchange before a tunnel opened."""
+    """The proxy closed or broke the `CONNECT` or SOCKS5 exchange before a tunnel opened."""
 
 
 class Io(Error):

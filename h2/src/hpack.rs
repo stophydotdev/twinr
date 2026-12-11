@@ -23,7 +23,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 pub use decoder::Decoder;
 pub(crate) use encoder::Encoder;
-pub use huffman::encoded_len as huffman_len;
+pub use huffman::{decode as huffman_decode, encode as huffman_encode, encoded_len as huffman_len};
 
 use crate::{Field, Indexing};
 

@@ -85,7 +85,10 @@ export interface SessionOptions {
   locale?: string
   /** An exact `accept-language`, which must prefer the locale. */
   acceptLanguage?: string
-  /** An `http://[user:password@]host:port` proxy every connection goes through. */
+  /**
+   * A proxy every connection goes through: `http://`, `socks5://` (names resolved here) or
+   * `socks5h://` (names resolved by the proxy), as `scheme://[user:password@]host:port`.
+   */
   proxy?: string
   /** PEM certificates trusted as roots in place of the system's. */
   ca?: string | Buffer

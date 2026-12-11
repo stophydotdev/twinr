@@ -7,7 +7,7 @@ import twinr
 import twinr.blocking
 from twinr import Hollow, Ok, Throttled, Walled, errors
 
-from conftest import PAGE, Server
+from conftest import PAGE, Server, Socks
 
 
 def session(server: Server, timeout: float | None = None) -> twinr.Session:
@@ -109,3 +109,19 @@ def test_sessions_work_across_event_loops(server: Server) -> None:
 
     for _ in range(2):
         assert asyncio.run(fetch()).status == 200
+
+
+def test_a_socks5h_proxy_with_a_login_carries_the_request(server: Server, socks: Socks) -> None:
+    proxy = f"socks5h://alice:s3cret@127.0.0.1:{socks.port}"
+    opened = twinr.blocking.Session(
+        browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True, proxy=proxy
+    )
+    assert opened.get(server.url + "/").content == PAGE
+    assert socks.asked == ["localhost:" + server.url.rsplit(":", 1)[1]]
+    wrong = twinr.blocking.Session(
+        browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True,
+        proxy=f"socks5h://alice:nope@127.0.0.1:{socks.port}",
+    )
+    with pytest.raises(errors.ProxyRefused) as refused:
+        wrong.get(server.url + "/")
+    assert refused.value.status == 407
