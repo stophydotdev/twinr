@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 tokio = { version = "1.54.1", features = ["io-std", "io-util", "rt-multi-thread", "time"] }
-twinr = { path = "../../../core" }
+twinr = { path = "../../../crates/core" }
 
 [lints]
 workspace = true

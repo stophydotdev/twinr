@@ -15,7 +15,7 @@ Every Golden and Tested row runs in `cargo xtask ci` on every pull request.
 
 | Area | Test | Fails when |
 | --- | --- | --- |
-| Chrome 100 to 159 on Linux | `cargo nextest run -p twinr every_profile_sends_what_its_browser_sent_but_its_known_gaps` | The ClientHello, HTTP/2 preface, SETTINGS, `WINDOW_UPDATE`, PRIORITY or header order differ from `profiles/chrome/<major>.capture.json`, beyond the gaps listed per profile in `core/src/tests/profiles.rs` |
+| Chrome 100 to 159 on Linux | `cargo nextest run -p twinr every_profile_sends_what_its_browser_sent_but_its_known_gaps` | The ClientHello, HTTP/2 preface, SETTINGS, `WINDOW_UPDATE`, PRIORITY or header order differ from `profiles/chrome/<major>.capture.json`, beyond the gaps listed per profile in `crates/core/src/tests/profiles.rs` |
 | Extension order | `cargo nextest run -p twinr each_connection_permutes_the_extensions_anew` | Four connections all send the same TLS extension order, where Chrome shuffles it per connection |
 | Header slots | `cargo nextest run -p twinr extra_headers_and_cookies_take_their_template_slots` | An added header or cookie leaves the slot Chrome puts it in |
 | HTTP/2 wire | `cargo nextest run -p twinr-h2 wire` | A Chrome-like or Firefox-like connection's bytes differ from the expected frames |

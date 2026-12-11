@@ -4,14 +4,14 @@ use super::Profile;
 use crate::http2::{Body, HeaderField, Representation};
 use crate::{Capture, Error};
 
-pub(super) const CHROME_156: &str = include_str!("../../../profiles/chrome/156.json");
-const CHROME_100: &str = include_str!("../../../profiles/chrome/100.json");
-pub(super) const OS_VALUES: &str = include_str!("../../../profiles/chrome/os.json");
+pub(super) const CHROME_156: &str = include_str!("../../../../profiles/chrome/156.json");
+const CHROME_100: &str = include_str!("../../../../profiles/chrome/100.json");
+pub(super) const OS_VALUES: &str = include_str!("../../../../profiles/chrome/os.json");
 pub(super) const CAPTURED_156: [&str; 2] = [
-    include_str!("../../../profiles/chrome/156.capture.json"),
-    include_str!("../../../profiles/chrome/156.capture-2.json"),
+    include_str!("../../../../profiles/chrome/156.capture.json"),
+    include_str!("../../../../profiles/chrome/156.capture-2.json"),
 ];
-const CAPTURED_100: &str = include_str!("../../../profiles/chrome/100.capture.json");
+const CAPTURED_100: &str = include_str!("../../../../profiles/chrome/100.capture.json");
 
 pub(super) fn capture(text: &str) -> Capture {
     Capture::from_json(text).unwrap()
@@ -123,11 +123,11 @@ fn a_build_that_neither_shuffles_nor_drops_padding_lists_and_pads() {
 
 #[test]
 fn the_159_http1_templates_are_what_its_http1_and_plain_navigations_make() {
-    let chrome_159 = include_str!("../../../profiles/chrome/159.json");
+    let chrome_159 = include_str!("../../../../profiles/chrome/159.json");
     let captures = [
-        include_str!("../../../profiles/chrome/159.capture.json"),
-        include_str!("../../../profiles/chrome/159.http1.capture.json"),
-        include_str!("../../../profiles/chrome/159.plain.capture.json"),
+        include_str!("../../../../profiles/chrome/159.capture.json"),
+        include_str!("../../../../profiles/chrome/159.http1.capture.json"),
+        include_str!("../../../../profiles/chrome/159.plain.capture.json"),
     ]
     .map(capture);
     let made = Profile::new(chrome_159, OS_VALUES, "linux", &captures).unwrap();
@@ -144,12 +144,12 @@ fn the_159_http1_templates_are_what_its_http1_and_plain_navigations_make() {
 
 #[test]
 fn firefox_profiles_are_what_their_captures_make_from_the_153_base() {
-    let base = include_str!("../../../profiles/firefox/153.json");
-    let os_values = include_str!("../../../profiles/firefox/os.json");
+    let base = include_str!("../../../../profiles/firefox/153.json");
+    let os_values = include_str!("../../../../profiles/firefox/os.json");
     let captures = [
-        include_str!("../../../profiles/firefox/153.capture.json"),
-        include_str!("../../../profiles/firefox/153.http1.capture.json"),
-        include_str!("../../../profiles/firefox/153.plain.capture.json"),
+        include_str!("../../../../profiles/firefox/153.capture.json"),
+        include_str!("../../../../profiles/firefox/153.http1.capture.json"),
+        include_str!("../../../../profiles/firefox/153.plain.capture.json"),
     ]
     .map(capture);
     let made = Profile::new(base, os_values, "linux", &captures).unwrap();

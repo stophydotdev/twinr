@@ -63,7 +63,7 @@ impl Random for Scripted {
     }
 }
 
-/// What `h3/capture` recorded from Chrome.
+/// What `crates/h3/capture` recorded from Chrome.
 #[derive(Deserialize)]
 pub(crate) struct Capture {
     pub browser: String,

@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod tests {
-    const RUST: &str = include_str!("../../core/src/error.rs");
+    const RUST: &str = include_str!("../../crates/core/src/error.rs");
     const NODE_JS: &str = include_str!("../../packages/node/index.js");
     const NODE_ESM: &str = include_str!("../../packages/node/index.mjs");
     const NODE_TYPES: &str = include_str!("../../packages/node/index.d.ts");

@@ -16,7 +16,7 @@ use twinr_tls::Roots;
 use super::chromium_session;
 use crate::{Cookie, Persona, Priority, RequestBuilder, Session};
 
-const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
+const GOLDEN: &str = include_str!("../../../../profiles/chrome/156.capture.json");
 
 struct Capturing {
     server: Arc<CaptureServer>,

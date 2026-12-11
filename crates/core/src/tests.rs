@@ -21,8 +21,8 @@ use twinr_tls::Roots;
 
 use crate::{Persona, PrivateAddresses, Session, SessionBuilder};
 
-pub(crate) const CHROME_156: &str = include_str!("../../profiles/chrome/156.json");
-pub(crate) const OS_VALUES: &str = include_str!("../../profiles/chrome/os.json");
+pub(crate) const CHROME_156: &str = include_str!("../../../profiles/chrome/156.json");
+pub(crate) const OS_VALUES: &str = include_str!("../../../profiles/chrome/os.json");
 
 pub(crate) const PAGE: &[u8] =
     b"<!doctype html><title>twinr</title><p>decoded, decoded, decoded</p>";
