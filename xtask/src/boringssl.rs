@@ -17,9 +17,6 @@ const PATCHES: [&str; 4] = [
     "tls/boringssl/firefox-delegated-credentials.patch",
 ];
 const STAMP: &str = ".twinr-patched";
-/// Every workspace that builds boring-sys from the tree, each with its own target directory and
-/// so its own build of the old tree to drop; boring-sys rebuilds only when its environment changes.
-const WORKSPACES: [&str; 2] = ["Cargo.toml", "fuzz/Cargo.toml"];
 
 pub(crate) fn prepare() -> Result<(), Problems> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -42,7 +39,13 @@ pub(crate) fn prepare() -> Result<(), Problems> {
     for applied in std::iter::once(&pq).chain(&patches) {
         git(&tree, &[OsStr::new("apply"), applied.as_os_str()])?;
     }
-    for manifest in WORKSPACES {
+    let host = format!("--target={}", host_tuple()?);
+    let builds = [
+        ("Cargo.toml", None),
+        ("fuzz/Cargo.toml", None),
+        ("fuzz/Cargo.toml", Some(host.as_str())),
+    ];
+    for (manifest, target) in builds {
         let cleaned = Command::new("cargo")
             .args([
                 "clean",
@@ -52,6 +55,7 @@ pub(crate) fn prepare() -> Result<(), Problems> {
                 "--manifest-path",
             ])
             .arg(manifest)
+            .args(target)
             .current_dir(&root)
             .status();
         if !cleaned.is_ok_and(|status| status.success()) {
@@ -61,6 +65,20 @@ pub(crate) fn prepare() -> Result<(), Problems> {
         }
     }
     fs::write(tree.join(STAMP), stamp).map_err(|error| problem(STAMP, &error))
+}
+
+/// The host's target tuple, which cargo-fuzz builds the fuzz targets for in a directory of its
+/// own. Every build of boring-sys from the old tree goes, the fuzz workspace's included: boring-sys
+/// rebuilds only when its environment changes, not when the tree does.
+fn host_tuple() -> Result<String, Problems> {
+    let output = Command::new("rustc")
+        .arg("-vV")
+        .output()
+        .map_err(|error| problem("rustc -vV", &error))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let host = text.lines().find_map(|line| line.strip_prefix("host: "));
+    host.map(str::to_owned)
+        .ok_or_else(|| vec!["rustc -vV printed no host".to_owned()])
 }
 
 fn boring_sys_dir(root: &Path) -> Result<PathBuf, Problems> {
