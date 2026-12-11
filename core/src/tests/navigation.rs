@@ -1,6 +1,6 @@
 use super::chromium;
 use super::server::{Reply, Seen, Server};
-use crate::{Cookie, Error, Session};
+use crate::{Cookie, Error, PrivateAddresses, Session};
 
 pub(super) fn route(seen: &Seen) -> Reply {
     let redirect = |status, location: &str| Reply::status(status).with("location", location);
@@ -145,6 +145,7 @@ async fn every_hop_of_a_navigation_is_what_chrome_sends() {
     let formless = Session::builder()
         .persona(persona)
         .roots(server.roots.clone())
+        .private_addresses(PrivateAddresses::Allow)
         .build()
         .unwrap();
     formless.request("POST", &url("/")).send().await.unwrap();

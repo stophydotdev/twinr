@@ -117,8 +117,11 @@ impl Server {
         handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
     ) -> Self {
         let (certificate, key) = CERTIFIED.get_or_init(|| {
-            let certified =
-                rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+            let certified = rcgen::generate_simple_self_signed(vec![
+                "localhost".to_owned(),
+                "1.1.1.1".to_owned(),
+            ])
+            .unwrap();
             (
                 certified.cert.der().to_vec(),
                 certified.signing_key.serialize_der(),

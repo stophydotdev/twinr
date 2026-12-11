@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use twinr_tls::{Extension, Gap, Padding, Roots, TlsConnector, TlsSpec};
+use twinr_tls::{Gap, Roots};
 
+use crate::address::PrivateAddresses;
 use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
@@ -13,6 +14,7 @@ use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::session::{Inner, Session, Template};
+use connector::connector;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
@@ -37,6 +39,7 @@ pub struct SessionBuilder {
     locale: Option<String>,
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
+    private_addresses: PrivateAddresses,
     limits: Limits,
 }
 
@@ -52,9 +55,10 @@ impl SessionBuilder {
             locale: None,
             accept_language: None,
             accepted_gaps: Vec::new(),
+            private_addresses: PrivateAddresses::Block,
             limits: Limits {
                 max_redirects: 20,
-                max_body: 64 * 1024 * 1024,
+                max_body: 20 * 1024 * 1024,
                 connect_timeout: Duration::from_secs(30),
                 timeout: Duration::from_secs(120),
                 max_connections: 256,
@@ -142,6 +146,14 @@ impl SessionBuilder {
         self
     }
 
+    /// Whether the session may connect to hosts that are not public, such as `localhost`, a
+    /// private network or a cloud metadata address; [`PrivateAddresses::Block`] by default.
+    #[must_use]
+    pub const fn private_addresses(mut self, private: PrivateAddresses) -> Self {
+        self.private_addresses = private;
+        self
+    }
+
     /// How many redirects one request follows; 20 by default, the Fetch standard's limit.
     #[must_use]
     pub const fn max_redirects(mut self, max: usize) -> Self {
@@ -149,7 +161,7 @@ impl SessionBuilder {
         self
     }
 
-    /// The most bytes a body may take, as it arrives and after each content coding; 64 MiB by
+    /// The most bytes a body may take, as it arrives and after each content coding; 20 MiB by
     /// default. A larger body fails with [`Error::BodyTooLarge`].
     #[must_use]
     pub const fn max_body_size(mut self, bytes: usize) -> Self {
@@ -210,6 +222,7 @@ impl SessionBuilder {
                 template,
                 connector,
                 proxy: self.proxy?,
+                private_addresses: self.private_addresses,
                 limits,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),
@@ -265,43 +278,6 @@ impl SessionBuilder {
     }
 }
 
-fn connector(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConnector, Error> {
-    let gaps = match TlsConnector::new(spec, roots) {
-        Err(twinr_tls::Error::Unsupported(gaps)) => gaps,
-        built => return built.map_err(Error::Tls),
-    };
-    let refused: Vec<Gap> = gaps
-        .iter()
-        .filter(|gap| !accepted.contains(gap))
-        .cloned()
-        .collect();
-    if !refused.is_empty() {
-        return Err(Error::Tls(twinr_tls::Error::Unsupported(refused)));
-    }
-    let mut sendable = spec.clone();
-    for gap in &gaps {
-        if let Gap::MissingExtension(kind) = gap {
-            let kept = |extension: &Extension| extension.kind() != *kind;
-            sendable.extensions.retain(kept);
-        } else if *gap == Gap::Padding && spec.padding == Padding::To512 {
-            sendable.padding = Padding::Never;
-        } else if *gap == Gap::SignatureAlgorithmsGrease {
-            sendable.extensions.iter_mut().for_each(grease_schemes);
-        } else {
-            let reason = format!(
-                "a session accepts only a missing extension, padding or GREASE scheme, not: {gap}"
-            );
-            return Err(Error::Conflict(reason));
-        }
-    }
-    TlsConnector::new(&sendable, roots).map_err(Error::Tls)
-}
-
-fn grease_schemes(extension: &mut Extension) {
-    if let Extension::SignatureAlgorithms { grease, .. } = extension {
-        *grease = true;
-    }
-}
-
+mod connector;
 #[cfg(test)]
 mod tests;

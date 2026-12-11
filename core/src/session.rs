@@ -10,6 +10,7 @@ use twinr_h2::{Client, Driver, Field, Request};
 use twinr_tls::{Alpn, TlsConnector, TlsStream, negotiated_alpn};
 use url::{Position, Url};
 
+use crate::address::PrivateAddresses;
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
@@ -46,6 +47,7 @@ pub(crate) struct Inner {
     pub(crate) template: Template,
     pub(crate) connector: TlsConnector,
     pub(crate) proxy: Option<Proxy>,
+    pub(crate) private_addresses: PrivateAddresses,
     pub(crate) limits: Limits,
     pub(crate) pool: Pool,
     pub(crate) jar: Jar,
@@ -150,12 +152,13 @@ impl Inner {
     }
 
     async fn dial(&self, origin: &Origin) -> Result<(Client, Driver<TlsStream<Wire>>), Error> {
-        let tcp = match &self.proxy {
-            Some(proxy) => {
-                let agent = self.persona.navigation_header("user-agent");
-                proxy.connect(origin, agent).await?
-            }
-            None => TcpStream::connect((origin.host.as_str(), origin.port)).await?,
+        let tcp = if let Some(proxy) = &self.proxy {
+            self.private_addresses.check_tunnel(origin).await?;
+            let agent = self.persona.navigation_header("user-agent");
+            proxy.connect(origin, agent).await?
+        } else {
+            let addresses = self.private_addresses.dialable(origin).await?;
+            TcpStream::connect(addresses.as_slice()).await?
         };
         tcp.set_nodelay(true)?;
         let tls = self

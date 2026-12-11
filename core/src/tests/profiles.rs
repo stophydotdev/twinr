@@ -7,7 +7,7 @@ use twinr_capture::tls::{ClientHello, Codepoint, ExtensionBody};
 use twinr_tls::hello::{kind, read_client_hello};
 use twinr_tls::{Gap, Roots};
 
-use crate::{Persona, Session};
+use crate::{Persona, PrivateAddresses, Session};
 
 const UNGREASED: &[Gap] = &[Gap::SignatureAlgorithmsGrease];
 const PADDED_UNGREASED: &[Gap] = &[Gap::Padding, Gap::SignatureAlgorithmsGrease];
@@ -95,6 +95,7 @@ pub(crate) fn session(major: u32, roots: Roots) -> Session {
         .persona(profile(major))
         .roots(roots)
         .accept_tls_gaps(accepted_gaps(major).to_vec())
+        .private_addresses(PrivateAddresses::Allow)
         .build()
         .unwrap()
 }

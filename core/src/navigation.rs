@@ -52,9 +52,15 @@ pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Erro
     };
     navigation.refer(&mut hop);
     let mut followed = 0;
+    let mut via = None;
     loop {
         let fields = navigation.fields(inner, &hop);
-        let response = Box::pin(inner.exchange(&hop, fields)).await?;
+        let response = match Box::pin(inner.exchange(&hop, fields)).await {
+            Err(Error::PrivateAddress { host, .. }) => {
+                return Err(Error::PrivateAddress { host, via });
+            }
+            exchanged => exchanged?,
+        };
         let (url, headers) = (&hop.url, &response.headers);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
@@ -67,6 +73,7 @@ pub(crate) async fn follow(inner: &Inner, mut hop: Hop) -> Result<Response, Erro
         followed += 1;
         let policy = ReferrerPolicy::from_headers(&response.headers);
         navigation.policy = policy.unwrap_or(navigation.policy);
+        via = Some(hop.url.origin().ascii_serialization());
         hop = next;
         navigation.refer(&mut hop);
     }

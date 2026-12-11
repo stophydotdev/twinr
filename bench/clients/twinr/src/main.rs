@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use tokio::io::AsyncReadExt;
 use tokio::task::JoinSet;
-use twinr::{Browser, Os, Roots, Session};
+use twinr::{Browser, Os, PrivateAddresses, Roots, Session};
 
 use crate::measure::{Tally, cpu_seconds, rss_kib};
 
@@ -82,6 +82,7 @@ fn session(roots: Roots) -> Result<Session, BoxError> {
         .browser(Browser::Chrome)
         .os(Os::Linux)
         .roots(roots)
+        .private_addresses(PrivateAddresses::Allow)
         .build()?;
     Ok(session)
 }
