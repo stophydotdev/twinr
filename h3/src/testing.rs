@@ -68,6 +68,8 @@ impl Random for Scripted {
 pub(crate) struct Capture {
     pub browser: String,
     pub first_flight: Vec<String>,
+    pub control: String,
+    pub request: String,
 }
 
 pub(crate) fn chrome_capture() -> Capture {
