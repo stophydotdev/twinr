@@ -131,14 +131,15 @@ fn attributes(line: &str) -> (String, Priority) {
             let Some((key, value)) = part.split_once('=').filter(|_| index > 0) else {
                 return true;
             };
-            if key.trim().eq_ignore_ascii_case("priority") {
+            let kept = value.trim().len() <= MAX_ATTRIBUTE;
+            if kept && key.trim().eq_ignore_ascii_case("priority") {
                 priority = match value.trim().to_ascii_lowercase().as_str() {
                     "low" => Priority::Low,
                     "high" => Priority::High,
                     _ => Priority::Medium,
                 };
             }
-            value.trim().len() <= MAX_ATTRIBUTE
+            kept
         })
         .map(|(_, part)| part)
         .collect();

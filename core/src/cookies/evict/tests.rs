@@ -121,6 +121,7 @@ fn priority_attribute_is_parsed_and_oversized_cookies_are_refused() {
         "low=1; Priority=Low".to_owned(),
         "high=1; priority=HIGH".to_owned(),
         format!("plain=1; Priority={long}; Path=/{long}"),
+        format!("kept=1; Priority=High; Priority={long}"),
         format!("big={}", "x".repeat(4096)),
         format!("{}=1; Path=/", "n".repeat(4096)),
     ];
@@ -140,6 +141,7 @@ fn priority_attribute_is_parsed_and_oversized_cookies_are_refused() {
         ("low".to_owned(), Priority::Low, "/".to_owned()),
         ("high".to_owned(), Priority::High, "/".to_owned()),
         ("plain".to_owned(), Priority::Medium, "/".to_owned()),
+        ("kept".to_owned(), Priority::High, "/".to_owned()),
     ];
     assert_eq!(priorities, expected);
 }
