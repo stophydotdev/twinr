@@ -2,7 +2,7 @@ use bytes::Bytes;
 use twinr_h2::Field;
 use url::Url;
 
-use super::{AcceptCh, frame_hints, send_late};
+use super::{AcceptCh, MAX_HINTS, MAX_ORIGINS, frame_hints, send_late};
 use crate::tests::chromium;
 
 const SETTINGS: u8 = 0x4;
@@ -159,4 +159,19 @@ fn late_hints_go_just_before_the_fetch_metadata() {
         "priority",
     ];
     assert_eq!(names(&every), every_expected);
+}
+
+#[test]
+fn the_origin_that_asked_first_is_forgotten_past_the_cap_and_asks_stay_short() {
+    let hints = AcceptCh::default();
+    let persona = chromium();
+    let asking = |host: usize| Url::parse(&format!("https://site{host}.example/")).unwrap();
+    let many = vec!["sec-ch-ua-arch"; 1_000].join(",");
+    let header = [Field::new("accept-ch", many)];
+    for host in 0..=MAX_ORIGINS {
+        hints.remember(&asking(host), &header);
+    }
+    assert_eq!(hints.fields(&asking(0), &persona), []);
+    assert_eq!(names(&hints.fields(&asking(1), &persona)).len(), MAX_HINTS);
+    assert_eq!(hints.lock().header.order.len(), MAX_ORIGINS);
 }
