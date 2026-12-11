@@ -67,8 +67,8 @@ fn of_overlapping_rules_the_one_listed_first_names_the_wall() {
         );
         let (fields, bytes) = (&response.headers, &response.body);
         let page = Page::new(status, fields, bytes);
-        let passing = walls().filter(|rule| page.passes(rule.requires));
-        let signals: Vec<&str> = passing.map(|rule| rule.signal).collect();
+        let passing = walls().filter(|wall| page.passes(wall));
+        let signals: Vec<&str> = passing.map(|wall| wall.rule.signal).collect();
         assert_eq!(signals, fired);
         let verdict = classify(status, fields, bytes, UNIX_EPOCH);
         let first = fired.first().copied();

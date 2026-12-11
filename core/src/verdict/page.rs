@@ -2,7 +2,8 @@ use std::cell::OnceCell;
 
 use super::Vendor;
 use super::html::{Visible, without_byte_order_mark};
-use super::text::{BigramIndex, contains_phrase_ci, find_ci, has_reference_number, starts_with_ci};
+use super::markers::{Found, WALLS, Wall};
+use super::text::{contains_phrase_ci, find_ci, has_reference_number, starts_with_ci};
 use twinr_h2::Field;
 
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -35,7 +36,7 @@ pub(super) struct Page<'r> {
     headers: &'r [Field],
     body: &'r [u8],
     html: OnceCell<bool>,
-    bigrams: OnceCell<BigramIndex>,
+    found: OnceCell<Found>,
     visible: OnceCell<Visible>,
 }
 
@@ -46,16 +47,19 @@ impl<'r> Page<'r> {
             headers,
             body,
             html: OnceCell::new(),
-            bigrams: OnceCell::new(),
+            found: OnceCell::new(),
             visible: OnceCell::new(),
         }
     }
 
-    pub(super) fn passes(&self, tests: &[Test]) -> bool {
-        tests.iter().all(|test| self.holds(*test))
+    pub(super) fn passes(&self, wall: &Wall) -> bool {
+        let searches = wall.searches.iter();
+        let mut tests = wall.rule.requires.iter().zip(searches);
+        tests.all(|(test, strings)| self.holds(*test, *strings))
     }
 
-    fn holds(&self, test: Test) -> bool {
+    /// Whether `test` holds; `strings` has the bit of each string the test searches for.
+    fn holds(&self, test: Test, strings: u128) -> bool {
         match test {
             Test::Status(codes) => codes.contains(&self.status),
             Test::HeaderPresent(name) => self.values(name).next().is_some(),
@@ -75,14 +79,21 @@ impl<'r> Page<'r> {
                     .iter()
                     .any(|prefix| starts_with_ci(name.trim_ascii(), prefix))
             }),
-            Test::BlockPageMarker(markers) => self.has_any(self.block_page_body(), markers),
-            Test::AnyPageMarker(markers) => self.has_any(self.any_page_body(), markers),
+            Test::BlockPageMarker(_) => {
+                !self.block_page_body().is_empty() && self.found().anywhere & strings != 0
+            }
+            Test::AnyPageMarker(_) => self.found_on_any_page() & strings != 0,
             Test::BlockPagePhrase(words) => {
                 let body = self.block_page_body();
-                let possible = || words.iter().all(|word| self.may_contain(word));
+                let possible = || self.found().anywhere & strings == strings;
                 (body.is_empty() || possible()) && contains_phrase_ci(body, words)
             }
-            Test::BlockPageReference => has_reference_number(self.block_page_body()),
+            Test::BlockPageReference => {
+                let body = self.block_page_body();
+                !body.is_empty()
+                    && self.found().anywhere & strings != 0
+                    && has_reference_number(body)
+            }
             Test::BodyAtMost(limit) => self.body.len() <= limit,
             Test::TextAtMost(limit) => self.visible().text <= limit,
             Test::NoForm => !self.visible().form,
@@ -95,18 +106,11 @@ impl<'r> Page<'r> {
         self.headers.iter().filter(named).map(|field| &*field.value)
     }
 
-    fn has_any(&self, body: &[u8], markers: &[&str]) -> bool {
-        !body.is_empty()
-            && markers.iter().any(|marker| {
-                self.may_contain(marker) && find_ci(body, marker.as_bytes()).is_some()
-            })
-    }
-
-    fn may_contain(&self, marker: &str) -> bool {
-        let bigrams = || BigramIndex::new(self.scanned_body());
-        self.bigrams
-            .get_or_init(bigrams)
-            .may_contain(marker.as_bytes())
+    /// The strings the wall rules search for that the read part of the body holds.
+    fn found(&self) -> Found {
+        *self
+            .found
+            .get_or_init(|| WALLS.find(self.scanned_body(), SMALL_PAGE_BYTES))
     }
 
     pub(super) fn visible(&self) -> &Visible {
@@ -143,21 +147,22 @@ impl<'r> Page<'r> {
         self.status >= 400 || self.status == 202
     }
 
+    /// The strings found in the part of the body any page is searched in: all of a refused
+    /// page's, the first 16 KiB of an HTML page's, and none of any other.
+    fn found_on_any_page(&self) -> u128 {
+        if self.refused() {
+            self.found().anywhere
+        } else if self.looks_like_html() {
+            self.found().early
+        } else {
+            0
+        }
+    }
+
     fn block_page_body(&self) -> &'r [u8] {
         let small_page = self.body.len() <= SMALL_PAGE_BYTES && self.looks_like_html();
         if self.refused() || small_page {
             self.scanned_body()
-        } else {
-            &[]
-        }
-    }
-
-    fn any_page_body(&self) -> &'r [u8] {
-        let body = self.body;
-        if self.refused() {
-            self.scanned_body()
-        } else if self.looks_like_html() {
-            body.get(..SMALL_PAGE_BYTES).unwrap_or(body)
         } else {
             &[]
         }

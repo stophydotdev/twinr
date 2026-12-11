@@ -1,5 +1,6 @@
 mod gates;
 pub(crate) mod html;
+mod markers;
 mod page;
 mod table;
 pub(crate) mod text;
@@ -91,11 +92,11 @@ pub fn verdict(status: u16, headers: &[Field], body: &[u8]) -> Verdict {
 
 pub(crate) fn classify(status: u16, headers: &[Field], body: &[u8], now: SystemTime) -> Verdict {
     let page = Page::new(status, headers, body);
-    let wall = walls().find(|rule| page.passes(rule.requires));
-    if let Some(rule) = wall {
+    let wall = walls().find(|wall| page.passes(wall));
+    if let Some(wall) = wall {
         return Verdict::Walled {
-            vendor: rule.vendor,
-            signal: rule.signal,
+            vendor: wall.rule.vendor,
+            signal: wall.rule.signal,
         };
     }
     let asked = page
@@ -112,8 +113,8 @@ pub(crate) fn classify(status: u16, headers: &[Field], body: &[u8], now: SystemT
 }
 
 /// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
-fn walls() -> impl Iterator<Item = &'static page::Rule> {
-    table::VENDOR_WALLS.iter().chain(gates::GATES)
+fn walls() -> impl Iterator<Item = &'static markers::Wall> {
+    markers::WALLS.rules.iter()
 }
 
 pub(crate) fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
