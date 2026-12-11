@@ -8,8 +8,9 @@ SSL_set_grease_signature_algorithm(ssl, 0) keeps the GREASE value out of
 signature_algorithms while GREASE stays on everywhere else, as Chrome 100 to
 151 sent.
 
-Applies on top of boring-pq.patch from boring-sys 5.6.1; `cargo xtask
-boringssl` applies both.
+Applies on top of boring-pq.patch from boring-sys 5.6.1. The boring-sys twinr
+builds with, on the vendor/boring-5.6.1 branch, applies both; `cargo xtask
+boringssl` checks its copy is this file.
 ---
 diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
 index 67b6537..d6ab03a 100644

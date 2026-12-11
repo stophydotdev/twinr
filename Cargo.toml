@@ -3,6 +3,11 @@ members = ["capture", "core", "h2", "h3", "packages/node", "packages/python", "t
 exclude = ["bench"]
 resolver = "3"
 
+[workspace.dependencies]
+boring = { git = "https://github.com/stophydotdev/twinr", rev = "07604cb336d8bd0ee17d59223174dc56e5d3e79c", version = "5.6.1" }
+boring-sys = { git = "https://github.com/stophydotdev/twinr", rev = "07604cb336d8bd0ee17d59223174dc56e5d3e79c", version = "5.6.1" }
+tokio-boring = { git = "https://github.com/stophydotdev/twinr", rev = "07604cb336d8bd0ee17d59223174dc56e5d3e79c", version = "5.6.1" }
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"

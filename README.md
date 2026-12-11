@@ -123,7 +123,7 @@ println!("{} {:?}", page.status, page.verdict);
 | `twinr-capture` (`capture/`) | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
 | `twinr-node` (`packages/node/`) | The napi-rs binding behind the Node.js package `@stophy/twinr` |
 
-`twinr-tls` needs the patched BoringSSL. A project that depends on twinr builds it the same way: run `cargo xtask boringssl` in a twinr checkout at the same commit, then set `BORING_BSSL_SOURCE_PATH` to that checkout's `target/boringssl` and `BORING_BSSL_ASSUME_PATCHED=1` in your own `.cargo/config.toml`, as twinr's does. Against stock BoringSSL, `twinr-tls` does not compile.
+The `boring` crates on the [`vendor/boring-5.6.1`](https://github.com/stophydotdev/twinr/tree/vendor/boring-5.6.1) branch fetch BoringSSL from crates.io, check its SHA-256 and apply the patch. A crate depending on twinr by git needs only `cmake`, `curl`, `git` and a C++ compiler; one that also uses crates.io `boring` must `[patch]` it to that branch.
 
 ## Contributing
 

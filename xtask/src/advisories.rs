@@ -7,6 +7,9 @@ use crate::Problems;
 const CRATE: &str = "boring-sys";
 const BORING_REPO: &str = "cloudflare/boring";
 const OSV: &str = "https://api.osv.dev/v1/query";
+/// The crates twinr builds from its `vendor/boring-5.6.1` branch, which `cargo deny` skips as
+/// git packages, so their crates.io releases of the same version are asked about instead.
+const FORKED: [&str; 3] = ["boring", "boring-sys", "tokio-boring"];
 const DENY_OUTPUT_CHARS: usize = 20_000;
 
 pub(crate) fn run() -> Result<(), Problems> {
@@ -30,6 +33,14 @@ pub(crate) fn run() -> Result<(), Problems> {
     })?;
     let query = format!(r#"{{"commit":"{boringssl}"}}"#);
     let osv = command("curl", &["-fsS", "--retry", "3", "-d", &query, OSV])?;
+    let mut forked = Vec::new();
+    for name in FORKED {
+        let package = format!(
+            r#"{{"package":{{"name":"{name}","ecosystem":"crates.io"}},"version":"{version}"}}"#
+        );
+        let answer = command("curl", &["-fsS", "--retry", "3", "-d", &package, OSV])?;
+        forked.extend(osv_ids(&answer));
+    }
     let deny = Command::new("cargo")
         .args(["deny", "--all-features", "check", "advisories"])
         .output()
@@ -43,6 +54,7 @@ pub(crate) fn run() -> Result<(), Problems> {
             boringssl: &boringssl,
         },
         &osv_ids(&osv),
+        &forked,
         deny_output.as_deref(),
     );
     if found.is_empty() {
@@ -128,21 +140,36 @@ fn osv_ids(response: &str) -> Vec<String> {
         .collect()
 }
 
-fn report(revision: &Revision<'_>, osv: &[String], deny: Option<&str>) -> String {
+fn report(
+    revision: &Revision<'_>,
+    osv: &[String],
+    forked: &[String],
+    deny: Option<&str>,
+) -> String {
     let mut sections = Vec::new();
+    let links = |ids: &[String]| -> String {
+        let links: Vec<String> = ids
+            .iter()
+            .map(|id| format!("[{id}](https://osv.dev/vulnerability/{id})"))
+            .collect();
+        links.join(", ")
+    };
     if !osv.is_empty() {
         let Revision {
             version,
             boring,
             boringssl,
         } = revision;
-        let links: Vec<String> = osv
-            .iter()
-            .map(|id| format!("[{id}](https://osv.dev/vulnerability/{id})"))
-            .collect();
         sections.push(format!(
             "## BoringSSL\n\n{CRATE} {version} (boring {boring}) builds BoringSSL {boringssl}, which OSV lists under {}.\n",
-            links.join(", ")
+            links(osv)
+        ));
+    }
+    if !forked.is_empty() {
+        sections.push(format!(
+            "## boring crates\n\nboring, boring-sys and tokio-boring {}, which twinr builds from its vendor/boring-5.6.1 branch, are listed under {}.\n",
+            revision.version,
+            links(forked)
         ));
     }
     if let Some(deny) = deny {
@@ -196,12 +223,15 @@ mod tests {
             boring: "bc01",
             boringssl: "d3bf",
         };
-        assert_eq!(report(&revision, &[], None), "");
+        assert_eq!(report(&revision, &[], &[], None), "");
         let found = report(
             &revision,
             &["OSV-1".to_owned()],
+            &["RUSTSEC-3".to_owned()],
             Some("error[vulnerability]"),
         );
+        assert!(found.contains("boring-sys and tokio-boring 5.6.1"));
+        assert!(found.contains("RUSTSEC-3"));
         assert!(found.contains("BoringSSL d3bf"));
         assert!(found.contains("OSV-1"));
         assert!(found.contains("error[vulnerability]"));
