@@ -58,7 +58,7 @@ fn every_os_file_has_a_capture_and_every_capture_a_file() {
 fn each_os_capture_matches_the_linux_profile_of_its_version_and_the_persona_on_that_os() {
     for (major, os, seen) in seen() {
         let key = format!("chrome {major} on {os}");
-        let linux = captured(major.into()).fingerprints;
+        let linux = captured(major.into()).fingerprints.unwrap();
         let from = &seen.capture;
         assert_eq!(linux.ja4, seen.ja4, "{key} from {from}");
         assert_eq!(linux.akamai, Some(seen.akamai), "{key} from {from}");
