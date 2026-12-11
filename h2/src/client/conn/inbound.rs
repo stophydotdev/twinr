@@ -12,6 +12,9 @@ const MAX_PRESIZE: usize = 1 << 20;
 
 pub(super) const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
 
+/// Copy small single-frame bodies so they cannot keep the driver's read buffer alive.
+const COPY_BELOW: usize = 1024;
+
 /// Where a response body goes once its head arrived.
 pub(super) struct Inbound {
     sink: Sink,
@@ -32,10 +35,14 @@ struct Buffer {
 
 impl Buffer {
     fn body(&mut self) -> Bytes {
-        if self.pieces.is_empty() {
-            return std::mem::take(&mut self.whole);
+        if !self.pieces.is_empty() {
+            return self.pieces.split().freeze();
         }
-        self.pieces.split().freeze()
+        let body = std::mem::take(&mut self.whole);
+        if body.len() < COPY_BELOW {
+            return Bytes::copy_from_slice(&body);
+        }
+        body
     }
 }
 
@@ -131,10 +138,10 @@ impl Inbound {
 
 #[cfg(test)]
 mod tests {
-    use bytes::Bytes;
+    use bytes::{Bytes, BytesMut};
 
     use super::super::super::body::{Events, Whole};
-    use super::Inbound;
+    use super::{COPY_BELOW, Inbound};
     use crate::Error;
     use crate::frame::ErrorCode;
 
@@ -150,14 +157,32 @@ mod tests {
     }
 
     #[test]
-    fn a_body_in_one_frame_is_handed_over_without_a_copy() {
-        let (mut inbound, events) = Inbound::new(Some(1 << 20), Some(5));
-        let frame = Bytes::from_static(b"hello");
+    fn a_large_body_in_one_frame_is_handed_over_without_a_copy() {
+        let (mut inbound, events) = Inbound::new(Some(1 << 20), None);
+        let frame = Bytes::from(vec![1; COPY_BELOW]);
         inbound.count(frame.len(), true).unwrap();
         inbound.push(frame.clone()).unwrap();
         inbound.push(Bytes::new()).unwrap();
         let body = finish(inbound, events);
         assert_eq!(body.as_ptr(), frame.as_ptr());
+    }
+
+    #[test]
+    fn held_small_bodies_do_not_pin_read_buffers() {
+        const PAYLOAD: [u8; COPY_BELOW - 1] = [1; COPY_BELOW - 1];
+        let mut held = Vec::new();
+        let mut pinned = 0;
+        for _ in 0..64 {
+            let mut read = BytesMut::with_capacity(16 * 1024);
+            let capacity = read.capacity();
+            read.extend_from_slice(&PAYLOAD);
+            let (mut inbound, events) = Inbound::new(Some(1 << 20), None);
+            inbound.push(read.split().freeze()).unwrap();
+            held.push(finish(inbound, events));
+            pinned += capacity * usize::from(!read.try_reclaim(capacity));
+        }
+        assert!(held.iter().all(|body| body.as_ref() == PAYLOAD));
+        assert_eq!(pinned, 0);
     }
 
     #[test]

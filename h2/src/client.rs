@@ -63,9 +63,9 @@ impl Client {
     }
 
     /// Sends `request` like [`Client::send`], but the connection collects the body itself and
-    /// [`Body::read_all`] hands it over whole once it ends, without a copy when it came in one
-    /// DATA frame. The connection gives flow-control credit back as each frame arrives, as a
-    /// reader that keeps up would.
+    /// [`Body::read_all`] hands it over whole once it ends, without a copy for single DATA
+    /// frames of at least 1 KiB. The connection gives flow-control credit back as each frame
+    /// arrives, as a reader that keeps up would.
     ///
     /// # Errors
     ///
