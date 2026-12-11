@@ -118,12 +118,15 @@ async fn http_connect(
     );
     stream.write_all(head.as_bytes()).await?;
     match read_status(&mut stream).await? {
-        200..=299 => Ok(stream),
-        status => Err(Error::ProxyRefused(status)),
+        (200..=299, false) => Ok(stream),
+        (200..=299, true) => Err(Error::ProxyFailed("sent bytes after its CONNECT response")),
+        (status, _) => Err(Error::ProxyRefused(status)),
     }
 }
 
-async fn read_status(stream: &mut TcpStream) -> Result<u16, Error> {
+/// The CONNECT response's status, and whether the proxy sent more than the head: a refusal often
+/// carries a body, while an opened tunnel must start with nothing from the proxy.
+async fn read_status(stream: &mut TcpStream) -> Result<(u16, bool), Error> {
     let mut head = Vec::new();
     let mut chunk = [0_u8; 1024];
     let end = loop {
@@ -139,10 +142,7 @@ async fn read_status(stream: &mut TcpStream) -> Result<u16, Error> {
             return Err(Error::ProxyFailed("CONNECT response head too long"));
         }
     };
-    if end + 4 != head.len() {
-        return Err(Error::ProxyFailed("sent bytes after its CONNECT response"));
-    }
-    status_code(&head)
+    Ok((status_code(&head)?, end + 4 != head.len()))
 }
 
 fn status_code(head: &[u8]) -> Result<u16, Error> {
