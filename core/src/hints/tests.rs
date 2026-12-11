@@ -2,7 +2,7 @@ use bytes::Bytes;
 use twinr_h2::Field;
 use url::Url;
 
-use super::{AcceptCh, MAX_HINTS, MAX_ORIGINS, frame_hints, send_late};
+use super::{AcceptCh, MAX_HINTS, MAX_ORIGINS, frame_hints, key, send_late};
 use crate::tests::chromium;
 
 const SETTINGS: u8 = 0x4;
@@ -183,4 +183,26 @@ fn the_origin_that_asked_first_is_forgotten_past_the_cap_and_asks_stay_short() {
     )];
     let missing = hints.missing_critical(&asking(1), &critical, |_| true);
     assert_eq!(missing, ["sec-ch-ua-arch"]);
+}
+
+#[test]
+fn an_origin_key_is_the_origin_serialized() {
+    for url in [
+        "https://example.com/a?b#c",
+        "https://EXAMPLE.com:443/",
+        "https://example.com:8443/",
+        "http://example.com:80/",
+        "http://example.com:443/",
+        "https://user:secret@example.com/",
+        "https://user@example.com:8443/",
+        "https://[::1]:8443/",
+        "https://127.0.0.1/",
+        "https://bücher.example/",
+        "https://example.com./",
+        "ftp://example.com/",
+        "data:text/plain,hi",
+    ] {
+        let url = Url::parse(url).unwrap();
+        assert_eq!(key(&url), url.origin().ascii_serialization(), "{url}");
+    }
 }

@@ -129,8 +129,7 @@ impl Navigation {
     /// once per origin; never for a method that is not safe to repeat. A restart resets what the
     /// navigation's redirects changed, but not how many it followed.
     fn restarts(&mut self, inner: &Inner, hop: &Hop, exchanged: &Exchanged) -> Option<Vec<String>> {
-        let origin = hop.url.origin();
-        if !idempotent(&hop.method) || self.restarted.contains(&origin) {
+        if !idempotent(&hop.method) {
             return None;
         }
         let unsent = |hint: &str| {
@@ -139,7 +138,8 @@ impl Navigation {
         };
         let headers = &exchanged.response.headers;
         let missing = inner.hints.missing_critical(&hop.url, headers, unsent);
-        if missing.is_empty() {
+        let origin = hop.url.origin();
+        if missing.is_empty() || self.restarted.contains(&origin) {
             return None;
         }
         self.restarted.push(origin);
