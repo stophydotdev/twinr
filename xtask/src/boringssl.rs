@@ -1,6 +1,7 @@
 //! `cargo xtask boringssl` checks that the boring-sys twinr builds with, from the
-//! `vendor/boring-5.6.1` branch, applies the same legacy Chrome patch as `tls/boringssl/`, so the
-//! patch reviewed here is the one compiled.
+//! `vendor/boring-5.6.1` branch, applies exactly the patches in `tls/boringssl/`, in order, so
+//! the patches reviewed here are the ones compiled. The branch keeps each as `twinr-<name>` in
+//! `boring-sys/patches/` and lists them in `patches/twinr.series`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,21 +9,42 @@ use std::process::Command;
 
 use crate::Problems;
 
-const PATCH: &str = "tls/boringssl/legacy-chrome-client-hello.patch";
-const BUILT: &str = "patches/twinr-legacy-chrome-client-hello.patch";
+/// The patches boring-sys applies after its own, in order.
+const PATCHES: [&str; 1] = ["legacy-chrome-client-hello.patch"];
 
 pub(crate) fn check() -> Result<(), Problems> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let built = boring_sys_dir(&root)?.join(BUILT);
-    let ours = fs::read(root.join(PATCH)).map_err(|error| problem(PATCH, &error))?;
-    let theirs = fs::read(&built).map_err(|error| problem(&built.display().to_string(), &error))?;
-    if ours == theirs {
+    let fork = boring_sys_dir(&root)?.join("patches");
+    let read = |path: PathBuf| {
+        fs::read(&path).map_err(|error| problem(&path.display().to_string(), &error))
+    };
+    let series = String::from_utf8_lossy(&read(fork.join("twinr.series"))?).into_owned();
+    let listed: Vec<&str> = series
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let expected: Vec<String> = PATCHES
+        .iter()
+        .map(|patch| format!("twinr-{patch}"))
+        .collect();
+    if listed != expected {
+        return Err(vec![format!(
+            "boring-sys applies {listed:?}, but tls/boringssl lists {expected:?}: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
+        )]);
+    }
+    let mut problems = Vec::new();
+    for (patch, built) in PATCHES.iter().zip(&expected) {
+        if read(root.join("tls/boringssl").join(patch))? != read(fork.join(built))? {
+            problems.push(format!(
+                "tls/boringssl/{patch} differs from the {built} boring-sys builds with: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
+            ));
+        }
+    }
+    if problems.is_empty() {
         Ok(())
     } else {
-        Err(vec![format!(
-            "{PATCH} differs from {}, the patch boring-sys builds with: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml",
-            built.display()
-        )])
+        Err(problems)
     }
 }
 

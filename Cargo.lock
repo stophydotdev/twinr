@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "boring"
 version = "5.6.1"
-source = "git+https://github.com/stophydotdev/twinr?rev=6e6e8050e522c8ec878611ef6191db6130b09060#6e6e8050e522c8ec878611ef6191db6130b09060"
+source = "git+https://github.com/stophydotdev/twinr?rev=07604cb336d8bd0ee17d59223174dc56e5d3e79c#07604cb336d8bd0ee17d59223174dc56e5d3e79c"
 dependencies = [
  "bitflags",
  "boring-sys",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "boring-sys"
 version = "5.6.1"
-source = "git+https://github.com/stophydotdev/twinr?rev=6e6e8050e522c8ec878611ef6191db6130b09060#6e6e8050e522c8ec878611ef6191db6130b09060"
+source = "git+https://github.com/stophydotdev/twinr?rev=07604cb336d8bd0ee17d59223174dc56e5d3e79c#07604cb336d8bd0ee17d59223174dc56e5d3e79c"
 dependencies = [
  "bindgen",
  "cmake",
@@ -363,16 +363,6 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
-
-[[package]]
-name = "errno"
-version = "0.3.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
-dependencies = [
- "libc",
- "windows-sys 0.61.2",
-]
 
 [[package]]
 name = "filetime"
@@ -804,12 +794,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "linux-raw-sys"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
-
-[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1184,19 +1168,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustix"
-version = "1.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
-dependencies = [
- "bitflags",
- "errno",
- "libc",
- "linux-raw-sys",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "rustls"
 version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1421,7 +1392,6 @@ checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
 dependencies = [
  "filetime",
  "libc",
- "xattr",
 ]
 
 [[package]]
@@ -1508,7 +1478,7 @@ dependencies = [
 [[package]]
 name = "tokio-boring"
 version = "5.6.1"
-source = "git+https://github.com/stophydotdev/twinr?rev=6e6e8050e522c8ec878611ef6191db6130b09060#6e6e8050e522c8ec878611ef6191db6130b09060"
+source = "git+https://github.com/stophydotdev/twinr?rev=07604cb336d8bd0ee17d59223174dc56e5d3e79c#07604cb336d8bd0ee17d59223174dc56e5d3e79c"
 dependencies = [
  "antidote",
  "boring",
@@ -1857,16 +1827,6 @@ dependencies = [
  "rusticata-macros",
  "thiserror",
  "time",
-]
-
-[[package]]
-name = "xattr"
-version = "1.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
-dependencies = [
- "libc",
- "rustix",
 ]
 
 [[package]]

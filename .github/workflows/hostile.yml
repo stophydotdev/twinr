@@ -28,13 +28,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
-      - name: Fetch crates, the boring fork on this private repository's vendor/boring-5.6.1 branch included
-        run: cargo fetch --locked && cargo fetch --locked --manifest-path fuzz/Cargo.toml
-        env:
-          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/stophydotdev/twinr.insteadOf
-          GIT_CONFIG_VALUE_0: https://github.com/stophydotdev/twinr
       - run: cargo install --locked cargo-fuzz@0.13.2
       - run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -55,12 +48,5 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Fetch crates, the boring fork on this private repository's vendor/boring-5.6.1 branch included
-        run: cargo fetch --locked
-        env:
-          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/stophydotdev/twinr.insteadOf
-          GIT_CONFIG_VALUE_0: https://github.com/stophydotdev/twinr
       - run: cargo install --locked kani-verifier@0.68.0 && cargo kani setup
       - run: cargo xtask kani

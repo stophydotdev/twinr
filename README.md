@@ -123,7 +123,7 @@ println!("{} {:?}", page.status, page.verdict);
 | `twinr-capture` (`capture/`) | Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends |
 | `twinr-node` (`packages/node/`) | The napi-rs binding behind the Node.js package `@stophy/twinr` |
 
-The `boring` crates on the [`vendor/boring-5.6.1`](https://github.com/stophydotdev/twinr/tree/vendor/boring-5.6.1) branch fetch BoringSSL from crates.io, check its SHA-256 and apply the patch. A crate depending on twinr by git needs only `cmake`, `curl`, `git` and a C++ compiler.
+The `boring` crates on the [`vendor/boring-5.6.1`](https://github.com/stophydotdev/twinr/tree/vendor/boring-5.6.1) branch fetch BoringSSL from crates.io, check its SHA-256 and apply the patch. A crate depending on twinr by git needs only `cmake`, `curl`, `git` and a C++ compiler; one that also uses crates.io `boring` must `[patch]` it to that branch.
 
 ## Contributing
 
