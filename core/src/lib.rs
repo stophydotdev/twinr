@@ -42,6 +42,7 @@ mod cookies;
 mod decode;
 mod error;
 mod hints;
+mod http1;
 mod limiter;
 mod locale;
 mod navigation;

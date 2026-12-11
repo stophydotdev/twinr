@@ -86,9 +86,11 @@ fn acknowledges_each_settings_as_it_arrives_then_captures_and_answers_the_reques
     let http2 = capture.http2.unwrap();
     assert_eq!(http2.raw.0, [settings_twice.as_slice(), rest].concat());
     assert_eq!(http2.frames[1..], golden_http2.frames);
-    assert_eq!(capture.fingerprints.akamai, golden.fingerprints.akamai);
-    assert!(capture.fingerprints.ja4.starts_with("t13d"));
-    let records = read_client_hello(&mut capture.tls.records.0.as_slice()).unwrap();
+    let fingerprints = capture.fingerprints.as_ref().unwrap();
+    assert_eq!(fingerprints.akamai, golden.fingerprints.unwrap().akamai);
+    assert!(fingerprints.ja4.starts_with("t13d"));
+    let records = capture.tls.as_ref().unwrap().records.0.as_slice();
+    let records = read_client_hello(&mut &*records).unwrap();
     let hello = ClientHello::parse(&records.message).unwrap();
     assert_eq!(hello.to_bytes().unwrap(), records.message);
 }

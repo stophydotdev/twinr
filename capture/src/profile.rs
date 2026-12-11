@@ -2,6 +2,7 @@
 //! comes from the captures, and what none can show from a base profile.
 
 mod headers;
+mod http1;
 mod http2;
 mod tls;
 
@@ -29,6 +30,10 @@ pub struct Profile {
     /// The index of the golden capture: the first navigation sent without being asked for
     /// client hints.
     pub golden: usize,
+    /// The index of the capture of the navigation over HTTP/1.1 by TLS, if any.
+    pub http1_golden: Option<usize>,
+    /// The index of the capture of the navigation over plain `http`, if any.
+    pub plain_golden: Option<usize>,
     /// What the profile takes from elsewhere than the captures, one line each.
     pub notes: Vec<String>,
 }
@@ -59,6 +64,10 @@ struct Headers {
     navigation: Vec<(String, Option<String>)>,
     client_hints: Vec<(String, String)>,
     post: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    http1: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    http1_insecure: Vec<(String, Option<String>)>,
 }
 
 impl Profile {
@@ -69,7 +78,8 @@ impl Profile {
     /// The captures decide the ClientHello, with its extension order and padding judged across
     /// every connection; the HTTP/2 SETTINGS, window update, priority and pseudo-header order;
     /// the navigation's headers, with `HeadlessChrome` in the user agent made `Chrome`; and the
-    /// client hints, in the order and with the values the repeat sent. `base`, profile JSON,
+    /// client hints, in the order and with the values the repeat sent; and the HTTP/1.1 templates
+    /// over TLS and over plain `http` from the navigations made that way. `base`, profile JSON,
     /// lends what no capture shows: ALPS settings, the HPACK policy (checked against every field
     /// sent), the priority dependency rule, flow-control choices, locale and time zone, the slots
     /// of headers sent only sometimes, the form submission headers, and, from a build that never
@@ -117,6 +127,7 @@ impl Profile {
             headers::derived_hints(request, &base.headers, build)
         };
         let mut headers = headers::templates(request, hints, &base.headers)?;
+        let (http1_golden, plain_golden) = http1::templates(captures, &mut headers, &mut notes)?;
         headers::placeholders(&mut headers, values, &mut notes);
         let agent = request
             .fields
@@ -130,14 +141,21 @@ impl Profile {
             .http2
             .as_ref()
             .ok_or_else(|| profile("no HTTP/2"))?;
-        let hellos: Vec<_> = captures.iter().map(|capture| &capture.tls).collect();
+        let hellos: Vec<_> = captures
+            .iter()
+            .filter_map(|capture| capture.tls.as_ref())
+            .collect();
+        let hello = golden_capture
+            .tls
+            .as_ref()
+            .ok_or_else(|| profile("no TLS"))?;
         let file = ProfileFile {
             browser: "chrome",
             version,
             build,
             locale: &base.locale,
             timezone: &base.timezone,
-            tls: tls::spec(&golden_capture.tls, &hellos, &base.tls)?,
+            tls: tls::spec(hello, &hellos, &base.tls)?,
             h2: http2::spec(http2, &base.h2)?,
             headers,
         };
@@ -145,6 +163,8 @@ impl Profile {
         Ok(Self {
             json,
             golden,
+            http1_golden,
+            plain_golden,
             notes,
         })
     }

@@ -9,6 +9,7 @@ use super::say;
 
 const FIRST_HEADLESS_NEW: u32 = 109;
 const NAVIGATIONS: usize = 2;
+const PLAIN_HOST: &str = "h1.test";
 const PATIENCE: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_secs(3);
 const GRACE: Duration = Duration::from_secs(5);
@@ -19,6 +20,15 @@ pub(super) fn capture_binary() -> PathBuf {
     target.join("debug").join("twinr-capture")
 }
 
+/// The Chrome a profile is recorded from.
+struct Chrome<'a> {
+    major: u32,
+    binary: &'a Path,
+    profile: &'a Path,
+}
+
+/// Records `chrome`'s navigations into `run`: over HTTP/2, then over HTTP/1.1 by TLS and by plain
+/// `http` to a host other than `localhost`, which Chrome would treat as a secure context.
 pub(super) fn navigate(
     major: u32,
     chrome: &Path,
@@ -31,33 +41,38 @@ pub(super) fn navigate(
         .map_err(|error| format!("{}: {error}", chrome.display()))?;
     let build = String::from_utf8_lossy(&build.stdout).trim().to_owned();
     say(&format!("chrome {major}: {build}"));
-    let mut server = Command::new(capture_binary())
-        .args([
-            "--listen",
-            "127.0.0.1:0",
-            "--client-hints",
-            "--browser",
-            &build,
-            "--out",
-        ])
-        .arg(run)
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("twinr-capture: {error}"))?;
-    let lines = server.stdout.take().map(lines);
-    let recorded = lines
-        .ok_or_else(|| "twinr-capture has no stdout".to_owned())
-        .and_then(|lines| browse(major, chrome, profile, &lines));
-    stop(&mut server);
-    recorded
+    let chrome = Chrome {
+        major,
+        binary: chrome,
+        profile,
+    };
+    for mode in ["--client-hints", "--http1"] {
+        let mut server = Command::new(capture_binary())
+            .args([
+                "--listen",
+                "127.0.0.1:0",
+                mode,
+                "--browser",
+                &build,
+                "--out",
+            ])
+            .arg(run)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("twinr-capture: {error}"))?;
+        let lines = server.stdout.take().map(lines);
+        let recorded = lines
+            .ok_or_else(|| "twinr-capture has no stdout".to_owned())
+            .and_then(|lines| visit(&chrome, &lines, mode == "--http1"));
+        stop(&mut server);
+        recorded?;
+    }
+    Ok(())
 }
 
-fn browse(
-    major: u32,
-    chrome: &Path,
-    profile: &Path,
-    lines: &Receiver<String>,
-) -> Result<(), String> {
+/// Opens the capture server's page, which over HTTP/2 asks for client hints so Chrome navigates
+/// twice, and over HTTP/1.1 submits a form, once by TLS and once by plain `http`.
+fn visit(chrome: &Chrome<'_>, lines: &Receiver<String>, http1: bool) -> Result<(), String> {
     let banner = lines
         .recv_timeout(GRACE)
         .map_err(|_| "twinr-capture did not start")?;
@@ -65,12 +80,27 @@ fn browse(
         .split_whitespace()
         .find(|word| word.starts_with("https://"))
         .ok_or_else(|| format!("unexpected banner {banner:?}"))?;
-    let headless = if major >= FIRST_HEADLESS_NEW {
+    if !http1 {
+        return browse(chrome, lines, url, NAVIGATIONS);
+    }
+    browse(chrome, lines, url, 1)?;
+    let plain = url.replacen("https://localhost", &format!("http://{PLAIN_HOST}"), 1);
+    browse(chrome, lines, &plain, 1)
+}
+
+fn browse(
+    chrome: &Chrome<'_>,
+    lines: &Receiver<String>,
+    url: &str,
+    expected: usize,
+) -> Result<(), String> {
+    let headless = if chrome.major >= FIRST_HEADLESS_NEW {
         "--headless=new"
     } else {
         "--headless=chrome"
     };
-    let mut browser = Command::new(chrome)
+    let user_data = chrome.profile.join(url.replace([':', '/'], "-"));
+    let mut browser = Command::new(chrome.binary)
         .args([
             headless,
             "--no-sandbox",
@@ -78,15 +108,16 @@ fn browse(
             "--no-first-run",
         ])
         .args(["--disable-field-trial-config", "--lang=en-US"])
-        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("--host-resolver-rules=MAP {PLAIN_HOST} 127.0.0.1"))
+        .arg(format!("--user-data-dir={}", user_data.display()))
         .arg(url)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| format!("{}: {error}", chrome.display()))?;
+        .map_err(|error| format!("{}: {error}", chrome.binary.display()))?;
     let deadline = Instant::now() + PATIENCE;
     let mut navigations = 0;
-    while navigations < NAVIGATIONS {
+    while navigations < expected {
         let left = deadline.saturating_duration_since(Instant::now());
         let Ok(line) = lines.recv_timeout(left) else {
             break;
@@ -100,7 +131,7 @@ fn browse(
     }
     stop(&mut browser);
     if navigations == 0 {
-        return Err("no navigation captured".to_owned());
+        return Err(format!("no navigation to {url} captured"));
     }
     Ok(())
 }

@@ -1,3 +1,4 @@
+mod http1;
 mod http2;
 mod profiles;
 mod tls;
@@ -61,14 +62,13 @@ impl Capturing {
 
 fn matches(ours: &Capture, golden: &Capture, port: u16) {
     assert_eq!(ours.error, None);
-    tls::compare(&ours.tls, &golden.tls);
+    tls::compare(ours.tls.as_ref().unwrap(), golden.tls.as_ref().unwrap());
     http2::compare(ours, golden, port);
-    assert_eq!(ours.fingerprints.ja4, golden.fingerprints.ja4);
-    assert_eq!(
-        ours.fingerprints.ja3_sorted_hash,
-        golden.fingerprints.ja3_sorted_hash
-    );
-    assert_eq!(ours.fingerprints.akamai, golden.fingerprints.akamai);
+    let sent = ours.fingerprints.as_ref().unwrap();
+    let captured = golden.fingerprints.as_ref().unwrap();
+    assert_eq!(sent.ja4, captured.ja4);
+    assert_eq!(sent.ja3_sorted_hash, captured.ja3_sorted_hash);
+    assert_eq!(sent.akamai, captured.akamai);
     assert_eq!(
         ours.header("user-agent"),
         golden
@@ -86,8 +86,9 @@ async fn each_connection_permutes_the_extensions_anew() {
     let mut orders = Vec::new();
     for _ in 0..4 {
         let ours = capturing.capture(&session, Session::get).await;
-        tls::compare(&ours.tls, &golden.tls);
-        orders.push(tls::order(&ours.tls));
+        let hello = ours.tls.as_ref().unwrap();
+        tls::compare(hello, golden.tls.as_ref().unwrap());
+        orders.push(tls::order(hello));
     }
     let first = orders.first().unwrap();
     assert!(
