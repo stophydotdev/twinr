@@ -1,4 +1,4 @@
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{BufMut, Bytes};
 
 use super::HpackError;
 use super::huffman_decode_table::{BY_LENGTH, CANONICAL_ORDER};
@@ -19,7 +19,8 @@ pub fn encoded_len(raw: &[u8]) -> usize {
     bits.div_ceil(8)
 }
 
-pub(super) fn encode(raw: &[u8], dst: &mut BytesMut) {
+/// Appends `raw` Huffman coded, padded with the EOS prefix to a whole byte.
+pub fn encode(raw: &[u8], dst: &mut impl BufMut) {
     let low_byte = |bits: u64| bits.to_le_bytes().first().copied().unwrap_or(0);
     let mut bits: u64 = 0;
     let mut pending: u32 = 0;
@@ -40,7 +41,12 @@ pub(super) fn encode(raw: &[u8], dst: &mut BytesMut) {
 
 /// Decodes a Huffman string a lookup at a time: up to two symbols per [`LOOKUP_BITS`] bits,
 /// and codes longer than that by their canonical length.
-pub(super) fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
+///
+/// # Errors
+///
+/// [`HpackError::Huffman`] for an invalid code, the EOS symbol, or padding that is too long or
+/// not all ones.
+pub fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
     let mut out = Vec::with_capacity(coded.len() * 8 / 5 + 1);
     let mut bits = Bits {
         front: 0,
