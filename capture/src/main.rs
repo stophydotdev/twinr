@@ -1,7 +1,8 @@
-//! `twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--client-hints]
-//! [--http1]` serves HTTPS, and plain HTTP on the same port, and writes one JSON capture per
-//! connection. Open `https://localhost:8443/` in the browser to capture, telling it to accept the
-//! self-signed certificate. `--http1` offers HTTP/1.1 over TLS in place of HTTP/2.
+//! `twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der]
+//! [--client-hints] [--http1]` serves HTTPS, and plain HTTP on the same port, and writes one JSON
+//! capture per connection. Open `https://localhost:8443/` in the browser to capture, telling it to
+//! accept the certificate or to trust the authority `--trust` writes in DER.
+//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2.
 //!
 //! `twinr-capture profile --base PROFILE --os-values OS_JSON --os OS --out PROFILE
 //! [--golden NAME.capture.json] CAPTURE...` makes a browser profile from the captures of one
@@ -23,7 +24,7 @@ use twinr_capture::Capture;
 use twinr_capture::profile::{OsProfile, Profile};
 use twinr_capture::server::CaptureServer;
 
-const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--client-hints] [--http1]
+const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der] [--client-hints] [--http1]
        twinr-capture profile --base PROFILE --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...
        twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE] CAPTURE...";
 
@@ -44,7 +45,7 @@ fn main() -> ExitCode {
 fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut listen = "127.0.0.1:8443".to_owned();
     let mut out = PathBuf::from("captures");
-    let mut browser = None;
+    let (mut browser, mut trust) = (None, None);
     let (mut client_hints, mut http1) = (false, false);
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -61,6 +62,7 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             "--listen" => listen = value,
             "--out" => out = PathBuf::from(value),
             "--browser" => browser = Some(value),
+            "--trust" => trust = Some(PathBuf::from(value)),
             _ => return Err(USAGE.into()),
         }
     }
@@ -73,6 +75,9 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     if let Some(browser) = browser {
         server = server.browser(browser);
+    }
+    if let Some(trust) = trust {
+        fs::write(trust, server.certificate())?;
     }
     let port = server.local_addr()?.port();
     let into = out.display();

@@ -101,3 +101,19 @@ fn a_build_that_differs_beyond_the_os_values_is_refused_by_name() {
     let unhinted = OsProfile::new(CHROME_156, "linux", &unasked);
     assert!(matches!(unhinted, Err(Error::Profile(_))), "{unhinted:?}");
 }
+
+#[test]
+fn firefox_on_another_os_gives_the_platform_without_its_rv_token() {
+    let firefox = include_str!("../../../../profiles/firefox/153.json");
+    let mut captures = [
+        include_str!("../../../../profiles/firefox/153.capture.json"),
+        include_str!("../../../../profiles/firefox/153.http1.capture.json"),
+        include_str!("../../../../profiles/firefox/153.plain.capture.json"),
+    ]
+    .map(capture);
+    let macos = "Macintosh; Intel Mac OS X 10.15";
+    rewrite(&mut captures, "user-agent", "X11; Linux x86_64", macos);
+    let made = OsProfile::new(firefox, "macos", &captures).unwrap();
+    let made: Value = serde_json::from_str(&made.json).unwrap();
+    assert_eq!(made["macos"]["user_agent_platform"], macos);
+}

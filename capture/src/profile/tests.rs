@@ -141,3 +141,22 @@ fn the_159_http1_templates_are_what_its_http1_and_plain_navigations_make() {
     assert_eq!(without_http1.http1_golden, None);
     assert!(!without_http1.json.contains("http1"));
 }
+
+#[test]
+fn firefox_profiles_are_what_their_captures_make_from_the_153_base() {
+    let base = include_str!("../../../profiles/firefox/153.json");
+    let os_values = include_str!("../../../profiles/firefox/os.json");
+    let captures = [
+        include_str!("../../../profiles/firefox/153.capture.json"),
+        include_str!("../../../profiles/firefox/153.http1.capture.json"),
+        include_str!("../../../profiles/firefox/153.plain.capture.json"),
+    ]
+    .map(capture);
+    let made = Profile::new(base, os_values, "linux", &captures).unwrap();
+    let made: Value = serde_json::from_str(&made.json).unwrap();
+    assert_eq!(made, serde_json::from_str::<Value>(base).unwrap());
+    assert_eq!(made["browser"], "firefox");
+    assert_eq!(made["version"], "153.0");
+    assert_eq!(made["h2"]["first_stream_id"], 3);
+    assert_eq!(made["headers"]["client_hints"], Value::Array(Vec::new()));
+}

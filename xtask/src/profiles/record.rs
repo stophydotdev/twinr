@@ -1,3 +1,4 @@
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -5,12 +6,21 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::browser::Browser;
 use super::fetch::Build;
 use super::say;
 
 const FIRST_HEADLESS_NEW: u32 = 109;
-const NAVIGATIONS: usize = 2;
 const PLAIN_HOST: &str = "h1.test";
+/// Firefox's preferences for a capture: `h1.test` resolves to this machine, a plain `http`
+/// address stays plain, and no first-run page opens beside the capture. None changes what Firefox
+/// sends the capture server.
+const FIREFOX_PREFS: &str = r#"user_pref("network.dns.localDomains", "h1.test");
+user_pref("dom.security.https_first", false);
+user_pref("dom.security.https_first_schemeless", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+"#;
 const PATIENCE: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_secs(3);
 const GRACE: Duration = Duration::from_secs(5);
@@ -22,56 +32,58 @@ pub(super) fn capture_binary() -> PathBuf {
     target.join("debug").join(binary)
 }
 
-/// How Chrome runs while it is captured.
+/// How the browser runs while it is captured.
 #[derive(Clone, Copy)]
 pub(super) enum Window {
     Headless,
     Headful,
 }
 
-/// The Chrome a profile is recorded from.
-struct Chrome<'a> {
+/// The browser build a profile is recorded from.
+struct Run<'a> {
+    browser: Browser,
     major: u32,
     binary: &'a Path,
     window: Window,
     profile: &'a Path,
 }
 
-/// Records `chrome`'s navigations into `run`: over HTTP/2, then over HTTP/1.1 by TLS and by plain
-/// `http` to a host other than `localhost`, which Chrome would treat as a secure context.
+/// Records the navigations of `browser` `major` into `run`: over HTTP/2, then over HTTP/1.1 by
+/// TLS and by plain `http` to a host other than `localhost`, which a browser would treat as a
+/// secure context.
 pub(super) fn navigate(
-    major: u32,
-    (chrome, window): (&Build, Window),
+    (browser, major): (Browser, u32),
+    (build, window): (&Build, Window),
     run: &Path,
     profile: &Path,
 ) -> Result<(), String> {
-    let printed = Command::new(&chrome.binary)
+    let printed = Command::new(&build.binary)
         .arg("--version")
         .output()
-        .map_err(|error| format!("{}: {error}", chrome.binary.display()))?;
+        .map_err(|error| format!("{}: {error}", build.binary.display()))?;
     let printed = String::from_utf8_lossy(&printed.stdout).trim().to_owned();
-    let build = if printed.is_empty() {
-        chrome.label.clone()
+    let label = if printed.is_empty() {
+        build.label.clone()
     } else {
         printed
     };
-    say(&format!("chrome {major}: {build}"));
-    let chrome = Chrome {
+    let name = browser.name();
+    say(&format!("{name} {major}: {label}"));
+    let started = Run {
+        browser,
         major,
-        binary: &chrome.binary,
+        binary: &build.binary,
         window,
         profile,
     };
     for mode in ["--client-hints", "--http1"] {
-        let mut server = Command::new(capture_binary())
-            .args([
-                "--listen",
-                "127.0.0.1:0",
-                mode,
-                "--browser",
-                &build,
-                "--out",
-            ])
+        let mut command = Command::new(capture_binary());
+        command.args(["--listen", "127.0.0.1:0", mode, "--browser", &label]);
+        if let Some(ca) = &build.ca {
+            command.arg("--trust").arg(ca);
+        }
+        let mut server = command
+            .arg("--out")
             .arg(run)
             .stdout(Stdio::piped())
             .spawn()
@@ -79,7 +91,7 @@ pub(super) fn navigate(
         let lines = server.stdout.take().map(lines);
         let recorded = lines
             .ok_or_else(|| "twinr-capture has no stdout".to_owned())
-            .and_then(|lines| visit(&chrome, &lines, mode == "--http1"));
+            .and_then(|lines| visit(&started, &lines, mode == "--http1"));
         stop(&mut server);
         recorded?;
     }
@@ -88,7 +100,7 @@ pub(super) fn navigate(
 
 /// Opens the capture server's page, which over HTTP/2 asks for client hints so Chrome navigates
 /// twice, and over HTTP/1.1 submits a form, once by TLS and once by plain `http`.
-fn visit(chrome: &Chrome<'_>, lines: &Receiver<String>, http1: bool) -> Result<(), String> {
+fn visit(run: &Run<'_>, lines: &Receiver<String>, http1: bool) -> Result<(), String> {
     let banner = lines
         .recv_timeout(GRACE)
         .map_err(|_| "twinr-capture did not start")?;
@@ -97,41 +109,30 @@ fn visit(chrome: &Chrome<'_>, lines: &Receiver<String>, http1: bool) -> Result<(
         .find(|word| word.starts_with("https://"))
         .ok_or_else(|| format!("unexpected banner {banner:?}"))?;
     if !http1 {
-        return browse(chrome, lines, url, NAVIGATIONS);
+        return browse(run, lines, url, run.browser.navigations());
     }
-    browse(chrome, lines, url, 1)?;
+    browse(run, lines, url, 1)?;
     let plain = url.replacen("https://localhost", &format!("http://{PLAIN_HOST}"), 1);
-    browse(chrome, lines, &plain, 1)
+    browse(run, lines, &plain, 1)
 }
 
 fn browse(
-    chrome: &Chrome<'_>,
+    run: &Run<'_>,
     lines: &Receiver<String>,
     url: &str,
     expected: usize,
 ) -> Result<(), String> {
-    let headless = match chrome.window {
-        Window::Headful => None,
-        Window::Headless if chrome.major >= FIRST_HEADLESS_NEW => Some("--headless=new"),
-        Window::Headless => Some("--headless=chrome"),
+    let user_data = run.profile.join(url.replace([':', '/'], "-"));
+    let mut launched = match run.browser {
+        Browser::Chrome => chrome(run, &user_data),
+        Browser::Firefox => firefox(run, &user_data)?,
     };
-    let keychain = cfg!(target_os = "macos").then_some("--use-mock-keychain");
-    let user_data = chrome.profile.join(url.replace([':', '/'], "-"));
-    let mut browser = Command::new(chrome.binary)
-        .args(headless.into_iter().chain(keychain))
-        .args([
-            "--no-sandbox",
-            "--ignore-certificate-errors",
-            "--no-first-run",
-        ])
-        .args(["--disable-field-trial-config", "--lang=en-US"])
-        .arg(format!("--host-resolver-rules=MAP {PLAIN_HOST} 127.0.0.1"))
-        .arg(format!("--user-data-dir={}", user_data.display()))
+    let mut browser = launched
         .arg(url)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| format!("{}: {error}", chrome.binary.display()))?;
+        .map_err(|error| format!("{}: {error}", run.binary.display()))?;
     let deadline = Instant::now() + PATIENCE;
     let mut navigations = 0;
     while navigations < expected {
@@ -151,6 +152,42 @@ fn browse(
         return Err(format!("no navigation to {url} captured"));
     }
     Ok(())
+}
+
+fn chrome(run: &Run<'_>, user_data: &Path) -> Command {
+    let headless = match run.window {
+        Window::Headful => None,
+        Window::Headless if run.major >= FIRST_HEADLESS_NEW => Some("--headless=new"),
+        Window::Headless => Some("--headless=chrome"),
+    };
+    let keychain = cfg!(target_os = "macos").then_some("--use-mock-keychain");
+    let mut command = Command::new(run.binary);
+    command
+        .args(headless.into_iter().chain(keychain))
+        .args([
+            "--no-sandbox",
+            "--ignore-certificate-errors",
+            "--no-first-run",
+        ])
+        .args(["--disable-field-trial-config", "--lang=en-US"])
+        .arg(format!("--host-resolver-rules=MAP {PLAIN_HOST} 127.0.0.1"))
+        .arg(format!("--user-data-dir={}", user_data.display()));
+    command
+}
+
+/// Firefox with a fresh profile holding [`FIREFOX_PREFS`]. It trusts the capture server through
+/// the policy its download installed.
+fn firefox(run: &Run<'_>, user_data: &Path) -> Result<Command, String> {
+    fs::create_dir_all(user_data).map_err(|error| format!("{}: {error}", user_data.display()))?;
+    fs::write(user_data.join("user.js"), FIREFOX_PREFS)
+        .map_err(|error| format!("user.js: {error}"))?;
+    let headless = matches!(run.window, Window::Headless).then_some("--headless");
+    let mut command = Command::new(run.binary);
+    command
+        .args(headless)
+        .args(["--no-remote", "--profile"])
+        .arg(user_data);
+    Ok(command)
 }
 
 fn lines(stdout: ChildStdout) -> Receiver<String> {

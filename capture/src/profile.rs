@@ -55,6 +55,8 @@ struct ProfileFile<'a> {
 
 #[derive(Deserialize)]
 struct Base {
+    browser: String,
+    version: String,
     locale: String,
     timezone: String,
     tls: TlsSpec,
@@ -108,6 +110,8 @@ impl Profile {
         let mut notes = Vec::new();
         let hints = if let Some(hinted) = hinted {
             headers::hints(hinted)
+        } else if base.headers.client_hints.is_empty() {
+            Vec::new()
         } else {
             notes.push(DERIVED_HINTS.to_owned());
             headers::derived_hints(request, &base.headers, build)
@@ -119,10 +123,11 @@ impl Profile {
             .fields
             .iter()
             .find(|field| field.name == "user-agent");
+        let product = product_token(&base)?;
         let version = agent
-            .and_then(|agent| agent.value.split("Chrome/").nth(1))
+            .and_then(|agent| agent.value.split(&product).nth(1))
             .and_then(|rest| rest.split_whitespace().next())
-            .ok_or_else(|| profile("no Chrome version in the user agent"))?;
+            .ok_or_else(|| profile(&format!("no {product} version in the user agent")))?;
         let http2 = golden_capture
             .http2
             .as_ref()
@@ -136,7 +141,7 @@ impl Profile {
             .as_ref()
             .ok_or_else(|| profile("no TLS"))?;
         let file = ProfileFile {
-            browser: "chrome",
+            browser: &base.browser,
             version,
             build,
             locale: &base.locale,
@@ -154,6 +159,26 @@ impl Profile {
             notes,
         })
     }
+}
+
+/// The product token before the version in the base's user agent, such as `Chrome/` or
+/// `Firefox/`, which the captured user agent carries its version after.
+fn product_token(base: &Base) -> Result<String, Error> {
+    let agent = base
+        .headers
+        .navigation
+        .iter()
+        .find(|(name, _)| name == "user-agent");
+    let agent = agent
+        .and_then(|(_, value)| value.as_deref())
+        .unwrap_or_default();
+    let before = agent.split(&format!("/{}", base.version)).next();
+    let product = before.filter(|before| before.len() < agent.len());
+    let product = product.and_then(|head| head.rsplit([' ', '(', ';']).next());
+    let product = product.filter(|product| !product.is_empty());
+    product
+        .map(|product| format!("{product}/"))
+        .ok_or_else(|| profile("the base user agent shows no product before its version"))
 }
 
 type Navigations<'a> = (usize, &'a HeaderBlock, Option<&'a HeaderBlock>);

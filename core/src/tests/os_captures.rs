@@ -31,10 +31,10 @@ fn seen() -> Vec<(u16, Os, Seen)> {
     per_os.flatten().collect()
 }
 
-/// Each `<major>.<os>.capture.json` in `profiles/chrome`: the golden capture of Chrome on that OS
-/// its OS values were read from.
-pub(crate) fn ours() -> Vec<(u16, Os)> {
-    let names = fs::read_dir(directory()).unwrap().map(|entry| {
+/// Each `<major>.<os>.capture.json` in `profiles/<browser>`: the golden capture of the browser on
+/// that OS its OS values were read from.
+pub(crate) fn ours(browser: Browser) -> Vec<(u16, Os)> {
+    let names = fs::read_dir(directory(browser)).unwrap().map(|entry| {
         let name = entry.unwrap().file_name();
         name.to_string_lossy().into_owned()
     });
@@ -46,13 +46,9 @@ pub(crate) fn ours() -> Vec<(u16, Os)> {
     pairs.collect()
 }
 
-pub(crate) fn os_files() -> Vec<String> {
+pub(crate) fn os_files(browser: Browser) -> Vec<String> {
     let others = Os::ALL.iter().filter(|&&os| os != Os::Linux);
-    let pairs = others.flat_map(|&os| {
-        Browser::Chrome
-            .versions_for(os)
-            .map(move |major| (major, os))
-    });
+    let pairs = others.flat_map(|&os| browser.versions_for(os).map(move |major| (major, os)));
     pairs
         .map(|(major, os)| format!("{major}.{os}.json"))
         .collect()
@@ -62,10 +58,10 @@ pub(crate) fn os_files() -> Vec<String> {
 fn every_os_file_has_a_capture_and_every_capture_a_file() {
     let seen = seen().into_iter().map(|(major, os, _)| (major, os));
     let mut captured: Vec<String> = seen
-        .chain(ours())
+        .chain(ours(Browser::Chrome))
         .map(|(major, os)| format!("{major}.{os}.json"))
         .collect();
-    let mut files = os_files();
+    let mut files = os_files(Browser::Chrome);
     captured.sort();
     captured.dedup();
     files.sort();
@@ -76,7 +72,9 @@ fn every_os_file_has_a_capture_and_every_capture_a_file() {
 fn each_os_capture_matches_the_linux_profile_of_its_version_and_the_persona_on_that_os() {
     for (major, os, seen) in seen() {
         let key = format!("chrome {major} on {os}");
-        let linux = captured(major.into()).fingerprints.unwrap();
+        let linux = captured(Browser::Chrome, major.into())
+            .fingerprints
+            .unwrap();
         let from = &seen.capture;
         assert_eq!(linux.ja4, seen.ja4, "{key} from {from}");
         assert_eq!(linux.akamai, Some(seen.akamai), "{key} from {from}");

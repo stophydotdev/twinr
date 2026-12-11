@@ -23,6 +23,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let named: serde_json::Map<String, serde_json::Value> =
                 serde_json::from_str(&os_values)?;
             systems.extend(named.into_iter().map(|(os, _)| os));
+            systems.extend(per_version_systems(&directory)?);
             browsers.insert(browser.to_owned());
         }
     }
@@ -67,9 +68,33 @@ fn write_enum(
     writeln!(code, "        }}\n    }}\n}}\n")
 }
 
+/// The Rust name of `key`, as the core crate's build names it.
 fn variant(key: &str) -> String {
+    if key == "macos" {
+        return "MacOs".to_owned();
+    }
     let mut chars = key.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_ascii_uppercase().to_string() + chars.as_str()
     })
+}
+
+/// The operating systems of the `<major>.<os>.json` files in a browser's folder, whose values only
+/// some versions have.
+fn per_version_systems(directory: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut systems = Vec::new();
+    for file in fs::read_dir(directory)? {
+        let name = file?.file_name().to_string_lossy().into_owned();
+        let Some((major, os)) = name
+            .strip_suffix(".json")
+            .and_then(|stem| stem.split_once('.'))
+        else {
+            continue;
+        };
+        let is_os = os != "capture" && os.bytes().all(|byte| byte.is_ascii_lowercase());
+        if is_os && major.parse::<u16>().is_ok() {
+            systems.push(os.to_owned());
+        }
+    }
+    Ok(systems)
 }

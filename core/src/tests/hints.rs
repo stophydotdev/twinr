@@ -3,7 +3,7 @@ use twinr_capture::http2::Http2Capture;
 
 use super::profiles::profile;
 use super::server::{Reply, Seen, Server};
-use crate::{Persona, PrivateAddresses, Resend, Response, Session};
+use crate::{Browser, Persona, PrivateAddresses, Resend, Response, Session};
 
 /// What `twinr-capture --client-hints` asks of every browser in `accept-ch` and `critical-ch`.
 const ASKED: &str = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version, sec-ch-ua-full-version-list, sec-ch-ua-model, sec-ch-ua-platform-version, sec-ch-ua-wow64, sec-ch-ua-form-factor, sec-ch-ua-form-factors";
@@ -61,7 +61,7 @@ async fn a_post_redirected_to_a_get_is_never_restarted() {
             .with("critical-ch", ASKED),
     })
     .await;
-    let chrome = session(&server, profile(159));
+    let chrome = session(&server, profile(Browser::Chrome, 159));
     let posted = chrome.request("POST", &server.url("/")).body("order");
     assert_eq!(posted.send().await.unwrap().status, 200);
     let methods: Vec<String> = server.seen().into_iter().map(|seen| seen.method).collect();
@@ -76,7 +76,7 @@ async fn critical_ch_restarts_once_and_accept_ch_is_kept_as_chrome_sends_them() 
             .with("critical-ch", ASKED)
     })
     .await;
-    let chrome = session(&server, profile(159));
+    let chrome = session(&server, profile(Browser::Chrome, 159));
     let page = get(&chrome, &server).await;
     let [first, restarted] = page.attempts.as_slice() else {
         panic!("{:?}", page.attempts);
@@ -108,7 +108,7 @@ async fn a_hint_the_persona_lacks_is_never_sent_nor_restarted_for() {
         asked.with("critical-ch", "sec-ch-ua-arch")
     })
     .await;
-    let mut macos = profile(159);
+    let mut macos = profile(Browser::Chrome, 159);
     macos
         .headers
         .client_hints
@@ -125,7 +125,7 @@ async fn a_hint_the_persona_lacks_is_never_sent_nor_restarted_for() {
 async fn an_alps_accept_ch_frame_adds_its_hints_to_every_request_on_the_connection() {
     let asked = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version-list";
     let server = Server::start_alps(asked, |_| Reply::ok("framed")).await;
-    let chrome = session(&server, profile(159));
+    let chrome = session(&server, profile(Browser::Chrome, 159));
     assert_eq!(get(&chrome, &server).await.attempts.len(), 1);
     get(&chrome, &server).await;
     let seen = server.seen();
@@ -156,4 +156,22 @@ async fn an_alps_accept_ch_frame_adds_its_hints_to_every_request_on_the_connecti
         assert_eq!(names, chrome_159);
     }
     assert_eq!((seen.len(), server.connections()), (2, 1));
+}
+
+#[tokio::test]
+async fn a_browser_without_client_hints_sends_none_and_never_restarts() {
+    let server = Server::start(|_| {
+        Reply::ok("hinted")
+            .with("accept-ch", ASKED)
+            .with("critical-ch", ASKED)
+    })
+    .await;
+    let firefox = session(&server, profile(Browser::Firefox, 153));
+    let page = get(&firefox, &server).await;
+    assert_eq!(page.attempts.len(), 1, "{:?}", page.attempts);
+    get(&firefox, &server).await;
+    for seen in server.seen() {
+        let names = seen.headers.iter().map(|(name, _)| name.as_str());
+        assert_eq!(names.filter(|name| name.starts_with("sec-ch-")).count(), 0);
+    }
 }

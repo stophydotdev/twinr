@@ -57,6 +57,15 @@ def test_requests_carry_the_method_body_and_headers_given(server: Server) -> Non
     assert names.index("user-agent") < names.index("x-trace")
 
 
+async def test_firefox_sends_its_user_agent_and_no_client_hints(server: Server) -> None:
+    opened = twinr.Session(browser="firefox", os="linux", roots=server.roots, allow_private_addresses=True)
+    async with opened:
+        page = await opened.get(server.url + "/echo")
+    sent = dict(json.loads(page.content)["headers"])
+    assert "Firefox/" in sent["user-agent"]
+    assert not [name for name in sent if name.startswith("sec-ch-ua")]
+
+
 async def test_many_requests_share_one_session(server: Server) -> None:
     opened = session(server)
     pages = await asyncio.gather(*(opened.get(server.url + "/") for _ in range(200)))
