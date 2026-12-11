@@ -911,6 +911,7 @@ dependencies = [
  "brotli-decompressor",
  "foreign-types",
  "miniz_oxide",
+ "ruzstd",
  "serde",
  "tokio",
  "tokio-boring",
