@@ -14,7 +14,7 @@ use twinr_h2::hpack::huffman_len;
 use twinr_tls::Roots;
 
 use super::chromium_session;
-use crate::{Cookie, Priority, RequestBuilder, Session};
+use crate::{Cookie, Persona, Priority, RequestBuilder, Session};
 
 const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
 
@@ -60,9 +60,10 @@ impl Capturing {
     }
 }
 
-fn matches(ours: &Capture, golden: &Capture, port: u16) {
+fn matches(ours: &Capture, golden: &Capture, persona: &Persona, port: u16) {
     assert_eq!(ours.error, None);
-    tls::compare(ours.tls.as_ref().unwrap(), golden.tls.as_ref().unwrap());
+    let (hello, golden_hello) = (ours.tls.as_ref().unwrap(), golden.tls.as_ref().unwrap());
+    tls::compare(hello, golden_hello, &persona.tls);
     http2::compare(ours, golden, port);
     let sent = ours.fingerprints.as_ref().unwrap();
     let captured = golden.fingerprints.as_ref().unwrap();
@@ -87,7 +88,7 @@ async fn each_connection_permutes_the_extensions_anew() {
     for _ in 0..4 {
         let ours = capturing.capture(&session, Session::get).await;
         let hello = ours.tls.as_ref().unwrap();
-        tls::compare(hello, golden.tls.as_ref().unwrap());
+        tls::compare(hello, golden.tls.as_ref().unwrap(), &session.persona().tls);
         orders.push(tls::order(hello));
     }
     let first = orders.first().unwrap();

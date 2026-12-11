@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use rcgen::{
+    BasicConstraints, CertificateParams, CertifiedIssuer, DistinguishedName, DnType, IsCa, KeyPair,
+};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::NoServerSessionStorage;
@@ -36,7 +39,7 @@ pub struct CaptureServer {
 }
 
 impl CaptureServer {
-    /// Binds `address` with a fresh self-signed certificate for `localhost`.
+    /// Binds `address` with a fresh certificate for `localhost`, issued by a fresh authority.
     ///
     /// The server speaks only TLS 1.3 with ALPN `h2` and issues no session tickets, so a browser
     /// never resumes: every ClientHello it records is a first visit, without `pre_shared_key`. A
@@ -47,13 +50,25 @@ impl CaptureServer {
     /// [`Error::Io`] if binding fails, [`Error::Certificate`] or [`Error::Tls`] if the TLS setup
     /// fails.
     pub fn bind(address: impl ToSocketAddrs) -> Result<Self, Error> {
-        let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
-        let certificate = certified.cert.der().clone();
-        let key = PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der());
+        let mut authority = CertificateParams::new(Vec::<String>::new())?;
+        authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        authority.distinguished_name = DistinguishedName::new();
+        authority
+            .distinguished_name
+            .push(DnType::CommonName, "twinr-capture");
+        let issuer = CertifiedIssuer::self_signed(authority, KeyPair::generate()?)?;
+        let leaf_key = KeyPair::generate()?;
+        let mut leaf = CertificateParams::new(vec!["localhost".to_owned()])?;
+        leaf.distinguished_name = DistinguishedName::new();
+        leaf.distinguished_name
+            .push(DnType::CommonName, "localhost");
+        let leaf = leaf.signed_by(&leaf_key, &issuer)?;
+        let certificate = issuer.der().clone();
+        let key = PrivatePkcs8KeyDer::from(leaf_key.serialize_der());
         let mut config = ServerConfig::builder_with_provider(provider())
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_no_client_auth()
-            .with_single_cert(vec![certificate.clone()], PrivateKeyDer::Pkcs8(key))?;
+            .with_single_cert(vec![leaf.der().clone()], PrivateKeyDer::Pkcs8(key))?;
         config.alpn_protocols = vec![b"h2".to_vec()];
         config.session_storage = Arc::new(NoServerSessionStorage {});
         config.send_tls13_tickets = 0;
@@ -98,7 +113,8 @@ impl CaptureServer {
         Ok(self.listener.local_addr()?)
     }
 
-    /// The self-signed certificate, in DER, for clients that should trust it.
+    /// The authority's certificate, in DER, for clients that should trust the server: Firefox
+    /// takes no self-signed server certificate as a trust anchor.
     #[must_use]
     pub const fn certificate(&self) -> &CertificateDer<'static> {
         &self.certificate

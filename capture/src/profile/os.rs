@@ -21,21 +21,21 @@ pub struct OsProfile {
 impl OsProfile {
     /// Reads the value of each placeholder in `profile` from `captures` of its build running on
     /// `os`: the user agent's platform token from the golden navigation, and each client hint from
-    /// the navigation the browser repeated with high-entropy client hints. Then makes a profile
+    /// the navigation the browser repeated with high-entropy client hints, if it did. Then makes a profile
     /// from the captures with those values, as [`Profile::new`] would with `profile` as its base,
     /// and checks it is `profile` but for the build's name, so the browser differs on `os` only
     /// in those values.
     ///
     /// # Errors
     ///
-    /// [`Error::Json`] if `profile` is not JSON, [`Error::Profile`] when the captures hold no
-    /// navigation repeated with client hints, lack a value for a placeholder, or make a profile
-    /// that differs from `profile`, naming the parts that do.
+    /// [`Error::Json`] if `profile` is not JSON, [`Error::Profile`] when the captures lack a value
+    /// for a placeholder or make a profile that differs from `profile`, naming the parts that do.
     pub fn new(profile_json: &str, os: &str, captures: &[Capture]) -> Result<Self, Error> {
         let (golden, request, hinted) = navigations(captures)?;
-        let hinted = hinted.ok_or_else(|| profile("no navigation repeated with client hints"))?;
+        let hinted = hinted.unwrap_or(request);
+        let after_platform = after_platform(profile_json)?;
         let value = |name: &String| {
-            let value = captured(name, request, hinted);
+            let value = captured(name, (request, hinted), &after_platform);
             let value = value.ok_or_else(|| profile(&format!("no captured value for {name}")));
             Ok::<_, Error>((name.clone(), value?.to_owned()))
         };
@@ -76,11 +76,31 @@ fn placeholders(profile_json: &str) -> Vec<String> {
     names
 }
 
-fn captured<'a>(name: &str, request: &'a HeaderBlock, hinted: &'a HeaderBlock) -> Option<&'a str> {
+fn captured<'a>(
+    name: &str,
+    (request, hinted): (&'a HeaderBlock, &'a HeaderBlock),
+    after_platform: &str,
+) -> Option<&'a str> {
     if name == USER_AGENT_PLATFORM {
-        return header(request, "user-agent").and_then(platform_token);
+        let token = header(request, "user-agent").and_then(platform_token)?;
+        return token.strip_suffix(after_platform);
     }
     header(hinted, name).or_else(|| header(request, name))
+}
+
+/// What the profile's user agent puts between the platform token and its closing parenthesis,
+/// such as Firefox's `; rv:153.0`, which the captured token ends with too.
+fn after_platform(profile_json: &str) -> Result<String, Error> {
+    let placeholder = format!("{{{USER_AGENT_PLATFORM}}}");
+    let after = profile_json
+        .split_once(&placeholder)
+        .map(|(_, after)| after);
+    let after = after
+        .and_then(|after| after.split_once(')'))
+        .map(|(after, _)| after);
+    after
+        .map(str::to_owned)
+        .ok_or_else(|| profile("the profile's user agent has no platform placeholder"))
 }
 
 fn header<'a>(block: &'a HeaderBlock, name: &str) -> Option<&'a str> {

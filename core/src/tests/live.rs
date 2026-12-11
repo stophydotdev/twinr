@@ -6,6 +6,7 @@ use twinr_tls::{Roots, TlsConnector};
 
 use super::profiles::{captured, session};
 use super::{chromium, chromium_session};
+use crate::Browser;
 
 const GOLDEN: &str = include_str!("../../../profiles/chrome/156.capture.json");
 
@@ -51,16 +52,25 @@ async fn live_fingerprints_from_tls_peet_ws() {
     );
 }
 
+/// The profile `entry` names: `firefox-153`, or a bare major for Chrome.
+fn named(entry: &str) -> (Browser, u32) {
+    let (browser, major) = entry
+        .trim()
+        .split_once('-')
+        .unwrap_or(("chrome", entry.trim()));
+    let browser = Browser::ALL
+        .iter()
+        .find(|known| known.to_string() == browser);
+    (*browser.unwrap(), major.parse().unwrap())
+}
+
 #[tokio::test]
-#[ignore = "needs the network; TWINR_LIVE_PROFILES=100,120,159 names the Chrome profiles, 156 by default"]
+#[ignore = "needs the network; TWINR_LIVE_PROFILES=100,159,firefox-153 names the profiles, 156 by default"]
 async fn live_fingerprints_of_each_profile_match_its_browser() {
-    let majors = std::env::var("TWINR_LIVE_PROFILES").unwrap_or_else(|_| "156".to_owned());
+    let entries = std::env::var("TWINR_LIVE_PROFILES").unwrap_or_else(|_| "156".to_owned());
     let mut differ = Vec::new();
-    for major in majors
-        .split(',')
-        .map(|major| major.trim().parse::<u32>().unwrap())
-    {
-        let page = session(major, Roots::System)
+    for (browser, major) in entries.split(',').map(named) {
+        let page = session(browser, major, Roots::System)
             .get("https://tls.peet.ws/api/all")
             .send()
             .await
@@ -70,23 +80,23 @@ async fn live_fingerprints_of_each_profile_match_its_browser() {
             &report["tls"]["ja4"],
             &report["http2"]["akamai_fingerprint"],
         );
-        let browser = captured(major).fingerprints.unwrap();
+        let captured = captured(browser, major).fingerprints.unwrap();
         writeln!(
             std::io::stdout().lock(),
-            "chrome {major}: status={} ja4={ja4} peetprint={} akamai={akamai}\n  browser on localhost: ja4={} akamai={}",
+            "{browser} {major}: status={} ja4={ja4} peetprint={} akamai={akamai}\n  browser on localhost: ja4={} akamai={}",
             page.status,
             report["tls"]["peetprint_hash"],
-            browser.ja4,
-            browser.akamai.as_deref().unwrap_or("-"),
+            captured.ja4,
+            captured.akamai.as_deref().unwrap_or("-"),
         )
         .unwrap();
         let same =
-            ja4.as_str() == Some(&browser.ja4) && akamai.as_str() == browser.akamai.as_deref();
-        differ.extend((!same).then_some(major));
+            ja4.as_str() == Some(&captured.ja4) && akamai.as_str() == captured.akamai.as_deref();
+        differ.extend((!same).then(|| format!("{browser} {major}")));
     }
     assert_eq!(
         differ,
-        Vec::<u32>::new(),
+        Vec::<String>::new(),
         "live fingerprints that differ from the browser's"
     );
 }
