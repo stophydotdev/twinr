@@ -18,11 +18,11 @@ mod verify;
 
 pub use chacha::chacha20_mask;
 pub use quic::{Level, QuicEvents, Secret};
-pub use verify::verify_with_intermediates;
 pub(crate) use quic::{
     do_handshake, peer_quic_transport_params, process_quic_post_handshake, provide_quic_data,
     set_quic, take_events,
 };
+pub use verify::verify_with_intermediates;
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server
 /// negotiates it. Call it before the handshake, once per protocol, in ClientHello order;
@@ -210,6 +210,37 @@ pub fn peer_application_settings(ssl: &SslRef) -> Option<&[u8]> {
         return Some(&[]);
     }
     Some(unsafe { slice::from_raw_parts(data, length) })
+}
+
+/// Serves `dc`, a delegated credential for the DER certificate `leaf` with key `key`, as the only
+/// credential of every connection `builder` makes.
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "each call reads live buffers or pointers BoringSSL just returned; the setters take their own references, so freeing ours after is sound"
+)]
+pub(crate) fn add_delegated_credential(
+    builder: &mut SslContextBuilder,
+    leaf: &[u8],
+    key: &boring::pkey::PKeyRef<boring::pkey::Private>,
+    dc: &[u8],
+) -> Result<(), ErrorStack> {
+    unsafe {
+        let credential = boring_sys::SSL_CREDENTIAL_new_delegated();
+        let dc = boring_sys::CRYPTO_BUFFER_new(dc.as_ptr(), dc.len(), ptr::null_mut());
+        let leaf = boring_sys::CRYPTO_BUFFER_new(leaf.as_ptr(), leaf.len(), ptr::null_mut());
+        let chain = [leaf];
+        let allocated = !credential.is_null() && !dc.is_null() && !leaf.is_null();
+        let set = allocated
+            && boring_sys::SSL_CREDENTIAL_set1_delegated_credential(credential, dc) == 1
+            && boring_sys::SSL_CREDENTIAL_set1_private_key(credential, key.as_ptr()) == 1
+            && boring_sys::SSL_CREDENTIAL_set1_cert_chain(credential, chain.as_ptr(), 1) == 1
+            && boring_sys::SSL_CTX_add1_credential(builder.as_ptr(), credential) == 1;
+        boring_sys::CRYPTO_BUFFER_free(leaf);
+        boring_sys::CRYPTO_BUFFER_free(dc);
+        boring_sys::SSL_CREDENTIAL_free(credential);
+        succeeded(c_int::from(set))
+    }
 }
 
 fn succeeded(result: c_int) -> Result<(), ErrorStack> {
