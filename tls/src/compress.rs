@@ -1,7 +1,7 @@
 //! Certificate decompression (RFC 8879). BoringSSL sizes each output buffer to the length the
 //! server declared, so a server cannot make a callback write more than that.
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 
 use boring::ssl::{CertificateCompressionAlgorithm, CertificateCompressor};
 
@@ -33,4 +33,18 @@ impl CertificateCompressor for Zlib {
                 .map_err(|error| io::Error::other(error.to_string()))?;
         output.write_all(&inflated)
     }
+}
+
+/// The certificate `input` holds compressed with zstd, if it inflates to exactly `length` bytes,
+/// at most 1 MiB.
+pub(crate) fn zstd(input: &[u8], length: usize) -> Option<Vec<u8>> {
+    if length > MAX_INFLATED_BYTES {
+        return None;
+    }
+    let mut reader = input;
+    let decoder = ruzstd::decoding::StreamingDecoder::new(&mut reader).ok()?;
+    let mut inflated = Vec::with_capacity(length);
+    let limit = u64::try_from(length).ok()?.saturating_add(1);
+    decoder.take(limit).read_to_end(&mut inflated).ok()?;
+    (inflated.len() == length).then_some(inflated)
 }

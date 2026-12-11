@@ -5,6 +5,7 @@ use boring::ssl::{SslCipher, SslConnectorBuilder, SslOptions, SslSignatureAlgori
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
 use crate::compress::{Brotli, Zlib};
 use crate::error::{Error, Invalid};
+use crate::ffi;
 use crate::gap::Gap;
 use crate::protocol::CertCompression;
 use crate::spec::{Extension, ExtensionOrder, TlsSpec};
@@ -20,6 +21,23 @@ const GROUP_NAMES: [(u16, &str); 8] = [
     (0x6399, "X25519Kyber768Draft00"),
     (0xfe32, "P256Kyber768Draft00"),
 ];
+
+/// Whether `suite` is a TLS 1.3 suite, which BoringSSL orders per connection.
+pub(crate) const fn is_tls13(suite: CipherSuite) -> bool {
+    suite.0 >> 8 == 0x13
+}
+
+/// Whether BoringSSL implements `group`.
+pub(crate) fn is_known_group(group: NamedGroup) -> bool {
+    GROUP_NAMES.iter().any(|(id, _)| *id == group.0)
+}
+
+/// Whether `group` is an RFC 7919 FFDHE group, which BoringSSL does not implement. NSS offers
+/// them in `supported_groups` without a key share, and with no DHE suite offered a server can pick
+/// one only through a `HelloRetryRequest`, so twinr offers them and fails such a handshake.
+pub(crate) const fn is_ffdhe(group: NamedGroup) -> bool {
+    matches!(group.0, 0x0100..=0x0104)
+}
 
 pub(crate) fn configure(
     builder: &mut SslConnectorBuilder,
@@ -40,13 +58,13 @@ pub(crate) fn configure(
     Ok(gaps)
 }
 
-/// Sets the suites below TLS 1.3, since BoringSSL fixes those of TLS 1.3 itself.
+/// Sets the suites below TLS 1.3; each connection orders those of TLS 1.3 itself.
 fn cipher_suites(builder: &mut SslConnectorBuilder, suites: &[CipherSuite]) -> Vec<Gap> {
     let mut gaps = Vec::new();
     let mut below_tls13 = Vec::new();
     for suite in suites {
         match SslCipher::from_value(suite.0) {
-            Some(_) if suite.0 >> 8 == 0x13 => {}
+            Some(_) if is_tls13(*suite) => {}
             Some(cipher) => below_tls13.push(cipher.name()),
             None => gaps.push(Gap::CipherSuite(*suite)),
         }
@@ -63,6 +81,7 @@ fn extension_settings(
 ) -> Result<Vec<Gap>, Error> {
     if let Extension::SupportedGroups { groups } = extension {
         let name = |group: &NamedGroup| GROUP_NAMES.iter().find(|(id, _)| *id == group.0);
+        let unknown = |group: &&NamedGroup| name(group).is_none() && !is_ffdhe(**group);
         let names: Vec<&str> = groups
             .iter()
             .filter_map(name)
@@ -71,8 +90,11 @@ fn extension_settings(
         if !names.is_empty() {
             builder.set_curves_list(&names.join(":")).ok();
         }
-        let unknown = groups.iter().filter(|group| name(group).is_none());
-        return Ok(unknown.map(|group| Gap::Group(*group)).collect());
+        return Ok(groups
+            .iter()
+            .filter(unknown)
+            .map(|group| Gap::Group(*group))
+            .collect());
     } else if let Extension::SignatureAlgorithms { schemes, .. } = extension {
         let algorithm = |scheme: &SignatureScheme| SslSignatureAlgorithm::from(scheme.0);
         let (known, unknown): (Vec<_>, Vec<_>) = schemes.iter().partition(|scheme| {
@@ -87,11 +109,9 @@ fn extension_settings(
             .map(|scheme| Gap::SignatureScheme(*scheme))
             .collect());
     } else if let Extension::CompressCertificate { algorithms } = extension {
-        let mut gaps = Vec::new();
         for algorithm in algorithms {
-            gaps.extend(decompressor(builder, *algorithm)?);
+            decompressor(builder, *algorithm)?;
         }
-        return Ok(gaps);
     } else if let Extension::Alpn { protocols } = extension {
         let wire: Vec<u8> = protocols
             .iter()
@@ -112,13 +132,13 @@ fn extension_settings(
 fn decompressor(
     builder: &mut SslConnectorBuilder,
     algorithm: CertCompression,
-) -> Result<Option<Gap>, Error> {
+) -> Result<(), Error> {
     match algorithm {
         CertCompression::Brotli => builder.add_certificate_compression_algorithm(Brotli)?,
         CertCompression::Zlib => builder.add_certificate_compression_algorithm(Zlib)?,
-        CertCompression::Zstd => return Ok(Some(Gap::CertCompression(algorithm))),
+        CertCompression::Zstd => ffi::add_zstd_decompression(builder)?,
     }
-    Ok(None)
+    Ok(())
 }
 
 fn validate(spec: &TlsSpec) -> Result<(), Invalid> {

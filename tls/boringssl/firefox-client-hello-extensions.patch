@@ -1,0 +1,250 @@
+Write the ClientHello extensions Firefox sends
+
+Orders the extensions, writes the configured supported_groups list,
+delegated_credentials and record_size_limit, keeps sent records within the
+server's record_size_limit, and shapes the GREASE ECH payload.
+
+Applies after firefox-client-hello-api.patch.
+---
+diff --git a/include/openssl/tls1.h b/include/openssl/tls1.h
+--- a/include/openssl/tls1.h
++++ b/include/openssl/tls1.h
+@@ -113,6 +113,9 @@ extern "C" {
+ // ExtensionType value from RFC 9345
+ #define TLSEXT_TYPE_delegated_credential 34
+ 
++// ExtensionType value from RFC 8449
++#define TLSEXT_TYPE_record_size_limit 28
++
+ // ExtensionType value from draft-vvv-tls-alps. This is not an IANA defined
+ // extension number.
+ #define TLSEXT_TYPE_application_settings_old 17513
+diff --git a/ssl/encrypted_client_hello.cc b/ssl/encrypted_client_hello.cc
+--- a/ssl/encrypted_client_hello.cc
++++ b/ssl/encrypted_client_hello.cc
+@@ -741,9 +741,14 @@ static bool setup_ech_grease(SSL_HANDSHAKE *hs) {
+   }
+ 
+   const uint16_t kdf_id = EVP_HPKE_HKDF_SHA256;
+-  const EVP_HPKE_AEAD *aead = EVP_has_aes_hardware()
+-                                  ? EVP_hpke_aes_128_gcm()
+-                                  : EVP_hpke_chacha20_poly1305();
++  bool use_aes = EVP_has_aes_hardware();
++  if (hs->config->ech_grease_random_aead) {
++    uint8_t coin;
++    RAND_bytes(&coin, 1);
++    use_aes = (coin & 1) != 0;
++  }
++  const EVP_HPKE_AEAD *aead =
++      use_aes ? EVP_hpke_aes_128_gcm() : EVP_hpke_chacha20_poly1305();
+   static_assert(ssl_grease_ech_config_id < sizeof(hs->grease_seed),
+                 "hs->grease_seed is too small");
+   uint8_t config_id = hs->grease_seed[ssl_grease_ech_config_id];
+@@ -768,7 +773,9 @@ static bool setup_ech_grease(SSL_HANDSHAKE *hs) {
+   // estimate maximum_name_length to be between 32 and 100 bytes. Then round up
+   // to a multiple of 32, to match RFC 9849, section 6.1.3.
+   const size_t payload_len =
+-      32 * random_size(128 / 32, 224 / 32) + aead_overhead(aead);
++      hs->config->ech_grease_payload_len != 0
++          ? hs->config->ech_grease_payload_len
++          : 32 * random_size(128 / 32, 224 / 32) + aead_overhead(aead);
+   bssl::ScopedCBB cbb;
+   CBB enc_cbb, payload_cbb;
+   uint8_t *payload;
+diff --git a/ssl/extensions.cc b/ssl/extensions.cc
+--- a/ssl/extensions.cc
++++ b/ssl/extensions.cc
+@@ -2791,7 +2791,11 @@ static bool ext_supported_groups_add_clienthello(const SSL_HANDSHAKE *hs,
+     return false;
+   }
+ 
+-  for (uint16_t group : hs->config->supported_group_list) {
++  Span<const uint16_t> groups = hs->config->supported_group_list;
++  if (!hs->config->client_hello_groups.empty()) {
++    groups = hs->config->client_hello_groups;
++  }
++  for (uint16_t group : groups) {
+     if (is_post_quantum_group(group) && hs->max_version < TLS1_3_VERSION) {
+       continue;
+     }
+@@ -3336,7 +3340,22 @@ static bool ext_quic_transport_params_add_serverhello_legacy(SSL_HANDSHAKE *hs,
+ static bool ext_delegated_credential_add_clienthello(
+     const SSL_HANDSHAKE *hs, CBB *out, CBB *out_compressible,
+     ssl_client_hello_type_t type) {
+-  return true;
++  Span<const uint16_t> schemes = hs->config->delegated_credential_schemes;
++  if (schemes.empty() || hs->max_version < TLS1_3_VERSION) {
++    return true;
++  }
++  CBB contents, schemes_bytes;
++  if (!CBB_add_u16(out_compressible, TLSEXT_TYPE_delegated_credential) ||
++      !CBB_add_u16_length_prefixed(out_compressible, &contents) ||
++      !CBB_add_u16_length_prefixed(&contents, &schemes_bytes)) {
++    return false;
++  }
++  for (uint16_t scheme : schemes) {
++    if (!CBB_add_u16(&schemes_bytes, scheme)) {
++      return false;
++    }
++  }
++  return CBB_flush(out_compressible);
+ }
+ 
+ static bool ext_delegated_credential_parse_clienthello(SSL_HANDSHAKE *hs,
+@@ -4136,6 +4155,62 @@ static bool ext_server_cert_type_add_serverhello(SSL_HANDSHAKE *hs, CBB *out) {
+ }
+ 
+ // kExtensions contains all the supported extensions.
++// Record size limit.
++//
++// https://www.rfc-editor.org/rfc/rfc8449.html
++
++static bool ext_record_size_limit_add_clienthello(
++    const SSL_HANDSHAKE *hs, CBB *out, CBB *out_compressible,
++    ssl_client_hello_type_t type) {
++  uint16_t limit = hs->config->record_size_limit;
++  if (limit == 0) {
++    return true;
++  }
++  CBB contents;
++  if (!CBB_add_u16(out_compressible, TLSEXT_TYPE_record_size_limit) ||
++      !CBB_add_u16_length_prefixed(out_compressible, &contents) ||
++      !CBB_add_u16(&contents, limit)) {
++    return false;
++  }
++  return CBB_flush(out_compressible);
++}
++
++static bool ext_record_size_limit_parse_serverhello(SSL_HANDSHAKE *hs,
++                                                    uint8_t *out_alert,
++                                                    CBS *contents) {
++  if (contents == nullptr) {
++    return true;
++  }
++  uint16_t limit;
++  if (!CBS_get_u16(contents, &limit) || CBS_len(contents) != 0) {
++    *out_alert = SSL_AD_DECODE_ERROR;
++    return false;
++  }
++  if (limit < 64) {
++    OPENSSL_PUT_ERROR(SSL, SSL_R_DECODE_ERROR);
++    *out_alert = SSL_AD_ILLEGAL_PARAMETER;
++    return false;
++  }
++  // In TLS 1.3 the limit counts the content type byte of each record.
++  SSLImpl *const ssl = hs->ssl;
++  if (ssl_protocol_version(ssl) >= TLS1_3_VERSION) {
++    limit--;
++  }
++  ssl->max_send_fragment = std::min(ssl->max_send_fragment, limit);
++  return true;
++}
++
++static bool ext_record_size_limit_parse_clienthello(SSL_HANDSHAKE *hs,
++                                                    uint8_t *out_alert,
++                                                    CBS *contents) {
++  return true;
++}
++
++static bool ext_record_size_limit_add_serverhello(SSL_HANDSHAKE *hs,
++                                                  CBB *out) {
++  return true;
++}
++
+ static const struct tls_extension kExtensions[] = {
+     {
+         TLSEXT_TYPE_server_name,
+@@ -4364,6 +4439,13 @@ static const struct tls_extension kExtensions[] = {
+         ext_server_padding_parse_clienthello,
+         ext_server_padding_add_serverhello,
+     },
++    {
++        TLSEXT_TYPE_record_size_limit,
++        ext_record_size_limit_add_clienthello,
++        ext_record_size_limit_parse_serverhello,
++        ext_record_size_limit_parse_clienthello,
++        ext_record_size_limit_add_serverhello,
++    },
+ };
+ 
+ #define kNumExtensions (sizeof(kExtensions) / sizeof(struct tls_extension))
+@@ -4375,9 +4457,41 @@ static_assert(kNumExtensions <=
+                   sizeof(((SSL_HANDSHAKE *)nullptr)->extensions.received) * 8,
+               "too many extensions for received bitset");
+ 
++static bool ssl_setup_extension_order(SSL_HANDSHAKE *hs) {
++  Span<const uint16_t> order = hs->config->extension_order;
++  if (order.empty()) {
++    return true;
++  }
++  Array<uint8_t> permutation;
++  if (!permutation.InitForOverwrite(kNumExtensions)) {
++    return false;
++  }
++  bool placed[kNumExtensions] = {};
++  size_t next = 0;
++  for (uint16_t type : order) {
++    if (type == TLSEXT_TYPE_pre_shared_key) {
++      continue;
++    }
++    size_t index = 0;
++    while (index < kNumExtensions && kExtensions[index].value != type) {
++      index++;
++    }
++    BSSL_CHECK(index < kNumExtensions && !placed[index]);
++    placed[index] = true;
++    permutation[next++] = static_cast<uint8_t>(index);
++  }
++  for (size_t i = 0; i < kNumExtensions; i++) {
++    if (!placed[i]) {
++      permutation[next++] = static_cast<uint8_t>(i);
++    }
++  }
++  hs->extension_permutation = std::move(permutation);
++  return true;
++}
++
+ bool ssl_setup_extension_permutation(SSL_HANDSHAKE *hs) {
+   if (!hs->config->permute_extensions) {
+-    return true;
++    return ssl_setup_extension_order(hs);
+   }
+ 
+   static_assert(kNumExtensions <= UINT8_MAX,
+@@ -4412,6 +4526,36 @@ static const struct tls_extension *tls_extension_find(uint32_t *out_index,
+   return nullptr;
+ }
+ 
++bool ssl_is_valid_extension_order(Span<const uint16_t> types) {
++  bool seen[kNumExtensions] = {};
++  bool seen_psk = false;
++  for (uint16_t type : types) {
++    if (type == TLSEXT_TYPE_pre_shared_key) {
++      if (seen_psk) {
++        OPENSSL_PUT_ERROR(SSL, SSL_R_DUPLICATE_EXTENSION);
++        return false;
++      }
++      seen_psk = true;
++      continue;
++    }
++    uint32_t index;
++    if (tls_extension_find(&index, type) == nullptr) {
++      OPENSSL_PUT_ERROR(SSL, SSL_R_UNEXPECTED_EXTENSION);
++      return false;
++    }
++    if (seen[index]) {
++      OPENSSL_PUT_ERROR(SSL, SSL_R_DUPLICATE_EXTENSION);
++      return false;
++    }
++    if (seen_psk) {
++      OPENSSL_PUT_ERROR(SSL, SSL_R_PRE_SHARED_KEY_MUST_BE_LAST);
++      return false;
++    }
++    seen[index] = true;
++  }
++  return true;
++}
++
+ static bool add_padding_extension(CBB *cbb, uint16_t ext, size_t len) {
+   CBB child;
+   if (!CBB_add_u16(cbb, ext) ||  //

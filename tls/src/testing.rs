@@ -39,3 +39,9 @@ pub(crate) fn gaps(spec: &TlsSpec) -> Vec<Gap> {
 pub(crate) fn hello(connector: &TlsConnector, host: &str) -> ClientHello {
     check::client_hello(connector.ssl(host).unwrap()).unwrap()
 }
+
+pub(crate) const FIREFOX_153: &str = include_str!("../testdata/firefox-153-linux.json");
+
+pub(crate) fn firefox_153() -> TlsSpec {
+    serde_json::from_str(FIREFOX_153).unwrap()
+}

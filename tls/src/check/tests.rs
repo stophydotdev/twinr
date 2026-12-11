@@ -27,7 +27,11 @@ fn named(gaps: &[Gap]) -> Vec<String> {
 
 fn listed() -> TlsSpec {
     let mut spec = without(chromium_156(), &[0xfe0d]);
-    spec.extensions.insert(1, Extension::EncryptedClientHello);
+    let ech = Extension::EncryptedClientHello {
+        payload_length: None,
+        random_aead: false,
+    };
+    spec.extensions.insert(1, ech);
     TlsSpec {
         grease: false,
         extension_order: ExtensionOrder::Listed,
@@ -55,17 +59,10 @@ fn what_stock_boringssl_sends_otherwise_is_named() {
         (listed(), vec![]),
         (all_non_empty, vec![]),
         (
-            replaced(&[(
-                r#""0x1301", "0x1302", "0x1303""#,
-                r#""0x1303", "0x1302", "0x1301""#,
-            )]),
-            vec![CHROMIUM_SUITES],
-        ),
-        (
             replaced(&[(r#""0x0035"]"#, r#""0x0035", "0x008c"]"#)]),
             vec![CHROMIUM_SUITES],
         ),
-        (reordered, vec!["cannot send extensions in this order"]),
+        (reordered, vec![]),
         (
             replaced(&[(r#""grease": true"#, r#""grease": false"#)]),
             vec!["cannot follow this padding policy"],
@@ -86,16 +83,16 @@ fn what_stock_boringssl_sends_otherwise_is_named() {
             vec!["sends other signature_algorithms"],
         ),
         (
-            replaced(&[(r#""0x0018"]"#, r#""0x0018", "0x0100"]"#)]),
-            vec!["unknown group 0x0100"],
+            replaced(&[(r#""0x0018"]"#, r#""0x0018", "0x0042"]"#)]),
+            vec!["unknown group 0x0042"],
         ),
         (
             replaced(&[
-                (SUPPORTED_GROUPS, r#"["0x0100"]"#),
-                (KEY_SHARES, r#"["0x0100"]"#),
+                (SUPPORTED_GROUPS, r#"["0x0042"]"#),
+                (KEY_SHARES, r#"["0x0042"]"#),
             ]),
             vec![
-                "unknown group 0x0100",
+                "unknown group 0x0042",
                 "sends other supported_groups",
                 "sends other key_share",
             ],
@@ -134,23 +131,15 @@ fn boringssl_sends_its_default_suites_when_the_spec_has_none_below_tls13() {
 fn settings_boringssl_cannot_send_are_gaps() {
     let spec = replaced(&[
         (r#""0x0035"]"#, r#""0x0035", "0xc008"]"#),
-        (
-            r#"{ "type": "extended_master_secret" },"#,
-            r#"{ "type": "record_size_limit", "limit": 16385 },
-            { "type": "delegated_credentials", "schemes": ["0x0403"] },"#,
-        ),
-        (KEY_SHARES, r#"["0x11ec", "0x001d", "0x0017"]"#),
+        (r#"{ "type": "extended_master_secret" },"#, ""),
         (r#"["psk_dhe_ke"]"#, r#"["psk_ke", "psk_dhe_ke"]"#),
-        (r#"["brotli"]"#, r#"["brotli", "zstd"]"#),
+        (r#""0x0018"]"#, r#""0x0018", "0x0042"]"#),
     ]);
     assert_eq!(
         named(&gaps(&spec)),
         [
             "unknown cipher suite 0xc008",
-            "cannot offer Zstd certificate compression",
-            "cannot send record_size_limit (0x001c)",
-            "cannot send delegated_credentials (0x0022)",
-            "sends other key_share",
+            "unknown group 0x0042",
             "sends other psk_key_exchange_modes",
             "cannot leave out extended_master_secret (0x0017)",
         ]
@@ -170,17 +159,12 @@ fn a_spec_that_starts_no_handshake_is_a_gap_beside_the_others() {
         matches!(&alone[..], [Gap::NoClientHello(reason)] if reason.contains("NO_CIPHERS_AVAILABLE")),
         "{alone:?}"
     );
-    tls10.extensions.push(Extension::CompressCertificate {
-        algorithms: vec![CertCompression::Zstd],
-    });
+    tls10.cipher_suites.push(CipherSuite(0xfefe));
     let beside = gaps(&tls10);
     assert!(
         matches!(
             &beside[..],
-            [
-                Gap::CertCompression(CertCompression::Zstd),
-                Gap::NoClientHello(_)
-            ]
+            [Gap::CipherSuite(CipherSuite(0xfefe)), Gap::NoClientHello(_)]
         ),
         "{beside:?}"
     );

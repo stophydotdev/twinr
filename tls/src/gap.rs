@@ -2,7 +2,6 @@ use std::fmt;
 
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme};
 use crate::hello::{Codepoint, ExtensionView, extension_name};
-use crate::protocol::CertCompression;
 
 /// One way the ClientHello BoringSSL sends differs from the [`TlsSpec`](crate::TlsSpec), found by
 /// generating a real one on this machine.
@@ -24,8 +23,6 @@ pub enum Gap {
     Group(NamedGroup),
     /// BoringSSL does not implement this signature scheme.
     SignatureScheme(SignatureScheme),
-    /// The safe `boring` API has no constant for this algorithm.
-    CertCompression(CertCompression),
     /// BoringSSL sends this extension with other data, such as its own key share choice,
     /// or its defaults for an empty list.
     ExtensionData(ExtensionView),
@@ -58,12 +55,6 @@ impl fmt::Display for Gap {
             }
             Self::Group(group) => write!(formatter, "unknown group {group}"),
             Self::SignatureScheme(scheme) => write!(formatter, "unknown signature scheme {scheme}"),
-            Self::CertCompression(algorithm) => {
-                write!(
-                    formatter,
-                    "cannot offer {algorithm:?} certificate compression"
-                )
-            }
             Self::ExtensionData(sent) => {
                 write!(formatter, "sends {} as {:?}", sent.name, sent.body)
             }

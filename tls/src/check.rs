@@ -10,6 +10,8 @@ use crate::protocol::TlsVersion;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
 pub(crate) const PROBE_HOST: &str = "probe.invalid";
+const AEAD_AES_128_GCM: u16 = 1;
+const AEAD_CHACHA20: u16 = 3;
 
 #[derive(Default)]
 struct Silent(Vec<u8>);
@@ -105,24 +107,18 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
 }
 
 /// `spec` less what `refused` names, which BoringSSL therefore leaves out: unknown suites, groups
-/// and schemes, and `compress_certificate` once it knows none of the algorithms.
+/// and schemes.
 fn sendable(spec: &TlsSpec, refused: &[Gap]) -> TlsSpec {
     let mut spec = spec.clone();
     spec.cipher_suites
         .retain(|suite| !refused.contains(&Gap::CipherSuite(*suite)));
-    spec.extensions.retain_mut(|extension| {
+    for extension in &mut spec.extensions {
         if let Extension::SupportedGroups { groups } | Extension::KeyShare { groups } = extension {
             groups.retain(|group| !refused.contains(&Gap::Group(*group)));
         } else if let Extension::SignatureAlgorithms { schemes, .. } = extension {
             schemes.retain(|scheme| !refused.contains(&Gap::SignatureScheme(*scheme)));
-        } else if let Extension::CompressCertificate { algorithms } = extension
-            && !algorithms.is_empty()
-        {
-            algorithms.retain(|algorithm| !refused.contains(&Gap::CertCompression(*algorithm)));
-            return !algorithms.is_empty();
         }
-        true
-    });
+    }
     spec
 }
 
@@ -197,7 +193,20 @@ fn carries(spec: &TlsSpec, listed: &Extension, sent: &ExtensionBody) -> bool {
         (Extension::SupportedVersions, ExtensionBody::Versions(sent)) => {
             *sent == greased(spec, versions.map(TlsVersion::wire))
         }
-        (Extension::EncryptedClientHello, ExtensionBody::Ech(Ech::Outer { .. })) => true,
+        (
+            Extension::EncryptedClientHello {
+                payload_length,
+                random_aead,
+            },
+            ExtensionBody::Ech(Ech::Outer {
+                aead,
+                payload_length: sent,
+                ..
+            }),
+        ) => {
+            payload_length.is_none_or(|length| usize::from(length) == *sent)
+                && (!random_aead || [AEAD_AES_128_GCM, AEAD_CHACHA20].contains(aead))
+        }
         (Extension::TrustAnchors { ids }, ExtensionBody::Data(sent)) => holds(&sent.0, ids),
         (Extension::RecordSizeLimit { limit }, ExtensionBody::Limit(sent)) => sent == limit,
         _ => false,

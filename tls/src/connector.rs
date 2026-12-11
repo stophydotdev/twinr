@@ -1,17 +1,19 @@
-use boring::ssl::{Ssl, SslConnector, SslMethod, SslRef};
+use boring::ssl::{Ssl, SslCipher, SslConnector, SslMethod, SslRef};
 use boring::x509::X509VerifyError;
 use boring::x509::verify::X509CheckFlags;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::check::{self, PROBE_HOST};
+use crate::codepoint::NamedGroup;
 use crate::codepoint::{ExtensionType, TrustAnchorId};
 use crate::configure::configure;
+use crate::configure::{is_ffdhe, is_known_group, is_tls13};
 use crate::error::Error;
 use crate::ffi;
 use crate::gap::Gap;
 use crate::protocol::{Alpn, AlpsCodepoint};
 use crate::roots::Roots;
-use crate::spec::{Extension, Padding, TlsSpec};
+use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
 /// A TLS client stream over `S`.
 pub type TlsStream<S> = tokio_boring::SslStream<S>;
@@ -86,15 +88,32 @@ impl TlsConnector {
             X509CheckFlags::NO_PARTIAL_WILDCARDS | X509CheckFlags::NEVER_CHECK_SUBJECT,
         );
         ffi::set_client_hello_padding(&mut ssl, self.spec.padding == Padding::To512);
+        let tls13: Vec<u16> = (self.spec.cipher_suites.iter())
+            .filter(|suite| is_tls13(**suite) && SslCipher::from_value(suite.0).is_some())
+            .map(|suite| suite.0)
+            .collect();
+        if !tls13.is_empty() {
+            ffi::set_tls13_ciphers(&mut ssl, &tls13)?;
+        }
+        if self.spec.extension_order == ExtensionOrder::Listed {
+            let kinds = self.spec.extensions.iter().map(|listed| listed.kind().0);
+            let kinds: Vec<u16> = kinds.collect();
+            ffi::set_extension_order(&mut ssl, &kinds)?;
+        }
         (self.spec.extensions.iter())
             .try_for_each(|extension| per_connection(&mut ssl, extension))?;
         Ok(ssl)
     }
 }
 
-/// Applies what BoringSSL takes only per connection: ALPS, `trust_anchors` and whether GREASE
-/// leads `signature_algorithms`.
+/// Applies what BoringSSL takes only per connection: ALPS, `trust_anchors`, whether GREASE
+/// leads `signature_algorithms`, the groups offered and given key shares, delegated credentials,
+/// `record_size_limit` and the shape of ECH GREASE.
 fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> {
+    let codes = |groups: &[NamedGroup], keep: fn(NamedGroup) -> bool| -> Vec<u16> {
+        let kept = groups.iter().filter(|group| keep(**group));
+        kept.map(|group| group.0).collect()
+    };
     if let Extension::ApplicationSettings {
         codepoint,
         protocols,
@@ -108,6 +127,26 @@ fn per_connection(ssl: &mut SslRef, extension: &Extension) -> Result<(), Error> 
         ffi::set_requested_trust_anchors(ssl, &TrustAnchorId::wire_list(ids)?)?;
     } else if let Extension::SignatureAlgorithms { grease, .. } = extension {
         ffi::set_grease_signature_algorithm(ssl, *grease);
+    } else if let Extension::SupportedGroups { groups } = extension
+        && groups.iter().copied().any(is_ffdhe)
+    {
+        let offered = codes(groups, |group| is_known_group(group) || is_ffdhe(group));
+        ffi::set_client_hello_groups(ssl, &offered)?;
+    } else if let Extension::KeyShare { groups } = extension
+        && groups.iter().copied().any(is_known_group)
+    {
+        ffi::set_client_key_shares(ssl, &codes(groups, is_known_group))?;
+    } else if let Extension::DelegatedCredentials { schemes } = extension {
+        let schemes: Vec<u16> = schemes.iter().map(|scheme| scheme.0).collect();
+        ffi::set_delegated_credential_schemes(ssl, &schemes)?;
+    } else if let Extension::RecordSizeLimit { limit } = extension {
+        ffi::set_record_size_limit(ssl, *limit)?;
+    } else if let Extension::EncryptedClientHello {
+        payload_length,
+        random_aead,
+    } = extension
+    {
+        ffi::set_ech_grease_shape(ssl, payload_length.unwrap_or_default(), *random_aead);
     }
     Ok(())
 }
@@ -123,3 +162,9 @@ pub fn negotiated_alpn<S>(stream: &TlsStream<S>) -> Option<Alpn> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod firefox;
+
+#[cfg(test)]
+mod delegated;

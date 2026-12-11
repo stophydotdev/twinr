@@ -1541,6 +1541,7 @@ dependencies = [
  "foreign-types",
  "miniz_oxide",
  "rcgen",
+ "ruzstd",
  "serde",
  "serde_json",
  "tokio",

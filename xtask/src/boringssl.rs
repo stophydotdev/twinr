@@ -1,6 +1,6 @@
 //! `cargo xtask boringssl` writes the BoringSSL source `.cargo/config.toml` points boring-sys
 //! at: the tree boring-sys ships, from the crate whose checksum `Cargo.lock` pins, with its own
-//! post-quantum patch and then twinr's applied.
+//! post-quantum patch and then twinr's applied, in order.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -10,15 +10,22 @@ use std::process::Command;
 use crate::Problems;
 
 const TREE: &str = "target/boringssl";
-const PATCH: &str = "tls/boringssl/legacy-chrome-client-hello.patch";
+const PATCHES: [&str; 4] = [
+    "tls/boringssl/legacy-chrome-client-hello.patch",
+    "tls/boringssl/firefox-client-hello-api.patch",
+    "tls/boringssl/firefox-client-hello-extensions.patch",
+    "tls/boringssl/firefox-delegated-credentials.patch",
+];
 const STAMP: &str = ".twinr-patched";
 
 pub(crate) fn prepare() -> Result<(), Problems> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let boring_sys = boring_sys_dir(&root)?;
-    let patch = root.join(PATCH);
+    let patches = PATCHES.map(|patch| root.join(patch));
     let mut stamp = boring_sys.display().to_string().into_bytes();
-    stamp.extend(fs::read(&patch).map_err(|error| problem(PATCH, &error))?);
+    for (name, patch) in PATCHES.iter().zip(&patches) {
+        stamp.extend(fs::read(patch).map_err(|error| problem(name, &error))?);
+    }
     let tree = root.join(TREE);
     if fs::read(tree.join(STAMP)).is_ok_and(|done| done == stamp) {
         return Ok(());
@@ -29,7 +36,7 @@ pub(crate) fn prepare() -> Result<(), Problems> {
     copy(&boring_sys.join("deps/boringssl"), &tree).map_err(|error| problem(TREE, &error))?;
     let pq = boring_sys.join("patches/boring-pq.patch");
     git(&tree, &["init", "--quiet"])?;
-    for applied in [&pq, &patch] {
+    for applied in std::iter::once(&pq).chain(&patches) {
         git(&tree, &[OsStr::new("apply"), applied.as_os_str()])?;
     }
     let cleaned = Command::new("cargo")

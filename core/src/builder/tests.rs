@@ -8,9 +8,12 @@ use crate::{Browser, Error, Os};
 fn a_missing_extension_runs_only_once_accepted() {
     assert!(SessionBuilder::new().persona(chromium()).build().is_ok());
     let mut persona = chromium();
-    let record_size_limit = Extension::RecordSizeLimit { limit: 0x4001 };
-    persona.tls.extensions.push(record_size_limit);
-    let gap = Gap::MissingExtension(ExtensionType(28));
+    for extension in &mut persona.tls.extensions {
+        if let Extension::CompressCertificate { algorithms } = extension {
+            algorithms.clear();
+        }
+    }
+    let gap = Gap::MissingExtension(ExtensionType(27));
     let refused = SessionBuilder::new().persona(persona.clone()).build();
     let Err(Error::Tls(twinr_tls::Error::Unsupported(gaps))) = refused else {
         panic!("{refused:?}");
