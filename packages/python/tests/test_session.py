@@ -11,11 +11,11 @@ from conftest import PAGE, Server
 
 
 def session(server: Server, timeout: float | None = None) -> twinr.Session:
-    return twinr.Session(browser="chrome", os="linux", roots=server.roots, timeout=timeout)
+    return twinr.Session(browser="chrome", os="linux", roots=server.roots, timeout=timeout, allow_private_addresses=True)
 
 
 def blocking(server: Server) -> twinr.blocking.Session:
-    return twinr.blocking.Session(browser="chrome", os="linux", roots=server.roots)
+    return twinr.blocking.Session(browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True)
 
 
 async def test_async_get_returns_the_page(server: Server) -> None:

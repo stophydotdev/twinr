@@ -4,24 +4,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
 Vendor: TypeAlias = Literal[
-    "cloudflare",
-    "akamai",
-    "datadome",
-    "human",
-    "kasada",
-    "imperva",
-    "aws_waf",
-    "fastly",
-    "vercel",
-    "sucuri",
-    "anubis",
-    "siteground",
-    "hostinger",
-    "safeline",
-    "amazon",
-    "google",
-    "alibaba",
-    "other",
+    "cloudflare", "akamai", "datadome", "human", "kasada", "imperva", "aws_waf", "other"
 ]
 
 
@@ -47,8 +30,7 @@ class Walled:
 
 @dataclass(frozen=True, slots=True)
 class Refused:
-    """A 403, 418 or 999 with no sign of a known wall: the server refused, for a reason it did not
-    show."""
+    """A 403, 418 or 999 with no sign of a known wall: the server refused without saying why."""
 
 
 @dataclass(frozen=True, slots=True)

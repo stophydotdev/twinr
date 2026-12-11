@@ -28,8 +28,9 @@ def waker(loop: AbstractEventLoop) -> Waker:
     """The loop's waker, registered as a reader the first time a session uses the loop."""
     found = _wakers.get(loop)
     if found is None:
-        found = _wakers[loop] = Waker()
+        found = Waker()
         loop.add_reader(found.fileno(), found.drain)
+        _wakers[loop] = found
     return found
 
 

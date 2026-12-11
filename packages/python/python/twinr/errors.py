@@ -4,11 +4,9 @@ __all__ = [
     "BodyTooLarge",
     "ConnectTimeout",
     "Conflict",
-    "Checkpoint",
     "Cookie",
     "Decode",
     "Error",
-    "H1",
     "H2",
     "Http1",
     "InvalidHeader",
@@ -51,10 +49,9 @@ class NoOs(Error):
 
 
 class NoProfile(Error):
-    """twinr bundles no profile for this browser version on this operating system."""
+    """twinr bundles no profile for this browser version."""
 
     browser: str
-    os: str
     version: int
     oldest: int
     newest: int
@@ -118,11 +115,6 @@ class Http1(Error):
     """`origin` speaks only HTTP/1.1, and the persona has no HTTP/1.1 capture."""
 
     origin: str
-    persona: str
-
-
-class H1(Error):
-    """The HTTP/1.1 connection failed, or its response broke HTTP/1.1."""
 
 
 class H2(Error):
@@ -148,7 +140,3 @@ class InvalidHeader(Error):
 
 class Cookie(Error):
     """A cookie could not be imported."""
-
-
-class Checkpoint(Error):
-    """A crawl checkpoint is not one this version of twinr wrote."""

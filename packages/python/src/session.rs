@@ -95,17 +95,18 @@ impl Session {
         aio: &Aio,
         running: &Bound<'py, PyAny>,
     ) -> PyResult<Py<Waker>> {
-        let mut last = self
-            .last_loop
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some((event_loop, waker)) = last.as_ref()
+        let last = || {
+            self.last_loop
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        if let Some((event_loop, waker)) = last().as_ref()
             && event_loop.is(running)
         {
             return Ok(waker.clone_ref(py));
         }
         let waker: Py<Waker> = aio.waker.bind(py).call1((running,))?.extract()?;
-        *last = Some((running.clone().unbind(), waker.clone_ref(py)));
+        *last() = Some((running.clone().unbind(), waker.clone_ref(py)));
         Ok(waker)
     }
 }

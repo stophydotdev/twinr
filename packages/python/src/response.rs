@@ -95,16 +95,6 @@ fn vendor_key(vendor: Vendor) -> &'static str {
         Vendor::Kasada => "kasada",
         Vendor::Imperva => "imperva",
         Vendor::AwsWaf => "aws_waf",
-        Vendor::Fastly => "fastly",
-        Vendor::Vercel => "vercel",
-        Vendor::Sucuri => "sucuri",
-        Vendor::Anubis => "anubis",
-        Vendor::SiteGround => "siteground",
-        Vendor::Hostinger => "hostinger",
-        Vendor::SafeLine => "safeline",
-        Vendor::Amazon => "amazon",
-        Vendor::Google => "google",
-        Vendor::Alibaba => "alibaba",
         Vendor::Other | _ => "other",
     }
 }

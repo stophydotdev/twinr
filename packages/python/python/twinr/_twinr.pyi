@@ -38,7 +38,7 @@ class Session:
     `http://[user:password@]host:port` proxy. `roots` is a PEM bundle trusted in place of the
     system's roots. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
-    connection may sit unused (300).
+    connection may sit unused (300). Only `allow_private_addresses` reaches `localhost` or a LAN.
     """
 
     def __init__(
@@ -57,6 +57,7 @@ class Session:
         max_redirects: int | None = None,
         max_body_size: int | None = None,
         max_connections: int | None = None,
+        allow_private_addresses: bool | None = None,
     ) -> None: ...
     def get(
         self, url: str, *, headers: Mapping[str, str | bytes] | None = None
@@ -102,6 +103,7 @@ class BlockingSession:
         max_redirects: int | None = None,
         max_body_size: int | None = None,
         max_connections: int | None = None,
+        allow_private_addresses: bool | None = None,
     ) -> None: ...
     def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
         """A `GET` navigation to `url`; raises a `twinr.errors.Error` when it fails."""

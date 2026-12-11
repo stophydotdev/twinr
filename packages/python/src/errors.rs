@@ -28,15 +28,14 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::NoOs => ("NoOs", vec![]),
         Error::NoProfile {
             browser,
-            os,
             version,
             oldest,
             newest,
+            ..
         } => (
             "NoProfile",
             vec![
                 ("browser", browser.key().into_bound_py_any(py)?),
-                ("os", os.key().into_bound_py_any(py)?),
                 ("version", version.into_bound_py_any(py)?),
                 ("oldest", oldest.into_bound_py_any(py)?),
                 ("newest", newest.into_bound_py_any(py)?),
@@ -63,14 +62,7 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
             "BodyTooLarge",
             vec![("limit", limit.into_bound_py_any(py)?)],
         ),
-        Error::Http1 { origin, persona } => (
-            "Http1",
-            vec![
-                ("origin", origin.into_bound_py_any(py)?),
-                ("persona", persona.into_bound_py_any(py)?),
-            ],
-        ),
-        Error::H1(_) => ("H1", vec![]),
+        Error::Http1 { origin, .. } => ("Http1", vec![("origin", origin.into_bound_py_any(py)?)]),
         Error::H2(_) => ("H2", vec![]),
         Error::TooManyRedirects(limit) => (
             "TooManyRedirects",
@@ -85,6 +77,9 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         ),
         Error::InvalidHeader(_) => ("InvalidHeader", vec![]),
         Error::Cookie(_) => ("Cookie", vec![]),
-        Error::Checkpoint(_) => ("Checkpoint", vec![]),
+        Error::PrivateAddress { .. }
+        | Error::Overloaded { .. }
+        | Error::H1(_)
+        | Error::Checkpoint(_) => ("Error", vec![]),
     })
 }

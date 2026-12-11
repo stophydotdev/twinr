@@ -105,7 +105,7 @@ fn resolve(
     result: Result<twinr::Response, twinr::Error>,
 ) -> PyResult<()> {
     let py = future.py();
-    if future.call_method0(intern!(py, "cancelled"))?.is_truthy()? {
+    if future.call_method0(intern!(py, "done"))?.is_truthy()? {
         return Ok(());
     }
     match result {

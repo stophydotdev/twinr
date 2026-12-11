@@ -4,7 +4,7 @@ use std::time::Duration;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyMapping, PyString};
-use twinr::{Browser, Os, RequestBuilder, Roots, SessionBuilder};
+use twinr::{Browser, Os, PrivateAddresses, RequestBuilder, Roots, SessionBuilder};
 
 use crate::errors;
 
@@ -83,6 +83,11 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
         "max_redirects" => builder.max_redirects(value.extract()?),
         "max_body_size" => builder.max_body_size(value.extract()?),
         "max_connections" => builder.max_connections(value.extract()?),
+        "allow_private_addresses" => builder.private_addresses(if value.extract()? {
+            PrivateAddresses::Allow
+        } else {
+            PrivateAddresses::Block
+        }),
         _ => {
             let reason = format!("Session() got an unexpected keyword argument '{key}'");
             return Err(PyTypeError::new_err(reason));
