@@ -3,19 +3,19 @@ use super::{DataError, RecvBuf, SendBuf};
 #[test]
 fn lost_bytes_go_out_again_before_new_ones_and_acks_free_them() {
     let mut send = SendBuf::new(10);
-    send.write(b"hello world!");
+    send.write(b"0123456789ab");
     send.finish();
-    assert_eq!(send.next(4, 100), Some((0, b"hell".to_vec(), false, 4)));
-    assert_eq!(send.next(100, 100), Some((4, b"o worl".to_vec(), false, 6)));
+    assert_eq!(send.next(4, 100), Some((0, b"0123".to_vec(), false, 4)));
+    assert_eq!(send.next(100, 100), Some((4, b"456789".to_vec(), false, 6)));
     assert_eq!(send.next(100, 100), None, "stream limit");
     send.on_lost(0, 4, false);
     send.on_ack(4, 6, false);
-    assert_eq!(send.next(100, 100), Some((0, b"hell".to_vec(), false, 0)));
+    assert_eq!(send.next(100, 100), Some((0, b"0123".to_vec(), false, 0)));
     send.max = 12;
-    assert_eq!(send.next(100, 1), Some((10, b"d".to_vec(), false, 1)));
-    assert_eq!(send.next(100, 5), Some((11, b"!".to_vec(), true, 1)));
+    assert_eq!(send.next(100, 1), Some((10, b"a".to_vec(), false, 1)));
+    assert_eq!(send.next(100, 5), Some((11, b"b".to_vec(), true, 1)));
     send.on_lost(11, 1, true);
-    assert_eq!(send.next(100, 0), Some((11, b"!".to_vec(), true, 0)));
+    assert_eq!(send.next(100, 0), Some((11, b"b".to_vec(), true, 0)));
     send.on_ack(0, 12, true);
     assert!(send.is_done());
 }
