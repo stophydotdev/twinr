@@ -251,3 +251,43 @@ async fn connections_tunnel_through_an_authenticating_proxy() {
         "{refused:?}"
     );
 }
+
+async fn silent_listener(accepted: Arc<AtomicUsize>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            accepted.fetch_add(1, SeqCst);
+            held.push(socket);
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn a_session_dials_at_most_max_connections_origins_at_once() {
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let session = chromium_session(crate::Roots::System)
+        .max_connections(2)
+        .connect_timeout(Duration::from_millis(300))
+        .retries(0)
+        .build()
+        .unwrap();
+    let mut requests = Vec::new();
+    for _ in 0..4 {
+        let port = silent_listener(Arc::clone(&accepted)).await;
+        let request = session.get(&format!("https://127.0.0.1:{port}/")).send();
+        requests.push(tokio::spawn(request));
+    }
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(accepted.load(SeqCst), 2);
+    for request in requests {
+        let dialed = bounded(request).await.unwrap();
+        assert!(
+            matches!(dialed, Err(Error::ConnectTimeout { .. })),
+            "{dialed:?}"
+        );
+    }
+    assert_eq!(accepted.load(SeqCst), 4);
+}

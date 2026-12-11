@@ -46,7 +46,8 @@ impl SessionBuilder {
     }
 
     /// How many idle connections the session keeps open, one per HTTP/2 origin and up to six per
-    /// HTTP/1.1 one; 256 by default. Past it, the least recently used one closes.
+    /// HTTP/1.1 one; 256 by default. Past it, the least recently used one closes. It also caps
+    /// how many connections the session dials at once: a request past it waits for a dial to end.
     #[must_use]
     pub const fn max_connections(mut self, connections: usize) -> Self {
         self.limits.max_connections = connections;

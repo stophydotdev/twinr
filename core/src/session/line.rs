@@ -52,6 +52,7 @@ impl Inner {
                 Checkout::DialHttp1(lease) => break Opening::Http1(lease),
             }
         };
+        let _slot = self.pool.dial_slot().await;
         let limit = self.limits.connect_timeout;
         let dialed = tokio::time::timeout(limit, Box::pin(self.dial(origin, url))).await;
         let Ok(dialed) = dialed else {
