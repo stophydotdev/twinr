@@ -138,8 +138,11 @@ impl Navigation {
         };
         let headers = &exchanged.response.headers;
         let missing = inner.hints.missing_critical(&hop.url, headers, unsent);
+        if missing.is_empty() {
+            return None;
+        }
         let origin = hop.url.origin();
-        if missing.is_empty() || self.restarted.contains(&origin) {
+        if self.restarted.contains(&origin) {
             return None;
         }
         self.restarted.push(origin);
