@@ -301,7 +301,7 @@ impl Crawl {
         match response.verdict {
             Verdict::Walled { .. } => self.stats.walled += 1,
             Verdict::Throttled { .. } => self.stats.throttled += 1,
-            Verdict::Ok | Verdict::Hollow => {}
+            Verdict::Ok | Verdict::Hollow | Verdict::Refused => {}
         }
         let nofollow = response.values("x-robots-tag").any(says_nofollow);
         let in_scope = final_url.is_some_and(|url| self.settings.scope.holds(&self.seeds, &url));
