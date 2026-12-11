@@ -6,6 +6,7 @@ import {
   PrivateAddressError,
   Session,
   TwinrError,
+  UnsupportedSchemeError,
 } from "../index.mjs";
 import { NEWEST_CHROME, h2Server, http1Server } from "./server.mjs";
 
@@ -89,7 +90,7 @@ describe("Session", () => {
     const requests = Array.from({ length: 64 }, (_, index) => {
       const client = clients[index % clients.length];
       if (index % 3 === 0) {
-        return assert.rejects(client.get(`http://localhost/${index}`), UnsupportedSchemeError);
+        return assert.rejects(client.get(`ftp://localhost/${index}`), UnsupportedSchemeError);
       }
       const url = `${server.url}/${index}`;
       return client.get(url).then((page) => {

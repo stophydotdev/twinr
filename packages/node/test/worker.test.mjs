@@ -14,7 +14,7 @@ test("a worker exits after its last request even when its sessions stay reachabl
     import { parentPort, workerData } from "node:worker_threads";
     import { Session } from ${JSON.stringify(binding)};
     globalThis.sessions = Array.from({ length: 2 }, () =>
-      new Session({ browser: "chrome", os: "linux", ca: workerData.ca }));
+      new Session({ browser: "chrome", os: "linux", ca: workerData.ca, allowPrivateAddresses: true }));
     const pages = await Promise.all(sessions.map((session) => session.get(workerData.url)));
     parentPort.postMessage(pages.map((page) => page.text()));
   `;
@@ -38,7 +38,7 @@ test("terminating a worker with a request in flight leaves other sessions usable
     import { workerData } from "node:worker_threads";
     import { Session } from ${JSON.stringify(binding)};
     const sessions = Array.from({ length: 2 }, () =>
-      new Session({ browser: "chrome", os: "linux", ca: workerData.ca }));
+      new Session({ browser: "chrome", os: "linux", ca: workerData.ca, allowPrivateAddresses: true }));
     await Promise.all([sessions[0].get(workerData.url), sessions[1].get(workerData.url + "/pending")]);
   `;
   const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
@@ -46,7 +46,7 @@ test("terminating a worker with a request in flight leaves other sessions usable
   const finish = await started;
   await worker.terminate();
   finish();
-  const clients = Array.from({ length: 2 }, () => new Session({ browser: "chrome", os: "linux", ca: server.ca }));
+  const clients = Array.from({ length: 2 }, () => new Session({ browser: "chrome", os: "linux", ca: server.ca, allowPrivateAddresses: true }));
   const pages = await Promise.all(clients.map((client) => client.get(server.url)));
   assert.deepEqual(pages.map((page) => page.text()), ["done", "done"]);
 });
