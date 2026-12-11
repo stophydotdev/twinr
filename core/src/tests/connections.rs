@@ -167,7 +167,13 @@ async fn bodies_stop_at_the_limit_as_they_arrive_and_as_they_decode() {
 #[tokio::test]
 async fn a_server_that_picks_http1_is_a_typed_error() {
     let server = Server::start_with(Quirk::Http1, |_| Reply::ok("never")).await;
-    let refused = server.session().get(&server.url("/")).send().await;
+    let mut persona = crate::tests::chromium();
+    persona.headers.http1.clear();
+    persona.headers.http1_insecure.clear();
+    let session = crate::Session::builder()
+        .persona(persona)
+        .roots(server.roots.clone());
+    let refused = session.build().unwrap().get(&server.url("/")).send().await;
     let expected = format!("localhost:{}", server.port);
     assert!(
         matches!(&refused, Err(Error::Http1 { origin, .. }) if *origin == expected),

@@ -71,6 +71,15 @@ fn asked_for_hints(navigation: &Capture, profile: &str) -> Capture {
     repeated
 }
 
+fn without_http1(profile: &str) -> Value {
+    let mut profile: Value = serde_json::from_str(profile).unwrap();
+    let headers = profile["headers"].as_object_mut().unwrap();
+    for template in ["http1", "http1_insecure"] {
+        headers.remove(template).unwrap();
+    }
+    profile
+}
+
 #[test]
 fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
     let [first, second] = CAPTURED_156.map(capture);
@@ -78,7 +87,10 @@ fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
     let captures = [first, second, hinted];
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &captures).unwrap();
     assert_eq!(made.golden, 0);
-    assert_eq!(made.json, CHROME_156);
+    assert_eq!(
+        serde_json::from_str::<Value>(&made.json).unwrap(),
+        without_http1(CHROME_156)
+    );
     assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
     assert!(made.notes[0].starts_with("http/1.1:"), "{:?}", made.notes);
     let unknown = Profile::new(CHROME_156, OS_VALUES, "plan9", &captures);
@@ -90,7 +102,10 @@ fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
 fn a_build_that_never_repeats_its_navigation_takes_the_base_hints_with_its_versions() {
     let unasked = CAPTURED_156.map(capture);
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &unasked).unwrap();
-    assert_eq!(made.json, CHROME_156);
+    assert_eq!(
+        serde_json::from_str::<Value>(&made.json).unwrap(),
+        without_http1(CHROME_156)
+    );
     assert_eq!(made.notes.len(), 2, "{:?}", made.notes);
 }
 
@@ -101,11 +116,7 @@ fn a_build_that_neither_shuffles_nor_drops_padding_lists_and_pads() {
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &[hinted, navigation]).unwrap();
     assert_eq!(made.golden, 1);
     let profile: Value = serde_json::from_str(&made.json).unwrap();
-    let mut saved: Value = serde_json::from_str(CHROME_100).unwrap();
-    let headers = saved["headers"].as_object_mut().unwrap();
-    headers.remove("http1").unwrap();
-    headers.remove("http1_insecure").unwrap();
-    assert_eq!(profile, saved);
+    assert_eq!(profile, without_http1(CHROME_100));
     assert_eq!(profile["tls"]["extension_order"], "listed");
     assert_eq!(profile["tls"]["padding"], "to512");
 }
