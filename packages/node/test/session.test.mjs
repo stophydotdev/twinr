@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+
+import {
+  NoProfileError,
+  PrivateAddressError,
+  Session,
+  TwinrError,
+} from "../index.mjs";
+import { NEWEST_CHROME, h2Server, http1Server } from "./server.mjs";
+
+const seen = [];
+let server;
+
+before(async () => {
+  server = await h2Server((request, response) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      seen.push({ path: request.url, method: request.method, headers: request.headers, body: Buffer.concat(chunks).toString() });
+      if (request.url === "/challenge") {
+        response.writeHead(403, { "cf-mitigated": "challenge", "content-type": "text/html" });
+        response.end("<html><title>Just a moment...</title></html>");
+      } else if (request.url === "/slow-down") {
+        response.writeHead(429, { "retry-after": "7" });
+        response.end();
+      } else {
+        response.writeHead(200, { "content-type": "text/html", "x-twinr": "yes" });
+        response.end("<html><body><h1>hello, browser</h1></body></html>");
+      }
+    });
+  });
+});
+
+after(() => server.close());
+
+const session = (options = {}) =>
+  new Session({ browser: "chrome", os: "linux", ca: server.ca, allowPrivateAddresses: true, ...options });
+
+describe("Session", () => {
+  test("gets a page as the newest chrome on linux with an ok verdict", async () => {
+    const page = await session().get(`${server.url}/page`);
+    assert.equal(page.status, 200);
+    assert.equal(page.url, `${server.url}/page`);
+    assert.deepEqual(page.verdict, { kind: "ok" });
+    assert.equal(page.text(), "<html><body><h1>hello, browser</h1></body></html>");
+    assert.ok(Buffer.isBuffer(page.body));
+    assert.equal(page.body, page.body);
+    assert.equal(page.header("X-Twinr"), "yes");
+    assert.ok(page.headers.some(([name, value]) => name === "content-type" && value === "text/html"));
+    const sent = seen.at(-1).headers;
+    assert.match(sent["user-agent"], new RegExp(`X11; Linux x86_64.*Chrome/${NEWEST_CHROME}\\.`));
+    assert.equal(sent["sec-ch-ua-platform"], '"Linux"');
+  });
+
+  test("an older version and a locale change what goes out", async () => {
+    await session({ version: 155, locale: "de-DE" }).get(`${server.url}/page`);
+    const sent = seen.at(-1).headers;
+    assert.match(sent["user-agent"], /Chrome\/155\./);
+    assert.match(sent["accept-language"], /^de-DE,de;q=0\.9/);
+  });
+
+  test("a cloudflare challenge is walled", async () => {
+    const page = await session().get(`${server.url}/challenge`);
+    assert.equal(page.status, 403);
+    assert.deepEqual(page.verdict, { kind: "walled", vendor: "cloudflare", signal: "cf-mitigated" });
+  });
+
+  test("a 429 is throttled with retry-after in seconds", async () => {
+    const page = await session().get(`${server.url}/slow-down`);
+    assert.deepEqual(page.verdict, { kind: "throttled", retryAfter: 7 });
+  });
+
+  test("request sends the method, headers and body", async () => {
+    const page = await session().request("POST", `${server.url}/form`, {
+      headers: { "x-form": "1" },
+      body: "a=1&b=2",
+    });
+    assert.equal(page.status, 200);
+    const { method, headers, body } = seen.at(-1);
+    assert.equal(method, "POST");
+    assert.equal(headers["x-form"], "1");
+    assert.equal(headers["content-length"], "7");
+    assert.equal(body, "a=1&b=2");
+  });
+
+  test("64 requests in flight on one session all succeed", async () => {
+    const client = session();
+    const pages = await Promise.all(Array.from({ length: 64 }, () => client.get(`${server.url}/page`)));
+    assert.ok(pages.every((page) => page.status === 200 && page.body.length === 49));
+  });
+});
+
+describe("errors", () => {
+  test("a version twinr does not bundle throws NoProfileError with the range", () => {
+    assert.throws(
+      () => session({ version: 99 }),
+      (error) => {
+        assert.ok(error instanceof NoProfileError);
+        assert.ok(error instanceof TwinrError);
+        assert.equal(error.name, "NoProfileError");
+        assert.equal(error.code, "NoProfile");
+        assert.equal(error.browser, "chrome");
+        assert.equal(error.os, "linux");
+        assert.equal(error.version, 99);
+        assert.equal(error.oldest, 100);
+        assert.equal(error.newest, NEWEST_CHROME);
+        assert.equal(error.message, `no chrome 99 on linux; twinr has chrome on linux 100 to ${NEWEST_CHROME}`);
+        return true;
+      },
+    );
+  });
+
+  test("a private host rejects with PrivateAddressError unless the session allows it", async () => {
+    const guarded = new Session({ browser: "chrome", os: "linux", ca: server.ca });
+    await assert.rejects(guarded.get(`${server.url}/`), (error) => {
+      assert.ok(error instanceof PrivateAddressError);
+      assert.equal(error.code, "PrivateAddress");
+      assert.equal(error.host, "localhost");
+      return true;
+    });
+  });
+
+  test("a server that picks HTTP/1.1 is answered over HTTP/1.1", async () => {
+    const old = await http1Server();
+    try {
+      const page = await session({ ca: old.ca }).get(`${old.url}/`);
+      assert.equal(page.status, 200);
+      assert.equal(page.text(), "old");
+    } finally {
+      old.close();
+    }
+  });
+
+  test("a version that is not a whole number is a TypeError", () => {
+    assert.throws(() => session({ version: 159.5 }), TypeError);
+  });
+
+  test("an unknown browser is a TypeError from the binding, before any twinr error", () => {
+    assert.throws(() => new Session({ browser: "chrom", os: "linux" }), (error) => !(error instanceof TwinrError));
+  });
+});

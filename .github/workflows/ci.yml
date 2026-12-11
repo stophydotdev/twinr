@@ -30,3 +30,22 @@ jobs:
         with:
           tool: cargo-nextest,cargo-deny,cargo-machete,typos
       - run: cargo xtask ci
+
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:debug
+      - name: native.d.ts matches the Rust it is generated from
+        run: git diff --exit-code native.d.ts
+      - run: npm test

@@ -130,8 +130,9 @@ pub enum Error {
     /// A cookie could not be imported.
     #[error("cookie not imported: {0}")]
     Cookie(String),
-    /// A crawl checkpoint is not one this version of twinr wrote.
-    #[cfg(feature = "crawl")]
+    /// A crawl checkpoint is not one this version of twinr wrote. Only the `crawl` feature
+    /// returns it, but the variant is always there so a match on [`Error`] compiles with any
+    /// features.
     #[error("crawl checkpoint: {0}")]
     Checkpoint(String),
 }

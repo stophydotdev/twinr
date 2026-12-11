@@ -1,0 +1,42 @@
+{
+  "name": "@stophy/twinr",
+  "version": "0.1.0",
+  "description": "The HTTP client that looks like a real browser, down to the bytes.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stophydotdev/twinr.git",
+    "directory": "packages/node"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./index.d.mts",
+        "default": "./index.mjs"
+      },
+      "require": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      }
+    }
+  },
+  "files": ["index.js", "index.mjs", "index.d.ts", "index.d.mts", "native.d.ts", "twinr.node"],
+  "napi": {
+    "binaryName": "twinr"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "napi build --release --no-const-enum --dts native.d.ts",
+    "build:debug": "napi build --no-const-enum --dts native.d.ts",
+    "test": "node --test test/*.test.mjs test/*.test.cjs && tsc -p test"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "3.12.0",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}

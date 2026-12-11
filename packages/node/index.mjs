@@ -1,0 +1,36 @@
+import { createRequire } from "node:module";
+
+const twinr = createRequire(import.meta.url)("./index.js");
+
+export const {
+  Session,
+  Response,
+  TwinrError,
+  PersonaJsonError,
+  InvalidPersonaError,
+  NoBrowserError,
+  NoOsError,
+  NoProfileError,
+  InvalidLocaleError,
+  ConflictError,
+  TlsError,
+  InvalidUrlError,
+  UnsupportedSchemeError,
+  InvalidProxyError,
+  ProxyRefusedError,
+  ProxyFailedError,
+  PrivateAddressError,
+  IoError,
+  ConnectTimeoutError,
+  TimeoutError,
+  OverloadedError,
+  BodyTooLargeError,
+  Http1Error,
+  H1Error,
+  H2Error,
+  TooManyRedirectsError,
+  DecodeError,
+  InvalidHeaderError,
+  CookieError,
+  CheckpointError,
+} = twinr;
