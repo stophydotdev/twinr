@@ -1,13 +1,12 @@
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::super::{Body, BodyEvent, CONNECTION_SPECIFIC, Command, Request, Responder, Response};
+use super::super::{Body, CONNECTION_SPECIFIC, Command, Open, Responder, Response};
+use super::inbound::{CANCELLED, Inbound};
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
 use crate::{Error, Field, WindowUpdatePercent};
 
 pub(super) type StreamError = (ErrorCode, Error);
-
-const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
 
 pub(super) const fn malformed(reason: &'static str) -> StreamError {
     (ErrorCode::PROTOCOL_ERROR, Error::Malformed(reason))
@@ -26,30 +25,9 @@ pub(super) struct BlockStart {
 }
 
 pub(super) enum Remote {
-    AwaitingHead(Responder),
+    AwaitingHead(Responder, Option<usize>),
     Streaming(Inbound),
     Closed,
-}
-
-pub(super) struct Inbound {
-    events: mpsc::UnboundedSender<BodyEvent>,
-    remaining: Option<u64>,
-}
-
-impl Inbound {
-    fn count(&mut self, len: usize, end: bool) -> Result<(), StreamError> {
-        let Some(remaining) = &mut self.remaining else {
-            return Ok(());
-        };
-        let left = u64::try_from(len)
-            .ok()
-            .and_then(|len| remaining.checked_sub(len));
-        *remaining = left.ok_or(malformed("DATA beyond content-length"))?;
-        if end && *remaining > 0 {
-            return Err(malformed("body shorter than content-length"));
-        }
-        Ok(())
-    }
 }
 
 pub(super) struct Stream {
@@ -62,13 +40,16 @@ pub(super) struct Stream {
 
 impl Stream {
     pub(super) fn new(
-        request: Request,
-        respond: Responder,
+        Open {
+            request,
+            respond,
+            buffer,
+        }: Open,
         send_window: u32,
         recv_window: RecvWindow,
     ) -> Self {
         Self {
-            remote: Remote::AwaitingHead(respond),
+            remote: Remote::AwaitingHead(respond, buffer),
             head_request: request.method == "HEAD",
             pending: request.body,
             send_window: i64::from(send_window),
@@ -77,7 +58,11 @@ impl Stream {
     }
 
     pub(super) fn is_cancelled(&self) -> bool {
-        matches!(&self.remote, Remote::AwaitingHead(respond) if respond.is_closed())
+        matches!(&self.remote, Remote::AwaitingHead(respond, _) if respond.is_closed())
+    }
+
+    pub(super) fn is_buffered(&self) -> bool {
+        matches!(&self.remote, Remote::Streaming(inbound) if inbound.is_buffered())
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -112,8 +97,8 @@ impl Stream {
 
     pub(super) fn fail(self, error: Error) {
         match self.remote {
-            Remote::AwaitingHead(respond) => drop(respond.send(Err(error))),
-            Remote::Streaming(inbound) => drop(inbound.events.send(BodyEvent::Failed(error))),
+            Remote::AwaitingHead(respond, _) => drop(respond.send(Err(error))),
+            Remote::Streaming(inbound) => inbound.fail(error),
             Remote::Closed => {}
         }
     }
@@ -121,14 +106,11 @@ impl Stream {
     pub(super) fn on_data(&mut self, data: Data) -> Result<(), StreamError> {
         let inbound = match &mut self.remote {
             Remote::Streaming(inbound) => inbound,
-            Remote::AwaitingHead(_) => return Err(malformed("DATA before the response head")),
+            Remote::AwaitingHead(..) => return Err(malformed("DATA before the response head")),
             Remote::Closed => return Err(closed("DATA after END_STREAM")),
         };
         inbound.count(data.payload.len(), data.end_stream)?;
-        if !data.payload.is_empty() {
-            let sent = inbound.events.send(BodyEvent::Data(data.payload));
-            sent.map_err(|_| CANCELLED)?;
-        }
+        inbound.push(data.payload)?;
         if data.end_stream {
             self.end(None);
         }
@@ -142,7 +124,7 @@ impl Stream {
         commands: &mpsc::WeakUnboundedSender<Command>,
     ) -> Result<(), StreamError> {
         let inbound = match &mut self.remote {
-            Remote::AwaitingHead(_) => return self.on_head(start, fields, commands),
+            Remote::AwaitingHead(..) => return self.on_head(start, fields, commands),
             Remote::Streaming(inbound) => inbound,
             Remote::Closed => return Err(closed("HEADERS after END_STREAM")),
         };
@@ -190,12 +172,15 @@ impl Stream {
         let length = content_length(&headers)?;
         let no_content = self.head_request || matches!(status, 204 | 304);
         let remaining = length.filter(|_| !no_content);
-        let (events, listener) = mpsc::unbounded_channel();
-        let mut inbound = Inbound { events, remaining };
+        let buffer = match self.remote {
+            Remote::AwaitingHead(_, buffer) => buffer,
+            Remote::Streaming(_) | Remote::Closed => None,
+        };
+        let (mut inbound, events) = Inbound::new(buffer, remaining);
         inbound.count(0, start.end_stream)?;
         let body = Body {
             stream_id: start.stream_id,
-            events: Some(listener),
+            events: Some(events),
             commands: commands.upgrade().ok_or(CANCELLED)?,
             trailers: None,
         };
@@ -205,7 +190,7 @@ impl Stream {
             body,
         };
         let remote = std::mem::replace(&mut self.remote, Remote::Streaming(inbound));
-        if let Remote::AwaitingHead(respond) = remote {
+        if let Remote::AwaitingHead(respond, _) = remote {
             respond.send(Ok(response)).map_err(|_| CANCELLED)?;
         }
         if start.end_stream {
@@ -216,7 +201,7 @@ impl Stream {
 
     fn end(&mut self, trailers: Option<Vec<Field>>) {
         if let Remote::Streaming(inbound) = std::mem::replace(&mut self.remote, Remote::Closed) {
-            inbound.events.send(BodyEvent::End(trailers)).ok();
+            inbound.end(trailers);
         }
     }
 }

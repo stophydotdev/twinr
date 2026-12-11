@@ -11,6 +11,39 @@ use crate::{BoxError, runtime};
 
 pub(crate) const SMALL_BODY: usize = 64;
 const CHUNK: usize = 1 << 20;
+const MAX_BUFFERED: usize = 1 << 20;
+
+/// Headers shaped like a CDN-fronted page's, sent never-indexed so each response carries them.
+const SITE_HEADERS: [(&str, &str); 10] = [
+    ("date", "Thu, 10 Dec 2026 23:30:00 GMT"),
+    ("server", "cloudflare"),
+    ("cf-ray", "8f1e2d3c4b5a6978-FRA"),
+    (
+        "cache-control",
+        "private, max-age=0, no-store, no-cache, must-revalidate",
+    ),
+    ("etag", "W/\"5f3c9b2a-4d2e-8a1b\""),
+    (
+        "strict-transport-security",
+        "max-age=31536000; includeSubDomains; preload",
+    ),
+    ("x-request-id", "0b6c5e1a-7f2d-4c3e-9a8b-1d2e3f4a5b6c"),
+    (
+        "set-cookie",
+        "__cf_bm=Qk3vR8sTq1uYzW0pXo2nLm4kJh6gFd8sAa0.Zy-1765409400-1.0.1.1-AbCdEfGhIjKlMnOpQr; \
+         path=/; expires=Thu, 10-Dec-26 23:59:59 GMT; domain=.example.com; HttpOnly; Secure; \
+         SameSite=None",
+    ),
+    (
+        "set-cookie",
+        "session=8f14e45fceea167a5a36dedd4bea2543; Path=/; Max-Age=86400; HttpOnly; Secure",
+    ),
+    (
+        "content-security-policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.example.com; \
+         img-src * data:; frame-ancestors 'none'",
+    ),
+];
 
 pub(crate) fn server() -> Result<(), BoxError> {
     let runtime = runtime()?;
@@ -55,10 +88,18 @@ async fn answer(
 ) -> Result<(), BoxError> {
     let size = request.uri().path().strip_prefix("/big/");
     let size = size.map_or(SMALL_BODY, |size| size.parse().unwrap_or(0));
-    let response = http::Response::builder()
+    let mut response = http::Response::builder()
         .header("content-type", "application/octet-stream")
-        .header("content-length", size);
-    let mut stream = respond.send_response(response.body(())?, size == 0)?;
+        .header("content-length", size)
+        .body(())?;
+    if request.uri().path() == "/headers" {
+        for (name, value) in SITE_HEADERS {
+            let mut value = http::HeaderValue::from_static(value);
+            value.set_sensitive(true);
+            response.headers_mut().append(name, value);
+        }
+    }
+    let mut stream = respond.send_response(response, size == 0)?;
     let mut left = size;
     while left > 0 {
         stream.reserve_capacity(left.min(CHUNK));
@@ -105,21 +146,42 @@ impl Conn {
         Ok(Self::H2(send))
     }
 
+    /// Fetches `path` whole, as twinr's sessions do: the twinr-h2 driver buffers the body.
     pub(crate) async fn get(&self, target: &Target, path: &'static str) -> Result<usize, BoxError> {
         let client = match self {
             Self::Twinr(client) => client,
             Self::H2(send) => return h2_get(send.clone(), target, path).await,
         };
-        let request = Request::new("GET", "http", target.authority.clone(), path)
-            .header("user-agent", "bench")
-            .header("accept", "*/*");
-        let mut response = client.send(request).await?;
+        let mut response = client
+            .send_buffered(request(target, path), MAX_BUFFERED)
+            .await?;
+        let len = response.body.read_all().await?.len();
+        Ok(if response.status == 200 { len } else { 0 })
+    }
+
+    /// Fetches `path` chunk by chunk, keeping none of it.
+    pub(crate) async fn stream(
+        &self,
+        target: &Target,
+        path: &'static str,
+    ) -> Result<usize, BoxError> {
+        let client = match self {
+            Self::Twinr(client) => client,
+            Self::H2(send) => return h2_get(send.clone(), target, path).await,
+        };
+        let mut response = client.send(request(target, path)).await?;
         let mut len = 0;
         while let Some(chunk) = response.body.chunk().await {
             len += chunk?.len();
         }
         Ok(if response.status == 200 { len } else { 0 })
     }
+}
+
+fn request(target: &Target, path: &'static str) -> Request {
+    Request::new("GET", "http", target.authority.clone(), path)
+        .header("user-agent", "bench")
+        .header("accept", "*/*")
 }
 
 async fn h2_get(

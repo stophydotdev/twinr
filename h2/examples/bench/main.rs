@@ -1,6 +1,7 @@
 //! `cargo run --release -p twinr-h2 --example bench [runs] [scenario]` compares twinr-h2's client
 //! with the `h2` crate's over loopback h2c: every scenario, or the one named, `runs` times per
-//! client (default 5).
+//! client (default 5). `headers` is `one-conn` with about 1 KB of response headers the server
+//! never lets the client index, so every response decodes its Huffman strings afresh.
 
 mod net;
 
@@ -16,7 +17,7 @@ use serde as _;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-const SCENARIOS: [&str; 4] = ["one-conn", "many-conns", "download", "idle"];
+const SCENARIOS: [&str; 5] = ["one-conn", "many-conns", "headers", "download", "idle"];
 const CLIENTS: [&str; 2] = ["twinr", "h2"];
 const MEASURE: Duration = Duration::from_secs(3);
 const IDLE_CONNECTIONS: u32 = 1_000;
@@ -50,8 +51,9 @@ fn client(kind: &str, scenario: &str, port: u16, server_pid: &str) -> Result<(),
     }));
     let line = runtime()?.block_on(async move {
         match scenario {
-            "one-conn" => throughput(kind, target, 1, 128).await,
-            "many-conns" => throughput(kind, target, 64, 8).await,
+            "one-conn" => throughput(kind, target, (1, 128), "/small").await,
+            "many-conns" => throughput(kind, target, (64, 8), "/small").await,
+            "headers" => throughput(kind, target, (1, 128), "/headers").await,
             "download" => download(kind, target).await,
             "idle" => idle(kind, target).await,
             other => Err(format!("unknown scenario {other}").into()),
@@ -78,8 +80,8 @@ fn cpu(target: &Target) -> Result<[f64; 2], BoxError> {
 async fn throughput(
     kind: &str,
     target: &'static Target,
-    connections: usize,
-    workers: usize,
+    (connections, workers): (usize, usize),
+    path: &'static str,
 ) -> Result<String, BoxError> {
     let mut conns = Vec::with_capacity(connections);
     for _ in 0..connections {
@@ -90,7 +92,7 @@ async fn throughput(
     let tasks: Vec<_> = conns
         .iter()
         .flat_map(|conn| std::iter::repeat_n(conn, workers))
-        .map(|conn| tokio::spawn(worker(conn.clone(), target, window)))
+        .map(|conn| tokio::spawn(worker(conn.clone(), target, path, window)))
         .collect();
     tokio::time::sleep_until(window.0.into()).await;
     let [client_before, server_before] = cpu(target)?;
@@ -117,11 +119,16 @@ async fn throughput(
     ))
 }
 
-async fn worker(conn: Conn, target: &Target, (start, end): (Instant, Instant)) -> (Vec<u32>, u32) {
+async fn worker(
+    conn: Conn,
+    target: &Target,
+    path: &'static str,
+    (start, end): (Instant, Instant),
+) -> (Vec<u32>, u32) {
     let (mut latencies, mut errors) = (Vec::new(), 0);
     let mut started = Instant::now();
     while started < end {
-        let result = conn.get(target, "/small").await;
+        let result = conn.get(target, path).await;
         let done = Instant::now();
         let micros = u32::try_from(done.duration_since(started).as_micros()).unwrap_or(u32::MAX);
         match result {
@@ -136,10 +143,10 @@ async fn worker(conn: Conn, target: &Target, (start, end): (Instant, Instant)) -
 
 async fn download(kind: &str, target: &Target) -> Result<String, BoxError> {
     let conn = Conn::open(kind, target).await?;
-    let warm_up = conn.get(target, "/big/67108864").await?;
+    let warm_up = conn.stream(target, "/big/67108864").await?;
     let [client_before, server_before] = cpu(target)?;
     let started = Instant::now();
-    let len = conn.get(target, "/big/1073741824").await?;
+    let len = conn.stream(target, "/big/1073741824").await?;
     let elapsed = started.elapsed().as_secs_f64();
     let [client_after, server_after] = cpu(target)?;
     let errors = u32::from(warm_up != 1 << 26) + u32::from(len != 1 << 30);

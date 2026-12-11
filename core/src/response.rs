@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::io;
 use std::time::SystemTime;
 
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use twinr_h2::{Body, Field};
 use url::Url;
 
@@ -90,13 +90,9 @@ impl Response {
 }
 
 async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
-    let mut all = BytesMut::new();
-    while let Some(chunk) = body.chunk().await {
-        let chunk = chunk.map_err(Error::H2)?;
-        if chunk.len() > limit.saturating_sub(all.len()) {
-            return Err(Error::BodyTooLarge { limit });
-        }
-        all.extend_from_slice(&chunk);
+    let read = body.read_all().await;
+    if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
+        return Err(Error::BodyTooLarge { limit });
     }
-    Ok(all.freeze())
+    read.map_err(Error::H2)
 }

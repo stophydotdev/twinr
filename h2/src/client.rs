@@ -1,3 +1,4 @@
+mod body;
 mod conn;
 mod driver;
 
@@ -7,11 +8,14 @@ mod tests;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot};
 
+pub use body::{Body, Response};
 pub use driver::Driver;
+
+use body::BodyEvent;
 
 use crate::frame::StreamId;
 use crate::{Error, Field, H2Spec};
@@ -55,9 +59,30 @@ impl Client {
     /// [`Error::InvalidRequest`] before anything is sent, [`Error::Refused`] when the
     /// connection takes no new streams, and otherwise whatever ended the stream or connection.
     pub async fn send(&self, request: Request) -> Result<Response, Error> {
+        self.open(request, None).await
+    }
+
+    /// Sends `request` like [`Client::send`], but the connection collects the body itself and
+    /// [`Body::read_all`] hands it over whole once it ends, without a copy when it came in one
+    /// DATA frame. The connection gives flow-control credit back as each frame arrives, as a
+    /// reader that keeps up would.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::send`]; reading the body fails with [`Error::BodyTooLarge`] once it grows
+    /// past `limit` bytes, after the stream is reset with CANCEL.
+    pub async fn send_buffered(&self, request: Request, limit: usize) -> Result<Response, Error> {
+        self.open(request, Some(limit)).await
+    }
+
+    async fn open(&self, request: Request, buffer: Option<usize>) -> Result<Response, Error> {
         request.validate()?;
         let (respond, response) = oneshot::channel();
-        let open = Box::new(Open { request, respond });
+        let open = Box::new(Open {
+            request,
+            respond,
+            buffer,
+        });
         let sent = self.commands.send(Command::Open(open));
         sent.map_err(|_| Error::Refused)?;
         let mut waiting = Waiting(Some(&self.commands));
@@ -87,13 +112,14 @@ impl Drop for Waiting<'_> {
 enum Command {
     Open(Box<Open>),
     Release(StreamId, usize),
-    Dropped(StreamId, mpsc::UnboundedReceiver<BodyEvent>),
+    Dropped(StreamId, Option<mpsc::UnboundedReceiver<BodyEvent>>),
     Cancelled,
 }
 
 struct Open {
     request: Request,
     respond: Responder,
+    buffer: Option<usize>,
 }
 
 type Responder = oneshot::Sender<Result<Response, Error>>;
@@ -187,84 +213,4 @@ fn valid_value(value: &[u8]) -> bool {
     let blank = |byte: &u8| *byte == b' ' || *byte == b'\t';
     let padded = value.first().is_some_and(blank) || value.last().is_some_and(blank);
     !padded && !value.iter().any(|&byte| matches!(byte, 0 | b'\r' | b'\n'))
-}
-
-/// A response head, its body still streaming.
-#[derive(Debug)]
-pub struct Response {
-    /// The status code.
-    pub status: u16,
-    /// Header fields in the order received, without `:status`.
-    pub headers: Vec<Field>,
-    /// The body.
-    pub body: Body,
-}
-
-enum BodyEvent {
-    Data(Bytes),
-    End(Option<Vec<Field>>),
-    Failed(Error),
-}
-
-/// A response body, arriving chunk by chunk.
-///
-/// Reading a chunk gives its bytes back to the flow-control windows, so a body nobody reads
-/// stops the peer once the windows fill. Dropping an unfinished body resets the stream with
-/// CANCEL and gives back whatever arrived unread.
-#[derive(Debug)]
-pub struct Body {
-    stream_id: StreamId,
-    events: Option<mpsc::UnboundedReceiver<BodyEvent>>,
-    commands: mpsc::UnboundedSender<Command>,
-    trailers: Option<Vec<Field>>,
-}
-
-impl Body {
-    /// The next chunk: `None` once the body has ended.
-    pub async fn chunk(&mut self) -> Option<Result<Bytes, Error>> {
-        let ended = match self.events.as_mut()?.recv().await {
-            Some(BodyEvent::Data(chunk)) => {
-                let release = Command::Release(self.stream_id, chunk.len());
-                self.commands.send(release).ok();
-                return Some(Ok(chunk));
-            }
-            Some(BodyEvent::End(trailers)) => {
-                self.trailers = trailers;
-                None
-            }
-            Some(BodyEvent::Failed(error)) => Some(Err(error)),
-            None => Some(Err(Error::Closed)),
-        };
-        self.events = None;
-        ended
-    }
-
-    /// Reads the rest of the body into one buffer.
-    ///
-    /// # Errors
-    ///
-    /// Whatever ended the stream before its end.
-    pub async fn read_all(&mut self) -> Result<Bytes, Error> {
-        let mut all = BytesMut::new();
-        while let Some(chunk) = self.chunk().await {
-            all.extend_from_slice(&chunk?);
-        }
-        Ok(all.freeze())
-    }
-
-    /// The trailers, once the body has ended with some.
-    #[must_use]
-    pub fn trailers(&self) -> Option<&[Field]> {
-        self.trailers.as_deref()
-    }
-}
-
-impl Drop for Body {
-    fn drop(&mut self) {
-        if let Some(events) = self.events.take() {
-            self.commands
-                .send(Command::Dropped(self.stream_id, events))
-                .ok();
-        }
-    }
 }

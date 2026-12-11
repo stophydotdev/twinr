@@ -1,3 +1,4 @@
+mod buffered;
 mod chaos;
 mod hostile;
 mod interop;
