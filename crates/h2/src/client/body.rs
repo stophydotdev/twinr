@@ -1,7 +1,8 @@
 use bytes::{Bytes, BytesMut};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use super::Command;
+use super::slot;
 use crate::frame::StreamId;
 use crate::{Error, Field};
 
@@ -31,7 +32,7 @@ pub(super) struct Whole {
 #[derive(Debug)]
 pub(super) enum Events {
     Streaming(mpsc::UnboundedReceiver<BodyEvent>),
-    Buffered(oneshot::Receiver<Result<Whole, Error>>),
+    Buffered(slot::Receiver<Result<Whole, Error>>),
 }
 
 /// A response body, arriving chunk by chunk, or whole from [`Client::send_buffered`].

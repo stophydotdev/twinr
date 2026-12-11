@@ -1,7 +1,8 @@
 use bytes::{Bytes, BytesMut};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use super::super::body::{BodyEvent, Events, Whole};
+use super::super::slot;
 use super::stream::{StreamError, malformed};
 use crate::frame::ErrorCode;
 use crate::{Error, Field};
@@ -61,7 +62,7 @@ struct Buffer {
     whole: Bytes,
     pieces: BytesMut,
     limit: usize,
-    done: oneshot::Sender<Result<Whole, Error>>,
+    done: slot::Sender<Result<Whole, Error>>,
 }
 
 impl Buffer {
@@ -92,7 +93,7 @@ impl Inbound {
                 (Sink::Streaming(held), Events::Streaming(listener))
             }
             Some(limit) => {
-                let (done, listener) = oneshot::channel();
+                let (done, listener) = slot::channel();
                 let collected = Box::new(Buffer {
                     whole: Bytes::new(),
                     pieces: BytesMut::new(),
