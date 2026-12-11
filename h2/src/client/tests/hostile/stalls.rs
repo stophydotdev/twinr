@@ -55,3 +55,21 @@ async fn slow_body() {
     assert_eq!(held.streams.load(Relaxed), 0);
     drip.abort();
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_flood_of_one_byte_data_frames_reaches_an_unread_body_as_a_few_chunks() {
+    let (client, mut peer) = start(&chrome_like(), &[]).await;
+    let pending = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    let mut frames = vec![ok_head(1, false)];
+    frames.extend((0..10_000).map(|_| data(1, "x", false)));
+    frames.push(data(1, "", true));
+    peer.write(&frames).await;
+    let mut response = within(pending).await.unwrap().unwrap();
+    let (mut chunks, mut bytes) = (0, 0);
+    while let Some(chunk) = within(response.body.chunk()).await {
+        (chunks, bytes) = (chunks + 1, bytes + chunk.unwrap().len());
+    }
+    assert_eq!(bytes, 10_000);
+    assert!(chunks <= 100, "{chunks} chunks");
+}

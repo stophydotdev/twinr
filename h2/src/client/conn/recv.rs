@@ -22,12 +22,23 @@ pub(super) const fn protocol(reason: &'static str) -> Error {
 }
 
 impl Conn {
-    /// Handles whole frames from `buf` until it holds none or `frames_left` runs out.
+    /// Handles whole frames from `buf` until it holds none or `frames_left` runs out, then hands
+    /// each streamed body what arrived for it as one chunk, so a flood of tiny DATA frames queues
+    /// one chunk per read rather than one per frame.
     pub(crate) fn on_bytes(
         &mut self,
         buf: &mut BytesMut,
         frames_left: &mut usize,
     ) -> Result<(), Error> {
+        let handled = self.on_frames(buf, frames_left);
+        for stream_id in std::mem::take(&mut self.held) {
+            let flushed = self.streams.get_mut(&stream_id).map(Stream::flush);
+            self.settle(stream_id, flushed.unwrap_or(Ok(())));
+        }
+        handled
+    }
+
+    fn on_frames(&mut self, buf: &mut BytesMut, frames_left: &mut usize) -> Result<(), Error> {
         while *frames_left > 0 {
             match Frame::parse(buf, self.local_max_frame_size) {
                 Ok(Some(frame)) => self.on_frame(frame)?,
@@ -152,6 +163,9 @@ impl Conn {
             let reason = "DATA beyond the stream window";
             Err((ErrorCode::FLOW_CONTROL_ERROR, Error::Malformed(reason)))
         };
+        if result.is_ok() && !buffered && payload_len > 0 && !self.held.contains(&stream_id) {
+            self.held.push(stream_id);
+        }
         let (undelivered, consumed) = match (&result, buffered) {
             (Err(_), _) => (payload_len, 0),
             (Ok(()), true) => (0, payload_len),
