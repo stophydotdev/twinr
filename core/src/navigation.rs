@@ -7,7 +7,7 @@ use url::{Origin, Url};
 
 use crate::cookies::Context;
 use crate::error::Error;
-use crate::limiter::Slot;
+use crate::limiter::{Limiter, Slot};
 use crate::redirect::{self, ReferrerPolicy};
 use crate::response::Response;
 use crate::retry::{Resend, Retries, idempotent};
@@ -39,6 +39,7 @@ pub(crate) struct Outgoing {
 pub(crate) async fn follow(
     inner: &Inner,
     mut hop: Hop,
+    limiter: Option<&(Limiter, String)>,
     deadline: Option<Instant>,
 ) -> Result<Response, Error> {
     let initiator = initiator(&hop.headers)?;
@@ -64,7 +65,7 @@ pub(crate) async fn follow(
     let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
         let started = Instant::now();
-        let mut slot = Slot::take(inner.limiter.as_ref(), &hop.url, deadline).await?;
+        let mut slot = Slot::take(limiter, &hop.url, deadline).await?;
         let outgoing = navigation.outgoing(inner, &hop);
         let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
         let exchanged = match Box::pin(exchange).await {

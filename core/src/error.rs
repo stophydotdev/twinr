@@ -128,4 +128,8 @@ pub enum Error {
     /// A cookie could not be imported.
     #[error("cookie not imported: {0}")]
     Cookie(String),
+    /// A crawl checkpoint is not one this version of twinr wrote.
+    #[cfg(feature = "crawl")]
+    #[error("crawl checkpoint: {0}")]
+    Checkpoint(String),
 }

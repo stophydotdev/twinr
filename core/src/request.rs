@@ -6,6 +6,7 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::error::Error;
+use crate::limiter::Limiter;
 use crate::navigation::{Hop, follow};
 use crate::response::Response;
 use crate::session::{Inner, Session};
@@ -33,6 +34,7 @@ pub struct RequestBuilder {
     url: Result<Url, Error>,
     headers: Vec<Field>,
     body: Bytes,
+    limiter: Option<(Limiter, String)>,
 }
 
 impl fmt::Debug for RequestBuilder {
@@ -53,6 +55,7 @@ impl fmt::Debug for RequestBuilder {
             .field("url", &url)
             .field("headers", &headers.collect::<Vec<_>>())
             .field("body_bytes", &self.body.len())
+            .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
             .finish()
     }
 }
@@ -65,7 +68,15 @@ impl RequestBuilder {
             url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
             headers: Vec::new(),
             body: Bytes::new(),
+            limiter: None,
         }
+    }
+
+    /// Holds this request to `limiter`'s limit for `lane` instead of the session's.
+    #[cfg(feature = "crawl")]
+    pub(crate) fn limiter(mut self, bound: (Limiter, String)) -> Self {
+        self.limiter = Some(bound);
+        self
     }
 
     /// Sets a header, its name lowercased. A header the persona's template names goes in its
@@ -121,7 +132,8 @@ impl RequestBuilder {
             body: self.body,
         };
         let deadline = Instant::now().checked_add(inner.limits.timeout);
-        let following = Box::pin(follow(inner, first, deadline));
+        let limiter = self.limiter.as_ref().or(inner.limiter.as_ref());
+        let following = Box::pin(follow(inner, first, limiter, deadline));
         tokio::time::timeout(inner.limits.timeout, following)
             .await
             .map_err(|_| Error::Timeout)?
