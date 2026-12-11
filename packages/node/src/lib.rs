@@ -1,7 +1,8 @@
 //! Node.js binding for twinr. `index.js` wraps it: the classes here are its native half.
 //!
 //! A request crosses into Rust once and runs on the Tokio runtime [`init`] gives napi-rs.
-//! JavaScript receives batched completions when sessions overlap and reads response fields on demand.
+//! Every response comes back through one completion queue, in batches when requests overlap, and
+//! JavaScript reads its fields on demand.
 
 mod completions;
 mod error;
