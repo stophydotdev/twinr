@@ -1,0 +1,51 @@
+{
+  "browser": "Google Chrome for Testing 145.0.7632.117",
+  "fingerprints": {
+    "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,18-11-5-51-0-13-27-16-23-65281-45-65037-17613-35-43-10,4588-29-23-24,0",
+    "ja3_hash": "67b6dbf74eff46ec9ffe5543708a9466",
+    "ja3_sorted": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,0-5-10-11-13-16-18-23-27-35-43-45-51-17613-65037-65281,4588-29-23-24,0",
+    "ja3_sorted_hash": "8e19337e7524d2573be54efb2b0784c9",
+    "ja4": "t13d1516h2_8daaf6152771_d8a2da3f94cd",
+    "akamai": null
+  },
+  "tls": {
+    "records": "16030106f2010006ee03033e88867a28ce174bda11c876903550e69b3d6a2cc107490ee03f75071669641720982a76a5bb7c321452b6e85fdeac21e7fe8e9cd5cb5abd4b69f524d48a6e4d710020baba130113021303c02bc02fc02cc030cca9cca8c013c014009c009d002f0035010006853a3a000000120000000b00020100000500050100000000003304ef04ed6a6a00010011ec04c000ecceaf5b57f224aebd8c7d5f7c578ea41358217005f25d94d48e5f73cf80c932e5a9b3289799301c7d7a7a14f9992fd2aa809fc81e44c63ed258235b612179f95aee601940817b40f21781d79f6aa50a091593facab8f8636d153b27d38360e670492b5b99148c4ccb78695594635d820342959776376151623ca6e0910dba5136aa4bfc197bd3681c0c0a918cd88c28e84768b25818843b6419897e650d138c846ce02311c83d2d647009da57f934c243470d916880ee3c89c7aaa81819cf517b4a1ca7c16392ac63f6425e835bb238729a591410f766de719ab38c35e278c212b3ad6767bfdde3be8479ae1c158e2da74e5455a354f6596554667fd5412a0489ca292c49205909e9551ef55528893637cbb5bef485e29522680c8132e699665c0fa8148470bbab9102554c49b953356e9419b5d762a7dd05288d25b9dcc8aab268475bb645c743411a898f29f5c8d1998ffc601f05f517d8239767694427aba27a31760d5785a2782c71a444cb692a0142c9769b5eba65968be623cbb18c07328bf8a42045ba488007b135d478063579ceab5fd2e80a46391133b97906fb4a87986e5cab3439b972f48582dc70c0c9545b5115b41a363064232b155795967ba0a916c72514bcf8b62b5f50a9a7382fdc1c39898b2835aa16a8fa57a38ba6ee57292cd555ff385d6810872789808424630e96967251765cb23c750c7c2e393750ea353dfc3fbddc5d651c5e275c2ef0396b5eb778e1898fc7514b29b69129221c02313210701b8015b44f17c77de5436f6532d082bd3d496208834722a9cda5aa132fd9c322abc62e16a8dcfa6a4607549071b33c533889a185d06b4144079161b32c9bf54de62774dcf48cade9c8a8f1b8c291259f2a3d8b1c13ca77ae5bf70a5da8a186a11ddcb9570c44746015978e425bc028044536cdfa284a1f4c50bc40a07831613656b1c11c230800b886a82699d62f37d89f55a4b21f28af5a477038f98589517f7640a29f0b1df7ccb57532bae59c86c2c8ac75d750470910a2577bcd355b33685806867fb6f378d47b987ef3254662a962f528357b737f23046899504cc3be29d6c2fde9c1a5161315f48c5042a8e26cb728298b86b30d0607366a7029d1d92666d58c0cd826f302476f9b7a4a14cb3289cd0b35af6d858fef17333c0960f8b69777bc38b4627f2ed71333d034ad5bae7c567ecae1916f54bf9a758b5ecb318cc598e3661582730fee4b44cbc25139264b6393b71074cb3693071e927e3877554bc57ae0a574c5e2385ca97abd964a3db5a0fd96bad0b999836b341da826d2a1a62d3833ece8239671baca206603a17ee3fa275e0bc82ee8767b917e20e032780602f9245421163c520b1d63e50d63dc1eead8704433bf51ca00fe19936c92cea870a8405761841a487eb248cc6445c8d15ebd9425c0bb31bf5a4fdd8281e141c6751a57a6321da60ace41e77818bb41e9488c91298067a335a6187291db11cc379d8f31986e26a27eec86a5a2969307ba5c5a7e77a11c95494bfffb73840b4f17b1b7cec4b61822278484136d2750f0ca916de3c22687397249be21b6bd3c4720b8fc3e90f9bf8f4083f7f60583768b14504776d231b01522ceeb1b4f3c60e6023ef1458608fa35ee6dd41d01679279741e36281ee016e2b7ee8b61a3af5638f400d68d5ad627df886af4cd7067f25f050dfdedbe93e35c0d001d00209818194b0545869bf0c2b934c51d9d10e67d21022fe070b00d56da9011ec69710000000e000c0000096c6f63616c686f7374000d0012001004030804040105030805050108060601001b00030200020010000e000c02683208687474702f312e3100170000ff01000100002d00020101fe0d00fa0000010001810020f85a06bf04d72bbda96cda5b6e3c438bc54a7763f18ee3529cc00fd25c62cc1700d0e921f860f2e33124200bda23891f6d5cf6ea8ea717ad8589543940109bb2d090ddaea81abb14dfc320c24cb2773c4db32b82a5545bc8b78184caa3833e36ddda3e3775231591727e2fe9b9c11dcaa24b8349d9632bd1267b42d3ed0dd87ac571bd42c8025e71f8e67686b40e596697282cb891f1d0f969cd99eeb47023af1b94e9391ac1b142967c72d1fe84f7ca8ffdb5a0761254e57958e22271f2a89d89a88847fb7fbc6c3131beced1be8f6c4e658a8aafe2543904a37f0c705b282be498747660addc0e8624664a0d480377232344cd0005000302683200230000002b0007060a0a03040303000a000c000a6a6a11ec001d00170018fafa000100",
+    "record_version": 769,
+    "legacy_version": 771,
+    "session_id_length": 32,
+    "cipher_suites": ["GREASE", 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47, 53],
+    "compression_methods": [0],
+    "extensions": [
+      {"type": "GREASE", "name": "GREASE", "length": 0, "data": ""},
+      {"type": 18, "name": "signed_certificate_timestamp", "length": 0, "data": ""},
+      {"type": 11, "name": "ec_point_formats", "length": 2, "formats": [0]},
+      {"type": 5, "name": "status_request", "length": 5, "status_request": {"status_type": 1, "responder_id_list": "", "request_extensions": ""}},
+      {"type": 51, "name": "key_share", "length": 1263, "key_shares": [{"group": "GREASE", "length": 1}, {"group": 4588, "length": 1216}, {"group": 29, "length": 32}]},
+      {"type": 0, "name": "server_name", "length": 14, "server_names": ["localhost"]},
+      {"type": 13, "name": "signature_algorithms", "length": 18, "algorithms": [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]},
+      {"type": 27, "name": "compress_certificate", "length": 3, "algorithms": [2]},
+      {"type": 16, "name": "application_layer_protocol_negotiation", "length": 14, "protocols": ["h2", "http/1.1"]},
+      {"type": 23, "name": "extended_master_secret", "length": 0, "data": ""},
+      {"type": 65281, "name": "renegotiation_info", "length": 1, "renegotiated_connection": ""},
+      {"type": 45, "name": "psk_key_exchange_modes", "length": 2, "modes": [1]},
+      {"type": 65037, "name": "encrypted_client_hello", "length": 250, "ech": {"kind": "outer", "kdf": 1, "aead": 1, "config_id": 129, "enc_length": 32, "payload_length": 208}},
+      {"type": 17613, "name": "application_settings", "length": 5, "protocols": ["h2"]},
+      {"type": 35, "name": "session_ticket", "length": 0, "ticket": ""},
+      {"type": 43, "name": "supported_versions", "length": 7, "versions": ["GREASE", 772, 771]},
+      {"type": 10, "name": "supported_groups", "length": 12, "groups": ["GREASE", 4588, 29, 23, 24]},
+      {"type": "GREASE", "name": "GREASE", "length": 1, "data": "00"}
+    ]
+  },
+  "http2": null,
+  "http1": [
+    {
+      "head": "GET / HTTP/1.1\r\nHost: localhost:38703\r\nConnection: keep-alive\r\nsec-ch-ua: \"Chromium\";v=\"145\", \"Not:A-Brand\";v=\"99\"\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: \"Linux\"\r\nUpgrade-Insecure-Requests: 1\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.0.0 Safari/537.36\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7\r\nSec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nAccept-Language: en-US,en;q=0.9\r\n\r\n",
+      "body": ""
+    },
+    {
+      "head": "POST /form HTTP/1.1\r\nHost: localhost:38703\r\nConnection: keep-alive\r\nContent-Length: 7\r\nCache-Control: max-age=0\r\nsec-ch-ua: \"Chromium\";v=\"145\", \"Not:A-Brand\";v=\"99\"\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: \"Linux\"\r\nOrigin: https://localhost:38703\r\nContent-Type: application/x-www-form-urlencoded\r\nUpgrade-Insecure-Requests: 1\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.0.0 Safari/537.36\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: document\r\nReferer: https://localhost:38703/\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nAccept-Language: en-US,en;q=0.9\r\nCookie: twinr=1\r\n\r\n",
+      "body": "713d7477696e72"
+    }
+  ],
+  "error": null
+}
