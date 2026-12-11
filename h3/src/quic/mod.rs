@@ -12,4 +12,5 @@ mod recovery;
 mod stream;
 mod write;
 
+pub(crate) use conn::{Connection, Dial, Event};
 pub use error::ConnectionError;

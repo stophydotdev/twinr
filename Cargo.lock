@@ -1593,8 +1593,10 @@ name = "twinr-h3"
 version = "0.1.0"
 dependencies = [
  "boring",
+ "bytes",
  "serde",
  "serde_json",
+ "tokio",
  "twinr-h2",
  "twinr-tls",
 ]

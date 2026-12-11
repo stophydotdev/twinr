@@ -1,0 +1,143 @@
+use std::time::Instant;
+
+use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
+
+use super::Persona;
+use super::error::Error;
+use super::session::{Queued, Session};
+use crate::quic::{Connection, Dial};
+use crate::random::SystemRandom;
+
+/// The largest datagram read; QUIC datagrams are at most 65,527 bytes.
+const RECEIVE_BUFFER: usize = 65_536;
+
+/// Runs one connection: reads datagrams, sends what the connection produces, fires its timers
+/// and takes in requests. Spawn [`run`](Self::run); it finishes when the connection ends.
+pub struct Driver {
+    socket: UdpSocket,
+    pub(super) session: Session,
+    commands: mpsc::UnboundedReceiver<Queued>,
+    first_flight: Vec<Vec<u8>>,
+}
+
+impl std::fmt::Debug for Driver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Driver")
+    }
+}
+
+impl Driver {
+    pub(super) fn start(
+        socket: UdpSocket,
+        host: &str,
+        persona: Persona<'_>,
+        commands: mpsc::UnboundedReceiver<Queued>,
+    ) -> Result<Self, Error> {
+        let dial = Dial {
+            tls: persona.tls,
+            spec: persona.quic,
+            host,
+            ipv6: socket.peer_addr().is_ok_and(|address| address.is_ipv6()),
+        };
+        let started = Connection::connect(dial, &mut SystemRandom, Instant::now());
+        let (conn, first_flight) = started.map_err(Error::Connection)?;
+        Ok(Self {
+            socket,
+            session: Session::new(conn, persona.h3),
+            commands,
+            first_flight,
+        })
+    }
+
+    /// Runs until the handshake is done and the control stream is open.
+    pub(super) async fn handshake(&mut self) -> Result<(), Error> {
+        let mut buffer = vec![0; RECEIVE_BUFFER];
+        while !self.session.is_connected() {
+            self.handshake_failure()?;
+            self.turn(&mut buffer, false).await?;
+        }
+        self.flush().await
+    }
+
+    /// Why the handshake ended without a connection, if it did.
+    fn handshake_failure(&self) -> Result<(), Error> {
+        let Some(error) = self.session.conn.error() else {
+            return Ok(());
+        };
+        if self.session.conn.alpn_chosen_other() {
+            return Err(Error::NotH3);
+        }
+        Err(Error::Connection(error.clone()))
+    }
+
+    /// One round: send what is due, then wait for a datagram, a request or a timer.
+    async fn turn(&mut self, buffer: &mut [u8], take_commands: bool) -> Result<(), Error> {
+        self.flush().await?;
+        let deadline = self
+            .session
+            .conn
+            .timeout()
+            .map(tokio::time::Instant::from_std);
+        let sleep = async {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            received = self.socket.recv(buffer) => {
+                let len = received?;
+                if let Some(datagram) = buffer.get_mut(..len) {
+                    self.session.conn.receive(Instant::now(), datagram);
+                }
+            }
+            command = self.commands.recv(), if take_commands => match command {
+                Some(queued) => self.session.submit(queued),
+                None if self.session.is_idle() => self.session.shut_down(),
+                None => {}
+            },
+            () = sleep => self.session.conn.on_timeout(Instant::now()),
+        }
+        self.session.process();
+        Ok(())
+    }
+
+    async fn flush(&mut self) -> Result<(), Error> {
+        for datagram in std::mem::take(&mut self.first_flight) {
+            self.socket.send(&datagram).await?;
+        }
+        while let Some(datagram) = self.session.conn.transmit(Instant::now()) {
+            self.socket.send(&datagram).await?;
+        }
+        Ok(())
+    }
+
+    /// Runs the connection until it ends. Spawn it.
+    pub async fn run(mut self) {
+        let mut buffer = vec![0; RECEIVE_BUFFER];
+        if let Err(error) = self.serve(&mut buffer).await {
+            self.session.fail_all(&error);
+            return;
+        }
+        self.flush().await.ok();
+        if let Some(error) = self.session.conn.error().cloned() {
+            self.session.fail_all(&Error::Connection(error));
+        }
+    }
+
+    async fn serve(&mut self, buffer: &mut [u8]) -> Result<(), Error> {
+        while !self.session.conn.is_closed() {
+            self.turn(buffer, !self.commands.is_closed()).await?;
+            self.shut_down_when_done();
+        }
+        Ok(())
+    }
+
+    /// Closes the connection once every handle is gone and nothing is left to answer.
+    fn shut_down_when_done(&mut self) {
+        if self.commands.is_closed() && self.session.is_idle() {
+            self.session.shut_down();
+        }
+    }
+}
