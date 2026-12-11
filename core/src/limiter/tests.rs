@@ -40,6 +40,7 @@ async fn only_the_site_moves_the_limit() {
         (true, Some(503), Some(wall), Outcome::Neutral),
         (true, Some(403), Some(wall), Outcome::Neutral),
         (true, None, None, back_off),
+        (true, Some(429), None, back_off),
         (false, None, None, Outcome::Neutral),
     ];
     for (sent, status, verdict, expected) in cases {
@@ -57,7 +58,7 @@ async fn outcome_of(
     let mut slot = Slot::take(None, &page(), Some(deadline)).await.unwrap();
     slot.sent = sent.then(Instant::now);
     if let Some(status) = status {
-        slot.answered(status);
+        slot.answered(status, &[]);
     }
     if let Some(verdict) = verdict {
         slot.finished(verdict);
@@ -137,4 +138,31 @@ async fn a_session_backs_off_and_waits_out_retry_after() {
         "{second:?}"
     );
     assert_eq!(server.seen().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_throttle_whose_body_fails_still_pauses_the_site_for_its_retry_after() {
+    let server = Server::start(|_| Reply {
+        body: vec![b'x'; 4096],
+        ..Reply::status(429).with("retry-after", "60")
+    })
+    .await;
+    let limiter = Limiter::new();
+    let session = Session::builder()
+        .persona(crate::tests::chromium())
+        .roots(server.roots.clone())
+        .private_addresses(PrivateAddresses::Allow)
+        .limiter(&limiter, "crawl")
+        .max_body_size(1024)
+        .build()
+        .unwrap();
+    let failed = session.get(&server.url("/")).send().await;
+    assert!(
+        matches!(failed, Err(Error::BodyTooLarge { limit: 1024 })),
+        "{failed:?}"
+    );
+    let seen = limiter.snapshot("localhost", "crawl").unwrap();
+    assert_eq!((seen.limit, seen.in_flight), (16, 0));
+    let paused = seen.paused_until.unwrap() - Instant::now();
+    assert!(paused > Duration::from_secs(59), "{paused:?}");
 }

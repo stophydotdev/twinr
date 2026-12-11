@@ -88,7 +88,7 @@ pub(crate) async fn follow(
         };
         let (url, status) = (&hop.url, exchanged.response.status);
         let headers = &exchanged.response.headers;
-        slot.answered(status);
+        slot.answered(status, headers);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
         let next = redirect::next(&hop, status, headers)?.filter(|_| sending.follows_redirects);

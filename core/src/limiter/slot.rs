@@ -1,11 +1,14 @@
 use std::time::Duration;
 
+use std::time::SystemTime;
+
 use tokio::time::Instant;
+use twinr_h2::Field;
 use url::Url;
 
 use super::{Key, Limiter, Outcome, Ticket, key};
 use crate::error::Error;
-use crate::verdict::Verdict;
+use crate::verdict::{Verdict, classify};
 
 /// Statuses that mean the site, or the gateway in front of it, is overloaded: a 429 whose body
 /// never arrived, Cloudflare's 521, 522 and 524, and the gateway errors.
@@ -21,6 +24,9 @@ pub(crate) struct Slot {
     /// When the request went out on an established connection; set again for a resend.
     pub(crate) sent: Option<Instant>,
     answered: Option<(u16, Duration)>,
+    /// When the `Retry-After` of a throttle's head ends, so it counts even when the body never
+    /// arrives.
+    asked_until: Option<Instant>,
     verdict: Option<Verdict>,
 }
 
@@ -44,14 +50,24 @@ impl Slot {
             deadline,
             sent: None,
             answered: None,
+            asked_until: None,
             verdict: None,
         })
     }
 
-    /// The response headers arrived with `status`.
-    pub(crate) fn answered(&mut self, status: u16) {
+    /// The response head arrived with `status` and `headers`.
+    pub(crate) fn answered(&mut self, status: u16, headers: &[Field]) {
         let latency = self.sent.map_or(Duration::ZERO, |sent| sent.elapsed());
         self.answered = Some((status, latency));
+        let heard = classify(status, headers, &[], SystemTime::now());
+        self.asked_until = if let Verdict::Throttled {
+            retry_after: Some(wait),
+        } = heard
+        {
+            Instant::now().checked_add(wait)
+        } else {
+            None
+        };
     }
 
     /// The response was read and classified.
@@ -61,13 +77,16 @@ impl Slot {
 
     pub(super) fn outcome(&self, now: Instant) -> Outcome {
         let timed_out = self.deadline.is_some_and(|deadline| now >= deadline);
+        let asked = self
+            .asked_until
+            .map(|until| until.saturating_duration_since(now));
         match (self.verdict, self.answered) {
             (Some(Verdict::Throttled { retry_after }), _) => {
                 Outcome::BackOff { pause: retry_after }
             }
             (Some(Verdict::Walled { .. }), _) => Outcome::Neutral,
             (_, Some((status, _))) if OVERLOADED.contains(&status) => {
-                Outcome::BackOff { pause: None }
+                Outcome::BackOff { pause: asked }
             }
             (None, _) if timed_out && self.sent.is_some() => Outcome::BackOff { pause: None },
             (_, Some((_, latency))) => Outcome::Sample(latency),
