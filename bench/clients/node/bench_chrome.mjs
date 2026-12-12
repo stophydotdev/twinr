@@ -3,9 +3,11 @@
 // headers and body to <prefix>.head and <prefix>.body, as every client does. After SETTLE_MS it
 // also writes <prefix>.js.head and <prefix>.js.body: the last document response and the page's
 // HTML once JavaScript ran, which a challenge that solves itself has replaced. CHROME names the
-// binary; Chrome is driven over the DevTools protocol without --enable-automation. BENCH_PROXY,
-// when set, is reached through a relay on 127.0.0.1 that sends each CONNECT on with the proxy's
-// credentials, so neither its address nor its credentials appear on Chrome's command line.
+// binary; Chrome is driven over the DevTools protocol without --enable-automation. It runs with
+// --disable-field-trial-config, as profiles are recorded: Chrome for Testing otherwise turns on
+// the field trials it ships for testing, which add a TLS extension stable Chrome does not send.
+// BENCH_PROXY, when set, is reached through a relay on 127.0.0.1 that sends each CONNECT on with
+// the proxy's credentials, so neither its address nor its credentials are on Chrome's command line.
 import { spawn } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
 import { createServer } from "node:http";
@@ -116,7 +118,7 @@ async function page(url, prefix) {
   const profile = mkdtempSync(join(tmpdir(), "bench-chrome-"));
   const chrome = spawn(
     process.env.CHROME,
-    ["--no-sandbox", "--no-first-run", "--no-default-browser-check", "--lang=en-US", "--remote-debugging-port=0",
+    ["--no-sandbox", "--disable-field-trial-config", "--no-first-run", "--no-default-browser-check", "--lang=en-US", "--remote-debugging-port=0",
       `--user-data-dir=${profile}`, ...proxy, ...pinned, "about:blank"],
     { env: { ...process.env, DISPLAY: name }, stdio: "ignore" },
   );
