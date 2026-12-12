@@ -158,6 +158,8 @@ def idle(client, url, ca, body_bytes, count):
 
 PROXY = os.environ.get("BENCH_PROXY") or None
 """The proxy bench/sites.py routes live pages through, if any; never printed."""
+OS = os.environ.get("BENCH_OS") or "linux"
+"""The system the browser claims, `linux` unless bench/sites.py names another."""
 
 
 def write_page(prefix, status, url, headers, body):

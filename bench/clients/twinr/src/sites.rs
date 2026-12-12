@@ -1,7 +1,7 @@
 //! The two scenarios `bench/sites.py` runs through twinr's Rust API: `page` fetches a site's home
 //! page with a fresh session and no retries, `judge` applies [`twinr::verdict`] to what any client
 //! wrote, so every client is scored by the same rules. `BENCH_PROXY`, when set, is the proxy every
-//! page goes through.
+//! page goes through, and `BENCH_OS` the system the browser claims, Linux when unset.
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -12,13 +12,17 @@ use crate::BoxError;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PROXY: &str = "BENCH_PROXY";
+const OS: &str = "BENCH_OS";
 
 /// Writes `<prefix>.head`, the status and final URL then one `name: value` line per header, and
 /// `<prefix>.body`, the decoded body.
 pub(crate) async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {
+    let os = std::env::var(OS).map_or(Ok(Os::Linux), |key| {
+        Os::ALL.iter().copied().find(|os| os.key() == key).ok_or(format!("no os {key}"))
+    })?;
     let mut builder = Session::builder()
         .browser(Browser::Chrome)
-        .os(Os::Linux)
+        .os(os)
         .retries(0)
         .timeout(TIMEOUT);
     if let Ok(proxy) = std::env::var(PROXY) {

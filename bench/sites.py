@@ -1,8 +1,9 @@
 """`bench/run.py --sites`: fetches every page in sites.json once per client per round, judges each answer
-with twinr's verdict, and writes the "Gets through bot walls" section into results.md.
+with twinr's verdict, and writes the "Gets through bot walls" section for its egress and system into
+results.md.
 
-Each fetch is a fresh session's home-page navigation with the client's newest Chrome on Linux and its
-default headers, with no retries. Requests to one host are at least PER_HOST_GAP apart, rounds start
+Each fetch is a fresh session's home-page navigation with the client's newest Chrome on Linux, or on the
+system `--os` names, and its default headers, with no retries. Requests to one host are at least PER_HOST_GAP apart, rounds start
 `gap` seconds apart and rotate the client order, and every answer is judged by `twinr-bench judge`,
 so all clients are scored by the same rules.
 """
@@ -41,9 +42,10 @@ def redact(text, proxy):
     return text
 
 
-def fetch(name, url, prefix, proxy):
-    env = {k: v for k, v in os.environ.items() if k not in ("SSL_CERT_FILE", "BENCH_PROXY")}
-    env |= {"WREQ_JS_DIR": str(ENV / "wreq-js")} | ({"CHROME": CHROME} if CHROME else {}) | ({"BENCH_PROXY": proxy} if proxy else {})
+def fetch(name, url, prefix, proxy, system):
+    env = {k: v for k, v in os.environ.items() if k not in ("SSL_CERT_FILE", "BENCH_PROXY", "BENCH_OS")}
+    env |= {"WREQ_JS_DIR": str(ENV / "wreq-js"), "BENCH_OS": system} | ({"CHROME": CHROME} if CHROME else {})
+    env |= {"BENCH_PROXY": proxy} if proxy else {}
     try:
         done = subprocess.run([*CLIENTS[name]["cmd"], "page", url, prefix], env=env, capture_output=True,
                               text=True, timeout=FETCH_TIMEOUT)
@@ -85,7 +87,7 @@ def judge(prefix, markers):
     return cell
 
 
-def one_round(names, sites, markers, workdir, last_hit, proxy):
+def one_round(names, sites, markers, workdir, last_hit, proxy, system):
     cells = {}
     for name in names:
         for site in sites:
@@ -95,7 +97,7 @@ def one_round(names, sites, markers, workdir, last_hit, proxy):
             prefix = str(workdir / f"{name}-{host}")
             for stale in [Path(f"{prefix}{part}") for part in (".head", ".body", ".js.head", ".js.body")]:
                 stale.unlink(missing_ok=True)
-            error = fetch(name, site["url"], prefix, proxy)
+            error = fetch(name, site["url"], prefix, proxy, system)
             cell = {"verdict": "error", "error": error} if error else judge(prefix, markers.get(site["vendor"]))
             cells.setdefault(name, {})[site["url"]] = cell
             if name == "chrome" and Path(f"{prefix}.js.head").exists():
@@ -114,10 +116,11 @@ def client_version(name):
     return re.search(r'name = "leyline-http"\nversion = "([^"]+)"', lock).group(1)
 
 
-def run(names, round_count, gap, workdir, proxy_env=None, resume=False):
+def run(names, round_count, gap, workdir, proxy_env=None, resume=False, system="linux"):
     """`proxy_env` names the environment variable holding the proxy URL; only "residential proxy" is
-    recorded. `resume` runs only the rounds the last run in `workdir` did not finish."""
-    names = names or list(CLIENTS)
+    recorded. `resume` runs only the rounds the last run in `workdir` did not finish. `system` is the
+    one every client with a switch claims; real Chrome runs here on Linux, so it runs only then."""
+    names = [name for name in names or CLIENTS if system == "linux" or name != "chrome"]
     proxy = os.environ[proxy_env] if proxy_env else None
     listed = json.loads((BENCH / "sites.json").read_text())
     sites, markers = listed["sites"], listed["markers"]
@@ -125,11 +128,12 @@ def run(names, round_count, gap, workdir, proxy_env=None, resume=False):
     pages.mkdir(parents=True, exist_ok=True)
     rows = [row for name in names for row in ([name, AFTER_JS] if name == "chrome" else [name])]
     measured = {"versions": {name: client_version(name) for name in rows}, "sites": sites, "rounds": [],
-                "egress": "residential proxy" if proxy else "direct"}
+                "egress": "residential proxy" if proxy else "direct", "os": system}
     saved = workdir / "sites.json"
     if resume and saved.exists():
         measured = json.loads(saved.read_text())
         names, sites = [n for n in measured["versions"] if n != AFTER_JS], measured["sites"]
+        system = measured.get("os", "linux")
     last_hit, started = {}, 0.0
     for index, order in rounds(names, round_count):
         if index < len(measured["rounds"]):
@@ -137,7 +141,7 @@ def run(names, round_count, gap, workdir, proxy_env=None, resume=False):
         if started:
             time.sleep(max(0.0, started + gap - time.time()))
         started = time.time()
-        cells = one_round(order, sites, markers, pages, last_hit, proxy)
+        cells = one_round(order, sites, markers, pages, last_hit, proxy, system)
         measured["rounds"].append({"started": datetime.fromtimestamp(started, timezone.utc).strftime("%Y-%m-%d %H:%M"),
                                    "order": order, "cells": cells})
         saved.write_text(json.dumps(measured))
@@ -147,4 +151,4 @@ def run(names, round_count, gap, workdir, proxy_env=None, resume=False):
 def write(measured):
     results = BENCH / "results.md"
     results.write_text(sites_report.splice(results.read_text(), sites_report.render(measured)))
-    (BENCH / "sites-results.md").write_text(sites_report.render_pages(measured))
+    (BENCH / sites_report.pages_file(measured)).write_text(sites_report.render_pages(measured))

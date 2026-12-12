@@ -1,10 +1,12 @@
-"""Turns what bench/sites.py saw into the "Gets through bot walls" section of bench/results.md."""
+"""Turns what bench/sites.py saw into a "Gets through bot walls" section of bench/results.md, one per
+egress and claimed system."""
 
 from collections import Counter
 
 from report import table
 
-TITLE = "## Gets through bot walls (live sites)"
+TITLE = "## Gets through bot walls (live sites"
+SYSTEMS = {"linux": "Linux", "macos": "macOS"}
 VENDORS = {"Cloudflare": "Cloudflare", "Akamai": "Akamai", "DataDome": "DataDome", "Human": "HUMAN",
            "Kasada": "Kasada", "Imperva": "Imperva", "AwsWaf": "AWS WAF", "none": "no wall (control)"}
 TWINR = ("twinr", "twinr-python", "twinr-node")
@@ -14,6 +16,18 @@ EGRESS = {
               "fingerprint.",
     "residential proxy": "The requests leave through a residential proxy.",
 }
+
+
+def title(measured):
+    """The section's heading: the datacenter run on Linux keeps the plain one."""
+    egress, os = measured.get("egress", "direct"), measured.get("os", "linux")
+    return TITLE + "".join(f", {part}" for part in [
+        *([egress] if egress != "direct" else []), *([f"every client on {SYSTEMS[os]}"] if os != "linux" else [])]) + ")"
+
+
+def pages_file(measured):
+    egress, os = measured.get("egress", "direct"), measured.get("os", "linux")
+    return "sites-results" + ("-residential" if egress != "direct" else "") + ("" if os == "linux" else f"-{os}") + ".md"
 
 
 def answers(measured, name, url):
@@ -85,10 +99,13 @@ def render(measured):
     starts = ", ".join(r["started"] for r in measured["rounds"])
     lost, solved, walled_all = losses(measured, names, sites)
     chrome = "chrome" in names
+    system = SYSTEMS[measured.get("os", "linux")]
     parts = [
-        TITLE,
+        title(measured),
         f"Each client fetched {len(sites)} public home pages once per round, a fresh session each time with its "
-        f"newest Chrome on Linux and no retries, in {len(measured['rounds'])} rounds starting {starts} UTC. Every "
+        f"newest Chrome on {system} and no retries, in {len(measured['rounds'])} rounds starting {starts} UTC. "
+        + ("curl_cffi has no switch for the system and always claims macOS. " if "curl_cffi" in names and system != "macOS" else "")
+        + "Every "
         "answer is judged by `twinr::verdict`; a page counts as passed when the verdict is `ok` in most rounds. "
         + EGRESS[measured.get("egress", "direct")] + " The pages and how each wall was confirmed are in [sites.json](sites.json).",
         summary(measured, names, sites),
@@ -99,7 +116,7 @@ def render(measured):
         + (", the datacenter address rather than the fingerprint" if measured.get("egress", "direct") == "direct" else "")
         + ": " + (", ".join(walled_all) or "none") + ".",
         "Each page, each client's rounds passed and its most common failure, is in "
-        "[sites-results.md](sites-results.md).",
+        f"[{pages_file(measured)}]({pages_file(measured)}).",
     ]
     return "\n\n".join(parts)
 
@@ -111,7 +128,7 @@ def render_pages(measured):
         "# Gets through bot walls, page by page",
         "Rounds passed and the most common failure (status and verdict) for each client. \"Wall seen in "
         "headers\" counts the answers carrying the vendor's cookie or header; a wall that lets a client "
-        "through often sets none. The summary and method are in [results.md](results.md).",
+        f"through often sets none. The summary and method are in [results.md](results.md), under \"{title(measured)[3:]}\".",
         pages(measured, names, measured["sites"]),
         "What each blocked page answered: its status, the wall rule that fired, the kind of challenge and the "
         "vendor's headers, from the answers of every client.",
@@ -133,20 +150,31 @@ def blocked(measured, names, sites):
     return table(["Page", "Wall", "Status, rule and challenge, × answers", "Vendor headers"], rows)
 
 
+def sections(markdown):
+    """Each "Gets through bot walls" section in `markdown`, as (start, end, heading)."""
+    found, start = [], markdown.find(TITLE)
+    while start >= 0:
+        end = markdown.find("\n## ", start + 1)
+        end = end if end >= 0 else len(markdown)
+        found.append((start, end, markdown[start:markdown.find("\n", start)]))
+        start = markdown.find(TITLE, end)
+    return found
+
+
 def splice(markdown, section):
-    """Puts `section` in place of the old one, or after the summary table before the next heading."""
-    start = markdown.find(TITLE)
-    if start < 0:
-        start = markdown.find("\n## ") + 1
-        return markdown[:start] + section + "\n\n" + markdown[start:]
-    end = markdown.find("\n## ", start + len(TITLE))
-    return markdown[:start] + section + ("\n" + markdown[end:] if end >= 0 else "\n")
+    """Puts `section` in place of the one with its heading, or after the other bot-wall sections, or
+    after the summary table before the next heading."""
+    heading = section.split("\n", 1)[0]
+    found = sections(markdown)
+    for start, end, old in found:
+        if old == heading:
+            return markdown[:start] + section + ("\n" + markdown[end:] if end < len(markdown) else "\n")
+    start = found[-1][1] + 1 if found else markdown.find("\n## ") + 1
+    return markdown[:start] + section + "\n\n" + markdown[start:]
 
 
 def carry(old, new):
-    """`new` with the section `old` had, so a full benchmark run keeps the last sites run."""
-    start = old.find(TITLE)
-    if start < 0:
-        return new
-    end = old.find("\n## ", start + len(TITLE))
-    return splice(new, old[start:end if end >= 0 else len(old)].rstrip("\n"))
+    """`new` with every bot-wall section `old` had, so a full benchmark run keeps the last sites runs."""
+    for start, end, _ in sections(old):
+        new = splice(new, old[start:end].rstrip("\n"))
+    return new

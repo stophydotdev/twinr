@@ -7,7 +7,7 @@ import twinr.blocking
 
 import harness
 
-PROFILE = {"browser": "chrome", "os": "linux"}
+PROFILE = {"browser": "chrome", "os": harness.OS}
 
 
 class Client:

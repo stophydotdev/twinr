@@ -122,6 +122,9 @@ async function idle(url, bodyBytes, count) {
 /** The proxy bench/sites.py routes live pages through, if any; never printed. */
 export const PROXY = process.env.BENCH_PROXY || undefined;
 
+/** The system the browser claims, `linux` unless bench/sites.py names another. */
+export const OS = process.env.BENCH_OS || "linux";
+
 function writePage(prefix, [status, url, headers, body]) {
   const lines = [`${status} ${url}`, ...headers.map(([name, value]) => `${name.toLowerCase()}: ${value}`)];
   writeFileSync(`${prefix}.head`, `${lines.join("\n")}\n`);

@@ -9,7 +9,7 @@ from wreq import Emulation, Platform, Profile
 
 import harness
 
-EMULATION = Emulation(profile=Profile.Chrome154, platform=Platform.Linux)
+EMULATION = Emulation(profile=Profile.Chrome154, platform={"linux": Platform.Linux, "macos": Platform.MacOS}[harness.OS])
 
 
 class Client:

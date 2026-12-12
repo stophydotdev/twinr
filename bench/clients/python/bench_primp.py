@@ -4,7 +4,7 @@ import primp
 
 import harness
 
-PROFILE = {"impersonate": "chrome_158", "impersonate_os": "linux"}
+PROFILE = {"impersonate": "chrome_158", "impersonate_os": harness.OS}
 
 
 class Client:

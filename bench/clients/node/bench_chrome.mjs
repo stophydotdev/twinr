@@ -4,9 +4,12 @@
 // also writes <prefix>.js.head and <prefix>.js.body: the last document response and the page's
 // HTML once JavaScript ran, which a challenge that solves itself has replaced. CHROME names the
 // binary; Chrome is driven over the DevTools protocol without --enable-automation. BENCH_PROXY,
-// when set, goes to --proxy-server, and its credentials answer the proxy's challenge.
+// when set, is reached through a relay on 127.0.0.1 that sends each CONNECT on with the proxy's
+// credentials, so neither its address nor its credentials appear on Chrome's command line.
 import { spawn } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
+import { createServer } from "node:http";
+import { connect as dial } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,17 +78,22 @@ function write(prefix, status, url, headers, body) {
 
 const PROXY = process.env.BENCH_PROXY ? new URL(process.env.BENCH_PROXY) : undefined;
 
-async function answerProxy(send, on) {
-  on(({ method, params }) => {
-    if (method === "Fetch.requestPaused") send("Fetch.continueRequest", { requestId: params.requestId });
-    if (method === "Fetch.authRequired") {
-      const username = decodeURIComponent(PROXY.username);
-      const password = decodeURIComponent(PROXY.password);
-      const authChallengeResponse = { response: "ProvideCredentials", username, password };
-      send("Fetch.continueWithAuth", { requestId: params.requestId, authChallengeResponse });
-    }
+async function relay() {
+  if (PROXY.protocol !== "http:") throw new Error("the relay speaks only to an http:// proxy");
+  const credentials = `${decodeURIComponent(PROXY.username)}:${decodeURIComponent(PROXY.password)}`;
+  const authorization = `Proxy-Authorization: Basic ${Buffer.from(credentials).toString("base64")}\r\n`;
+  const server = createServer();
+  server.on("connect", (request, client) => {
+    const upstream = dial(Number(PROXY.port || 80), PROXY.hostname, () => {
+      upstream.write(`CONNECT ${request.url} HTTP/1.1\r\nHost: ${request.url}\r\n${PROXY.username ? authorization : ""}\r\n`);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    upstream.on("error", () => client.destroy());
+    client.on("error", () => upstream.destroy());
   });
-  await send("Fetch.enable", { handleAuthRequests: true });
+  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  return server;
 }
 
 // Every other client dials IPv4 here, and this host's IPv6 leaves from another address, so the
@@ -103,7 +111,8 @@ async function ipv4Rules(url) {
 async function page(url, prefix) {
   const { xvfb, name } = await display();
   const pinned = PROXY ? [] : await ipv4Rules(url);
-  const proxy = PROXY ? [`--proxy-server=${PROXY.protocol}//${PROXY.host}`] : [];
+  const local = PROXY ? await relay() : undefined;
+  const proxy = local ? [`--proxy-server=http://127.0.0.1:${local.address().port}`] : [];
   const profile = mkdtempSync(join(tmpdir(), "bench-chrome-"));
   const chrome = spawn(
     process.env.CHROME,
@@ -131,7 +140,6 @@ async function page(url, prefix) {
         if (method === "Network.loadingFinished" && params.requestId === first?.requestId) done();
       });
     });
-    if (PROXY) await answerProxy(send, cdp.on);
     await send("Network.enable");
     await send("Page.enable");
     await send("Page.navigate", { url });
@@ -147,6 +155,7 @@ async function page(url, prefix) {
   } finally {
     chrome.kill("SIGKILL");
     xvfb.kill("SIGKILL");
+    local?.close();
     await sleep(200);
     rmSync(profile, { recursive: true, force: true });
   }

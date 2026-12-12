@@ -2,9 +2,9 @@
 import { readFileSync } from "node:fs";
 
 import { Session } from "../../../packages/node/index.mjs";
-import { PROXY, main } from "./harness.mjs";
+import { OS, PROXY, main } from "./harness.mjs";
 
-const PROFILE = { browser: "chrome", os: "linux" };
+const PROFILE = { browser: "chrome", os: OS };
 let ca;
 
 await main({

@@ -2,10 +2,10 @@
 // installed in; the certificate is trusted through SSL_CERT_FILE, which "defaultPaths" reads.
 import { createRequire } from "node:module";
 
-import { PROXY, main } from "./harness.mjs";
+import { OS, PROXY, main } from "./harness.mjs";
 
 const { createSession } = createRequire(`${process.env.WREQ_JS_DIR}/`)("wreq-js");
-const PROFILE = { browser: "chrome_149", os: "linux" };
+const PROFILE = { browser: "chrome_149", os: OS };
 
 await main({
   session: () => createSession({ ...PROFILE, trustStore: "defaultPaths" }),
