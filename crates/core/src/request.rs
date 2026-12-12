@@ -61,6 +61,8 @@ impl fmt::Debug for RequestBuilder {
             .field("url", &url)
             .field("headers", &headers.collect::<Vec<_>>())
             .field("body_bytes", &self.body.len())
+            .field("content_type", &self.content_type)
+            .field("invalid", &self.invalid)
             .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
             .field("follows_redirects", &self.follows_redirects)
             .field("max_redirects", &self.max_redirects)

@@ -40,8 +40,8 @@ pub(crate) fn apply(
     Ok(request)
 }
 
-fn headers(mut request: RequestBuilder, value: &Bound<'_, PyAny>) -> PyResult<RequestBuilder> {
-    for item in value.cast::<PyMapping>()?.items()?.iter() {
+fn headers(mut request: RequestBuilder, given: &Bound<'_, PyAny>) -> PyResult<RequestBuilder> {
+    for item in given.cast::<PyMapping>()?.items()?.iter() {
         let (name, value): (Bound<'_, PyString>, Bound<'_, PyAny>) = item.extract()?;
         let value = raw(&value).unwrap_or_else(|| Err(not_bytes()))?;
         request = request.header(name.to_str()?, value);
@@ -51,12 +51,13 @@ fn headers(mut request: RequestBuilder, value: &Bound<'_, PyAny>) -> PyResult<Re
 
 /// Pairs from a mapping or a sequence of pairs; a value that is not a string is written with
 /// `str()`, as `requests` does.
-fn pairs(value: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
-    let items = match value.cast::<PyMapping>() {
+fn pairs(given: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
+    let items = match given.cast::<PyMapping>() {
         Ok(mapping) => mapping.items()?.into_any(),
-        Err(_) => value.clone(),
+        Err(_) => given.clone(),
     };
-    let text = |value: Bound<'_, PyAny>| -> PyResult<String> { Ok(value.str()?.to_str()?.to_owned()) };
+    let text =
+        |each: Bound<'_, PyAny>| -> PyResult<String> { Ok(each.str()?.to_str()?.to_owned()) };
     let mut pairs = Vec::new();
     for item in items.try_iter()? {
         let item = item?;

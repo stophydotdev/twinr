@@ -9,6 +9,11 @@ new Session({ browser: "chrome", os: "windows-xp" });
 // @ts-expect-error the operating system is required
 new Session({ browser: "chrome" });
 
+void session.post("https://example.com", { form: new URLSearchParams({ a: "1" }), json: { b: 2 }, auth: ["ann"] });
+void session.get("https://example.com", { params: { page: 2 }, timeout: 5, redirect: "manual", maxRedirects: 3 });
+// @ts-expect-error twinr follows or returns a redirect; it never fails on one
+void session.get("https://example.com", { redirect: "error" });
+
 const browser: Browser = "firefox";
 const os: Os = "linux";
 new Session({ browser, os });

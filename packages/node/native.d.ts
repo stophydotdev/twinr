@@ -125,6 +125,24 @@ export interface RequestInit {
   headers?: Array<[string, string]>
   /** The body, sent with `content-length`. */
   body?: string | Buffer
+  /** Pairs appended to the URL's query. */
+  params?: Array<[string, string]>
+  /** Pairs sent as an `application/x-www-form-urlencoded` body. */
+  form?: Array<[string, string]>
+  /** JSON text sent as an `application/json` body. */
+  json?: string
+  /** The user of `authorization: Basic`. */
+  user?: string
+  /** The password of `authorization: Basic`. */
+  password?: string
+  /** The token of `authorization: Bearer`. */
+  bearer?: string
+  /** Seconds this request may take, in place of the session's timeout. */
+  timeout?: number
+  /** Whether redirects are followed; `true` when left out. */
+  followRedirects?: boolean
+  /** How many redirects this request follows, in place of the session's. */
+  maxRedirects?: number
 }
 
 /** How a session is built; only `browser` and `os` are required. */

@@ -217,7 +217,9 @@ impl Session {
         let Some(init) = init else {
             return Ok(self.inner.get(url));
         };
-        let mut request = self.inner.request(init.method.as_deref().unwrap_or("GET"), url);
+        let mut request = self
+            .inner
+            .request(init.method.as_deref().unwrap_or("GET"), url);
         for (name, value) in init.headers.into_iter().flatten() {
             request = request.header(&name, value);
         }

@@ -20,6 +20,10 @@ fn instance(py: Python<'_>, error: &Error) -> PyResult<PyErr> {
 
 type Fields<'py> = Vec<(&'static str, Bound<'py, PyAny>)>;
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per twinr::Error variant, so a new variant fails to compile here"
+)]
 fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<'py>)> {
     Ok(match error {
         Error::PersonaJson(_) => ("PersonaJson", vec![]),
