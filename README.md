@@ -132,6 +132,7 @@ twinr does not run JavaScript. Vendors that score a page with a JS sensor, like 
 - [Profiles](profiles/README.md): where each version comes from, its OS values, and how a release is captured
 - [Qualification](QUALIFICATION.md): what golden tests, tests and measurements establish, and what is not claimed
 - [Benchmarks](bench/results.md) and their [method](bench/method.md)
+- [Parity](docs/parity.md): every feature of curl_cffi, wreq-python and wreq-js, and where twinr stands on each
 - [AGENTS.md](AGENTS.md): layout, gates and design rules for contributors and coding agents
 - [llms.txt](docs/llms.txt): the API and its rules on one page, for coding agents
 
