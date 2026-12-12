@@ -129,6 +129,9 @@ pub enum Error {
     /// A request header twinr sets itself, or one HTTP/2 cannot carry.
     #[error("invalid header: {0}")]
     InvalidHeader(String),
+    /// A request body could not be built, such as a JSON value that does not serialize.
+    #[error("invalid body: {0}")]
+    InvalidBody(String),
     /// A cookie could not be imported.
     #[error("cookie not imported: {0}")]
     Cookie(String),

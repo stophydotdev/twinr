@@ -5,7 +5,7 @@
 ## Core types
 
 - `Session`: one browser identity for life (profile, cookie jar, connection pool, proxy, locale). Build with `Session::builder().browser(Browser::Chrome).os(Os::Linux).version(159).build()?`; leave out `version` for the newest captured on that OS. `Browser::Firefox` works the same way; Firefox sends no client hints. Clone it across tasks.
-- `RequestBuilder`: `session.get(url)` or `session.request(method, url)`, then `.header(name, value)`, `.body(bytes)`, `.send().await`.
+- `RequestBuilder`: `session.get(url)`, `.post`, `.put`, `.patch`, `.delete`, `.head`, `.options` or `session.request(method, url)`, then `.header(name, value)`, `.query(pairs)`, `.body(bytes)`, `.form(pairs)`, `.json(&value)`, `.basic_auth(user, password)`, `.bearer_auth(token)`, `.timeout(duration)`, `.follow_redirects(bool)`, `.max_redirects(n)`, `.send().await`. Python takes `params`, `data`, `json`, `auth`, `bearer`, `timeout`, `allow_redirects`, `max_redirects`; Node takes `params`, `form`, `json`, `auth`, `bearer`, `timeout`, `redirect: "manual"`, `maxRedirects`.
 - `Response`: public fields `url`, `status`, `verdict`; `header(name)`, `text()`.
 - `Verdict`: `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused`, `Throttled { retry_after }`. `twinr::verdict(status, headers, body)` judges a response fetched by any client.
 - `Error`: one variant per failure, such as `NoProfile`, `Conflict`, `PrivateAddress`, `Overloaded`.

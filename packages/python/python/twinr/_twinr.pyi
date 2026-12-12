@@ -1,6 +1,9 @@
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from types import TracebackType
+from typing import Any, TypedDict
+
+from typing_extensions import Unpack
 
 from twinr._catalog import Browser, Os
 from twinr._cookie import Cookie
@@ -29,6 +32,31 @@ class Response:
     @property
     def verdict(self) -> Verdict:
         """Whether the response is a wall, a throttle or an empty shell."""
+
+Pairs = Mapping[str, object] | Iterable[tuple[str, object]]
+
+class RequestOptions(TypedDict, total=False):
+    """What every request method takes besides the URL.
+
+    `headers` go after the persona's, in order. `params` are appended to the URL's query. `data`
+    is a form (a mapping or pairs, sent as `application/x-www-form-urlencoded`) or a raw body
+    (`str` or `bytes`); `body` is a raw body; `json` is sent with `json.dumps` as
+    `application/json`. A header `content-type` overrides the one these imply. `auth` is a
+    `(user, password)` pair for `authorization: Basic`, `bearer` a token for
+    `authorization: Bearer`. `timeout` (seconds) and `max_redirects` replace the session's for
+    this request; `allow_redirects=False` returns a redirect instead of following it.
+    """
+
+    headers: Mapping[str, str | bytes] | None
+    params: Pairs | None
+    data: Pairs | str | bytes | None
+    body: str | bytes | None
+    json: Any
+    auth: tuple[str, str | None] | None
+    bearer: str | None
+    timeout: float | None
+    allow_redirects: bool | None
+    max_redirects: int | None
 
 class Limiter:
     """Learns how many requests each site takes at once and holds requests to it. Sessions share
@@ -98,20 +126,23 @@ class Session:
         lane: str | None = None,
         allow_private_addresses: bool | None = None,
     ) -> None: ...
-    def get(
-        self, url: str, *, headers: Mapping[str, str | bytes] | None = None
-    ) -> asyncio.Future[Response]:
-        """A `GET` navigation to `url`. The future fails with a `twinr.errors.Error`;
-        cancelling it stops the request."""
-    def request(
-        self,
-        method: str,
-        url: str,
-        *,
-        headers: Mapping[str, str | bytes] | None = None,
-        body: str | bytes | None = None,
-    ) -> asyncio.Future[Response]:
-        """A navigation to `url` with `method`, such as `POST` for a form."""
+    def request(self, method: str, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A navigation to `url` with `method`; the future fails with a `twinr.errors.Error`,
+        and cancelling it stops the request."""
+    def get(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `GET` to `url`."""
+    def post(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `POST` to `url`."""
+    def put(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `PUT` to `url`."""
+    def patch(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `PATCH` to `url`."""
+    def delete(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `DELETE` to `url`."""
+    def head(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `HEAD` to `url`."""
+    def options(self, url: str, **options: Unpack[RequestOptions]) -> asyncio.Future[Response]:
+        """A `OPTIONS` to `url`."""
     def import_cookies(self, cookies: Sequence[Cookie]) -> None:
         """Adds cookies to the jar, such as the clearance a real browser earned; expired ones are
         skipped. Raises `twinr.errors.Cookie` when one breaks the jar's rules, importing none."""
@@ -152,17 +183,22 @@ class BlockingSession:
         lane: str | None = None,
         allow_private_addresses: bool | None = None,
     ) -> None: ...
-    def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
-        """A `GET` navigation to `url`; raises a `twinr.errors.Error` when it fails."""
-    def request(
-        self,
-        method: str,
-        url: str,
-        *,
-        headers: Mapping[str, str | bytes] | None = None,
-        body: str | bytes | None = None,
-    ) -> Response:
-        """A navigation to `url` with `method`, such as `POST` for a form."""
+    def request(self, method: str, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A navigation to `url` with `method`; raises a `twinr.errors.Error` when it fails."""
+    def get(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `GET` to `url`."""
+    def post(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `POST` to `url`."""
+    def put(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `PUT` to `url`."""
+    def patch(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `PATCH` to `url`."""
+    def delete(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `DELETE` to `url`."""
+    def head(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `HEAD` to `url`."""
+    def options(self, url: str, **options: Unpack[RequestOptions]) -> Response:
+        """A `OPTIONS` to `url`."""
     def import_cookies(self, cookies: Sequence[Cookie]) -> None:
         """Adds cookies to the jar, such as the clearance a real browser earned; expired ones are
         skipped. Raises `twinr.errors.Cookie` when one breaks the jar's rules, importing none."""

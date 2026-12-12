@@ -32,6 +32,7 @@ export const {
   TooManyRedirectsError,
   DecodeError,
   InvalidHeaderError,
+  InvalidBodyError,
   CookieError,
   CheckpointError,
 } = twinr;

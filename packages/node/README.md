@@ -33,6 +33,17 @@ switch (page.verdict.kind) {
 }
 ```
 
+Every method has a shortcut, and a request takes query parameters, a form, JSON, auth, and its own timeout and redirect rule:
+
+```ts
+const found = await session.get("https://shop.example/search", { params: { q: "lamp", page: 2 } });
+const login = await session.post("https://shop.example/login", { form: { user: "ann", password: "pw" } });
+const api = await session.put("https://api.example/items/1", { json: { price: 9 }, bearer: token, timeout: 10 });
+const hop = await session.get("https://example.com/old", { redirect: "manual" }); // the 301 itself
+```
+
+`auth: [user, password]` sends `authorization: Basic`. A `content-type` header replaces the one `form` or `json` sets.
+
 A verdict is `ok`, `hollow`, `walled`, `refused` or `throttled`. `session.importCookies` and `exportCookies` carry cookies a real browser earned, in the DevTools format. Errors are classes named for each `twinr::Error` variant, such as `NoProfileError` or `ConnectTimeoutError`, all extending `TwinrError` with the variant's name in `code`.
 
 ## Performance

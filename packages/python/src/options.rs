@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyMapping, PyString};
+use pyo3::types::{PyBytes, PyDict};
 use twinr::{Browser, Os, PrivateAddresses, RequestBuilder, Roots, SessionBuilder};
 
 use crate::errors;
@@ -45,27 +45,14 @@ impl Held {
         Ok(Self(Mutex::new(Some(session))))
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one argument per keyword of the Python method"
-    )]
+    /// A `method` request to `url` with a request's keyword arguments applied.
     pub(crate) fn request(
         &self,
         method: &str,
         url: &str,
-        headers: Option<&Bound<'_, PyMapping>>,
-        body: Option<&Bound<'_, PyAny>>,
+        options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<RequestBuilder> {
-        let mut request = self.session()?.request(method, url);
-        let items = headers.map(PyMappingMethods::items).transpose()?;
-        for item in items.iter().flat_map(PyListMethods::iter) {
-            let (name, value): (Bound<'_, PyString>, Bound<'_, PyAny>) = item.extract()?;
-            request = request.header(name.to_str()?, bytes(&value)?);
-        }
-        if let Some(body) = body {
-            request = request.body(bytes(body)?);
-        }
-        Ok(request)
+        crate::request::apply(self.session()?.request(method, url), options)
     }
 
     /// Adds `cookies`, a list of dicts in the `DevTools` `Network.Cookie` format, to the jar.
@@ -148,17 +135,10 @@ fn named<T: Copy>(given: &str, all: &[T], key: fn(T) -> &'static str, what: &str
 /// monotonic clock reading, and a request would get no deadline at all.
 const MAX_SECONDS: f64 = 4_294_967_295.0;
 
-fn seconds(value: &Bound<'_, PyAny>) -> PyResult<Duration> {
+pub(crate) fn seconds(value: &Bound<'_, PyAny>) -> PyResult<Duration> {
     let seconds: f64 = value.extract()?;
     let duration = Some(seconds)
         .filter(|seconds| *seconds <= MAX_SECONDS)
         .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
     duration.ok_or_else(|| PyValueError::new_err(format!("not a duration in seconds: {seconds}")))
-}
-
-fn bytes(value: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
-    if let Ok(text) = value.cast::<PyString>() {
-        return Ok(text.to_str()?.as_bytes().to_vec());
-    }
-    Ok(value.cast::<PyBytes>()?.as_bytes().to_vec())
 }

@@ -36,7 +36,12 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
     status, headers, content = 200, [(b"content-type", b"text/html")], PAGE
     if path == "/echo":
         seen = [[name.decode(), value.decode()] for name, value in scope["headers"]]
-        reply = {"method": scope["method"], "headers": seen, "body": body.decode()}
+        reply = {
+            "method": scope["method"],
+            "query": scope["query_string"].decode(),
+            "headers": seen,
+            "body": body.decode(),
+        }
         headers, content = [(b"content-type", b"application/json")], json.dumps(reply).encode()
     elif path == "/throttled":
         status, headers = 429, [*headers, (b"retry-after", b"7")]

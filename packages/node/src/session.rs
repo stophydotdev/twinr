@@ -1,6 +1,7 @@
 use napi::bindgen_prelude::{Buffer, Either};
 use napi::{Env, Result, Status};
 use napi_derive::napi;
+use serde_json::value::RawValue;
 
 use crate::completions::CompletionQueue;
 use crate::error::to_js;
@@ -57,6 +58,24 @@ pub struct RequestInit {
     pub headers: Option<Vec<(String, String)>>,
     /// The body, sent with `content-length`.
     pub body: Option<Either<String, Buffer>>,
+    /// Pairs appended to the URL's query.
+    pub params: Option<Vec<(String, String)>>,
+    /// Pairs sent as an `application/x-www-form-urlencoded` body.
+    pub form: Option<Vec<(String, String)>>,
+    /// JSON text sent as an `application/json` body.
+    pub json: Option<String>,
+    /// The user of `authorization: Basic`.
+    pub user: Option<String>,
+    /// The password of `authorization: Basic`.
+    pub password: Option<String>,
+    /// The token of `authorization: Bearer`.
+    pub bearer: Option<String>,
+    /// Seconds this request may take, in place of the session's timeout.
+    pub timeout: Option<f64>,
+    /// Whether redirects are followed; `true` when left out.
+    pub follow_redirects: Option<bool>,
+    /// How many redirects this request follows, in place of the session's.
+    pub max_redirects: Option<f64>,
 }
 
 /// One browser identity for life, with its own connections and cookie jar.
@@ -160,7 +179,7 @@ impl Session {
         url: String,
         init: Option<RequestInit>,
     ) -> Result<()> {
-        completions.send(env, id, self.request(&url, init))
+        completions.send(env, id, self.request(&url, init)?)
     }
 }
 
@@ -194,21 +213,45 @@ fn limits(
 }
 
 impl Session {
-    fn request(&self, url: &str, init: Option<RequestInit>) -> twinr::RequestBuilder {
-        let RequestInit {
-            method,
-            headers,
-            body,
-        } = init.unwrap_or_default();
-        let mut request = self.inner.request(method.as_deref().unwrap_or("GET"), url);
-        for (name, value) in headers.into_iter().flatten() {
+    fn request(&self, url: &str, init: Option<RequestInit>) -> Result<twinr::RequestBuilder> {
+        let Some(init) = init else {
+            return Ok(self.inner.get(url));
+        };
+        let mut request = self.inner.request(init.method.as_deref().unwrap_or("GET"), url);
+        for (name, value) in init.headers.into_iter().flatten() {
             request = request.header(&name, value);
         }
-        match body {
+        if let Some(params) = init.params {
+            request = request.query(params);
+        }
+        match init.body {
             Some(Either::A(text)) => request = request.body(text),
             Some(Either::B(bytes)) => request = request.body(bytes.to_vec()),
             None => {}
         }
-        request
+        if let Some(form) = init.form {
+            request = request.form(form);
+        }
+        if let Some(json) = init.json {
+            let json = RawValue::from_string(json)
+                .map_err(|error| napi::Error::new(Status::InvalidArg, error.to_string()))?;
+            request = request.json(&*json);
+        }
+        if let Some(user) = init.user {
+            request = request.basic_auth(&user, init.password.as_deref());
+        }
+        if let Some(token) = init.bearer {
+            request = request.bearer_auth(&token);
+        }
+        if let Some(timeout) = init.timeout {
+            request = request.timeout(seconds("timeout", timeout)?);
+        }
+        if let Some(follow) = init.follow_redirects {
+            request = request.follow_redirects(follow);
+        }
+        if let Some(max) = init.max_redirects {
+            request = request.max_redirects(count("maxRedirects", max)?);
+        }
+        Ok(request)
     }
 }

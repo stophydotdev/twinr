@@ -53,6 +53,7 @@ fn describe(error: &twinr::Error) -> (&'static str, Value) {
         E::TooManyRedirects(limit) => ("TooManyRedirects", json!({ "limit": limit })),
         E::Decode { coding, .. } => ("Decode", json!({ "coding": coding })),
         E::InvalidHeader(_) => ("InvalidHeader", none),
+        E::InvalidBody(_) => ("InvalidBody", none),
         E::Cookie(_) => ("Cookie", none),
         E::Checkpoint(_) => ("Checkpoint", none),
     }

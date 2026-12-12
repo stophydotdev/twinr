@@ -57,6 +57,7 @@ const CODES = [
   "TooManyRedirects",
   "Decode",
   "InvalidHeader",
+  "InvalidBody",
   "Cookie",
   "Checkpoint",
 ];
@@ -146,8 +147,36 @@ const completions = new CompletionQueue((results, value) => {
   }
 });
 
-const pairs = (headers) =>
-  headers === undefined || Array.isArray(headers) ? headers : Object.entries(headers);
+const pairs = (given) =>
+  given === undefined || Array.isArray(given) ? given : Object.entries(given);
+
+const textPairs = (given) =>
+  given === undefined
+    ? undefined
+    : (typeof given[Symbol.iterator] === "function" ? [...given] : Object.entries(given)).map(
+        ([name, value]) => [String(name), String(value)],
+      );
+
+function nativeInit(method, init) {
+  if (init === undefined) {
+    return method === "GET" ? undefined : { method };
+  }
+  const [user, password] = init.auth ?? [];
+  return {
+    method,
+    headers: pairs(init.headers),
+    body: init.body,
+    params: textPairs(init.params),
+    form: textPairs(init.form),
+    json: init.json === undefined ? undefined : JSON.stringify(init.json),
+    user,
+    password,
+    bearer: init.bearer,
+    timeout: init.timeout,
+    followRedirects: init.redirect === undefined ? undefined : init.redirect !== "manual",
+    maxRedirects: init.maxRedirects,
+  };
+}
 
 class Session {
   #native;
@@ -190,15 +219,16 @@ class Session {
     return JSON.parse(this.#native.exportCookies());
   }
 
-  get(url, init) {
-    const native = init === undefined ? undefined : { headers: pairs(init.headers) };
-    return this.#send(url, native);
-  }
-
   request(method, url, init) {
-    const native = { method, headers: pairs(init?.headers), body: init?.body };
-    return this.#send(url, native);
+    return this.#send(url, nativeInit(method, init));
   }
+}
+
+for (const method of ["get", "post", "put", "patch", "delete", "head", "options"]) {
+  const upper = method.toUpperCase();
+  Session.prototype[method] = function (url, init) {
+    return this.request(upper, url, init);
+  };
 }
 
 module.exports = { Session, Response, Limiter, TwinrError, ...errors };

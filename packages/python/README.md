@@ -32,6 +32,17 @@ with Session(browser="chrome", os="linux") as session:
     print(page.status, page.verdict)
 ```
 
+Every method has a shortcut on both sessions, and they take `requests`' arguments: `params`, `data` (a form, or a raw `str` or `bytes` body), `json`, `auth`, `timeout` and `allow_redirects`:
+
+```python
+found = await session.get("https://shop.example/search", params={"q": "lamp", "page": 2})
+login = await session.post("https://shop.example/login", data={"user": "ann", "password": "pw"})
+api = await session.put("https://api.example/items/1", json={"price": 9}, bearer=token, timeout=10)
+hop = await session.get("https://example.com/old", allow_redirects=False)  # the 301 itself
+```
+
+`auth=(user, password)` sends `authorization: Basic`, `bearer=` a bearer token, and `max_redirects=` overrides the session's limit for one request. A `content-type` header replaces the one `data` or `json` sets.
+
 A verdict is `Ok`, `Hollow`, `Walled`, `Refused` or `Throttled`. A session takes a proxy (`http://`, `socks5://` or `socks5h://`), a locale, timeouts and body size limits, and `import_cookies` and `export_cookies` carry cookies a real browser earned. Errors are classes in `twinr.errors`, one per `twinr::Error` variant such as `NoProfile`, all subclassing `twinr.Error`.
 
 See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches, what it doesn't, and its benchmarks against curl_cffi, wreq-python and primp. MIT licensed.

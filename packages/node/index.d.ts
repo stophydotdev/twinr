@@ -31,11 +31,32 @@ export interface SessionOptions extends NativeSessionOptions {
 /** Request headers, sent after the persona's in this order. */
 export type HeadersInit = ReadonlyArray<readonly [string, string]> | Readonly<Record<string, string>>;
 
+/** Name and value pairs: an array of pairs, an object, or anything iterable such as `URLSearchParams`. */
+export type PairsInit =
+  | Iterable<readonly [string, string | number | boolean]>
+  | Readonly<Record<string, string | number | boolean>>;
+
 /** What a request sends besides its method and URL. */
 export interface RequestInit {
   headers?: HeadersInit;
+  /** Appended to the URL's query, encoded as a form encodes them. */
+  params?: PairsInit;
   /** Sent with `content-length`; a `POST` or `PUT` without one sends `content-length: 0`. */
   body?: string | Uint8Array;
+  /** Sent as an `application/x-www-form-urlencoded` body. */
+  form?: PairsInit;
+  /** Sent as `JSON.stringify(json)` with `content-type: application/json`. */
+  json?: unknown;
+  /** `authorization: Basic` with this user and password. */
+  auth?: readonly [user: string, password?: string];
+  /** `authorization: Bearer` with this token. */
+  bearer?: string;
+  /** Seconds this request may take, every redirect and the body included, in place of the session's `timeout`. */
+  timeout?: number;
+  /** `"manual"` answers with a redirect instead of following it; `"follow"` by default. */
+  redirect?: "follow" | "manual";
+  /** How many redirects this request follows, in place of the session's `maxRedirects`. */
+  maxRedirects?: number;
 }
 
 /**
@@ -73,10 +94,18 @@ export declare class Session {
   importCookies(cookies: readonly Cookie[]): void;
   /** Every unexpired cookie in the jar, session cookies included. */
   exportCookies(): Cookie[];
-  /** A `GET` navigation; resolves after every redirect, rejects with a {@link TwinrError}. */
-  get(url: string, init?: Pick<RequestInit, "headers">): Promise<Response>;
-  /** A navigation with `method`, such as `POST` for a form. */
+  /** A navigation with `method`; resolves after every redirect, rejects with a {@link TwinrError}. */
   request(method: string, url: string, init?: RequestInit): Promise<Response>;
+  /** A `GET` navigation. */
+  get(url: string, init?: RequestInit): Promise<Response>;
+  /** A `POST`, as a form submits it. */
+  post(url: string, init?: RequestInit): Promise<Response>;
+  put(url: string, init?: RequestInit): Promise<Response>;
+  patch(url: string, init?: RequestInit): Promise<Response>;
+  delete(url: string, init?: RequestInit): Promise<Response>;
+  /** A `HEAD`: the response has no body. */
+  head(url: string, init?: RequestInit): Promise<Response>;
+  options(url: string, init?: RequestInit): Promise<Response>;
 }
 
 /** The response a navigation ended on. Headers, body and text convert on first read. */
@@ -130,6 +159,7 @@ export type AnyTwinrError =
   | TooManyRedirectsError
   | DecodeError
   | InvalidHeaderError
+  | InvalidBodyError
   | CookieError
   | CheckpointError;
 
@@ -260,6 +290,10 @@ export declare class DecodeError extends TwinrError {
 /** A request header twinr sets itself, or one HTTP/2 cannot carry. */
 export declare class InvalidHeaderError extends TwinrError {
   readonly code: "InvalidHeader";
+}
+/** A request body could not be built, such as a `json` value that does not serialize. */
+export declare class InvalidBodyError extends TwinrError {
+  readonly code: "InvalidBody";
 }
 /** A cookie could not be imported. */
 export declare class CookieError extends TwinrError {

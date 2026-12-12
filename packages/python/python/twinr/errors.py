@@ -11,6 +11,7 @@ __all__ = [
     "H1",
     "H2",
     "Http1",
+    "InvalidBody",
     "InvalidHeader",
     "InvalidLocale",
     "InvalidPersona",
@@ -143,6 +144,10 @@ class Decode(Error):
 
     coding: str
     reason: str
+
+
+class InvalidBody(Error):
+    """A request body could not be built, such as a `json` value that does not serialize."""
 
 
 class InvalidHeader(Error):

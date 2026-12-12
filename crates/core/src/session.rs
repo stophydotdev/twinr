@@ -84,6 +84,36 @@ impl Session {
         RequestBuilder::new(self.clone(), method, url)
     }
 
+    /// A `POST` to `url`, as a form submits it.
+    pub fn post(&self, url: &str) -> RequestBuilder {
+        self.request("POST", url)
+    }
+
+    /// A `PUT` to `url`.
+    pub fn put(&self, url: &str) -> RequestBuilder {
+        self.request("PUT", url)
+    }
+
+    /// A `PATCH` to `url`.
+    pub fn patch(&self, url: &str) -> RequestBuilder {
+        self.request("PATCH", url)
+    }
+
+    /// A `DELETE` to `url`.
+    pub fn delete(&self, url: &str) -> RequestBuilder {
+        self.request("DELETE", url)
+    }
+
+    /// A `HEAD` to `url`: the response has no body.
+    pub fn head(&self, url: &str) -> RequestBuilder {
+        self.request("HEAD", url)
+    }
+
+    /// An `OPTIONS` to `url`.
+    pub fn options(&self, url: &str) -> RequestBuilder {
+        self.request("OPTIONS", url)
+    }
+
     /// Adds cookies to the jar, such as the clearance a real browser earned past a challenge.
     /// Expired cookies are skipped.
     ///

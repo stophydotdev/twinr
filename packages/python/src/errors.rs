@@ -84,6 +84,7 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
             ],
         ),
         Error::InvalidHeader(_) => ("InvalidHeader", vec![]),
+        Error::InvalidBody(_) => ("InvalidBody", vec![]),
         Error::Cookie(_) => ("Cookie", vec![]),
         Error::Checkpoint(_) => ("Checkpoint", vec![]),
         Error::PrivateAddress { host, via } => (

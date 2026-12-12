@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::time::Instant;
@@ -34,8 +35,12 @@ pub struct RequestBuilder {
     url: Result<Url, Error>,
     headers: Vec<Field>,
     body: Bytes,
+    content_type: Option<&'static str>,
+    invalid: Option<Error>,
     limiter: Option<(Limiter, String)>,
     follows_redirects: bool,
+    max_redirects: Option<usize>,
+    timeout: Option<Duration>,
 }
 
 impl fmt::Debug for RequestBuilder {
@@ -58,6 +63,8 @@ impl fmt::Debug for RequestBuilder {
             .field("body_bytes", &self.body.len())
             .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
             .field("follows_redirects", &self.follows_redirects)
+            .field("max_redirects", &self.max_redirects)
+            .field("timeout", &self.timeout)
             .finish()
     }
 }
@@ -70,8 +77,12 @@ impl RequestBuilder {
             url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
             headers: Vec::new(),
             body: Bytes::new(),
+            content_type: None,
+            invalid: None,
             limiter: None,
             follows_redirects: true,
+            max_redirects: None,
+            timeout: None,
         }
     }
 
@@ -82,10 +93,24 @@ impl RequestBuilder {
         self
     }
 
-    /// Answers a redirect with the redirect itself, so a crawl can check where it leads first.
-    #[cfg(feature = "crawl")]
-    pub(crate) const fn without_redirects(mut self) -> Self {
-        self.follows_redirects = false;
+    /// Whether redirects are followed; `true` by default. With `false`, a redirect is the
+    /// response, so you can check where it leads first.
+    pub const fn follow_redirects(mut self, follow: bool) -> Self {
+        self.follows_redirects = follow;
+        self
+    }
+
+    /// How many redirects this request follows, in place of the session's
+    /// [`max_redirects`](crate::SessionBuilder::max_redirects).
+    pub const fn max_redirects(mut self, max: usize) -> Self {
+        self.max_redirects = Some(max);
+        self
+    }
+
+    /// How long this request may take, every redirect, retry and the decoded body included, in
+    /// place of the session's [`timeout`](crate::SessionBuilder::timeout).
+    pub const fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
         self
     }
 
@@ -105,6 +130,7 @@ impl RequestBuilder {
     /// `content-length: 0`, as Chromium's `HttpNetworkTransaction` does.
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
         self.body = body.into();
+        self.content_type = None;
         self
     }
 
@@ -127,6 +153,7 @@ impl RequestBuilder {
     /// # Errors
     ///
     /// [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
+    /// [`Error::InvalidBody`] for a [`json`](Self::json) body that does not serialize,
     /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
     /// persona, all before anything is dialed; [`Error::TooManyRedirects`], [`Error::Decode`] for
@@ -135,23 +162,36 @@ impl RequestBuilder {
     /// error.
     pub async fn send(self) -> Result<Response, Error> {
         let inner = &self.session.inner;
+        if let Some(invalid) = self.invalid {
+            return Err(invalid);
+        }
+        let mut headers = self.headers;
+        if let Some(content_type) = self.content_type
+            && !headers.iter().any(|field| field.name == "content-type")
+        {
+            headers.push(Field::new("content-type", content_type));
+        }
         let first = Hop {
-            headers: checked(self.headers, inner)?,
+            headers: checked(headers, inner)?,
             method: self.method,
             url: self.url?,
             body: self.body,
         };
-        let deadline = Instant::now().checked_add(inner.limits.timeout);
+        let timeout = self.timeout.unwrap_or(inner.limits.timeout);
+        let deadline = Instant::now().checked_add(timeout);
         let sending = Sending {
             limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
             follows_redirects: self.follows_redirects,
+            max_redirects: self.max_redirects.unwrap_or(inner.limits.max_redirects),
         };
         let following = Box::pin(follow(inner, first, sending, deadline));
-        tokio::time::timeout(inner.limits.timeout, following)
+        tokio::time::timeout(timeout, following)
             .await
             .map_err(|_| Error::Timeout)?
     }
 }
+
+mod arguments;
 
 fn checked(headers: Vec<Field>, inner: &Inner) -> Result<Vec<Field>, Error> {
     let mut kept = Vec::with_capacity(headers.len());

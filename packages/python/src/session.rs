@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyMapping};
+use pyo3::types::PyDict;
 use twinr::RequestBuilder;
 
 use crate::options::Held;
@@ -36,26 +36,85 @@ impl Session {
         })
     }
 
-    #[pyo3(signature = (url, *, headers = None))]
+    #[pyo3(signature = (url, **options))]
     fn get<'py>(
         &self,
         py: Python<'py>,
         url: &str,
-        headers: Option<&Bound<'py, PyMapping>>,
+        options: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn(py, self.held.request("GET", url, headers, None)?)
+        self.spawn(py, self.held.request("GET", url, options)?)
     }
 
-    #[pyo3(signature = (method, url, *, headers = None, body = None))]
+    #[pyo3(signature = (url, **options))]
+    fn post<'py>(
+        &self,
+        py: Python<'py>,
+        url: &str,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn(py, self.held.request("POST", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn put<'py>(
+        &self,
+        py: Python<'py>,
+        url: &str,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn(py, self.held.request("PUT", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn patch<'py>(
+        &self,
+        py: Python<'py>,
+        url: &str,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn(py, self.held.request("PATCH", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn delete<'py>(
+        &self,
+        py: Python<'py>,
+        url: &str,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn(py, self.held.request("DELETE", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn head<'py>(
+        &self,
+        py: Python<'py>,
+        url: &str,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn(py, self.held.request("HEAD", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn options<'py>(
+        &self,
+        py: Python<'py>,
+        url: &str,
+        options: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn(py, self.held.request("OPTIONS", url, options)?)
+    }
+
+    #[pyo3(signature = (method, url, **options))]
     fn request<'py>(
         &self,
         py: Python<'py>,
         method: &str,
         url: &str,
-        headers: Option<&Bound<'py, PyMapping>>,
-        body: Option<&Bound<'py, PyAny>>,
+        options: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn(py, self.held.request(method, url, headers, body)?)
+        self.spawn(py, self.held.request(method, url, options)?)
     }
 
     fn import_cookies(&self, cookies: &Bound<'_, PyAny>) -> PyResult<()> {

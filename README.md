@@ -72,6 +72,21 @@ let session = Session::builder()
     .build()?;
 ```
 
+Each method has a shortcut, and a request takes query parameters, a form or JSON body, auth, and its own timeout and redirect rule:
+
+```rust
+let found = session.get("https://shop.example/search").query([("q", "lamp")]).send().await?;
+let login = session.post("https://shop.example/login").form([("user", "ann")]).send().await?;
+let api = session
+    .put("https://api.example/items/1")
+    .json(&serde_json::json!({ "price": 9 }))
+    .bearer_auth(token)
+    .timeout(Duration::from_secs(10))
+    .send()
+    .await?;
+let hop = session.get("https://example.com/old").follow_redirects(false).send().await?;
+```
+
 Proxies are `http://` with `CONNECT`, `socks5://` or `socks5h://`, each with an optional username and password. The cookie jar follows Chrome: public-suffix checks, `__Host-` and `__Secure-` prefixes, SameSite and Chrome's cookie order. `import_cookies` and `export_cookies` speak the DevTools format, so clearance cookies a real browser earned carry over.
 
 Sessions are bounded by default: body size limits on the wire and while decoding, connect and request timeouts, and an idle pool with a cap of one HTTP/2 connection per origin or up to six HTTP/1.1 ones, as Chrome opens. HTTP/1.1 responses are parsed strictly: both `Content-Length` and `Transfer-Encoding`, an invalid length, an obs-fold or a bare CR is refused rather than guessed at.

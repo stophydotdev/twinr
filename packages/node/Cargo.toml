@@ -17,7 +17,7 @@ doctest = false
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
 napi = { version = "3.17.0", features = ["napi8", "tokio_rt", "tokio_sync"] }
 napi-derive = "3.8.0"
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 twinr = { path = "../../crates/core", version = "0.1.0" }
 
 [build-dependencies]

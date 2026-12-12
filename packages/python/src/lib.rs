@@ -6,6 +6,7 @@ mod blocking;
 mod errors;
 mod limiter;
 mod options;
+mod request;
 mod response;
 mod session;
 mod waker;

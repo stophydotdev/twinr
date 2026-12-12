@@ -4,7 +4,7 @@
 )]
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyMapping};
+use pyo3::types::PyDict;
 use twinr::RequestBuilder;
 
 use crate::errors;
@@ -28,26 +28,85 @@ impl Session {
         Ok(Self { held })
     }
 
-    #[pyo3(signature = (url, *, headers = None))]
+    #[pyo3(signature = (url, **options))]
     fn get(
         &self,
         py: Python<'_>,
         url: &str,
-        headers: Option<&Bound<'_, PyMapping>>,
+        options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Response> {
-        send(py, self.held.request("GET", url, headers, None)?)
+        send(py, self.held.request("GET", url, options)?)
     }
 
-    #[pyo3(signature = (method, url, *, headers = None, body = None))]
+    #[pyo3(signature = (url, **options))]
+    fn post(
+        &self,
+        py: Python<'_>,
+        url: &str,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Response> {
+        send(py, self.held.request("POST", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn put(
+        &self,
+        py: Python<'_>,
+        url: &str,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Response> {
+        send(py, self.held.request("PUT", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn patch(
+        &self,
+        py: Python<'_>,
+        url: &str,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Response> {
+        send(py, self.held.request("PATCH", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn delete(
+        &self,
+        py: Python<'_>,
+        url: &str,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Response> {
+        send(py, self.held.request("DELETE", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn head(
+        &self,
+        py: Python<'_>,
+        url: &str,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Response> {
+        send(py, self.held.request("HEAD", url, options)?)
+    }
+
+    #[pyo3(signature = (url, **options))]
+    fn options(
+        &self,
+        py: Python<'_>,
+        url: &str,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Response> {
+        send(py, self.held.request("OPTIONS", url, options)?)
+    }
+
+    #[pyo3(signature = (method, url, **options))]
     fn request(
         &self,
         py: Python<'_>,
         method: &str,
         url: &str,
-        headers: Option<&Bound<'_, PyMapping>>,
-        body: Option<&Bound<'_, PyAny>>,
+        options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Response> {
-        send(py, self.held.request(method, url, headers, body)?)
+        send(py, self.held.request(method, url, options)?)
     }
 
     fn import_cookies(&self, cookies: &Bound<'_, PyAny>) -> PyResult<()> {

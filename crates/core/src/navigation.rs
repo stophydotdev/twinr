@@ -41,6 +41,7 @@ pub(crate) struct Outgoing {
 pub(crate) struct Sending<'a> {
     pub(crate) limiter: Option<&'a (Limiter, String)>,
     pub(crate) follows_redirects: bool,
+    pub(crate) max_redirects: usize,
 }
 
 pub(crate) async fn follow(
@@ -111,7 +112,7 @@ pub(crate) async fn follow(
             }
         };
         retries.answered(&hop.url, started, response.status);
-        if followed == inner.limits.max_redirects {
+        if followed == sending.max_redirects {
             return Err(Error::TooManyRedirects(followed));
         }
         followed += 1;
