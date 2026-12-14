@@ -13,6 +13,41 @@ use crate::config::Config;
 mod config;
 mod fetch;
 
+/// Every BoringSSL symbol is built as `TWINR_<name>` (BoringSSL's own `BORINGSSL_PREFIX`), so a
+/// binary can link this boring-sys next to another BoringSSL, such as `btls-sys`, without clashes.
+/// `src/lib.rs` spells it out for the one binding it declares by hand.
+const SYMBOL_PREFIX: &str = "TWINR";
+
+/// Links each binding bindgen generates to its prefixed symbol. bindgen reads the headers without
+/// `BORINGSSL_PREFIX`, so the Rust names stay unprefixed. bindgen marks an overridden link name
+/// as final, so it must carry the C compiler's `__USER_LABEL_PREFIX__` itself.
+#[derive(Debug)]
+struct PrefixLinkNames {
+    user_label_prefix: &'static str,
+}
+
+impl PrefixLinkNames {
+    fn new(config: &Config) -> Self {
+        let apple = matches!(&*config.target_os, "macos" | "ios" | "tvos");
+        let windows_x86 = config.target_os == "windows" && config.target_arch == "x86";
+        Self {
+            user_label_prefix: if apple || windows_x86 { "_" } else { "" },
+        }
+    }
+}
+
+impl bindgen::callbacks::ParseCallbacks for PrefixLinkNames {
+    fn generated_link_name_override(
+        &self,
+        item: bindgen::callbacks::ItemInfo<'_>,
+    ) -> Option<String> {
+        Some(format!(
+            "{}{SYMBOL_PREFIX}_{}",
+            self.user_label_prefix, item.name
+        ))
+    }
+}
+
 fn should_use_cmake_cross_compilation(config: &Config) -> bool {
     if config.host == config.target {
         return false;
@@ -490,6 +525,7 @@ fn ensure_patches_applied(config: &Config) -> io::Result<()> {
     let has_git = src_path.join(".git").exists();
 
     lock_file.lock()?;
+    let mut exports = Vec::new();
 
     // NOTE: init git in the copied files, so we can apply patches
     if !has_git {
@@ -501,38 +537,39 @@ fn ensure_patches_applied(config: &Config) -> io::Result<()> {
             "cargo:warning=applying the patch for disabling CRL version \
             validation for extensions"
         );
-        apply_patch(config, "bad-cert-verification.patch")?;
+        exports.extend(apply_patch(config, "bad-cert-verification.patch")?);
     }
 
     println!("cargo:warning=applying post quantum crypto patch to boringssl");
-    apply_patch(config, "boring-pq.patch")?;
+    exports.extend(apply_patch(config, "boring-pq.patch")?);
 
     // twinr's patches, in the order patches/twinr.series lists them.
     let series = fs::read_to_string(config.manifest_dir.join("patches/twinr.series"))?;
     for patch in series.lines().map(str::trim).filter(|line| !line.is_empty()) {
         println!("cargo:warning=applying twinr's {patch} to boringssl");
-        apply_patch(config, patch)?;
+        exports.extend(apply_patch(config, patch)?);
     }
 
     if config.features.rpk {
         println!("cargo:warning=applying RPK patch to boringssl");
-        apply_patch(config, "rpk.patch")?;
+        exports.extend(apply_patch(config, "rpk.patch")?);
     }
 
     if config.features.underscore_wildcards {
         println!("cargo:warning=applying underscore wildcards patch to boringssl");
-        apply_patch(config, "underscore-wildcards.patch")?;
+        exports.extend(apply_patch(config, "underscore-wildcards.patch")?);
     }
 
     if config.features.relax_cert_validation {
         println!("cargo:warning=applying RSA key-usage enforcement relaxation patch");
-        apply_patch(config, "relax-cert-validation.patch")?;
+        exports.extend(apply_patch(config, "relax-cert-validation.patch")?);
     }
 
-    Ok(())
+    prefix_patch_exports(config, &exports)
 }
 
-fn apply_patch(config: &Config, patch_name: &str) -> io::Result<()> {
+/// Applies `patches/<patch_name>` and returns the functions it exports.
+fn apply_patch(config: &Config, patch_name: &str) -> io::Result<Vec<String>> {
     let src_path = get_boringssl_source_path(config);
     #[cfg(not(windows))]
     let cmd_path = config
@@ -554,11 +591,69 @@ fn apply_patch(config: &Config, patch_name: &str) -> io::Result<()> {
     run_command(
         git_command()
             .args(&args)
-            .arg(cmd_path)
+            .arg(&cmd_path)
             .current_dir(src_path),
     )?;
 
-    Ok(())
+    exported_by(&fs::read_to_string(&cmd_path)?, patch_name)
+}
+
+/// The functions a patch declares `OPENSSL_EXPORT`, each named on that line.
+fn exported_by(patch: &str, patch_name: &str) -> io::Result<Vec<String>> {
+    patch
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix('+')?
+                .trim_start()
+                .strip_prefix("OPENSSL_EXPORT ")
+        })
+        .map(|declaration| {
+            declaration
+                .split_once('(')
+                .and_then(|(head, _)| {
+                    head.trim_end()
+                        .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .next()
+                })
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| {
+                    io::Error::other(format!(
+                        "{patch_name}: name the function on its OPENSSL_EXPORT line, so it gets the symbol prefix: {declaration}"
+                    ))
+                })
+        })
+        .collect()
+}
+
+/// Adds the functions the patches export to BoringSSL's pregenerated `prefix_symbols.h`, which
+/// predates them, so they are built as `TWINR_<name>` like every other symbol.
+fn prefix_patch_exports(config: &Config, exports: &[String]) -> io::Result<()> {
+    let path = get_boringssl_source_path(config).join("include/openssl/prefix_symbols.h");
+    let header = fs::read_to_string(&path)?;
+    let missing: Vec<&String> = exports
+        .iter()
+        .filter(|name| !header.contains(&format!("\n#define {name} ")))
+        .collect();
+    let mut block = String::from(
+        "// Exported by boring-sys's patches.\n\
+         #if defined(__PRAGMA_REDEFINE_EXTNAME) && !defined(__ASSEMBLER__)\n",
+    );
+    for name in &missing {
+        block += &format!(
+            "#pragma redefine_extname {name} BORINGSSL_ADD_USER_LABEL_AND_PREFIX({name})\n"
+        );
+    }
+    block += "#else  // __PRAGMA_REDEFINE_EXTNAME && !__ASSEMBLER__\n";
+    for name in &missing {
+        block += &format!("#define {name} BORINGSSL_ADD_PREFIX({name})\n");
+    }
+    block += "#endif  // __PRAGMA_REDEFINE_EXTNAME && !__ASSEMBLER__\n\n";
+    let end = "#endif  // BORINGSSL_PREFIX";
+    let at = header
+        .rfind(end)
+        .ok_or_else(|| io::Error::other(format!("{} has no `{end}`", path.display())))?;
+    fs::write(&path, [&header[..at], &block, &header[at..]].concat())
 }
 
 /// Repository-local variables, as listed by `git rev-parse --local-env-vars`.
@@ -629,6 +724,7 @@ fn build_boringssl_or_get_prebuilt(config: &Config) -> &Path {
         }
 
         let mut cfg = get_boringssl_cmake_config(config);
+        cfg.define("BORINGSSL_PREFIX", SYMBOL_PREFIX);
 
         let num_jobs = std::env::var("NUM_JOBS").ok().or_else(|| {
             std::thread::available_parallelism()
@@ -826,6 +922,7 @@ fn generate_bindings(config: &Config) -> Result<PathBuf, Box<dyn std::error::Err
         .prepend_enum_name(true)
         .allowlist_file(r".*[/\\]include[/\\]openssl[/\\].*") // Only include BoringSSL's own declarations, not transitive system headers
         .opaque_type("FILE")
+        .parse_callbacks(Box::new(PrefixLinkNames::new(config)))
         .clang_args(get_extra_clang_args_for_bindgen(config))
         .clang_arg("-I")
         .clang_arg(include_path.display().to_string());

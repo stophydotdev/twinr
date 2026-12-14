@@ -89,7 +89,8 @@ pub mod internal {
         ///
         /// This symbol is exported by BoringSSL, but it is declared in an internal
         /// header (`crypto/fipsmodule/tls/internal.h`) and is therefore not present
-        /// in generated bindgen output.
+        /// in generated bindgen output. Built with build/main.rs's `SYMBOL_PREFIX`.
+        #[link_name = "TWINR_CRYPTO_tls1_prf"]
         pub fn CRYPTO_tls1_prf(
             digest: *const EVP_MD,
             out: *mut u8,
