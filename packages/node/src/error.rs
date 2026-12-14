@@ -12,6 +12,7 @@ pub enum ErrorCode {
     NoBrowser,
     NoOs,
     NoProfile,
+    UserAgent,
     InvalidLocale,
     Conflict,
     Tls,
@@ -69,6 +70,7 @@ fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
             C::NoProfile,
             json!({ "browser": browser.key(), "os": os.key(), "version": version, "oldest": oldest, "newest": newest }),
         ),
+        E::UserAgent(why) => (C::UserAgent, unmatched(why)),
         E::InvalidLocale(_) => (C::InvalidLocale, none),
         E::Conflict(_) => (C::Conflict, none),
         E::Tls(_) => (C::Tls, none),
@@ -92,4 +94,20 @@ fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
         E::Cookie(_) => (C::Cookie, none),
         E::Checkpoint(_) => (C::Checkpoint, none),
     }
+}
+
+/// The fields of a `UserAgentError`: `reason` and what that reason names.
+fn unmatched(why: &twinr::Unmatched) -> Value {
+    use twinr::Unmatched as U;
+    let mut fields = json!({ "reason": why.key() });
+    let named = match why {
+        U::Derived { product, base } => json!({ "product": product, "base": base.key() }),
+        U::UnknownOs { base } => json!({ "base": base.key() }),
+        U::Differs { persona, expected } => json!({ "persona": persona, "expected": expected }),
+        U::UnknownBrowser | U::Mobile | U::Hints(_) => Value::Null,
+    };
+    if let (Value::Object(fields), Value::Object(named)) = (&mut fields, named) {
+        fields.extend(named);
+    }
+    fields
 }

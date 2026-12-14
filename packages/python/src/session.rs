@@ -28,8 +28,12 @@ pub(crate) struct Session {
 #[pymethods]
 impl Session {
     #[new]
-    #[pyo3(signature = (*, browser, os, **options))]
-    fn new(browser: &str, os: &str, options: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+    #[pyo3(signature = (*, browser = None, os = None, **options))]
+    fn new(
+        browser: Option<&str>,
+        os: Option<&str>,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
         Ok(Self {
             held: Held::build(browser, os, options)?,
             last_loop: Mutex::new(None),

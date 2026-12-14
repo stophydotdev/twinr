@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use napi::bindgen_prelude::{Buffer, Either};
 use napi::{Env, Result, Status};
 use napi_derive::napi;
@@ -7,13 +9,24 @@ use crate::error::to_js;
 use crate::limiter::{Limiter, count, seconds};
 use crate::{Browser, Os};
 
-/// How a session is built; only `browser` and `os` are required.
+/// How a session is built: `browser` and `os`, or `userAgent`, are required.
 #[napi(object)]
 pub struct SessionOptions {
     /// The browser the session is.
-    pub browser: Browser,
+    pub browser: Option<Browser>,
     /// The operating system the browser runs on.
-    pub os: Os,
+    pub os: Option<Os>,
+    /// A real browser's exact `User-Agent`, in place of `browser`, `os` and `version`: the session
+    /// is the bundled persona that sends it, so cookies that browser earned keep working. A
+    /// mobile browser, Edge, Opera, `HeadlessChrome` and any other user agent no persona sends
+    /// throw `UserAgentError`, or `NoProfileError` for a major twinr does not bundle.
+    pub user_agent: Option<String>,
+    /// The browser's `navigator.userAgentData` as JSON, checked against the persona `userAgent`
+    /// picks: the same platform, mobile and brand at its major.
+    pub user_agent_data: Option<String>,
+    /// The `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform` headers the browser sent,
+    /// checked likewise.
+    pub user_agent_hints: Option<HashMap<String, String>>,
     /// The browser's major version, such as `159`; the newest bundled one when left out.
     pub version: Option<u16>,
     /// The browser's language, such as `de-DE`; `accept-language` follows it.
@@ -82,9 +95,7 @@ impl Session {
     /// Every error `twinr::SessionBuilder::build` returns, carried as described in `error.rs`.
     #[napi(constructor)]
     pub fn new(options: SessionOptions, limiter: Option<&Limiter>) -> Result<Self> {
-        let mut builder = twinr::Session::builder()
-            .browser(options.browser.into())
-            .os(options.os.into());
+        let mut builder = identity(twinr::Session::builder(), &options);
         builder = limits(builder, &options)?;
         if let Some(version) = options.version {
             builder = builder.version(version);
@@ -156,6 +167,25 @@ impl Session {
     ) -> Result<()> {
         completions.send(env, id, self.request(&url, init))
     }
+}
+
+fn identity(mut builder: twinr::SessionBuilder, options: &SessionOptions) -> twinr::SessionBuilder {
+    if let Some(browser) = options.browser {
+        builder = builder.browser(browser.into());
+    }
+    if let Some(os) = options.os {
+        builder = builder.os(os.into());
+    }
+    if let Some(agent) = &options.user_agent {
+        builder = builder.user_agent(agent);
+    }
+    if let Some(data) = &options.user_agent_data {
+        builder = builder.user_agent_data(data);
+    }
+    for (name, value) in options.user_agent_hints.iter().flatten() {
+        builder = builder.user_agent_hint(name, value);
+    }
+    builder
 }
 
 fn limits(

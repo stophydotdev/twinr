@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import {
+  ConflictError,
   InvalidProxyError,
   NoProfileError,
   PrivateAddressError,
@@ -9,6 +10,7 @@ import {
   Session,
   TwinrError,
   UnsupportedSchemeError,
+  UserAgentError,
 } from "../index.mjs";
 import { NEWEST_CHROME, h2Server, http1Server, socksServer } from "./server.mjs";
 
@@ -37,6 +39,9 @@ before(async () => {
 
 after(() => server.close());
 
+const chromeAgent = (major) =>
+  `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+
 const session = (options = {}) =>
   new Session({ browser: "chrome", os: "linux", ca: server.ca, allowPrivateAddresses: true, ...options });
 
@@ -54,6 +59,17 @@ describe("Session", () => {
     const sent = seen.at(-1).headers;
     assert.match(sent["user-agent"], new RegExp(`X11; Linux x86_64.*Chrome/${NEWEST_CHROME}\\.`));
     assert.equal(sent["sec-ch-ua-platform"], '"Linux"');
+  });
+
+  test("a browser's user agent and userAgentData pick its persona", async () => {
+    const userAgentData = { brands: [{ brand: "Chromium", version: `${NEWEST_CHROME}` }], mobile: false, platform: "Linux" };
+    const options = { browser: undefined, os: undefined, userAgent: chromeAgent(NEWEST_CHROME), userAgentData };
+    await session(options).get(`${server.url}/page`);
+    const fromAgent = seen.at(-1).headers;
+    await session().get(`${server.url}/page`);
+    assert.deepEqual(fromAgent, seen.at(-1).headers);
+    assert.equal(fromAgent["user-agent"], chromeAgent(NEWEST_CHROME));
+    session({ ...options, userAgentData: JSON.stringify(userAgentData), userAgentHints: { "sec-ch-ua-mobile": "?0" } });
   });
 
   test("firefox sends its user agent and no client hints", async () => {
@@ -135,6 +151,25 @@ describe("errors", () => {
         return true;
       },
     );
+  });
+
+  test("a user agent no persona sends throws UserAgentError with its reason", () => {
+    const edge = `${chromeAgent(NEWEST_CHROME)} Edg/${NEWEST_CHROME}.0.0.0`;
+    assert.throws(
+      () => new Session({ userAgent: edge }),
+      (error) => {
+        assert.ok(error instanceof UserAgentError);
+        assert.equal(error.code, "UserAgent");
+        assert.equal(error.reason, "derived");
+        assert.equal(error.product, "Edg");
+        assert.equal(error.base, "chrome");
+        return true;
+      },
+    );
+    assert.throws(() => new Session({ userAgent: chromeAgent(99) }), NoProfileError);
+    const hinted = { userAgent: chromeAgent(NEWEST_CHROME), userAgentHints: { "sec-ch-ua-mobile": "?1" } };
+    assert.throws(() => new Session(hinted), (error) => error.reason === "mobile");
+    assert.throws(() => new Session({ userAgent: chromeAgent(NEWEST_CHROME), browser: "chrome", os: "linux" }), ConflictError);
   });
 
   test("a private host rejects with PrivateAddressError unless the session allows it", async () => {

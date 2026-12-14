@@ -127,8 +127,10 @@ class Session {
     if (version !== undefined && !(Number.isInteger(version) && version >= 0 && version <= 0xffff)) {
       throw new TypeError(`version must be a whole number from 0 to 65535, not ${version}`);
     }
+    const data = options?.userAgentData;
+    const native = typeof data === "object" && data !== null ? { ...options, userAgentData: JSON.stringify(data) } : options;
     try {
-      this.#native = new NativeSession(options, options?.limiter);
+      this.#native = new NativeSession(native, options?.limiter);
     } catch (error) {
       throw typedError(error);
     }

@@ -12,6 +12,7 @@ export const {
   NoBrowserError,
   NoOsError,
   NoProfileError,
+  UserAgentError,
   InvalidLocaleError,
   ConflictError,
   TlsError,

@@ -98,7 +98,7 @@ export type Browser = 'chrome' | 'firefox'
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
  * error class per value, so this enum is the only list of them.
  */
-export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
+export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
 
 /** How a limiter is built. */
 export interface LimiterOptions {
@@ -133,12 +133,29 @@ export interface RequestInit {
   body?: string | Buffer
 }
 
-/** How a session is built; only `browser` and `os` are required. */
+/** How a session is built: `browser` and `os`, or `userAgent`, are required. */
 export interface SessionOptions {
   /** The browser the session is. */
-  browser: Browser
+  browser?: Browser
   /** The operating system the browser runs on. */
-  os: Os
+  os?: Os
+  /**
+   * A real browser's exact `User-Agent`, in place of `browser`, `os` and `version`: the session
+   * is the bundled persona that sends it, so cookies that browser earned keep working. A
+   * mobile browser, Edge, Opera, `HeadlessChrome` and any other user agent no persona sends
+   * throw `UserAgentError`, or `NoProfileError` for a major twinr does not bundle.
+   */
+  userAgent?: string
+  /**
+   * The browser's `navigator.userAgentData` as JSON, checked against the persona `userAgent`
+   * picks: the same platform, mobile and brand at its major.
+   */
+  userAgentData?: string
+  /**
+   * The `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform` headers the browser sent,
+   * checked likewise.
+   */
+  userAgentHints?: Record<string, string>
   /** The browser's major version, such as `159`; the newest bundled one when left out. */
   version?: number
   /** The browser's language, such as `de-DE`; `accept-language` follows it. */

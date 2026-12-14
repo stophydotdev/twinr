@@ -23,11 +23,28 @@ export declare class Limiter {
   snapshot(host: string, lane?: string): LimitSnapshot | null;
 }
 
-/** How a session is built; only `browser` and `os` are required. */
-export interface SessionOptions extends NativeSessionOptions {
-  /** A limiter shared between sessions; this session's requests to each site wait for its limit in `lane`. */
-  limiter?: Limiter;
-}
+/** The bundled browser a session is: by name, or by a real browser's exact `User-Agent`. */
+export type SessionIdentity =
+  | { browser: Browser; os: Os; version?: number; userAgent?: never; userAgentData?: never; userAgentHints?: never }
+  | {
+      userAgent: string;
+      /** `navigator.userAgentData`, or its JSON. */
+      userAgentData?: string | Readonly<Record<string, unknown>>;
+      userAgentHints?: Readonly<Record<string, string>>;
+      browser?: never;
+      os?: never;
+      version?: never;
+    };
+
+/** How a session is built: `browser` and `os`, or `userAgent`, are required. */
+export type SessionOptions = Omit<
+  NativeSessionOptions,
+  "browser" | "os" | "version" | "userAgent" | "userAgentData" | "userAgentHints"
+> &
+  SessionIdentity & {
+    /** A limiter shared between sessions; this session's requests to each site wait for its limit in `lane`. */
+    limiter?: Limiter;
+  };
 
 /** Request headers, sent after the persona's in this order. */
 export type HeadersInit = ReadonlyArray<readonly [string, string]> | Readonly<Record<string, string>>;
@@ -111,6 +128,7 @@ export type AnyTwinrError =
   | NoBrowserError
   | NoOsError
   | NoProfileError
+  | UserAgentError
   | InvalidLocaleError
   | ConflictError
   | TlsError
@@ -161,6 +179,20 @@ export declare class NoProfileError extends TwinrError {
   readonly version: number;
   readonly oldest: number;
   readonly newest: number;
+}
+/**
+ * A `userAgent` picks no bundled persona. `reason` says why: `unknown-browser`, `mobile`,
+ * `derived` (a browser built on a bundled one, such as Edge, Opera or HeadlessChrome, named by
+ * `product` and `base`), `unknown-os`, `differs` (the persona of that release sends `expected`) or
+ * `hints` (the client hints contradict it).
+ */
+export declare class UserAgentError extends TwinrError {
+  readonly code: "UserAgent";
+  readonly reason: "unknown-browser" | "mobile" | "derived" | "unknown-os" | "differs" | "hints";
+  readonly product?: string;
+  readonly base?: Browser;
+  readonly persona?: string;
+  readonly expected?: string;
 }
 /** A locale is not a language tag such as `en-US` or `de`. */
 export declare class InvalidLocaleError extends TwinrError {

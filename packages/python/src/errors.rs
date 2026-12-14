@@ -43,6 +43,7 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
             "NoProfile",
             fields!(py; browser = browser.key(), os = os.key(), version = version, oldest = oldest, newest = newest),
         ),
+        Error::UserAgent(why) => ("UserAgent", unmatched(py, why)?),
         Error::InvalidLocale(_) => ("InvalidLocale", vec![]),
         Error::Conflict(_) => ("Conflict", vec![]),
         Error::Tls(_) => ("Tls", vec![]),
@@ -72,4 +73,20 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::Cookie(_) => ("Cookie", vec![]),
         Error::Checkpoint(_) => ("Checkpoint", vec![]),
     })
+}
+
+/// The attributes of a `UserAgent` error: `reason`, and `None` for what that reason does not name.
+fn unmatched<'py>(py: Python<'py>, why: &twinr::Unmatched) -> PyResult<Fields<'py>> {
+    use twinr::Unmatched as U;
+    let (product, base, persona, expected) = match why {
+        U::Derived { product, base } => (Some(product.as_str()), Some(base.key()), None, None),
+        U::UnknownOs { base } => (None, Some(base.key()), None, None),
+        U::Differs { persona, expected } => {
+            (None, None, Some(persona.as_str()), Some(expected.as_str()))
+        }
+        U::UnknownBrowser | U::Mobile | U::Hints(_) => (None, None, None, None),
+    };
+    Ok(
+        fields!(py; reason = why.key(), product = product, base = base, persona = persona, expected = expected),
+    )
 }
