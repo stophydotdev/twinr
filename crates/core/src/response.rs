@@ -139,6 +139,12 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
         }
         Body::H1(body) => body,
     };
+    if body
+        .length_left()
+        .is_some_and(|left| left > u64::try_from(limit).unwrap_or(u64::MAX))
+    {
+        return Err(Error::BodyTooLarge { limit });
+    }
     let mut all = BytesMut::new();
     while let Some(chunk) = body.chunk().await {
         let chunk = chunk.map_err(Error::H1)?;

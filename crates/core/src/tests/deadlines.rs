@@ -14,6 +14,9 @@ async fn stalling(quirk: Quirk) -> Server {
         "/head" => Reply::ok("").then(Then::StallHead),
         "/body" => Reply::ok(vec![b'a'; 1000]).then(Then::Stall),
         "/big" => Reply::ok(vec![b'b'; 64 * 1024]),
+        "/liar" => Reply::ok(vec![b'a'; 100])
+            .with("content-length", "50000000")
+            .then(Then::Stall),
         "/bomb" => Reply::ok(gzip(&vec![0; 64 * 1024])).with("content-encoding", "gzip"),
         _ => Reply::ok("fine"),
     })
@@ -148,4 +151,47 @@ async fn an_http1_header_timeout_closes_its_connection() {
         "fine"
     );
     assert_eq!(server.connections(), 2);
+}
+
+/// A plain HTTP/1.1 server whose one answer announces 50 MB and sends 100 bytes, then waits.
+async fn lying_http1() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut head = [0; 4096];
+        tokio::io::AsyncReadExt::read(&mut client, &mut head)
+            .await
+            .unwrap();
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: 50000000\r\n\r\n{}",
+            "a".repeat(100)
+        );
+        tokio::io::AsyncWriteExt::write_all(&mut client, answer.as_bytes())
+            .await
+            .unwrap();
+        std::future::pending::<()>().await;
+    });
+    format!("http://127.0.0.1:{port}/")
+}
+
+#[tokio::test]
+async fn an_announced_length_over_the_cap_fails_at_the_head_on_both_protocols() {
+    let server = stalling(Quirk::None).await;
+    let session = server.session();
+    let limit = 1024 * 1024;
+    for url in [server.url("/liar"), lying_http1().await] {
+        let capped = session
+            .get(&url)
+            .max_body_size(limit)
+            .timeout(Duration::from_secs(2));
+        let (error, elapsed) = failed(capped).await;
+        assert!(
+            matches!(error, Error::BodyTooLarge { limit: at } if at == limit),
+            "{url}: {error:?}"
+        );
+        assert!(elapsed < Duration::from_millis(500), "{url}: {elapsed:?}");
+    }
+    assert_eq!(resets(&server, 1).await, [h2::Reason::CANCEL]);
+    assert_eq!(server.connections(), 1);
 }
