@@ -49,6 +49,26 @@ pub(super) const GATES: &[Rule] = &[
         ]),
         TextAtMost(GATE_TEXT_BYTES),
     ),
+    rule!(Other, "challenge-phrase" =>
+        BlockPageMarker(&[
+            "kein roboter",
+            "pas un robot",
+            "no soy un robot",
+            "não sou um robô",
+            "non sono un robot",
+            "nie jestem robotem",
+            "я не робот",
+        ]),
+        TextAtMost(GATE_TEXT_BYTES),
+    ),
+    rule!(Other, "blocked-notice" =>
+        BlockPageMarker(&["you have been blocked", "you've been blocked", "you’ve been blocked"]),
+        TextAtMost(GATE_TEXT_BYTES),
+    ),
+    rule!(Other, "rate-limit-notice" =>
+        BlockPageMarker(&["<title>too many requests", "<title>rate limit", "you are being rate limited"]),
+        TextAtMost(GATE_TEXT_BYTES),
+    ),
     rule!(Other, "network-security" =>
         Status(&[403]),
         BlockPagePhrase(&["blocked", "by", "network", "security"]),

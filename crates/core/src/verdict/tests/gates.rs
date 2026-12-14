@@ -16,6 +16,9 @@ const HCAPTCHA: &str = r#"<html><head><script src="https://js.hcaptcha.com/1/api
 const LOGIN: &str = r#"<html><head><title>Sign in</title></head><body><h1>Sign in</h1><form method="post" action="/login"><input name="email"><input name="password" type="password"><div class="g-recaptcha" data-sitekey="6Lc"></div><div class="h-captcha" data-sitekey="1"></div><button>Sign in</button></form></body></html>"#;
 const ROBOT: &str = "<html><head><title>Are you a robot?</title></head><body><p>Please click the box below to let us know you're not a robot.</p></body></html>";
 const WEIBO: &str = r#"<html><head><meta charset="utf-8"><title>Sina Visitor System</title></head><body><script src="//passport.sinaimg.cn/js/visitor/mini_original.js"></script></body></html>"#;
+const BLOCKED: &str = "<html><head><title>Attention Required!</title></head><body><h1>Sorry, you have been blocked</h1><p>You are unable to access example.com</p></body></html>";
+const RATE_LIMITED: &str = "<html><head><title>Too Many Requests</title></head><body><h1>Too Many Requests</h1><p>Please try again in a few minutes.</p></body></html>";
+const ROBOTER: &str = "<html><head><title>Sicherheitsprüfung</title></head><body><p>Bitte bestätigen Sie, dass Sie kein Roboter sind.</p></body></html>";
 const REDDIT: &str = "<html><body><h1>whoa there, pardner!</h1><p>Your request has been blocked by network security.</p><p>To continue, log in to your Reddit account or use your developer token.</p></body></html>";
 const AUTOMATED: &str = "<html><body><p>This website doesn't allow unidentified, automated traffic. If you think you were blocked by mistake, contact the site owner.</p></body></html>";
 
@@ -48,6 +51,9 @@ fn challenge_gates_of_smaller_vendors_name_their_vendor_and_rule() {
         (html(200, WEIBO), wall(Other, "challenge-title")),
         (html(403, REDDIT), wall(Other, "network-security")),
         (html(403, AUTOMATED), wall(Other, "automated-traffic")),
+        (html(200, BLOCKED), wall(Other, "blocked-notice")),
+        (html(200, RATE_LIMITED), wall(Other, "rate-limit-notice")),
+        (html(200, ROBOTER), wall(Other, "challenge-phrase")),
     ] {
         assert_eq!(verdict, expected);
     }
@@ -71,6 +77,9 @@ fn pages_that_quote_or_embed_a_gate_marker_are_ok() {
         "&lt;title&gt;Just a moment...&lt;/title&gt;",
         "Your request has been blocked by network security.",
         "This website doesn't allow unidentified, automated traffic.",
+        "Sorry, you have been blocked",
+        "&lt;title&gt;Too Many Requests&lt;/title&gt;",
+        "Ich bin kein Roboter",
     ] {
         assert_eq!(html(200, article(quote)), Verdict::Ok, "{quote}");
     }
