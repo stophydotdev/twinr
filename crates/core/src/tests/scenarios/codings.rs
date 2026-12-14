@@ -12,8 +12,8 @@ const CODINGS: [(&str, &str); 6] = [
     ("zstd", "zstd"),
 ];
 
-/// A page in windows-1252, whose `é` is the single byte 0xE9 and is not UTF-8.
-const LATIN: &[u8] = b"<html><meta charset=windows-1252><p>caf\xe9</p></html>";
+/// A page in windows-1252, whose `ü` is the single byte 0xFC and is not UTF-8.
+const LATIN: &[u8] = b"<html><meta charset=windows-1252><p>men\xfc</p></html>";
 
 async fn coded(quirk: Quirk) -> Server {
     Server::start_with(quirk, |seen| {

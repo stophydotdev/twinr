@@ -1,0 +1,30 @@
+[package]
+name = "fleet"
+description = "A scraping fleet's load on loopback: an origin and a CONNECT and forward proxy, and twinr reading through it."
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Its own workspace, so its server crates stay out of twinr's and the bench's lockfiles.
+[workspace]
+
+[[bin]]
+name = "fleet-infra"
+path = "src/infra.rs"
+
+[[bin]]
+name = "fleet-twinr"
+path = "src/twinr.rs"
+
+[dependencies]
+bytes = "1.12.2"
+h2 = "0.4.21"
+http = "1.6.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
+twinr = { path = "../../../crates/core" }
+
+[profile.release]
+debug = "line-tables-only"

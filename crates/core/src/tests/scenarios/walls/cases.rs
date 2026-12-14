@@ -242,7 +242,7 @@ pub(super) const WALLS: &[Case] = &[
         "kein-roboter",
         200,
         NONE,
-        "<html><body><p>Bitte bestätigen Sie, dass Sie kein Roboter sind.</p></body></html>",
+        "<html><body><p>Ich bin kein Roboter.</p></body></html>",
     ),
     (
         "weibo-visitor",
