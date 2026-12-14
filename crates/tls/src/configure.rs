@@ -1,12 +1,14 @@
 //! A list BoringSSL refuses stays at its default, for the self-check to report.
 
-use boring::ssl::{SslCipher, SslConnectorBuilder, SslOptions, SslSignatureAlgorithm};
+use boring::ssl::{SslCipher, SslContextBuilder, SslOptions, SslSignatureAlgorithm};
 
+use crate::anchors;
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
 use crate::compress::{Brotli, Zlib};
 use crate::error::{Error, Invalid};
 use crate::ffi;
 use crate::gap::Gap;
+use crate::hello::kind;
 use crate::protocol::{Alpn, CertCompression};
 use crate::spec::{Extension, ExtensionOrder, TlsSpec};
 
@@ -40,7 +42,7 @@ pub(crate) const fn is_ffdhe(group: NamedGroup) -> bool {
 }
 
 pub(crate) fn configure(
-    builder: &mut SslConnectorBuilder,
+    builder: &mut SslContextBuilder,
     spec: &TlsSpec,
 ) -> Result<Vec<Gap>, Error> {
     validate(spec)?;
@@ -48,7 +50,7 @@ pub(crate) fn configure(
     builder.set_min_proto_version(Some(spec.min_version.boring()))?;
     builder.set_max_proto_version(Some(spec.max_version.boring()))?;
     builder.set_permute_extensions(spec.extension_order == ExtensionOrder::Permuted);
-    if spec.extension(ExtensionType(35)).is_none() {
+    if !spec.extensions.contains(&Extension::SessionTicket) {
         builder.set_options(SslOptions::NO_TICKET);
     }
     let mut gaps = cipher_suites(builder, &spec.cipher_suites);
@@ -59,7 +61,7 @@ pub(crate) fn configure(
 }
 
 /// Sets the suites below TLS 1.3; each connection orders those of TLS 1.3 itself.
-fn cipher_suites(builder: &mut SslConnectorBuilder, suites: &[CipherSuite]) -> Vec<Gap> {
+fn cipher_suites(builder: &mut SslContextBuilder, suites: &[CipherSuite]) -> Vec<Gap> {
     let mut gaps = Vec::new();
     let mut below_tls13 = Vec::new();
     for suite in suites {
@@ -76,63 +78,83 @@ fn cipher_suites(builder: &mut SslConnectorBuilder, suites: &[CipherSuite]) -> V
 }
 
 fn extension_settings(
-    builder: &mut SslConnectorBuilder,
+    builder: &mut SslContextBuilder,
     extension: &Extension,
 ) -> Result<Vec<Gap>, Error> {
-    if let Extension::SupportedGroups { groups } = extension {
-        let name = |group: &NamedGroup| GROUP_NAMES.iter().find(|(id, _)| *id == group.0);
-        let unknown = |group: &&NamedGroup| name(group).is_none() && !is_ffdhe(**group);
-        let names: Vec<&str> = groups
-            .iter()
-            .filter_map(name)
-            .map(|(_, name)| *name)
-            .collect();
-        if !names.is_empty() {
-            builder.set_curves_list(&names.join(":")).ok();
+    match extension {
+        Extension::SupportedGroups { groups } => return Ok(curves(builder, groups)),
+        Extension::SignatureAlgorithms { schemes, .. } => {
+            return Ok(verify_algorithms(builder, schemes));
         }
-        return Ok(groups
-            .iter()
-            .filter(unknown)
-            .map(|group| Gap::Group(*group))
-            .collect());
-    } else if let Extension::SignatureAlgorithms { schemes, .. } = extension {
-        let algorithm = |scheme: &SignatureScheme| SslSignatureAlgorithm::from(scheme.0);
-        let (known, unknown): (Vec<_>, Vec<_>) = schemes.iter().partition(|scheme| {
-            builder
-                .set_verify_algorithm_prefs(&[algorithm(scheme)])
-                .is_ok()
-        });
-        let known: Vec<SslSignatureAlgorithm> = known.into_iter().map(algorithm).collect();
-        builder.set_verify_algorithm_prefs(&known).ok();
-        return Ok(unknown
-            .into_iter()
-            .map(|scheme| Gap::SignatureScheme(*scheme))
-            .collect());
-    } else if let Extension::CompressCertificate { algorithms } = extension {
-        for algorithm in algorithms {
-            decompressor(builder, *algorithm)?;
+        Extension::CompressCertificate { algorithms } => {
+            for algorithm in algorithms {
+                decompressor(builder, *algorithm)?;
+            }
         }
-    } else if let Extension::Alpn { protocols } = extension {
-        let wire: Vec<u8> = protocols
-            .iter()
-            .flat_map(|protocol| {
-                let id = protocol.id();
-                u8::try_from(id.len()).into_iter().chain(id.iter().copied())
-            })
-            .collect();
-        builder.set_alpn_protos(&wire)?;
-    } else if *extension == Extension::StatusRequest {
-        builder.enable_ocsp_stapling();
-    } else if *extension == Extension::SignedCertificateTimestamp {
-        builder.enable_signed_cert_timestamps();
+        Extension::Alpn { protocols } => {
+            let wire: Vec<u8> = protocols
+                .iter()
+                .flat_map(|protocol| {
+                    let id = protocol.id();
+                    u8::try_from(id.len()).into_iter().chain(id.iter().copied())
+                })
+                .collect();
+            builder.set_alpn_protos(&wire)?;
+        }
+        Extension::StatusRequest => builder.enable_ocsp_stapling(),
+        Extension::SignedCertificateTimestamp => builder.enable_signed_cert_timestamps(),
+        Extension::TrustAnchors { ids } => anchors::install(builder, ids),
+        Extension::ServerName
+        | Extension::ExtendedMasterSecret
+        | Extension::RenegotiationInfo
+        | Extension::EcPointFormats
+        | Extension::SessionTicket
+        | Extension::KeyShare { .. }
+        | Extension::PskKeyExchangeModes { .. }
+        | Extension::SupportedVersions
+        | Extension::ApplicationSettings { .. }
+        | Extension::EncryptedClientHello { .. }
+        | Extension::RecordSizeLimit { .. }
+        | Extension::QuicTransportParameters
+        | Extension::DelegatedCredentials { .. } => {}
     }
     Ok(Vec::new())
 }
 
-fn decompressor(
-    builder: &mut SslConnectorBuilder,
-    algorithm: CertCompression,
-) -> Result<(), Error> {
+fn curves(builder: &mut SslContextBuilder, groups: &[NamedGroup]) -> Vec<Gap> {
+    let name = |group: &NamedGroup| GROUP_NAMES.iter().find(|(id, _)| *id == group.0);
+    let unknown = |group: &&NamedGroup| name(group).is_none() && !is_ffdhe(**group);
+    let names: Vec<&str> = groups
+        .iter()
+        .filter_map(name)
+        .map(|(_, name)| *name)
+        .collect();
+    if !names.is_empty() {
+        builder.set_curves_list(&names.join(":")).ok();
+    }
+    groups
+        .iter()
+        .filter(unknown)
+        .map(|group| Gap::Group(*group))
+        .collect()
+}
+
+fn verify_algorithms(builder: &mut SslContextBuilder, schemes: &[SignatureScheme]) -> Vec<Gap> {
+    let algorithm = |scheme: &SignatureScheme| SslSignatureAlgorithm::from(scheme.0);
+    let (known, unknown): (Vec<_>, Vec<_>) = schemes.iter().partition(|scheme| {
+        builder
+            .set_verify_algorithm_prefs(&[algorithm(scheme)])
+            .is_ok()
+    });
+    let known: Vec<SslSignatureAlgorithm> = known.into_iter().map(algorithm).collect();
+    builder.set_verify_algorithm_prefs(&known).ok();
+    unknown
+        .into_iter()
+        .map(|scheme| Gap::SignatureScheme(*scheme))
+        .collect()
+}
+
+fn decompressor(builder: &mut SslContextBuilder, algorithm: CertCompression) -> Result<(), Error> {
     match algorithm {
         CertCompression::Brotli => builder.add_certificate_compression_algorithm(Brotli)?,
         CertCompression::Zlib => builder.add_certificate_compression_algorithm(Zlib)?,
@@ -149,40 +171,28 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
     if let Some(&kind) = repeated(&kinds) {
         return Err(Invalid::DuplicateExtension(kind));
     }
-    let alpn = if let Some(Extension::Alpn { protocols }) = spec.extension(ExtensionType(16)) {
-        protocols.as_slice()
-    } else {
-        &[]
-    };
+    let alpn =
+        if let Some(Extension::Alpn { protocols }) = spec.extension(ExtensionType(kind::ALPN)) {
+            protocols.as_slice()
+        } else {
+            &[]
+        };
     if let Some(&protocol) = alpn
         .iter()
         .find(|protocol| (**protocol == Alpn::H3) != spec.is_quic())
     {
         return Err(Invalid::AlpnTransport(protocol));
     }
-    for extension in &spec.extensions {
-        if let Extension::CompressCertificate { algorithms } = extension
-            && let Some(&algorithm) = repeated(algorithms)
-        {
-            return Err(Invalid::DuplicateCertCompression(algorithm));
-        } else if let Extension::SignatureAlgorithms { schemes, .. } = extension
-            && let Some(&scheme) = repeated(schemes)
-        {
-            return Err(Invalid::DuplicateSignatureScheme(scheme));
-        } else if let Extension::ApplicationSettings { protocols, .. } = extension
-            && let Some(alps) = protocols.iter().find(|alps| !alpn.contains(&alps.protocol))
-        {
-            return Err(Invalid::ApplicationSettingsNotOffered(alps.protocol));
-        } else if let Extension::TrustAnchors { ids } = extension {
-            TrustAnchorId::wire_list(ids)?;
-        }
+    let contradiction = |extension| contradiction(extension, alpn);
+    if let Some(problem) = spec.extensions.iter().find_map(contradiction) {
+        return Err(problem);
     }
     if let (
         Some(Extension::SupportedGroups { groups }),
         Some(Extension::KeyShare { groups: shares }),
     ) = (
-        spec.extension(ExtensionType(10)),
-        spec.extension(ExtensionType(51)),
+        spec.extension(ExtensionType(kind::SUPPORTED_GROUPS)),
+        spec.extension(ExtensionType(kind::KEY_SHARE)),
     ) {
         let mut offered = groups.iter();
         if !shares
@@ -193,6 +203,39 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
         }
     }
     Ok(())
+}
+
+/// What makes `extension` contradict itself or the ALPN protocols `alpn` offers, if anything.
+fn contradiction(extension: &Extension, alpn: &[Alpn]) -> Option<Invalid> {
+    match extension {
+        Extension::CompressCertificate { algorithms } => {
+            repeated(algorithms).map(|&algorithm| Invalid::DuplicateCertCompression(algorithm))
+        }
+        Extension::SignatureAlgorithms { schemes, .. } => {
+            repeated(schemes).map(|&scheme| Invalid::DuplicateSignatureScheme(scheme))
+        }
+        Extension::ApplicationSettings { protocols, .. } => protocols
+            .iter()
+            .find(|alps| !alpn.contains(&alps.protocol))
+            .map(|alps| Invalid::ApplicationSettingsNotOffered(alps.protocol)),
+        Extension::TrustAnchors { ids } => TrustAnchorId::wire_list(ids).err(),
+        Extension::ServerName
+        | Extension::ExtendedMasterSecret
+        | Extension::RenegotiationInfo
+        | Extension::SupportedGroups { .. }
+        | Extension::EcPointFormats
+        | Extension::SessionTicket
+        | Extension::Alpn { .. }
+        | Extension::StatusRequest
+        | Extension::SignedCertificateTimestamp
+        | Extension::KeyShare { .. }
+        | Extension::PskKeyExchangeModes { .. }
+        | Extension::SupportedVersions
+        | Extension::EncryptedClientHello { .. }
+        | Extension::RecordSizeLimit { .. }
+        | Extension::QuicTransportParameters
+        | Extension::DelegatedCredentials { .. } => None,
+    }
 }
 
 fn repeated<T: PartialEq>(items: &[T]) -> Option<&T> {
