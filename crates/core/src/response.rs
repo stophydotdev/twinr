@@ -1,11 +1,13 @@
 use std::borrow::Cow;
 use std::io;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use bytes::{Bytes, BytesMut};
 use twinr_h2::Field;
 use url::Url;
 
+use crate::budget::Reservation;
 use crate::decode::decode;
 use crate::error::Error;
 use crate::http1;
@@ -32,7 +34,12 @@ pub struct Response {
 }
 
 impl Response {
-    pub(crate) async fn read(url: Url, answer: Answer, limit: usize) -> Result<Self, Error> {
+    pub(crate) async fn read(
+        url: Url,
+        answer: Answer,
+        limit: usize,
+        reservation: Option<Reservation>,
+    ) -> Result<(Self, usize), Error> {
         let Answer {
             status,
             headers,
@@ -50,21 +57,31 @@ impl Response {
             .values("content-encoding")
             .collect::<Vec<_>>()
             .join(",");
-        let on_async_worker =
-            response.body.len() <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
+        let encoded_len = response.body.len();
+        let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
         let finish = move || {
-            response.body = decode(std::mem::take(&mut response.body), &codings, limit)?;
+            let decoded = decode(std::mem::take(&mut response.body), &codings, limit)?;
+            response.body = match reservation {
+                Some(charge) => charge.retain(decoded),
+                None => decoded,
+            };
             let now = SystemTime::now();
             response.verdict =
                 verdict::classify(response.status, &response.headers, &response.body, now);
-            Ok(response)
+            Ok((response, encoded_len))
         };
         if on_async_worker {
             return finish();
         }
-        tokio::task::spawn_blocking(finish)
-            .await
-            .map_err(|failed| Error::Io(io::Error::other(failed)))?
+        let pending = Arc::new(Mutex::new(Some(finish)));
+        let queued = Arc::downgrade(&pending);
+        tokio::task::spawn_blocking(move || {
+            let job = queued.upgrade().ok_or(Error::Timeout)?;
+            let run = job.lock().unwrap_or_else(PoisonError::into_inner).take();
+            run.ok_or(Error::Timeout)?()
+        })
+        .await
+        .map_err(|failed| Error::Io(io::Error::other(failed)))?
     }
 
     /// The first value of the header `name`, given in lowercase, if it is UTF-8.

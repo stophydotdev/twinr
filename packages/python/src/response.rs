@@ -17,7 +17,8 @@ pub(crate) struct Response {
 }
 
 impl Response {
-    pub(crate) fn new(inner: twinr::Response) -> Self {
+    pub(crate) fn new(mut inner: twinr::Response) -> Self {
+        inner.attempts = Vec::new();
         Self {
             inner,
             content: PyOnceLock::new(),

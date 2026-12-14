@@ -4,7 +4,9 @@ use h2::server::{self, SendResponse};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 
+use super::peer::{block, data, headers, id, send};
 use super::{chrome_like, get, spec, within};
+use crate::frame::{Frame, SettingId, WindowIncrement, WindowUpdate};
 use crate::{Client, H2Spec, connect};
 
 fn start(spec: &H2Spec) -> Client {
@@ -64,6 +66,31 @@ async fn many_requests(client: Client, worker: usize) {
         let path = format!("/{worker}/{round}");
         let reply = text(&client, &path, vec![0; round * 100]).await;
         assert_eq!(reply, format!("{path} {}", round * 100));
+    }
+}
+
+#[tokio::test]
+async fn blocked_uploads_resume_independently_of_newer_streams() {
+    let settings = [(SettingId::INITIAL_WINDOW_SIZE, 0)];
+    let (client, mut peer) = super::peer::start(&chrome_like(), &settings).await;
+    let first = send(&client, get("/first").with_body("one"));
+    peer.expect_headers(1).await;
+    let second = send(&client, get("/second").with_body("two"));
+    peer.expect_headers(3).await;
+    let empty = send(&client, get("/empty"));
+    peer.expect_headers(5).await;
+    let answer = |stream| headers(stream, block(&[(":status", "200")]), true);
+    peer.write(&[answer(5)]).await;
+    assert_eq!(within(empty).await.unwrap().unwrap().status, 200);
+    for (stream, payload, pending) in [(3, "two", second), (1, "one", first)] {
+        let credit = WindowUpdate {
+            stream_id: Some(id(stream)),
+            increment: WindowIncrement::new(3).unwrap(),
+        };
+        peer.write(&[Frame::WindowUpdate(credit)]).await;
+        assert_eq!(peer.next().await, data(stream, payload, true));
+        peer.write(&[answer(stream)]).await;
+        assert_eq!(within(pending).await.unwrap().unwrap().status, 200);
     }
 }
 

@@ -13,11 +13,33 @@ use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::{Checkout, Dialing, Lease, Origin};
+use crate::retry::Protocol;
 
 /// A connection a request goes out on.
 pub(super) enum Line<'pool> {
     H2(H2<'pool>),
-    Http1(Conn, Lease),
+    Http1 {
+        conn: Conn,
+        lease: Lease,
+        reused: bool,
+    },
+}
+
+impl Line<'_> {
+    fn pooled(conn: Conn, lease: Lease) -> Self {
+        Self::Http1 {
+            conn,
+            lease,
+            reused: true,
+        }
+    }
+
+    pub(super) const fn connection(&self) -> (Protocol, bool) {
+        match self {
+            Self::H2(line) => (Protocol::H2, matches!(line, H2::Open(_))),
+            Self::Http1 { reused, .. } => (Protocol::Http1, *reused),
+        }
+    }
 }
 
 /// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
@@ -46,7 +68,7 @@ impl Inner {
         let opening = loop {
             match self.pool.checkout(origin) {
                 Checkout::Reuse(client) => return Ok(Line::H2(H2::Open(client))),
-                Checkout::Http1(conn, lease) => return Ok(Line::Http1(conn, lease)),
+                Checkout::Http1(conn, lease) => return Ok(Line::pooled(conn, lease)),
                 Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
                 Checkout::Dial(dialing) => break Opening::First(dialing),
                 Checkout::DialHttp1(lease) => break Opening::Http1(lease),
@@ -61,8 +83,14 @@ impl Inner {
         };
         Ok(match (dialed?, opening) {
             (Dialed::H2(client, driver), opening) => Line::H2(H2::Dialed(client, driver, opening)),
-            (Dialed::H1(conn), Opening::First(dialing)) => Line::Http1(conn, dialing.http1()),
-            (Dialed::H1(conn), Opening::Http1(lease)) => Line::Http1(conn, lease),
+            (Dialed::H1(conn), opening) => Line::Http1 {
+                conn,
+                lease: match opening {
+                    Opening::First(dialing) => dialing.http1(),
+                    Opening::Http1(lease) => lease,
+                },
+                reused: false,
+            },
         })
     }
 
@@ -75,7 +103,10 @@ impl Inner {
             let agent = self.persona.navigation_header("user-agent");
             proxy.connect(origin, agent, self.private_addresses).await?
         } else {
-            let addresses = self.private_addresses.dialable(origin).await?;
+            let addresses = match self.direct_policy {
+                Some(policy) => policy.check(origin).await?,
+                None => self.private_addresses.dialable(origin).await?,
+            };
             TcpStream::connect(addresses.as_slice()).await?
         };
         tcp.set_nodelay(true)?;

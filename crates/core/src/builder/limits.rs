@@ -14,6 +14,19 @@ pub(crate) struct Limits {
 }
 
 impl SessionBuilder {
+    /// Restrict direct public connections, including redirects. Checks the host before DNS
+    /// and rejects the whole answer if any address fails either policy. Incompatible with
+    /// proxies and [`crate::PrivateAddresses::Allow`]. Use stable, nonblocking predicates.
+    #[must_use]
+    pub const fn direct_policy(
+        mut self,
+        host: fn(&str) -> bool,
+        address: fn(std::net::IpAddr) -> bool,
+    ) -> Self {
+        self.direct_policy = Some(crate::address::DirectPolicy { host, address });
+        self
+    }
+
     /// How many redirects one request follows; 20 by default, the Fetch standard's limit.
     #[must_use]
     pub const fn max_redirects(mut self, max: usize) -> Self {

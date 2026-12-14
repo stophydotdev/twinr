@@ -120,9 +120,13 @@ def throughput(server, names, runs, warmup, measure):
                 peak_kib = reap(proc)
                 wall = time.perf_counter() - started
                 after, served = server.stats(), json.loads(line)
-                if served["errors"] or after["requests"] - before["requests"] < served["requests"]:
+                if (served["errors"] or not served["requests"] or after["failed"] != before["failed"]
+                        or after["requests"] - before["requests"] < served["requests"]):
                     raise RuntimeError(f"{name} {title}: {served} but the server saw {after} after {before}")
                 sample = {
+                    "requests": served["requests"],
+                    "errors": served["errors"],
+                    "server_requests_including_warmup": after["requests"] - before["requests"],
                     "rps": served["requests"] / served["seconds"],
                     "p50_ms": served["p50_ms"],
                     "p99_ms": served["p99_ms"],

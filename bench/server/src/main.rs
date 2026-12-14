@@ -21,6 +21,8 @@ const MAX_CONCURRENT_STREAMS: u32 = 256;
 
 #[derive(Default)]
 struct Counters {
+    api: bool,
+    sequence: AtomicU64,
     requests: AtomicU64,
     connections: AtomicU64,
     open: AtomicU64,
@@ -41,12 +43,16 @@ async fn serve(cert_path: &str) -> Result<(), BoxError> {
     let acceptor = TlsAcceptor::from(Arc::new(tls_config(cert_path)?));
     let https = TcpListener::bind("[::]:0").await?;
     let stats = TcpListener::bind("127.0.0.1:0").await?;
-    let counters = Arc::new(Counters::default());
+    let api = std::env::var_os("BENCH_API").is_some();
+    let counters = Arc::new(Counters {
+        api,
+        ..Counters::default()
+    });
     let (https_port, stats_port) = (https.local_addr()?.port(), stats.local_addr()?.port());
     writeln!(
         std::io::stdout().lock(),
         "{https_port} {stats_port} {}",
-        PAGE.len()
+        if api { API_PAGE.len() } else { PAGE.len() }
     )?;
     tokio::spawn(report(stats, Arc::clone(&counters)));
     loop {
@@ -99,21 +105,39 @@ async fn handshake(acceptor: TlsAcceptor, tcp: TcpStream) -> Result<Connection, 
 
 async fn serve_streams(mut h2: Connection, counters: &Counters) {
     while let Some(Ok((_, respond))) = h2.accept().await {
-        let answered = answer(respond).is_ok();
+        let answered = answer(respond, counters).is_ok();
         counters
             .requests
             .fetch_add(u64::from(answered), Ordering::Relaxed);
     }
 }
 
-fn answer(mut respond: h2::server::SendResponse<Bytes>) -> Result<(), BoxError> {
-    let head = http::Response::builder()
+const API_PAGE: &[u8] = &[b'x'; 8192];
+
+fn answer(
+    mut respond: h2::server::SendResponse<Bytes>,
+    counters: &Counters,
+) -> Result<(), BoxError> {
+    let (page, head) = if counters.api {
+        let sequence = counters.sequence.fetch_add(1, Ordering::Relaxed);
+        let head = http::Response::builder()
+            .header("x-request-id", sequence)
+            .header("etag", format!("\"{sequence}\""))
+            .header("cache-control", "no-store")
+            .header("content-type", "application/octet-stream");
+        (API_PAGE, head)
+    } else {
+        (
+            PAGE,
+            http::Response::builder().header("content-type", "text/html; charset=utf-8"),
+        )
+    };
+    let head = head
         .status(200)
-        .header("content-type", "text/html; charset=utf-8")
-        .header("content-length", PAGE.len())
+        .header("content-length", page.len())
         .body(())?;
     let mut body = respond.send_response(head, false)?;
-    body.send_data(Bytes::from_static(PAGE), true)?;
+    body.send_data(Bytes::from_static(page), true)?;
     Ok(())
 }
 

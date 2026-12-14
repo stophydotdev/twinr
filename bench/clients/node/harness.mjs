@@ -74,13 +74,15 @@ async function run(url, bodyBytes, sessions, inFlight, warmup, measure) {
   const start = performance.now();
   await phase(start + measure * 1e3, tally);
   const seconds = (performance.now() - start) / 1e3;
+  const elapsedCpu = cpuSeconds() - cpu;
+  const elapsedThreads = since(threads, threadCpu());
   tally.latencies.sort((a, b) => a - b);
   return {
-    thread_cpu: since(threads, threadCpu()),
+    thread_cpu: elapsedThreads,
     requests: tally.latencies.length,
     errors: tally.errors,
     seconds,
-    cpu_seconds: cpuSeconds() - cpu,
+    cpu_seconds: elapsedCpu,
     p50_ms: percentileMs(tally.latencies, 50),
     p99_ms: percentileMs(tally.latencies, 99),
   };

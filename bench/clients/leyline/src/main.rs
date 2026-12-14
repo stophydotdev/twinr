@@ -5,6 +5,11 @@
 //! client here dials it: leyline's Happy Eyeballs tries IPv6 first, and this host's IPv6 route
 //! times out leyline's connects. `BENCH_PROXY`, when set, is the proxy every page goes through.
 
+#[path = "../../local.rs"]
+mod local;
+#[path = "../../twinr/src/measure.rs"]
+mod measure;
+
 use std::fmt::Write as _;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
@@ -15,16 +20,38 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 fn main() -> Result<(), BoxError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [scenario, url, prefix] = args.as_slice() else {
-        return Err("usage: leyline-bench page <url> <prefix>".into());
-    };
-    if scenario != "page" {
-        return Err(format!("unknown scenario {scenario}").into());
-    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(page(url, prefix))
+    match args.as_slice() {
+        ["page", url, prefix] => runtime.block_on(page(url, prefix)),
+        _ => runtime.block_on(local::local(&args)),
+    }
+}
+
+fn trusting(target: &local::Target) -> Result<Session, BoxError> {
+    let tls = leyline::Tls::default()
+        .system_roots(false)
+        .env_roots(false)
+        .ca_pem(std::fs::read(&target.ca)?);
+    Ok(Session::builder()
+        .browser(Browser::Chrome158)
+        .platform(Platform::Linux)
+        .tls(tls)
+        .retry(0)
+        .build()?)
+}
+
+async fn fetch(session: &Session, target: &local::Target) -> bool {
+    let Ok(response) = session.get(target.url.as_str()).await else {
+        return false;
+    };
+    response.status().as_u16() == 200
+        && response
+            .bytes()
+            .await
+            .is_ok_and(|body| body.len() == target.body_bytes)
 }
 
 async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {

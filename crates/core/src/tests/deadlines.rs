@@ -1,0 +1,151 @@
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::connections::bounded;
+use super::gzip;
+use super::server::{Quirk, Reply, Server, Then};
+use crate::{Error, RequestBuilder};
+
+const SLACK: Duration = Duration::from_millis(50);
+
+async fn stalling(quirk: Quirk) -> Server {
+    Server::start_with(quirk, |seen| match seen.path.as_str() {
+        "/head" => Reply::ok("").then(Then::StallHead),
+        "/body" => Reply::ok(vec![b'a'; 1000]).then(Then::Stall),
+        "/big" => Reply::ok(vec![b'b'; 64 * 1024]),
+        "/bomb" => Reply::ok(gzip(&vec![0; 64 * 1024])).with("content-encoding", "gzip"),
+        _ => Reply::ok("fine"),
+    })
+    .await
+}
+
+/// Sends `request` and returns its error and how long it took to fail.
+async fn failed(request: RequestBuilder) -> (Error, Duration) {
+    let started = Instant::now();
+    let error = bounded(request.send()).await.unwrap_err();
+    (error, started.elapsed())
+}
+
+fn near(elapsed: Duration, set: Duration) -> bool {
+    elapsed >= set && elapsed <= set + SLACK
+}
+
+async fn resets(server: &Server, count: usize) -> Vec<h2::Reason> {
+    for _ in 0..200 {
+        if server.resets().len() >= count {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    server.resets()
+}
+
+#[tokio::test]
+async fn a_header_timeout_resets_its_stream_alone_and_is_not_retried() {
+    let server = stalling(Quirk::None).await;
+    let session = server.session();
+    assert_eq!(
+        session.get(&server.url("/")).send().await.unwrap().text(),
+        "fine"
+    );
+    let set = Duration::from_millis(300);
+    let head = session.get(&server.url("/head")).header_timeout(set);
+    let (error, elapsed) = failed(head).await;
+    assert!(matches!(error, Error::HeaderTimeout), "{error:?}");
+    assert!(
+        near(elapsed, set),
+        "fired after {elapsed:?}, set to {set:?}"
+    );
+    assert_eq!(resets(&server, 1).await, [h2::Reason::CANCEL]);
+    let page = session.get(&server.url("/")).send().await.unwrap();
+    assert_eq!((page.text().as_ref(), server.connections()), ("fine", 1));
+    let tries = server
+        .seen()
+        .iter()
+        .filter(|seen| seen.path == "/head")
+        .count();
+    assert_eq!(tries, 1);
+
+    let total = Duration::from_millis(200);
+    let first = session
+        .get(&server.url("/head"))
+        .header_timeout(Duration::from_secs(1));
+    let (total_error, total_elapsed) = failed(first.timeout(total)).await;
+    assert!(matches!(total_error, Error::Timeout), "{total_error:?}");
+    assert!(
+        near(total_elapsed, total),
+        "fired after {total_elapsed:?}, set to {total:?}"
+    );
+    let unset = session
+        .get(&server.url("/head"))
+        .timeout(Duration::from_millis(500));
+    let (unset_error, waited) = failed(unset).await;
+    assert!(matches!(unset_error, Error::Timeout), "{unset_error:?}");
+    assert!(waited >= Duration::from_millis(500), "{waited:?}");
+    assert_eq!(resets(&server, 3).await.len(), 3);
+    assert_eq!(server.connections(), 1);
+}
+
+#[tokio::test]
+async fn a_total_timeout_cuts_a_body_that_stalls_midway() {
+    let server = stalling(Quirk::None).await;
+    let session = server.session();
+    let total = Duration::from_millis(300);
+    let body = session.get(&server.url("/body")).timeout(total);
+    let (error, elapsed) = failed(body.header_timeout(Duration::from_millis(100))).await;
+    assert!(matches!(error, Error::Timeout), "{error:?}");
+    assert!(
+        near(elapsed, total),
+        "fired after {elapsed:?}, set to {total:?}"
+    );
+    assert_eq!(resets(&server, 1).await, [h2::Reason::CANCEL]);
+    assert_eq!(
+        session.get(&server.url("/")).send().await.unwrap().text(),
+        "fine"
+    );
+    assert_eq!(server.connections(), 1);
+}
+
+#[tokio::test]
+async fn a_body_cap_holds_for_its_request_only() {
+    let server = stalling(Quirk::None).await;
+    let session = server.chrome().max_body_size(1024 * 1024).build().unwrap();
+    for (path, limit) in [("/big", 4096), ("/bomb", 16 * 1024)] {
+        let capped = session.get(&server.url(path)).max_body_size(limit);
+        let (error, _) = failed(capped).await;
+        assert!(
+            matches!(error, Error::BodyTooLarge { limit: at } if at == limit),
+            "{error:?}"
+        );
+        let page = session.get(&server.url(path)).send().await.unwrap();
+        assert_eq!(page.body.len(), 64 * 1024);
+    }
+    let small = server.chrome().max_body_size(1024).build().unwrap();
+    let raised = small.get(&server.url("/big")).max_body_size(64 * 1024);
+    assert_eq!(raised.send().await.unwrap().body.len(), 64 * 1024);
+    let (error, _) = failed(small.get(&server.url("/big"))).await;
+    assert!(
+        matches!(error, Error::BodyTooLarge { limit: 1024 }),
+        "{error:?}"
+    );
+    assert_eq!(server.connections(), 2);
+}
+
+#[tokio::test]
+async fn an_http1_header_timeout_closes_its_connection() {
+    let server = stalling(Quirk::Http1).await;
+    let session = server.chrome().build().unwrap();
+    let set = Duration::from_millis(200);
+    let (error, elapsed) = failed(session.get(&server.url("/head")).header_timeout(set)).await;
+    assert!(matches!(error, Error::HeaderTimeout), "{error:?}");
+    assert!(
+        near(elapsed, set),
+        "fired after {elapsed:?}, set to {set:?}"
+    );
+    assert_eq!(
+        session.get(&server.url("/")).send().await.unwrap().text(),
+        "fine"
+    );
+    assert_eq!(server.connections(), 2);
+}

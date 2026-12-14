@@ -82,9 +82,14 @@ pub enum Error {
         /// The `host:port` being dialed.
         origin: String,
     },
-    /// The request, its redirects and its body took longer than the session's timeout.
+    /// The request, its redirects, retries and body took longer than its timeout: the
+    /// request's own, or else the session's.
     #[error("request timed out")]
     Timeout,
+    /// A try waited longer for its response head than the request's
+    /// [`header_timeout`](crate::RequestBuilder::header_timeout).
+    #[error("no response head before the header timeout")]
+    HeaderTimeout,
     /// The session's [`Limiter`](crate::Limiter) had no free slot for the site before the
     /// request's timeout, or the site's `Retry-After` outlasts it.
     #[error("no request slot freed for {site} in lane {lane:?} before the timeout")]
@@ -94,7 +99,18 @@ pub enum Error {
         /// The lane the session was given.
         lane: String,
     },
-    /// A response body, as it arrived or after a content coding, grew past the session's limit.
+    /// The shared response body budget cannot admit another attempt.
+    #[error("body budget exhausted: requested {requested} bytes, {available} of {limit} available")]
+    BodyBudgetExceeded {
+        /// Total budget in bytes.
+        limit: usize,
+        /// The attempt's body cap in bytes.
+        requested: usize,
+        /// Bytes available when admission failed.
+        available: usize,
+    },
+    /// A response body, as it arrived or after a content coding, grew past its limit: the
+    /// request's own, or else the session's.
     #[error("body larger than {limit} bytes")]
     BodyTooLarge {
         /// The limit in bytes.
