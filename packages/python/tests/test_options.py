@@ -10,8 +10,8 @@ from conftest import FLAKY, Server
 
 
 def opened(server: Server, **options: object) -> twinr.blocking.Session:
-    return twinr.blocking.Session(
-        browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True, **options  # type: ignore[arg-type]
+    return twinr.blocking.Session(  # type: ignore[no-any-return]
+        browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True, **options  # type: ignore[call-overload]
     )
 
 

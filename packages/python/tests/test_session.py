@@ -133,9 +133,9 @@ async def test_a_private_host_raises_private_address_unless_allowed(server: Serv
 
 def test_unknown_names_and_closed_sessions_fail_plainly(server: Server) -> None:
     with pytest.raises(ValueError, match="no browser 'chorme'"):
-        twinr.Session(browser="chorme", os="linux")  # type: ignore[arg-type]
+        twinr.Session(browser="chorme", os="linux")  # type: ignore[call-overload]
     with pytest.raises(TypeError, match="unexpected keyword argument 'retry'"):
-        twinr.blocking.Session(browser="chrome", os="linux", retry=3)  # type: ignore[call-arg]
+        twinr.blocking.Session(browser="chrome", os="linux", retry=3)  # type: ignore[call-overload]
     opened = blocking(server)
     opened.close()
     with pytest.raises(RuntimeError, match="closed"):
