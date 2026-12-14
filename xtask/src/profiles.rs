@@ -1,5 +1,6 @@
 mod browser;
-mod fetch;
+mod chrome;
+mod download;
 mod firefox;
 mod record;
 
@@ -27,7 +28,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Problems> {
         .and_then(|range| parse(range, browser.oldest()))
         .ok_or_else(|| vec![USAGE.to_owned()])?;
     build_capture()?;
-    let mut sources = fetch::Sources::default();
+    let mut sources = chrome::Sources::default();
     let name = browser.name();
     let problems: Problems = majors
         .filter_map(|major| {
@@ -54,7 +55,7 @@ pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
     };
     let major = major.parse().map_err(|_| usage())?;
     build_capture()?;
-    let mut sources = fetch::Sources::default();
+    let mut sources = chrome::Sources::default();
     record((browser, major), &mut sources, window, Path::new(run))
         .map_err(|problem| vec![format!("{} {major}: {problem}", browser.name())])
 }
@@ -123,7 +124,7 @@ fn refuse_base(browser: Browser, major: impl std::fmt::Display) -> Result<(), St
     Ok(())
 }
 
-fn profile(browser: Browser, major: u32, sources: &mut fetch::Sources) -> Result<(), String> {
+fn profile(browser: Browser, major: u32, sources: &mut chrome::Sources) -> Result<(), String> {
     refuse_base(browser, major)?;
     let run = work().join(format!("{}-{major}", browser.name()));
     let captured = fs::read_dir(&run).is_ok_and(|mut entries| entries.next().is_some());
@@ -141,14 +142,14 @@ fn profile(browser: Browser, major: u32, sources: &mut fetch::Sources) -> Result
 
 fn record(
     (browser, major): (Browser, u32),
-    sources: &mut fetch::Sources,
+    sources: &mut chrome::Sources,
     window: Window,
     run: &Path,
 ) -> Result<(), String> {
     let unpacked = work().join("browser");
     let profile = work().join(format!("profile-{}", std::process::id()));
     let build = match browser {
-        Browser::Chrome => fetch::download(major, sources, &unpacked),
+        Browser::Chrome => chrome::download(major, sources, &unpacked),
         Browser::Firefox => firefox::download(major, &unpacked),
     };
     let recorded =

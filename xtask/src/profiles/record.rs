@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::browser::Browser;
-use super::fetch::Build;
+use super::download::Build;
 use super::say;
 
 const FIRST_HEADLESS_NEW: u32 = 109;
