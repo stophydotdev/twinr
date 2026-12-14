@@ -8,8 +8,13 @@ use boring::hkdf::HkdfSuite;
 use boring::symm::{Cipher, Crypter, Mode};
 use twinr_tls::ffi::chacha20_mask;
 
-use crate::initial::expand_label;
-
+/// RFC 9001 section 5.2: the salt for QUIC version 1.
+const SALT_V1: [u8; 20] = [
+    0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17, 0x9a, 0xe6, 0xa4, 0xc8, 0x0c, 0xad,
+    0xcc, 0xbb, 0x7f, 0x0a,
+];
+/// The cipher suite Initial packets use: `TLS_AES_128_GCM_SHA256`.
+const INITIAL_CIPHER: u16 = 0x1301;
 pub(crate) const TAG_LEN: usize = 16;
 pub(crate) const SAMPLE_LEN: usize = 16;
 
@@ -96,6 +101,21 @@ impl Keys {
         })
     }
 
+    /// The client's and the server's Initial keys for a connection whose client picked `dcid`
+    /// (RFC 9001 section 5.2).
+    pub(crate) fn initial(dcid: &[u8]) -> Result<(Self, Self), CryptoError> {
+        let hkdf = HkdfSuite::new(MessageDigest::sha256());
+        let initial = hkdf.extract(&SALT_V1, dcid)?;
+        let mut client = [0; 32];
+        let mut server = [0; 32];
+        expand_label(hkdf, &initial, b"client in", &mut client)?;
+        expand_label(hkdf, &initial, b"server in", &mut server)?;
+        Ok((
+            Self::new(INITIAL_CIPHER, &client)?,
+            Self::new(INITIAL_CIPHER, &server)?,
+        ))
+    }
+
     /// The keys after a key update (RFC 9001 section 6.1): a new secret, the same header
     /// protection key.
     pub(crate) fn next(&self) -> Result<Self, CryptoError> {
@@ -174,16 +194,30 @@ impl Keys {
     }
 }
 
+/// HKDF-Expand-Label from TLS 1.3 (RFC 8446 section 7.1) with an empty context.
+fn expand_label(
+    hkdf: HkdfSuite,
+    secret: &[u8],
+    label: &[u8],
+    out: &mut [u8],
+) -> Result<(), ErrorStack> {
+    let mut info = Vec::with_capacity(4 + 6 + label.len());
+    info.extend(u16::try_from(out.len()).unwrap_or(u16::MAX).to_be_bytes());
+    info.push(u8::try_from(6 + label.len()).unwrap_or(u8::MAX));
+    info.extend(b"tls13 ");
+    info.extend(label);
+    info.push(0);
+    hkdf.expand(secret, &info, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::Keys;
-    use crate::initial::secrets;
     use crate::testing::{hex, unhex};
 
     #[test]
     fn rfc_9001_appendix_a_keys_and_a5_chacha_packet() {
-        let (client, _) = secrets(&unhex("8394c8f03e515708")).unwrap();
-        let keys = Keys::new(0x1301, &client).unwrap();
+        let (keys, _) = Keys::initial(&unhex("8394c8f03e515708")).unwrap();
         let mask = keys
             .mask(&unhex("d1b1c98dd7689fb8ec11d242b123dc9b"))
             .unwrap();

@@ -24,11 +24,11 @@ pub fn control_stream_start(spec: &H3Spec, random: &mut dyn Random) -> Vec<u8> {
     settings.sort_unstable();
     let mut payload = Vec::new();
     for (id, value) in settings {
-        varint::put(id, &mut payload).ok();
-        varint::put(value, &mut payload).ok();
+        varint::put(id, &mut payload);
+        varint::put(value, &mut payload);
     }
     let mut stream = Vec::new();
-    varint::put(CONTROL_STREAM, &mut stream).ok();
+    varint::put(CONTROL_STREAM, &mut stream);
     put_frame(SETTINGS, &payload, &mut stream);
     if spec.grease.frame {
         let drawn = random.u32();
@@ -44,7 +44,7 @@ pub fn control_stream_start(spec: &H3Spec, random: &mut dyn Random) -> Vec<u8> {
 #[must_use]
 pub fn priority_update(stream_id: u64, priority: &[u8]) -> Vec<u8> {
     let mut payload = Vec::new();
-    varint::put(stream_id, &mut payload).ok();
+    varint::put(stream_id, &mut payload);
     payload.extend(priority);
     let mut frame = Vec::new();
     put_frame(PRIORITY_UPDATE_REQUEST, &payload, &mut frame);
@@ -76,14 +76,14 @@ pub fn request_headers(spec: &H3Spec, request: &Request) -> Vec<u8> {
 #[must_use]
 pub fn data_frame_header(len: usize) -> Vec<u8> {
     let mut header = Vec::new();
-    varint::put(DATA, &mut header).ok();
-    varint::put(u64::try_from(len).unwrap_or(u64::MAX), &mut header).ok();
+    varint::put(DATA, &mut header);
+    varint::put_len(len, &mut header);
     header
 }
 
 fn put_frame(kind: u64, payload: &[u8], out: &mut Vec<u8>) {
-    varint::put(kind, out).ok();
-    varint::put(u64::try_from(payload.len()).unwrap_or(u64::MAX), out).ok();
+    varint::put(kind, out);
+    varint::put_len(payload.len(), out);
     out.extend(payload);
 }
 

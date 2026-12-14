@@ -1,6 +1,6 @@
-use super::limits::Limits;
 use super::{Connection, Event, Stream};
 use crate::quic::error::code;
+use crate::quic::params::Limits;
 use crate::quic::stream::{DataError, RecvBuf, SendBuf};
 use crate::quic::write::Chunk;
 
@@ -78,7 +78,7 @@ impl Connection {
             recv.max = max;
             stream.max_pending = true;
         }
-        self.read_data += u64::try_from(bytes.len()).unwrap_or(0);
+        self.read_data += crate::widen(bytes.len());
         let limits = &mut self.limits;
         if let Some(max) = Limits::moved(self.read_data, limits.max_data, limits.data_window) {
             limits.max_data = max;

@@ -132,7 +132,6 @@ pub(super) enum Match {
 /// The first entry holding both `name` and `value`, else the first holding `name`, as Chrome's
 /// encoder searches.
 pub(super) fn find(name: &[u8], value: &[u8]) -> Match {
-    let index = |position: usize| u64::try_from(position).unwrap_or(u64::MAX);
     let named = |(_, (entry, _)): &(usize, &(&[u8], &[u8]))| *entry == name;
     let mut with_name = ENTRIES.iter().enumerate().filter(named).peekable();
     let Some(&(first, _)) = with_name.peek() else {
@@ -140,7 +139,7 @@ pub(super) fn find(name: &[u8], value: &[u8]) -> Match {
     };
     with_name
         .find(|(_, (_, entry))| *entry == value)
-        .map_or(Match::Name(index(first)), |(position, _)| {
-            Match::Field(index(position))
+        .map_or(Match::Name(crate::widen(first)), |(position, _)| {
+            Match::Field(crate::widen(position))
         })
 }

@@ -3,10 +3,10 @@
 
 mod conn;
 mod error;
-mod frame;
-mod keys;
-mod packet;
-mod params;
+pub(crate) mod frame;
+pub(crate) mod keys;
+pub(crate) mod packet;
+pub(crate) mod params;
 mod ranges;
 mod recovery;
 mod stream;

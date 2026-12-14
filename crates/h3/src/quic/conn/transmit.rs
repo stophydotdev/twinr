@@ -69,9 +69,7 @@ impl Connection {
         let mut draft = Draft::new(space, Vec::new());
         let state = self.spaces.get_mut(space);
         state.write_ack(now, &mut draft.payload);
-        let congested = !self
-            .recovery
-            .can_send(u64::try_from(room).unwrap_or(u64::MAX));
+        let congested = !self.recovery.can_send(crate::widen(room));
         let sendable = !congested || state.probe;
         if sendable {
             state.write_crypto(&mut draft, room);
@@ -97,7 +95,7 @@ impl Connection {
         }
         for sequence in self.retire.drain(..) {
             out.extend([0x19]);
-            crate::varint::put(sequence, out).ok();
+            crate::varint::put(sequence, out);
             draft.frames.push(Sent::RetireConnectionId(sequence));
         }
         if let Some(data) = self.path_response.take() {
@@ -154,7 +152,7 @@ impl Connection {
         header.extend(&self.dcid);
         header.push(0);
         if space == SpaceId::Initial {
-            crate::varint::put(u64::try_from(self.token.len()).unwrap_or(0), header).ok();
+            crate::varint::put_len(self.token.len(), header);
             header.extend(&self.token);
         }
         header.extend([0, 0]);
@@ -181,7 +179,7 @@ impl Connection {
         state.next_number += 1;
         let packet = SentPacket {
             time: now,
-            size: u64::try_from(datagram.len() - start).unwrap_or(0),
+            size: crate::widen(datagram.len() - start),
             eliciting: draft.eliciting,
             frames: draft.frames,
         };

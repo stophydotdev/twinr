@@ -1,5 +1,4 @@
 use super::{Kind, Plain, full_number, number_len, parse, retry_is_authentic, seal, unprotect};
-use crate::initial::secrets;
 use crate::quic::keys::Keys;
 use crate::testing::unhex;
 
@@ -17,8 +16,7 @@ fn rfc_9001_appendix_a4_retry_parses_and_authenticates() {
 
 #[test]
 fn sealed_long_and_short_packets_open_again() {
-    let (client, _) = secrets(&[1; 8]).unwrap();
-    let mut keys = Keys::new(0x1301, &client).unwrap();
+    let (mut keys, _) = Keys::initial(&[1; 8]).unwrap();
     let mut long = vec![0xe0 | 1, 0, 0, 0, 1, 8];
     long.extend([9; 8]);
     long.extend([0, 0, 0, 0x01, 0x2c]);

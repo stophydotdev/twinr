@@ -126,7 +126,7 @@ impl Exchange {
             DATA if self.head.is_none() => {
                 Err(Step::Fail(code::FRAME_UNEXPECTED, "DATA before HEADERS"))
             }
-            DATA if len > u64::try_from(self.limit - self.body.len()).unwrap_or(u64::MAX) => {
+            DATA if len > crate::widen(self.limit - self.body.len()) => {
                 Err(Step::Cancel(Error::BodyTooLarge(self.limit)))
             }
             0x02..=0x09 | 0x0d if kind != 0x05 => Err(Step::Fail(

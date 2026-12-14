@@ -99,16 +99,15 @@ fn take_int(input: &mut &[u8], prefix_bits: u32) -> Result<u64, QpackError> {
 
 /// Appends a string literal whose length fills `prefix`, preceded by the Huffman flag.
 fn put_string(raw: &[u8], huffman: bool, prefix: Prefix, out: &mut Vec<u8>) {
-    let length = |len: usize| u64::try_from(len).unwrap_or(u64::MAX);
     if huffman {
         let flagged = Prefix {
             flags: prefix.flags | 1 << prefix.bits,
             ..prefix
         };
-        put_int(length(huffman_len(raw)), flagged, out);
+        put_int(crate::widen(huffman_len(raw)), flagged, out);
         huffman_encode(raw, out);
     } else {
-        put_int(length(raw.len()), prefix, out);
+        put_int(crate::widen(raw.len()), prefix, out);
         out.extend_from_slice(raw);
     }
 }
