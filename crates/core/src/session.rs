@@ -44,7 +44,7 @@ pub(crate) struct Inner {
     pub(crate) template: Template,
     pub(crate) http1: Template,
     pub(crate) http1_insecure: Template,
-    pub(crate) connector: TlsConnector,
+    pub(crate) connector: Arc<TlsConnector>,
     pub(crate) proxy: Option<Proxy>,
     pub(crate) private_addresses: PrivateAddresses,
     pub(crate) limits: Limits,
