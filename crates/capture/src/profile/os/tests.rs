@@ -1,9 +1,8 @@
-use serde_json::Value;
 use twinr_h2::hpack::huffman_len;
 
 use super::OsProfile;
 use crate::http2::Body;
-use crate::profile::tests::{CAPTURED_156, CHROME_156, OS_VALUES, asked_for_hints, capture};
+use crate::profile::tests::{CAPTURED_156, CHROME_156, OS_VALUES, asked_for_hints, capture, json};
 use crate::{Capture, Error};
 
 fn captures_156() -> Vec<Capture> {
@@ -54,23 +53,25 @@ fn rewrite_line(line: &str, name: &str, from: &str, to: &str) -> String {
 fn linux_captures_give_the_linux_values() {
     let made = OsProfile::new(CHROME_156, "linux", &captures_156()).unwrap();
     assert_eq!(made.golden, 0);
-    let made: Value = serde_json::from_str(&made.json).unwrap();
-    let listed: Value = serde_json::from_str(OS_VALUES).unwrap();
+    let made = json(&made.json);
+    let listed = json(OS_VALUES);
     assert_eq!(made, listed);
 }
 
 #[test]
 fn another_os_gives_its_own_values_the_user_agent_first_then_in_profile_order() {
     let mut captures = captures_156();
-    let windows = "Windows NT 10.0; Win64; x64";
-    rewrite(&mut captures, "user-agent", "X11; Linux x86_64", windows);
-    rewrite(&mut captures, "sec-ch-ua-platform", "Linux", "Windows");
-    rewrite(
-        &mut captures,
-        "sec-ch-ua-platform-version",
-        "\"\"",
-        "\"10.0.0\"",
-    );
+    for (name, linux, windows) in [
+        (
+            "user-agent",
+            "X11; Linux x86_64",
+            "Windows NT 10.0; Win64; x64",
+        ),
+        ("sec-ch-ua-platform", "Linux", "Windows"),
+        ("sec-ch-ua-platform-version", "\"\"", "\"10.0.0\""),
+    ] {
+        rewrite(&mut captures, name, linux, windows);
+    }
     let made = OsProfile::new(CHROME_156, "windows", &captures).unwrap();
     let expected = r#"{
   "windows": {
@@ -114,6 +115,6 @@ fn firefox_on_another_os_gives_the_platform_without_its_rv_token() {
     let macos = "Macintosh; Intel Mac OS X 10.15";
     rewrite(&mut captures, "user-agent", "X11; Linux x86_64", macos);
     let made = OsProfile::new(firefox, "macos", &captures).unwrap();
-    let made: Value = serde_json::from_str(&made.json).unwrap();
+    let made = json(&made.json);
     assert_eq!(made["macos"]["user_agent_platform"], macos);
 }
