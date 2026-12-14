@@ -112,6 +112,12 @@ pub(crate) fn classify(status: u16, headers: &[Field], body: &[u8], now: SystemT
     }
 }
 
+/// Builds the automaton the first verdicts search with, so the first response does not wait for
+/// it. The first search starts building the faster one on its own thread.
+pub(crate) fn warm() {
+    std::sync::LazyLock::force(&markers::WALLS);
+}
+
 /// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
 fn walls() -> impl Iterator<Item = &'static markers::Wall> {
     markers::WALLS.rules.iter()

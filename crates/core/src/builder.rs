@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::sync::{Arc, Once};
+use std::thread;
 use std::time::Duration;
 
 use twinr_tls::{Gap, Roots};
@@ -34,6 +35,15 @@ pub struct SessionBuilder {
     private_addresses: PrivateAddresses,
     limits: Limits,
     limiter: Option<(Limiter, String)>,
+}
+
+/// Set once the first session built in this process has started parsing the trust anchors and
+/// building the verdict automaton on their own thread, while its first connection is dialed.
+static WARMED: Once = Once::new();
+
+fn warm() {
+    twinr_tls::warm_anchors();
+    crate::verdict::warm();
 }
 
 impl SessionBuilder {
@@ -160,6 +170,7 @@ impl SessionBuilder {
     /// [`Error::Tls`] when the ClientHello has a gap not accepted, [`Error::InvalidProxy`] for a
     /// proxy URL twinr cannot use.
     pub fn build(mut self) -> Result<Session, Error> {
+        WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
         let localize =
