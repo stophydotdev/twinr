@@ -1,6 +1,7 @@
 use bytes::{BufMut, Bytes};
 
 use super::HpackError;
+use super::huffman_decode_table::{BY_LENGTH, CANONICAL_ORDER};
 use super::huffman_lookup::{LOOKUP_BITS, LOOKUPS, Lookup};
 use super::huffman_table::{CODES, Code};
 
@@ -123,13 +124,17 @@ impl Bits<'_> {
     }
 }
 
-/// The symbol whose code, longer than a lookup, starts `bits`, if all of it is there. The codes
-/// are prefix free, so at most one matches.
-fn long_symbol(bits: &Bits<'_>) -> Option<(usize, u8)> {
-    CODES.iter().enumerate().find_map(|(symbol, code)| {
-        let len = u32::from(code.bit_len);
-        let fits = len > LOOKUP_BITS && len <= bits.len;
-        (fits && bits.front >> (64 - len) == u64::from(code.bits)).then_some((symbol, code.bit_len))
+/// The symbol whose code, longer than a lookup, starts `bits`, if all of it is there.
+fn long_symbol(bits: &Bits<'_>) -> Option<(u16, u8)> {
+    (LOOKUP_BITS + 1..=bits.len.min(30)).find_map(|len| {
+        let of_length = BY_LENGTH.get(usize::try_from(len).ok()?)?;
+        let code = u32::try_from(bits.front >> (64 - len)).ok()?;
+        let offset = code
+            .checked_sub(of_length.first_code)
+            .filter(|&offset| offset < u32::from(of_length.count))?;
+        let index = usize::from(of_length.canonical_start) + usize::try_from(offset).ok()?;
+        let symbol = CANONICAL_ORDER.get(index)?;
+        Some((*symbol, u8::try_from(len).ok()?))
     })
 }
 

@@ -1,28 +1,29 @@
 use bytes::{Bytes, BytesMut};
 
 use super::super::HpackError;
-use super::super::huffman_table::CODES;
+use super::super::huffman_decode_table::{BY_LENGTH, CANONICAL_ORDER};
 use super::{decode, encode};
 
 /// The bit-at-a-time decoder this module replaced, kept as the reference.
 fn reference(coded: &[u8]) -> Result<Bytes, HpackError> {
     let mut out = Vec::with_capacity(coded.len() + coded.len() / 2);
     let mut code: u32 = 0;
-    let mut len: u8 = 0;
+    let mut len: usize = 0;
     for bit in coded
         .iter()
         .flat_map(|&byte| (0..8).rev().map(move |shift| (byte >> shift) & 1))
     {
         code = (code << 1) | u32::from(bit);
         len += 1;
-        if len > 30 {
-            return Err(HpackError::Huffman);
-        }
-        let symbol = CODES
-            .iter()
-            .position(|known| known.bit_len == len && known.bits == code);
-        if let Some(symbol) = symbol {
-            out.push(u8::try_from(symbol).map_err(|_| HpackError::Huffman)?);
+        let of_length = BY_LENGTH.get(len).ok_or(HpackError::Huffman)?;
+        let offset = code
+            .checked_sub(of_length.first_code)
+            .filter(|&offset| offset < u32::from(of_length.count));
+        if let Some(offset) = offset {
+            let index = usize::from(of_length.canonical_start)
+                + usize::try_from(offset).map_err(|_| HpackError::Huffman)?;
+            let symbol = CANONICAL_ORDER.get(index).ok_or(HpackError::Huffman)?;
+            out.push(u8::try_from(*symbol).map_err(|_| HpackError::Huffman)?);
             code = 0;
             len = 0;
         }
