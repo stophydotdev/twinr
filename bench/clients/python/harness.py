@@ -56,7 +56,13 @@ def emit(fields):
     print(json.dumps(fields), flush=True)
 
 
-def summary(tally, elapsed, cpu, threads):
+def window():
+    return cpu_seconds(), thread_cpu(), time.perf_counter()
+
+
+def summary(tally, opened):
+    cpu, threads, start = opened
+    elapsed, cpu, threads = time.perf_counter() - start, cpu_seconds() - cpu, since(threads, thread_cpu())
     latencies = sorted(tally.latencies)
     return {"thread_cpu": threads, "requests": len(latencies), "errors": tally.errors, "seconds": elapsed,
             "cpu_seconds": cpu, "p50_ms": percentile_ms(latencies, 50), "p99_ms": percentile_ms(latencies, 99)}
@@ -90,10 +96,9 @@ def run_blocking(client, url, ca, body_bytes, warmup, measure):
             tally.record(start, ok)
 
     phase(time.perf_counter() + warmup, Tally())
-    tally, cpu, threads, start = Tally(), cpu_seconds(), thread_cpu(), time.perf_counter()
-    phase(start + measure, tally)
-    elapsed, cpu, threads = time.perf_counter() - start, cpu_seconds() - cpu, since(threads, thread_cpu())
-    return summary(tally, elapsed, cpu, threads)
+    tally, opened = Tally(), window()
+    phase(opened[2] + measure, tally)
+    return summary(tally, opened)
 
 
 async def run_async(client, url, ca, body_bytes, shape, phases):
@@ -117,10 +122,9 @@ async def run_async(client, url, ca, body_bytes, shape, phases):
     for session in sessions:
         await client.async_get(session, url)
     await phase(time.perf_counter() + warmup, Tally())
-    tally, cpu, threads, start = Tally(), cpu_seconds(), thread_cpu(), time.perf_counter()
-    await phase(start + measure, tally)
-    elapsed, cpu, threads = time.perf_counter() - start, cpu_seconds() - cpu, since(threads, thread_cpu())
-    return summary(tally, elapsed, cpu, threads)
+    tally, opened = Tally(), window()
+    await phase(opened[2] + measure, tally)
+    return summary(tally, opened)
 
 
 async def burst(client, url, ca, body_bytes, in_flight):
