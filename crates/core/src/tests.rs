@@ -8,7 +8,7 @@ mod http1;
 mod live;
 mod navigation;
 mod os_captures;
-mod profiles;
+pub(crate) mod profiles;
 mod retries;
 pub(crate) mod server;
 mod socks;

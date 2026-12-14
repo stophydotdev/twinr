@@ -1,6 +1,9 @@
 use crate::error::Error;
 use crate::persona::Persona;
 
+pub use agent::Unmatched;
+pub(crate) use agent::{Hints, persona as from_user_agent};
+
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
 impl std::fmt::Display for Browser {
@@ -54,6 +57,8 @@ pub(crate) fn persona(browser: Browser, os: Os, version: Option<u16>) -> Result<
     };
     Persona::from_profile(profile, os_values, os.key())
 }
+
+mod agent;
 
 #[cfg(test)]
 mod tests {

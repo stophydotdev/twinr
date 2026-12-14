@@ -16,6 +16,7 @@ use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::session::{Inner, Session, Template};
+use agent::Agent;
 pub(crate) use limits::Limits;
 use tls::connector;
 
@@ -27,6 +28,7 @@ pub struct SessionBuilder {
     browser: Option<Browser>,
     os: Option<Os>,
     version: Option<u16>,
+    agent: Agent,
     roots: Roots,
     proxy: Result<Option<Proxy>, Error>,
     locale: Option<String>,
@@ -53,6 +55,7 @@ impl SessionBuilder {
             browser: None,
             os: None,
             version: None,
+            agent: Agent::default(),
             roots: Roots::System,
             proxy: Ok(None),
             locale: None,
@@ -165,7 +168,8 @@ impl SessionBuilder {
     ///
     /// [`Error::NoBrowser`] or [`Error::NoOs`] when the identity is not chosen,
     /// [`Error::NoProfile`] for a version twinr does not bundle on that operating system,
-    /// [`Error::Conflict`] for both a persona and a browser, [`Error::InvalidLocale`] or
+    /// [`Error::UserAgent`] for a user agent no persona sends, [`Error::Conflict`] for more than
+    /// one of a persona, a browser and a user agent, [`Error::InvalidLocale`] or
     /// [`Error::Conflict`] when the locale settings contradict each other or the persona,
     /// [`Error::Tls`] when the ClientHello has a gap not accepted, [`Error::InvalidProxy`] for a
     /// proxy URL twinr cannot use.
@@ -203,10 +207,16 @@ impl SessionBuilder {
 
     fn identity(&mut self) -> Result<Persona, Error> {
         let chose_browser = self.browser.is_some() || self.os.is_some() || self.version.is_some();
+        let chose_agent = self.agent.user_agent.is_some();
+        let chosen = [self.persona.is_some(), chose_browser, chose_agent];
+        if chosen.into_iter().filter(|chose| *chose).count() > 1 {
+            let reason = "a session takes one of a persona, a browser and a user agent";
+            return Err(Error::Conflict(reason.to_owned()));
+        }
+        if let Some(persona) = self.agent.persona()? {
+            return Ok(persona);
+        }
         match (self.persona.take(), self.browser, self.os) {
-            (Some(_), ..) if chose_browser => Err(Error::Conflict(
-                "a session takes a persona or a browser, not both".to_owned(),
-            )),
             (Some(persona), ..) => Ok(persona),
             (None, None, _) => Err(Error::NoBrowser),
             (None, Some(_), None) => Err(Error::NoOs),
@@ -253,6 +263,7 @@ fn localized(slots: &[(String, Option<String>)], accept_language: Option<&str>) 
     http1::template(&slots.collect::<Vec<_>>())
 }
 
+mod agent;
 mod limits;
 #[cfg(test)]
 mod tests;

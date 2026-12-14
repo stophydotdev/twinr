@@ -34,6 +34,12 @@ pub enum Error {
         /// The newest version bundled for this operating system.
         newest: u16,
     },
+    /// A user agent given to [`SessionBuilder::user_agent`] picks no bundled persona, for the
+    /// reason [`Unmatched`](crate::Unmatched) names.
+    ///
+    /// [`SessionBuilder::user_agent`]: crate::SessionBuilder::user_agent
+    #[error("no persona for that user agent: {0}")]
+    UserAgent(#[source] crate::Unmatched),
     /// A locale is not a language tag such as `en-US` or `de`.
     #[error("not a language tag: {0:?}")]
     InvalidLocale(String),
