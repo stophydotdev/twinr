@@ -4,6 +4,8 @@
 //! Every response comes back through one completion queue, in batches when requests overlap, and
 //! JavaScript reads its fields on demand.
 
+#[path = "../../shared/builder.rs"]
+mod builder;
 mod completions;
 mod error;
 mod limiter;

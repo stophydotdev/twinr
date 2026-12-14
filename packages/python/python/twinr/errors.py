@@ -1,37 +1,5 @@
 """The exceptions twinr raises, one class per variant of the Rust `twinr::Error`."""
 
-__all__ = [
-    "BodyTooLarge",
-    "ConnectTimeout",
-    "Conflict",
-    "Checkpoint",
-    "Cookie",
-    "Decode",
-    "Error",
-    "H1",
-    "H2",
-    "Http1",
-    "InvalidHeader",
-    "InvalidLocale",
-    "InvalidPersona",
-    "InvalidProxy",
-    "InvalidUrl",
-    "Io",
-    "NoBrowser",
-    "NoOs",
-    "NoProfile",
-    "Overloaded",
-    "PersonaJson",
-    "PrivateAddress",
-    "ProxyFailed",
-    "ProxyRefused",
-    "Timeout",
-    "TooManyRedirects",
-    "Tls",
-    "UnsupportedScheme",
-]
-
-
 class Error(Exception):
     """Why a session failed to build or a request failed."""
 
@@ -170,3 +138,6 @@ class Overloaded(Error):
 
     site: str
     lane: str
+
+
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, type) and issubclass(value, Error)]

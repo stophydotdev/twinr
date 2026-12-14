@@ -75,17 +75,10 @@ impl Limiter {
     }
 }
 
-/// The longest duration a setting takes, about 136 years: any longer could not be added to a
-/// monotonic clock reading, and a request would get no deadline at all.
-const MAX_SECONDS: f64 = 4_294_967_295.0;
-
-/// `seconds` as a duration, refusing a negative, infinite or not-a-number value and one past
-/// [`MAX_SECONDS`].
+/// `seconds` as a duration, refusing what [`crate::builder::duration`] refuses.
 pub(crate) fn seconds(name: &str, seconds: f64) -> napi::Result<Duration> {
-    let duration = Some(seconds)
-        .filter(|seconds| *seconds <= MAX_SECONDS)
-        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
-    duration.ok_or_else(|| invalid(format!("{name} must be a number of seconds, not {seconds}")))
+    crate::builder::duration(seconds)
+        .ok_or_else(|| invalid(format!("{name} must be a number of seconds, not {seconds}")))
 }
 
 /// `value` as a count, refusing anything but a whole number from 0 to 2^53 - 1.
