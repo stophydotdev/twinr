@@ -10,7 +10,10 @@ use super::super::super::conn::idle::IDLE_FRAMES;
 use super::super::super::driver::FRAMES_PER_POLL;
 use super::super::peer::{block, data, headers, id, reset, send, start};
 use super::super::{chrome_like, get, within};
-use super::{DEADLINE, HELD_BOUND, beside_healthy, ok_head, repeated};
+use super::{
+    DEADLINE, HELD_BOUND, beside_healthy, is_calm, ok_head, repeated, requested, responded,
+    still_serves,
+};
 use crate::Error;
 use crate::frame::{
     ErrorCode, Frame, GoAway, MIN_MAX_FRAME_SIZE, Ping, WindowIncrement, WindowUpdate,
@@ -26,9 +29,7 @@ const PING: Frame = Frame::Ping(Ping {
 /// client handled no more than its idle frame budget, well before the deadline.
 async fn calmed(frames: &[Frame], times: usize, with_head: bool) {
     let began = Instant::now();
-    let (client, mut peer) = start(&chrome_like(), &[]).await;
-    let request = send(&client, get("/"));
-    peer.expect_headers(1).await;
+    let (_client, mut peer, request) = requested(&chrome_like()).await;
     if with_head {
         peer.write(&[ok_head(1, false)]).await;
     }
@@ -39,14 +40,13 @@ async fn calmed(frames: &[Frame], times: usize, with_head: bool) {
         Ok(mut response) => within(response.body.read_all()).await.map(drop),
         Err(error) => Err(error),
     };
-    let calm = |code| code == ErrorCode::ENHANCE_YOUR_CALM;
-    let typed = matches!(outcome, Err(Error::Protocol { code, .. }) if calm(code));
-    assert!(typed, "{outcome:?}");
+    assert!(outcome.as_ref().is_err_and(is_calm), "{outcome:?}");
     let mut sent = BytesMut::new();
     while within(reader.read_buf(&mut sent)).await.unwrap() > 0 {}
     let sent = std::iter::from_fn(|| Frame::parse(&mut sent, MIN_MAX_FRAME_SIZE).unwrap());
     let replies: Vec<_> = sent.collect();
-    let told = matches!(replies.last(), Some(Frame::GoAway(go_away)) if calm(go_away.code));
+    let calm = ErrorCode::ENHANCE_YOUR_CALM;
+    let told = matches!(replies.last(), Some(Frame::GoAway(go_away)) if go_away.code == calm);
     assert!(told, "last frame sent: {:?}", replies.last());
     let handled = held.frames.load(Relaxed);
     let budget = usize::try_from(IDLE_FRAMES).unwrap() + 8;
@@ -111,11 +111,7 @@ async fn a_body_in_tiny_frames_is_handled_a_bounded_batch_per_poll() {
 }
 
 async fn tiny_frames() {
-    let (client, mut peer) = start(&chrome_like(), &[]).await;
-    let request = send(&client, get("/"));
-    peer.expect_headers(1).await;
-    peer.write(&[ok_head(1, false)]).await;
-    let mut response = within(request).await.unwrap().unwrap();
+    let (_client, mut peer, mut response) = responded().await;
     let held = Arc::clone(&peer.held);
     let body = tokio::spawn(async move { within(response.body.read_all()).await });
     peer.write_raw(&repeated(&[data(1, "x", false)], 100_000))
@@ -132,11 +128,7 @@ async fn a_data_flood_past_the_stream_window_resets_only_that_stream() {
 }
 
 async fn data_flood() {
-    let (client, mut peer) = start(&chrome_like(), &[]).await;
-    let request = send(&client, get("/"));
-    peer.expect_headers(1).await;
-    peer.write(&[ok_head(1, false)]).await;
-    let mut response = within(request).await.unwrap().unwrap();
+    let (client, mut peer, mut response) = responded().await;
     let full = Bytes::from(vec![b'a'; 16_384]);
     peer.write_raw(&repeated(&[data(1, full, false)], 512))
         .await;
@@ -150,10 +142,7 @@ async fn data_flood() {
     };
     assert!(matches!(error, Some(Err(Error::Malformed(_)))), "{error:?}");
     assert!(delivered <= 6_291_456, "{delivered} bytes past the window");
-    let after = send(&client, get("/after"));
-    peer.expect_headers(3).await;
-    peer.write(&[ok_head(3, true)]).await;
-    assert_eq!(within(after).await.unwrap().unwrap().status, 200);
+    still_serves(&client, &mut peer, 3).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -177,8 +166,5 @@ async fn rapid_resets() {
         assert!(cancelled, "{result:?}");
     }
     assert_eq!(peer.held.streams.load(Relaxed), 0);
-    let after = send(&client, get("/after"));
-    peer.expect_headers(2_001).await;
-    peer.write(&[ok_head(2_001, true)]).await;
-    assert_eq!(within(after).await.unwrap().unwrap().status, 200);
+    still_serves(&client, &mut peer, 2_001).await;
 }

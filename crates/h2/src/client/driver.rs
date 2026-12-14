@@ -37,10 +37,17 @@ pub struct Driver<T> {
     commands: mpsc::UnboundedReceiver<Command>,
     read_buf: BytesMut,
     frames_left: usize,
-    closing: Option<Result<(), Error>>,
-    commands_closed: bool,
     unflushed: bool,
-    close_by: Option<Pin<Box<Sleep>>>,
+    phase: Phase,
+}
+
+enum Phase {
+    Open,
+    Unwanted,
+    Closing {
+        result: Result<(), Error>,
+        close_by: Option<Pin<Box<Sleep>>>,
+    },
 }
 
 impl<T> Driver<T> {
@@ -51,10 +58,8 @@ impl<T> Driver<T> {
             commands,
             read_buf: BytesMut::new(),
             frames_left: FRAMES_PER_POLL,
-            closing: None,
-            commands_closed: false,
             unflushed: false,
-            close_by: None,
+            phase: Phase::Open,
         }
     }
 }
@@ -76,11 +81,17 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let driver = self.get_mut();
         driver.frames_left = FRAMES_PER_POLL;
-        while driver.closing.is_none() && driver.frames_left > 0 && driver.step(cx) {}
-        if driver.closing.is_none() && driver.frames_left == 0 {
+        while !driver.is_closing() && driver.frames_left > 0 && driver.step(cx) {}
+        if !driver.is_closing() && driver.frames_left == 0 {
             cx.waker().wake_by_ref();
         }
         driver.poll_close(cx)
+    }
+}
+
+impl<T> Driver<T> {
+    const fn is_closing(&self) -> bool {
+        matches!(self.phase, Phase::Closing { .. })
     }
 }
 
@@ -90,18 +101,18 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     fn step(&mut self, cx: &mut Context<'_>) -> bool {
         let mut handled = 0;
         while handled < COMMAND_BUDGET
-            && !self.commands_closed
+            && matches!(self.phase, Phase::Open)
             && let Poll::Ready(command) = self.commands.poll_recv(cx)
         {
             handled += 1;
             match command {
                 Some(command) => self.conn.command(command),
-                None => self.commands_closed = true,
+                None => self.phase = Phase::Unwanted,
             }
         }
         self.conn.open_queued();
         let read = self.poll_read(cx);
-        if self.closing.is_some() {
+        if self.is_closing() {
             return true;
         }
         self.conn.open_queued();
@@ -113,7 +124,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
                 return true;
             }
         };
-        let unwanted = self.commands_closed || self.conn.is_draining();
+        let unwanted = matches!(self.phase, Phase::Unwanted) || self.conn.is_draining();
         if unwanted && self.conn.is_idle() {
             self.close(Ok(()));
         }
@@ -126,7 +137,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         }
         let before = self.frames_left;
         self.on_bytes();
-        self.closing.is_some() || self.frames_left < before || self.poll_io(cx)
+        self.is_closing() || self.frames_left < before || self.poll_io(cx)
     }
 
     fn poll_io(&mut self, cx: &mut Context<'_>) -> bool {
@@ -171,7 +182,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         while let Ok(command) = self.commands.try_recv() {
             reject(command);
         }
-        self.closing = Some(result);
+        self.phase = Phase::Closing {
+            result,
+            close_by: None,
+        };
     }
 
     fn write_out(&mut self, cx: &mut Context<'_>) -> io::Result<bool> {
@@ -197,19 +211,21 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     }
 
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        let Some(result) = self.closing.clone() else {
+        if !self.is_closing() {
             return Poll::Pending;
-        };
+        }
         if self.write_out(cx).is_err() {
             self.conn.out.clear();
         }
-        if self.conn.out.is_empty() && Pin::new(&mut self.io).poll_shutdown(cx).is_ready() {
-            return Poll::Ready(result);
+        let shut = self.conn.out.is_empty() && Pin::new(&mut self.io).poll_shutdown(cx).is_ready();
+        let Phase::Closing { result, close_by } = &mut self.phase else {
+            return Poll::Pending;
+        };
+        if shut {
+            return Poll::Ready(result.clone());
         }
-        let close_by = self
-            .close_by
-            .get_or_insert_with(|| Box::pin(sleep(CLOSE_DEADLINE)));
-        close_by.as_mut().poll(cx).map(|()| result)
+        let close_by = close_by.get_or_insert_with(|| Box::pin(sleep(CLOSE_DEADLINE)));
+        close_by.as_mut().poll(cx).map(|()| result.clone())
     }
 }
 
