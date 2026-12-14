@@ -7,7 +7,7 @@ import twinr
 import twinr.blocking
 from twinr import Hollow, Ok, Throttled, Walled, errors
 
-from conftest import PAGE, Server
+from conftest import PAGE, Server, Socks
 
 
 def session(server: Server, timeout: float | None = None) -> twinr.Session:
@@ -55,6 +55,15 @@ def test_requests_carry_the_method_body_and_headers_given(server: Server) -> Non
     names = [name for name, _ in seen["headers"]]
     assert ["x-trace", "1"] in seen["headers"]
     assert names.index("user-agent") < names.index("x-trace")
+
+
+async def test_firefox_sends_its_user_agent_and_no_client_hints(server: Server) -> None:
+    opened = twinr.Session(browser="firefox", os="linux", roots=server.roots, allow_private_addresses=True)
+    async with opened:
+        page = await opened.get(server.url + "/echo")
+    sent = dict(json.loads(page.content)["headers"])
+    assert "Firefox/" in sent["user-agent"]
+    assert not [name for name in sent if name.startswith("sec-ch-ua")]
 
 
 async def test_many_requests_share_one_session(server: Server) -> None:
@@ -109,6 +118,22 @@ def test_sessions_work_across_event_loops(server: Server) -> None:
 
     for _ in range(2):
         assert asyncio.run(fetch()).status == 200
+
+
+def test_a_socks5h_proxy_with_a_login_carries_the_request(server: Server, socks: Socks) -> None:
+    proxy = f"socks5h://alice:s3cret@127.0.0.1:{socks.port}"
+    opened = twinr.blocking.Session(
+        browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True, proxy=proxy
+    )
+    assert opened.get(server.url + "/").content == PAGE
+    assert socks.asked == ["localhost:" + server.url.rsplit(":", 1)[1]]
+    wrong = twinr.blocking.Session(
+        browser="chrome", os="linux", roots=server.roots, allow_private_addresses=True,
+        proxy=f"socks5h://alice:nope@127.0.0.1:{socks.port}",
+    )
+    with pytest.raises(errors.ProxyRefused) as refused:
+        wrong.get(server.url + "/")
+    assert refused.value.status == 407
 
 
 def test_a_proxy_twinr_cannot_use_raises_invalid_proxy() -> None:
