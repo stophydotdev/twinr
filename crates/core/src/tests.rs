@@ -11,6 +11,7 @@ mod navigation;
 mod os_captures;
 mod profiles;
 mod retries;
+mod scenarios;
 pub(crate) mod server;
 mod socks;
 
