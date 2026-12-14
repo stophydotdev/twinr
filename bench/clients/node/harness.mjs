@@ -122,7 +122,8 @@ async function idle(url, bodyBytes, count) {
 /** The proxy bench/sites.py routes live pages through, if any; never printed. */
 export const PROXY = process.env.BENCH_PROXY || undefined;
 
-function writePage(prefix, [status, url, headers, body]) {
+/** Writes `<prefix>.head`, the status line and one `name: value` line per header, and `<prefix>.body`. */
+export function writePage(prefix, [status, url, headers, body]) {
   const lines = [`${status} ${url}`, ...headers.map(([name, value]) => `${name.toLowerCase()}: ${value}`)];
   writeFileSync(`${prefix}.head`, `${lines.join("\n")}\n`);
   writeFileSync(`${prefix}.body`, body);
