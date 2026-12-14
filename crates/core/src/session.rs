@@ -141,7 +141,7 @@ impl Inner {
         let (conn, lease) = match line {
             Line::Http1(conn, lease) => (conn, lease),
             Line::H2(line) => {
-                let headers = send_late(ordered(&self.template, fields), is_late);
+                let headers = send_late(http1::ordered(&self.template, &[], fields), is_late);
                 let hints = hint_names(&headers);
                 let request = Request {
                     headers,
@@ -205,20 +205,6 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
     let authority = &url[Position::BeforeHost..Position::AfterPort];
     let path = &url[Position::BeforePath..Position::AfterQuery];
     (authority.to_owned(), path.to_owned())
-}
-
-fn ordered(template: &[(Bytes, Option<Bytes>)], mut given: Vec<Field>) -> Vec<Field> {
-    let mut fields = Vec::with_capacity(template.len() + given.len());
-    fields.extend(template.iter().filter_map(|(name, default)| {
-        let set = given.iter().find(|field| field.name == name);
-        let value = set
-            .map(|field| field.value.clone())
-            .or_else(|| default.clone())?;
-        Some(Field::new(name.clone(), value))
-    }));
-    given.retain(|field| !template.iter().any(|(name, _)| *name == field.name));
-    fields.append(&mut given);
-    fields
 }
 
 mod line;

@@ -13,24 +13,26 @@ pub(crate) fn template(slots: &[(String, Option<String>)]) -> Template {
     slots.collect()
 }
 
-/// The fields a request over HTTP/1.1 sends, in `template`'s order and casing: each slot takes
-/// the `given` field its name matches without case, or else its default. A given field no slot
-/// names goes after them, unless `navigation`, the HTTP/2 template, names it: the browser sends
-/// that one only over HTTP/2 or to a secure context, as Chrome drops `priority` over HTTP/1.1, and
-/// `sec-fetch-*` and client hints over plain `http`.
-pub(crate) fn ordered(template: &Template, navigation: &Template, given: Vec<Field>) -> Vec<Field> {
-    let mut fields: Vec<Field> = template
-        .iter()
-        .filter_map(|(name, default)| {
-            let set = given
-                .iter()
-                .find(|field| name.eq_ignore_ascii_case(&field.name));
-            let value = set
-                .map(|field| field.value.clone())
-                .or_else(|| default.clone())?;
-            Some(Field::new(name.clone(), value))
-        })
-        .collect();
+/// The fields a request sends, in `template`'s order and casing: each slot takes the `given`
+/// field its name matches without case, or else its default. A given field no slot names goes
+/// after them, unless `navigation` names it. Over HTTP/1.1 `navigation` is the HTTP/2 template:
+/// the browser sends a field only it names only over HTTP/2 or to a secure context, as Chrome
+/// drops `priority` over HTTP/1.1, and `sec-fetch-*` and client hints over plain `http`.
+pub(crate) fn ordered(
+    template: &[(Bytes, Option<Bytes>)],
+    navigation: &[(Bytes, Option<Bytes>)],
+    given: Vec<Field>,
+) -> Vec<Field> {
+    let mut fields = Vec::with_capacity(template.len() + given.len());
+    fields.extend(template.iter().filter_map(|(name, default)| {
+        let set = given
+            .iter()
+            .find(|field| name.eq_ignore_ascii_case(&field.name));
+        let value = set
+            .map(|field| field.value.clone())
+            .or_else(|| default.clone())?;
+        Some(Field::new(name.clone(), value))
+    }));
     let browsers = |field: &Field| {
         let mut slots = template.iter().chain(navigation);
         slots.any(|(slot, _)| slot.eq_ignore_ascii_case(&field.name))

@@ -314,4 +314,4 @@ async fn answer(
 }
 
 mod http1;
-pub(crate) use http1::mapping_proxy;
+pub(crate) use http1::Proxy;

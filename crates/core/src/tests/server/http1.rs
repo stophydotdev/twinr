@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
@@ -93,24 +93,71 @@ fn response(reply: &Reply, method: &str) -> Vec<u8> {
 }
 
 /// A proxy that tunnels every `CONNECT` to `127.0.0.1:port`, whatever host it names, so a session
-/// reaches a local server under a name that is not `localhost`. Returns the proxy's port.
-pub(crate) async fn mapping_proxy(port: u16) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let proxy = listener.local_addr().unwrap().port();
-    tokio::spawn(tunnels(listener, port));
-    proxy
+/// reaches a local server under a name that is not `localhost`. It keeps each `CONNECT` head and,
+/// given `credentials`, answers 407 to a head without them as `Basic` proxy authorization.
+pub(crate) struct Proxy {
+    pub(crate) port: u16,
+    heads: Arc<Mutex<Vec<String>>>,
 }
 
-async fn tunnels(listener: TcpListener, port: u16) {
-    while let Ok((client, _)) = listener.accept().await {
-        tokio::spawn(tunnel(client, port));
+impl Proxy {
+    pub(crate) async fn start(port: u16, credentials: Option<&'static str>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = listener.local_addr().unwrap().port();
+        let heads = Arc::new(Mutex::new(Vec::new()));
+        tokio::spawn(tunnels(listener, port, credentials, Arc::clone(&heads)));
+        Self { port: proxy, heads }
+    }
+
+    /// The proxy URL a session is given.
+    pub(crate) fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// Every `CONNECT` head received, in order.
+    pub(crate) fn heads(&self) -> Vec<String> {
+        self.heads.lock().unwrap().clone()
+    }
+
+    /// The request line of every `CONNECT` received, in order.
+    pub(crate) fn connects(&self) -> Vec<String> {
+        let heads = self.heads();
+        heads
+            .iter()
+            .filter_map(|head| head.lines().next())
+            .map(str::to_owned)
+            .collect()
     }
 }
 
-async fn tunnel(mut client: TcpStream, port: u16) {
+async fn tunnels(
+    listener: TcpListener,
+    port: u16,
+    credentials: Option<&'static str>,
+    heads: Arc<Mutex<Vec<String>>>,
+) {
+    while let Ok((client, _)) = listener.accept().await {
+        tokio::spawn(tunnel(client, port, credentials, Arc::clone(&heads)));
+    }
+}
+
+async fn tunnel(
+    mut client: TcpStream,
+    port: u16,
+    credentials: Option<&str>,
+    heads: Arc<Mutex<Vec<String>>>,
+) {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         head.push(client.read_u8().await.unwrap());
+    }
+    let head = String::from_utf8(head).unwrap();
+    heads.lock().unwrap().push(head.clone());
+    let authorization = |expected| format!("Proxy-Authorization: Basic {expected}\r\n");
+    if credentials.is_some_and(|expected| !head.contains(&authorization(expected))) {
+        let refusal = b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n";
+        client.write_all(refusal).await.unwrap();
+        return;
     }
     let mut target = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     client

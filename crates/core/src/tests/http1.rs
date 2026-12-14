@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::task::JoinSet;
 
-use super::server::{Quirk, Reply, Seen, Server, Then, mapping_proxy};
+use super::server::{Proxy, Quirk, Reply, Seen, Server, Then};
 use super::{PAGE, gzip};
 use crate::{Cookie, Error, Http1Error, Priority, Verdict};
 
@@ -146,8 +146,8 @@ async fn second_of_two(quirk: Quirk, trustworthy: bool) -> Seen {
         reply.with("set-cookie", "s=2; Secure")
     };
     let server = Server::start_with(quirk, reply).await;
-    let proxy = mapping_proxy(server.port).await;
-    let session = server.chrome().proxy(format!("http://127.0.0.1:{proxy}"));
+    let proxy = Proxy::start(server.port, None).await;
+    let session = server.chrome().proxy(proxy.url());
     let session = session.build().unwrap();
     session
         .import_cookies([cookie("p", false), cookie("s", true)])
