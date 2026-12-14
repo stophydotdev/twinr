@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::{env, fs};
 
-use boring::ssl::SslConnectorBuilder;
+use boring::ssl::SslContextBuilder;
 use boring::x509::X509;
 use boring::x509::store::X509StoreBuilder;
 
@@ -24,9 +24,10 @@ pub enum Roots {
 }
 
 impl Roots {
-    pub(crate) fn install(&self, builder: &mut SslConnectorBuilder) -> Result<(), Error> {
+    pub(crate) fn install(&self, builder: &mut SslContextBuilder) -> Result<(), Error> {
         let pem = match self {
             Self::System if system_file_holds_a_root() || system_dirs_hold_a_root() => {
+                builder.set_default_verify_paths()?;
                 return Ok(());
             }
             Self::System => return Err(Error::NoRoots),
