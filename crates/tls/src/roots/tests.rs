@@ -17,7 +17,7 @@ const DIGICERT_GLOBAL_ROOT_G2: &str =
 fn common_name(certificate: &X509) -> String {
     let mut names = certificate.subject_name().entries_by_nid(Nid::COMMONNAME);
     let name = names.next().and_then(|entry| entry.data().as_utf8().ok());
-    name.map(|name| name.to_string()).unwrap_or_default()
+    name.map_or_else(String::new, |name| name.to_string())
 }
 
 #[test]

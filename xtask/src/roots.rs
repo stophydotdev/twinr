@@ -85,11 +85,10 @@ fn write(commit: Option<&str>) -> Result<(), String> {
 fn recorded() -> Result<(String, BTreeMap<String, String>), String> {
     let text = fs::read_to_string(MANIFEST).map_err(|error| format!("{MANIFEST}: {error}"))?;
     let manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let commit = manifest["chromium"]
-        .as_str()
-        .ok_or("chrome.json has no chromium")?;
-    let blobs =
-        serde_json::from_value(manifest["blobs"].clone()).map_err(|error| error.to_string())?;
+    let commit =
+        (manifest.get("chromium").and_then(Value::as_str)).ok_or("chrome.json has no chromium")?;
+    let blobs = serde_json::from_value(manifest.get("blobs").cloned().unwrap_or_default())
+        .map_err(|error| error.to_string())?;
     Ok((commit.to_owned(), blobs))
 }
 
@@ -99,13 +98,12 @@ fn listed_blobs(commit: &str) -> Result<BTreeMap<String, String>, String> {
     let body = String::from_utf8_lossy(&curl(&url)?).into_owned();
     let tree: Value = serde_json::from_str(body.trim_start_matches(")]}'"))
         .map_err(|error| format!("{url}: {error}"))?;
-    let entries = tree["entries"]
-        .as_array()
-        .ok_or(format!("{url}: no entries"))?;
+    let entries =
+        (tree.get("entries").and_then(Value::as_array)).ok_or(format!("{url}: no entries"))?;
     let blob = |entry: &Value| {
         Some((
-            entry["name"].as_str()?.to_owned(),
-            entry["id"].as_str()?.to_owned(),
+            entry.get("name")?.as_str()?.to_owned(),
+            entry.get("id")?.as_str()?.to_owned(),
         ))
     };
     let all: BTreeMap<String, String> = entries.iter().filter_map(blob).collect();

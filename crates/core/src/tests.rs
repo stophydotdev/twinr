@@ -10,6 +10,7 @@ mod navigation;
 mod os_captures;
 mod profiles;
 mod retries;
+mod roots;
 pub(crate) mod server;
 mod socks;
 

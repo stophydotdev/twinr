@@ -37,6 +37,16 @@ struct Entry {
 }
 
 impl Entry {
+    fn new() -> Self {
+        let (sha256, constraints, in_constraint, tls) = (None, Vec::new(), false, true);
+        Self {
+            sha256,
+            constraints,
+            in_constraint,
+            tls,
+        }
+    }
+
     fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         let constraint = || format!("{key} outside a constraints block");
         let parsed = || version(value).ok_or_else(|| format!("bad {key}: {value}"));
@@ -109,16 +119,7 @@ pub(super) fn trusted(textproto: &str, version: &[u32]) -> Result<Vec<Trusted>, 
             continue;
         }
         let Some(current) = entry.as_mut() else {
-            if line == "trust_anchors {" {
-                let tls = true;
-                let (sha256, constraints, in_constraint) = (None, Vec::new(), false);
-                entry = Some(Entry {
-                    sha256,
-                    constraints,
-                    in_constraint,
-                    tls,
-                });
-            }
+            entry = (line == "trust_anchors {").then(Entry::new);
             continue;
         };
         if line == "}" && current.in_constraint {
@@ -157,11 +158,7 @@ pub(super) fn certificates(pem: &str) -> Result<BTreeMap<String, Vec<u8>>, Strin
                 body = None;
             }
             (_, Some(text)) => text.push_str(line),
-            (_, None) => {
-                if let Some(hash) = hash {
-                    sha256 = Some(hash.to_ascii_lowercase());
-                }
-            }
+            (_, None) => sha256 = hash.map(str::to_ascii_lowercase).or_else(|| sha256.take()),
         }
     }
     Ok(found)
