@@ -44,6 +44,7 @@
 //!   than going back to the pool.
 
 mod address;
+mod budget;
 mod builder;
 mod catalog;
 mod cookies;
@@ -71,6 +72,7 @@ mod site;
 mod verdict;
 
 pub use address::{PrivateAddresses, is_public};
+pub use budget::BodyBudget;
 pub use builder::SessionBuilder;
 pub use catalog::{Browser, Os};
 pub use cookies::{Cookie, Priority, SameSite};
@@ -81,7 +83,7 @@ pub use locale::Locale;
 pub use persona::{HeaderTemplates, Persona};
 pub use request::RequestBuilder;
 pub use response::Response;
-pub use retry::{Attempt, Resend};
+pub use retry::{Attempt, Protocol, Resend};
 pub use session::Session;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};

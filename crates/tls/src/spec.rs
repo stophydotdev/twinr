@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
-use crate::hello::Hex;
+use crate::hello::{Hex, kind};
 use crate::protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
 
 /// A browser's ClientHello as data: what it offers, in what order.
@@ -200,33 +200,33 @@ impl Extension {
     #[must_use]
     pub fn kind(&self) -> ExtensionType {
         ExtensionType(match self {
-            Self::ServerName => 0,
-            Self::StatusRequest => 5,
-            Self::SupportedGroups { .. } => 10,
-            Self::EcPointFormats => 11,
-            Self::SignatureAlgorithms { .. } => 13,
-            Self::Alpn { .. } => 16,
-            Self::SignedCertificateTimestamp => 18,
-            Self::ExtendedMasterSecret => 23,
-            Self::CompressCertificate { .. } => 27,
-            Self::RecordSizeLimit { .. } => 28,
-            Self::DelegatedCredentials { .. } => 34,
-            Self::SessionTicket => 35,
-            Self::SupportedVersions => 43,
-            Self::PskKeyExchangeModes { .. } => 45,
-            Self::KeyShare { .. } => 51,
-            Self::QuicTransportParameters => 57,
+            Self::ServerName => kind::SERVER_NAME,
+            Self::StatusRequest => kind::STATUS_REQUEST,
+            Self::SupportedGroups { .. } => kind::SUPPORTED_GROUPS,
+            Self::EcPointFormats => kind::EC_POINT_FORMATS,
+            Self::SignatureAlgorithms { .. } => kind::SIGNATURE_ALGORITHMS,
+            Self::Alpn { .. } => kind::ALPN,
+            Self::SignedCertificateTimestamp => kind::SIGNED_CERTIFICATE_TIMESTAMP,
+            Self::ExtendedMasterSecret => kind::EXTENDED_MASTER_SECRET,
+            Self::CompressCertificate { .. } => kind::COMPRESS_CERTIFICATE,
+            Self::RecordSizeLimit { .. } => kind::RECORD_SIZE_LIMIT,
+            Self::DelegatedCredentials { .. } => kind::DELEGATED_CREDENTIALS,
+            Self::SessionTicket => kind::SESSION_TICKET,
+            Self::SupportedVersions => kind::SUPPORTED_VERSIONS,
+            Self::PskKeyExchangeModes { .. } => kind::PSK_KEY_EXCHANGE_MODES,
+            Self::KeyShare { .. } => kind::KEY_SHARE,
+            Self::QuicTransportParameters => kind::QUIC_TRANSPORT_PARAMETERS,
             Self::ApplicationSettings {
                 codepoint: AlpsCodepoint::Old,
                 ..
-            } => 17_513,
+            } => kind::ALPS_OLD,
             Self::ApplicationSettings {
                 codepoint: AlpsCodepoint::New,
                 ..
-            } => 17_613,
-            Self::TrustAnchors { .. } => 0xca34,
-            Self::EncryptedClientHello { .. } => 0xfe0d,
-            Self::RenegotiationInfo => 0xff01,
+            } => kind::ALPS,
+            Self::TrustAnchors { .. } => kind::TRUST_ANCHORS,
+            Self::EncryptedClientHello { .. } => kind::ENCRYPTED_CLIENT_HELLO,
+            Self::RenegotiationInfo => kind::RENEGOTIATION_INFO,
         })
     }
 }
@@ -235,7 +235,8 @@ impl TlsSpec {
     /// Whether connections run over QUIC: the spec lists `quic_transport_parameters`.
     #[must_use]
     pub fn is_quic(&self) -> bool {
-        self.extension(ExtensionType(57)).is_some()
+        self.extensions
+            .contains(&Extension::QuicTransportParameters)
     }
 
     /// The listed extension of this type, if any.

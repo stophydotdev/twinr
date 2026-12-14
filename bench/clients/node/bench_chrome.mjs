@@ -7,10 +7,12 @@
 // when set, goes to --proxy-server, and its credentials answer the proxy's challenge.
 import { spawn } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { writePage } from "./harness.mjs";
 
 const SETTLE_MS = 15_000;
 const START_MS = 15_000;
@@ -65,12 +67,6 @@ function connect(url) {
 
 function headerLines(headers) {
   return Object.entries(headers).flatMap(([name, value]) => value.split("\n").map((line) => [name, line]));
-}
-
-function write(prefix, status, url, headers, body) {
-  const lines = [`${status} ${url}`, ...headerLines(headers).map(([name, value]) => `${name.toLowerCase()}: ${value}`)];
-  writeFileSync(`${prefix}.head`, `${lines.join("\n")}\n`);
-  writeFileSync(`${prefix}.body`, body);
 }
 
 const PROXY = process.env.BENCH_PROXY ? new URL(process.env.BENCH_PROXY) : undefined;
@@ -138,11 +134,13 @@ async function page(url, prefix) {
     await Promise.race([firstDone, sleep(TIMEOUT_MS).then(() => Promise.reject(new Error("timed out")))]);
     const headersOf = (doc) => raw.get(doc.requestId)?.headers ?? doc.response.headers;
     const { body, base64Encoded } = await send("Network.getResponseBody", { requestId: first.requestId });
-    write(prefix, first.response.status, first.response.url, headersOf(first), Buffer.from(body, base64Encoded ? "base64" : "utf8"));
+    const firstBody = Buffer.from(body, base64Encoded ? "base64" : "utf8");
+    writePage(prefix, [first.response.status, first.response.url, headerLines(headersOf(first)), firstBody]);
     await sleep(SETTLE_MS);
     const last = documents.at(-1);
-    const html = await send("Runtime.evaluate", { expression: "document.documentElement.outerHTML", returnByValue: true });
-    write(`${prefix}.js`, last.response.status, last.response.url, headersOf(last), String(html.result.value ?? ""));
+    const js = await send("Runtime.evaluate", { expression: "document.documentElement.outerHTML", returnByValue: true });
+    const html = String(js.result.value ?? "");
+    writePage(`${prefix}.js`, [last.response.status, last.response.url, headerLines(headersOf(last)), html]);
     cdp.close();
   } finally {
     chrome.kill("SIGKILL");

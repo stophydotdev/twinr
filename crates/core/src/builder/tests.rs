@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use twinr_tls::{Extension, ExtensionType, Gap};
 
 use super::SessionBuilder;
@@ -119,4 +121,20 @@ fn a_session_is_an_identity_someone_chose() {
         .browser(Browser::Chrome)
         .build();
     assert!(matches!(both, Err(Error::Conflict(_))), "{both:?}");
+}
+
+#[test]
+fn live_sessions_with_the_same_spec_share_one_connector() {
+    let chrome = || SessionBuilder::new().persona(chromium()).build().unwrap();
+    let firefox = SessionBuilder::new()
+        .browser(Browser::Firefox)
+        .os(Os::Linux)
+        .build()
+        .unwrap();
+    let (first, second) = (chrome(), chrome());
+    assert!(Arc::ptr_eq(&first.inner.connector, &second.inner.connector));
+    assert!(!Arc::ptr_eq(
+        &first.inner.connector,
+        &firefox.inner.connector
+    ));
 }

@@ -1,10 +1,5 @@
-use std::sync::{Arc, Mutex};
-
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-
 use super::chromium;
-use super::server::{Reply, Server};
+use super::server::{Proxy, Reply, Server};
 use crate::{Error, Session};
 
 pub(super) const PUBLIC_LITERAL: &str = "1.1.1.1";
@@ -27,34 +22,37 @@ pub(super) fn refused(
     );
 }
 
-async fn proxy_to(port: u16) -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let proxy_port = listener.local_addr().unwrap().port();
-    let heads = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&heads);
-    tokio::spawn(async move {
-        loop {
-            let (client, _) = listener.accept().await.unwrap();
-            tokio::spawn(tunnel(client, port, Arc::clone(&seen)));
-        }
-    });
-    (proxy_port, heads)
-}
-
-async fn tunnel(mut client: TcpStream, port: u16, seen: Arc<Mutex<Vec<String>>>) {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        head.push(client.read_u8().await.unwrap());
+#[tokio::test]
+async fn a_direct_policy_only_narrows_public_connections() {
+    let build = || {
+        Session::builder()
+            .persona(chromium())
+            .direct_policy(|host| host != "blocked.invalid", |_| true)
+    };
+    let session = build().build().unwrap();
+    for host in ["blocked.invalid", "127.0.0.1"] {
+        refused(
+            &session.get(&format!("https://{host}/")).send().await,
+            host,
+            None,
+        );
     }
-    let head = String::from_utf8(head).unwrap();
-    let request_line = head.lines().next().unwrap().to_owned();
-    seen.lock().unwrap().push(request_line);
-    let mut upstream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let established = b"HTTP/1.1 200 Connection established\r\n\r\n";
-    client.write_all(established).await.unwrap();
-    tokio::io::copy_bidirectional(&mut client, &mut upstream)
-        .await
-        .ok();
+    let strict = build().direct_policy(|_| true, |_| false).build().unwrap();
+    refused(
+        &strict.get("https://1.1.1.1/").send().await,
+        PUBLIC_LITERAL,
+        None,
+    );
+    assert!(matches!(
+        build().proxy("http://localhost:9000").build(),
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        build()
+            .private_addresses(crate::PrivateAddresses::Allow)
+            .build(),
+        Err(Error::Conflict(_))
+    ));
 }
 
 #[tokio::test]
@@ -85,11 +83,8 @@ async fn private_literals_and_hosts_that_resolve_to_loopback_are_refused_before_
 async fn a_public_page_that_redirects_to_a_private_one_is_refused_with_its_url() {
     let server =
         Server::start(|_| Reply::status(302).with("location", "https://localhost/admin")).await;
-    let (proxy_port, connects) = proxy_to(server.port).await;
-    let session = blocking(&server)
-        .proxy(format!("http://127.0.0.1:{proxy_port}"))
-        .build()
-        .unwrap();
+    let proxy = Proxy::start(server.port, None).await;
+    let session = blocking(&server).proxy(proxy.url()).build().unwrap();
     let public = format!(
         "https://{PUBLIC_LITERAL}:{}/?token=secret#part",
         server.port
@@ -105,15 +100,15 @@ async fn a_public_page_that_redirects_to_a_private_one_is_refused_with_its_url()
     );
     let authority = format!("{PUBLIC_LITERAL}:{}", server.port);
     let only_the_public_hop = [format!("CONNECT {authority} HTTP/1.1")];
-    assert_eq!(*connects.lock().unwrap(), only_the_public_hop);
+    assert_eq!(proxy.connects(), only_the_public_hop);
     assert_eq!(server.seen().len(), 1);
 }
 
 #[tokio::test]
 async fn through_a_proxy_private_hosts_are_refused_before_connect() {
     let server = Server::start(|_| Reply::ok("private")).await;
-    let (proxy_port, connects) = proxy_to(server.port).await;
-    let proxied = || blocking(&server).proxy(format!("http://127.0.0.1:{proxy_port}"));
+    let proxy = Proxy::start(server.port, None).await;
+    let proxied = || blocking(&server).proxy(proxy.url());
     let session = proxied().build().unwrap();
     refused(
         &session.get(&server.url("/")).send().await,
@@ -122,7 +117,7 @@ async fn through_a_proxy_private_hosts_are_refused_before_connect() {
     );
     let literal = format!("https://[::ffff:10.0.0.1]:{}/", server.port);
     refused(&session.get(&literal).send().await, "::ffff:10.0.0.1", None);
-    assert!(connects.lock().unwrap().is_empty());
+    assert_eq!(proxy.heads(), Vec::<String>::new());
 
     let allowed = proxied()
         .private_addresses(crate::PrivateAddresses::Allow)

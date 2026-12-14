@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use tokio::time::Instant;
@@ -10,7 +10,7 @@ use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::redirect::{self, ReferrerPolicy};
 use crate::response::Response;
-use crate::retry::{Resend, Retries, idempotent};
+use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
 use crate::site::Relation;
 
@@ -31,16 +31,20 @@ struct Navigation {
 
 /// The fields a hop sends, and whether its client hints go out late because `critical-ch`
 /// restarted the navigation.
-pub(crate) struct Outgoing {
+pub(crate) struct Outgoing<'a> {
     pub(crate) fields: Vec<Field>,
     pub(crate) hints_late: bool,
+    pub(crate) max_body: usize,
+    pub(crate) progress: &'a mut Progress,
 }
 
-/// How one request is sent: the limiter that holds it, and whether it follows redirects or
-/// answers with the redirect.
+/// How one request is sent: the limiter that holds it, whether it follows redirects or answers
+/// with the redirect, how long each try waits for its response head and how large its body may be.
 pub(crate) struct Sending<'a> {
     pub(crate) limiter: Option<&'a (Limiter, String)>,
     pub(crate) follows_redirects: bool,
+    pub(crate) header_timeout: Option<Duration>,
+    pub(crate) max_body: usize,
 }
 
 pub(crate) async fn follow(
@@ -49,68 +53,63 @@ pub(crate) async fn follow(
     sending: Sending<'_>,
     deadline: Option<Instant>,
 ) -> Result<Response, Error> {
-    let initiator = initiator(&hop.headers)?;
-    let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
-    let origin = initiator.as_ref().filter(|_| unsafe_method);
-    let origin = origin.map(|page| Field::new("origin", page.ascii_serialization()));
-    let post = &inner.persona.headers.post;
-    let form = post.iter().filter(|_| hop.method == "POST");
-    let form = form.map(|(name, value)| Field::new(name.as_str().to_owned(), value.clone()));
-    for field in origin.into_iter().chain(form) {
-        add(&mut hop.headers, field);
-    }
-    let mut navigation = Navigation {
-        initiator,
-        relation: Relation::SameOrigin,
-        policy: ReferrerPolicy::default(),
-        restarted: Vec::new(),
-    };
-    navigation.refer(&mut hop);
-    let first = hop.clone();
+    let mut navigation = Navigation::start(inner, &mut hop)?;
+    let mut first: Option<Hop> = None;
     let mut followed = 0;
     let mut via = None;
     let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
-        let started = Instant::now();
+        let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
-        let outgoing = navigation.outgoing(inner, &hop);
+        let reservation = inner.reserve_body(sending.max_body)?;
+        let outgoing = Outgoing {
+            fields: navigation.fields(inner, &hop),
+            hints_late: !navigation.restarted.is_empty(),
+            max_body: sending.max_body,
+            progress: &mut progress,
+        };
         let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
-        let exchanged = match Box::pin(exchange).await {
+        let exchanged = match headed(sending.header_timeout, exchange).await {
             Ok(exchanged) => exchanged,
             Err(Error::PrivateAddress { host, .. }) => {
                 return Err(Error::PrivateAddress { host, via });
             }
             Err(error) => {
+                drop(reservation);
                 drop(slot);
-                retries.after_error(&hop, started, error).await?;
+                retries.after_error(&hop, &progress, error).await?;
                 continue;
             }
         };
+        progress.headed();
         let (url, status) = (&hop.url, exchanged.response.status);
         let headers = &exchanged.response.headers;
         slot.answered(status, headers);
         inner.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
         let next = redirect::next(&hop, status, headers)?.filter(|_| sending.follows_redirects);
-        let replayable = next.is_none() && idempotent(&first.method);
+        let replayable = next.is_none() && idempotent(&first.as_ref().unwrap_or(&hop).method);
         let critical = replayable.then(|| navigation.restarts(inner, &hop, &exchanged));
         if let Some(critical) = critical.flatten() {
-            retries.answered(url, started, status);
+            retries.answered(url, &progress, status);
             retries.resent(Resend::CriticalCh(critical));
-            (hop, via) = (first.clone(), None);
+            hop = first.take().unwrap_or(hop);
+            via = None;
             continue;
         }
         let response = exchanged.response;
         let Some(next) = next else {
-            let page = Response::read(hop.url.clone(), response, inner.limits.max_body).await?;
+            let (page, encoded_len) =
+                Response::read(hop.url.clone(), response, sending.max_body, reservation).await?;
+            progress.encoded_body_len = Some(encoded_len);
             slot.finished(page.verdict);
             drop(slot);
-            match retries.after_page(&hop, started, page).await {
+            match retries.after_page(&hop, &progress, page).await {
                 Some(page) => return Ok(page),
                 None => continue,
             }
         };
-        retries.answered(&hop.url, started, response.status);
+        retries.answered(&hop.url, &progress, response.status);
         if followed == inner.limits.max_redirects {
             return Err(Error::TooManyRedirects(followed));
         }
@@ -118,12 +117,49 @@ pub(crate) async fn follow(
         let policy = ReferrerPolicy::from_headers(&response.headers);
         navigation.policy = policy.unwrap_or(navigation.policy);
         via = Some(hop.url.origin().ascii_serialization());
+        first.get_or_insert(hop);
         hop = next;
         navigation.refer(&mut hop);
     }
 }
 
+/// `exchange`, failed with [`Error::HeaderTimeout`] once `limit` passes without a response head.
+/// Dropping it resets an HTTP/2 stream with `CANCEL` and closes an HTTP/1.1 connection.
+async fn headed(
+    limit: Option<Duration>,
+    exchange: impl Future<Output = Result<Exchanged, Error>>,
+) -> Result<Exchanged, Error> {
+    let exchange = Box::pin(exchange);
+    let Some(limit) = limit else {
+        return exchange.await;
+    };
+    tokio::time::timeout(limit, exchange)
+        .await
+        .map_err(|_| Error::HeaderTimeout)?
+}
+
 impl Navigation {
+    fn start(inner: &Inner, hop: &mut Hop) -> Result<Self, Error> {
+        let initiator = initiator(&hop.headers)?;
+        let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
+        let origin = initiator.as_ref().filter(|_| unsafe_method);
+        let origin = origin.map(|page| Field::new("origin", page.ascii_serialization()));
+        let post = &inner.persona.headers.post;
+        let form = post.iter().filter(|_| hop.method == "POST");
+        let form = form.map(|(name, value)| Field::new(name.as_str().to_owned(), value.clone()));
+        for field in origin.into_iter().chain(form) {
+            add(&mut hop.headers, field);
+        }
+        let navigation = Self {
+            initiator,
+            relation: Relation::SameOrigin,
+            policy: ReferrerPolicy::default(),
+            restarted: Vec::new(),
+        };
+        navigation.refer(hop);
+        Ok(navigation)
+    }
+
     /// The client hints the answer to `hop` makes Chrome restart the navigation for,
     /// as Chromium's `CriticalClientHintsThrottle` restarts it from its first request at most
     /// once per origin; never for a method that is not safe to repeat. A restart resets what the
@@ -138,20 +174,16 @@ impl Navigation {
         };
         let headers = &exchanged.response.headers;
         let missing = inner.hints.missing_critical(&hop.url, headers, unsent);
+        if missing.is_empty() {
+            return None;
+        }
         let origin = hop.url.origin();
-        if missing.is_empty() || self.restarted.contains(&origin) {
+        if self.restarted.contains(&origin) {
             return None;
         }
         self.restarted.push(origin);
         (self.relation, self.policy) = (Relation::SameOrigin, ReferrerPolicy::default());
         Some(missing)
-    }
-
-    fn outgoing(&mut self, inner: &Inner, hop: &Hop) -> Outgoing {
-        Outgoing {
-            fields: self.fields(inner, hop),
-            hints_late: !self.restarted.is_empty(),
-        }
     }
 
     fn fields(&mut self, inner: &Inner, hop: &Hop) -> Vec<Field> {

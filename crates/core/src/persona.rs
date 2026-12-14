@@ -224,52 +224,36 @@ mod tests {
         (name.to_owned(), value.map(str::to_owned))
     }
 
-    fn host_twice(persona: &mut Persona) {
-        persona.headers.http1.push(slot("host", None));
-    }
-
-    fn no_host(persona: &mut Persona) {
-        persona
-            .headers
-            .http1_insecure
-            .retain(|(name, _)| name != "Host");
-    }
-
-    fn split_value(persona: &mut Persona) {
-        persona.headers.http1.push(slot("X-A", Some("1\r\nX-B: 2")));
-    }
-
-    fn spaced_name(persona: &mut Persona) {
-        persona.headers.http1.push(slot("X A", None));
-    }
-
-    fn cookie_default(persona: &mut Persona) {
-        let cookie = persona
-            .headers
-            .http1
-            .iter_mut()
-            .find(|(name, _)| name == "Cookie");
-        *cookie.unwrap() = slot("Cookie", Some("a=1"));
-    }
-
-    fn no_hint_slot(persona: &mut Persona) {
-        persona
-            .headers
-            .http1
-            .retain(|(name, _)| name != "sec-ch-ua-arch");
-    }
-
     #[test]
     fn contradictory_http1_templates_fail_to_load() {
         let chrome = crate::catalog::persona(Browser::Chrome, Os::Linux, Some(159)).unwrap();
         assert!(!chrome.headers.http1.is_empty() && !chrome.headers.http1_insecure.is_empty());
         let edits: [Edit; 6] = [
-            ("lists host twice", host_twice),
-            ("no Host slot", no_host),
-            ("cannot send", split_value),
-            ("cannot send", spaced_name),
-            ("sends cookie", cookie_default),
-            ("sec-ch-ua-arch has no null slot", no_hint_slot),
+            ("lists host twice", |persona| {
+                persona.headers.http1.push(slot("host", None));
+            }),
+            ("no Host slot", |persona| {
+                persona
+                    .headers
+                    .http1_insecure
+                    .retain(|(name, _)| name != "Host");
+            }),
+            ("cannot send", |persona| {
+                persona.headers.http1.push(slot("X-A", Some("1\r\nX-B: 2")));
+            }),
+            ("cannot send", |persona| {
+                persona.headers.http1.push(slot("X A", None));
+            }),
+            ("sends cookie", |persona| {
+                let mut slots = persona.headers.http1.iter_mut();
+                *slots.find(|(name, _)| name == "Cookie").unwrap() = slot("Cookie", Some("a=1"));
+            }),
+            ("sec-ch-ua-arch has no null slot", |persona| {
+                persona
+                    .headers
+                    .http1
+                    .retain(|(name, _)| name != "sec-ch-ua-arch");
+            }),
         ];
         for (reason, edit) in edits {
             let mut persona = chrome.clone();

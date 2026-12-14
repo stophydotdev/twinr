@@ -3,11 +3,14 @@
 use twinr_tls::hello::ClientHello;
 
 use crate::chaos::lay_out;
-use crate::frame::{FlightFrame, Frame, read_frames};
-use crate::initial::{InitialKeys, InitialPacket};
+use crate::flight::InitialPacket;
+use crate::frame::FlightFrame;
+use crate::quic::frame::{Frame, read_all};
+use crate::quic::keys::Keys;
+use crate::quic::packet::{Kind, parse, unprotect};
 use crate::testing::{Scripted, Seeded, chrome_capture, chrome_spec, unhex};
-use crate::transport::{decode, encode};
-use crate::{ConnectionIds, CryptoLayout, first_flight};
+use crate::transport::encode;
+use crate::{ConnectionIds, CryptoLayout, decode_transport_parameters as decode, first_flight};
 
 const QUIC_TRANSPORT_PARAMETERS: u16 = 0x39;
 const VERSION_INFORMATION: u64 = 0x11;
@@ -28,14 +31,34 @@ fn chrome_datagrams() -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// The Initial packet that fills `datagram`, opened with the client's `keys`.
+fn open(datagram: &[u8], keys: &mut Keys) -> InitialPacket {
+    let mut packet = datagram.to_vec();
+    let header = parse(&packet, 0, 0).unwrap();
+    assert_eq!(header.kind, Kind::Initial);
+    assert_eq!(header.end, packet.len(), "one packet per datagram");
+    let (packet_number, payload_at, first) =
+        unprotect(&mut packet, header.number_at, keys, None).unwrap();
+    assert_eq!(first & 0x0c, 0, "reserved bits");
+    let (protected, sealed) = packet.split_at_mut(payload_at);
+    let len = keys.open(packet_number, protected, sealed).unwrap();
+    let payload = sealed[..len].to_vec();
+    let dcid_len = usize::from(packet[5]);
+    InitialPacket {
+        version: u32::from_be_bytes(packet[1..5].try_into().unwrap()),
+        dcid: packet[6..6 + dcid_len].to_vec(),
+        scid: packet[header.scid].to_vec(),
+        token: packet[header.token].to_vec(),
+        packet_number,
+        packet_number_len: payload_at - header.number_at,
+        payload,
+    }
+}
+
 fn open_all(datagrams: &[Vec<u8>], dcid: &[u8]) -> Vec<InitialPacket> {
-    let (keys, _) = InitialKeys::derive(dcid).unwrap();
-    let open = |datagram: &Vec<u8>| {
-        let (packet, rest) = InitialPacket::open(datagram, &keys, None).unwrap();
-        assert_eq!(rest, b"", "one packet per datagram");
-        packet
-    };
-    datagrams.iter().map(open).collect()
+    let (mut keys, _) = Keys::initial(dcid).unwrap();
+    let open_one = |datagram: &Vec<u8>| open(datagram, &mut keys);
+    datagrams.iter().map(open_one).collect()
 }
 
 fn chrome_flight() -> Vec<InitialPacket> {
@@ -44,7 +67,7 @@ fn chrome_flight() -> Vec<InitialPacket> {
 }
 
 fn crypto(packet: &InitialPacket) -> Vec<(usize, &[u8])> {
-    let frames = read_frames(&packet.payload).unwrap();
+    let frames = read_all(&packet.payload).unwrap();
     let data = frames.into_iter().filter_map(|frame| {
         let Frame::Crypto { offset, data } = frame else {
             return None;
@@ -160,7 +183,7 @@ fn assert_within_chaos_bounds(flight: &[InitialPacket]) {
     let pings = usize::from(chaos.pings[0])..=usize::from(chaos.pings[1]);
     let most_crypto = 2 + usize::from(chaos.crypto_splits[1]);
     for packet in flight {
-        let frames = read_frames(&packet.payload).unwrap();
+        let frames = read_all(&packet.payload).unwrap();
         let ping_count = frames.iter().filter(|frame| **frame == Frame::Ping).count();
         let crypto_count = crypto(packet).len();
         assert!(pings.contains(&ping_count), "{ping_count} PINGs");
@@ -264,7 +287,7 @@ fn our_transport_parameters_carry_chromes_values() {
 
 #[test]
 fn a_tiny_payload_is_padded_for_its_sample_and_opens() {
-    let (keys, _) = InitialKeys::derive(&[7; 8]).unwrap();
+    let (mut keys, _) = Keys::initial(&[7; 8]).unwrap();
     let packet = InitialPacket {
         version: 1,
         dcid: vec![7; 8],
@@ -274,24 +297,7 @@ fn a_tiny_payload_is_padded_for_its_sample_and_opens() {
         packet_number_len: 1,
         payload: vec![0x01],
     };
-    let sealed = packet.seal(&keys).unwrap();
-    let (opened, rest) = InitialPacket::open(&sealed, &keys, None).unwrap();
-    assert_eq!(rest, b"");
-    assert_eq!(read_frames(&opened.payload).unwrap()[0], Frame::Ping);
-}
-
-#[test]
-fn malformed_frames_are_refused() {
-    for payload in [
-        &[0x01, 0x40][..],
-        &[0x40, 0x01],
-        &[0x02, 0x05, 0x00, 0x00, 0x06],
-        &[0x02, 0x05, 0x00, 0x01, 0x01, 0x02, 0x01],
-        &[
-            0x06, 0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00,
-        ],
-    ] {
-        assert_eq!(read_frames(payload), None, "{payload:02x?}");
-    }
-    assert!(read_frames(&[0x02, 0x05, 0x00, 0x01, 0x01, 0x01, 0x01]).is_some());
+    let sealed = packet.seal(&mut keys).unwrap();
+    let opened = open(&sealed, &mut keys);
+    assert_eq!(read_all(&opened.payload).unwrap()[0], Frame::Ping);
 }

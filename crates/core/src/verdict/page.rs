@@ -15,6 +15,15 @@ pub(super) struct Rule {
     pub(super) requires: &'static [Test],
 }
 
+/// `rule!(Vendor, "signal" => tests...)`: the [`Rule`] naming the vendor and signal when every
+/// test holds.
+macro_rules! rule {
+    ($vendor:ident, $signal:literal => $($test:expr),+ $(,)?) => {
+        Rule { vendor: $vendor, signal: $signal, requires: &[$($test),+] }
+    };
+}
+pub(super) use rule;
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Test {
     Status(&'static [u16]),

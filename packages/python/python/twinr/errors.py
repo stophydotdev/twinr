@@ -1,37 +1,5 @@
 """The exceptions twinr raises, one class per variant of the Rust `twinr::Error`."""
 
-__all__ = [
-    "BodyTooLarge",
-    "ConnectTimeout",
-    "Conflict",
-    "Checkpoint",
-    "Cookie",
-    "Decode",
-    "Error",
-    "H1",
-    "H2",
-    "Http1",
-    "InvalidHeader",
-    "InvalidLocale",
-    "InvalidPersona",
-    "InvalidProxy",
-    "InvalidUrl",
-    "Io",
-    "NoBrowser",
-    "NoOs",
-    "NoProfile",
-    "Overloaded",
-    "PersonaJson",
-    "PrivateAddress",
-    "ProxyFailed",
-    "ProxyRefused",
-    "Timeout",
-    "TooManyRedirects",
-    "Tls",
-    "UnsupportedScheme",
-]
-
-
 class Error(Exception):
     """Why a session failed to build or a request failed."""
 
@@ -111,6 +79,18 @@ class Timeout(Error, TimeoutError):
     """The request, its redirects and its body took longer than the session's timeout."""
 
 
+class HeaderTimeout(Error, TimeoutError):
+    """The response headers did not arrive before the attempt's deadline."""
+
+
+class BodyBudgetExceeded(Error):
+    """The shared response body budget cannot admit another attempt."""
+
+    limit: int
+    requested: int
+    available: int
+
+
 class BodyTooLarge(Error):
     """A response body grew past `limit` bytes, as it arrived or after a content coding."""
 
@@ -170,3 +150,6 @@ class Overloaded(Error):
 
     site: str
     lane: str
+
+
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, type) and issubclass(value, Error)]

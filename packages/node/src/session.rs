@@ -108,15 +108,9 @@ impl Session {
         if options.allow_private_addresses == Some(true) {
             builder = builder.private_addresses(twinr::PrivateAddresses::Allow);
         }
-        match (limiter, options.lane) {
-            (Some(limiter), lane) => {
-                builder = builder.limiter(&limiter.inner, lane.unwrap_or_default());
-            }
-            (None, Some(_)) => {
-                return Err(napi::Error::new(Status::InvalidArg, "lane needs a limiter"));
-            }
-            (None, None) => {}
-        }
+        let limiter = limiter.map(|limiter| &limiter.inner);
+        let builder = crate::builder::limited(builder, limiter, options.lane)
+            .ok_or_else(|| napi::Error::new(Status::InvalidArg, "lane needs a limiter"))?;
         let inner = builder.build().map_err(|error| to_js(&error))?;
         Ok(Self { inner })
     }

@@ -1,9 +1,11 @@
-use std::sync::Arc;
+use std::sync::{Arc, Once};
+use std::thread;
 use std::time::Duration;
 
 use twinr_tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
+use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
@@ -32,8 +34,19 @@ pub struct SessionBuilder {
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
     private_addresses: PrivateAddresses,
+    direct_policy: Option<crate::address::DirectPolicy>,
     limits: Limits,
+    body_budget: Option<BodyBudget>,
     limiter: Option<(Limiter, String)>,
+}
+
+/// Set once the first session built in this process has started parsing the trust anchors and
+/// building the verdict automaton on their own thread, while its first connection is dialed.
+static WARMED: Once = Once::new();
+
+fn warm() {
+    twinr_tls::warm_anchors();
+    crate::verdict::warm();
 }
 
 impl SessionBuilder {
@@ -49,7 +62,9 @@ impl SessionBuilder {
             accept_language: None,
             accepted_gaps: Vec::new(),
             private_addresses: PrivateAddresses::Block,
+            direct_policy: None,
             limiter: None,
+            body_budget: None,
             limits: Limits {
                 max_redirects: 20,
                 max_body: 20 * 1024 * 1024,
@@ -142,6 +157,15 @@ impl SessionBuilder {
         self
     }
 
+    /// Shares `budget` with every session using it. By default there is no shared limit.
+    /// Each attempt needs its full body limit free or fails without waiting. A request's
+    /// [`crate::RequestBuilder::max_body_size`] overrides [`Self::max_body_size`].
+    #[must_use]
+    pub fn body_budget(mut self, budget: &BodyBudget) -> Self {
+        self.body_budget = Some(budget.clone());
+        self
+    }
+
     /// Holds requests to `limiter`'s per-site limit for `lane`.
     #[must_use]
     pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
@@ -160,6 +184,15 @@ impl SessionBuilder {
     /// [`Error::Tls`] when the ClientHello has a gap not accepted, [`Error::InvalidProxy`] for a
     /// proxy URL twinr cannot use.
     pub fn build(mut self) -> Result<Session, Error> {
+        if self.direct_policy.is_some()
+            && (matches!(self.proxy, Ok(Some(_)))
+                || self.private_addresses == PrivateAddresses::Allow)
+        {
+            return Err(Error::Conflict(
+                "a direct policy requires direct public connections".into(),
+            ));
+        }
+        WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
         let localize =
@@ -181,7 +214,9 @@ impl SessionBuilder {
                 connector,
                 proxy: self.proxy?,
                 private_addresses: self.private_addresses,
+                direct_policy: self.direct_policy,
                 limits,
+                body_budget: self.body_budget,
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),

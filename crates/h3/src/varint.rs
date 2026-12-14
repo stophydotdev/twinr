@@ -15,18 +15,14 @@ pub const fn len(value: u64) -> Option<usize> {
     }
 }
 
-/// Appends `value` in its shortest form.
-///
-/// # Errors
-///
-/// [`TooLarge`] above [`MAX`], with nothing appended.
-pub fn put(value: u64, out: &mut Vec<u8>) -> Result<(), TooLarge> {
-    let len = len(value).ok_or(TooLarge(value))?;
-    let prefix: u8 = match len {
-        1 => 0x00,
-        2 => 0x40,
-        4 => 0x80,
-        _ => 0xc0,
+/// Appends `value` in its shortest form, [`MAX`] for anything above it.
+pub fn put(value: u64, out: &mut Vec<u8>) {
+    let value = value.min(MAX);
+    let (len, prefix): (usize, u8) = match value {
+        0..0x40 => (1, 0x00),
+        0x40..0x4000 => (2, 0x40),
+        0x4000..0x4000_0000 => (4, 0x80),
+        _ => (8, 0xc0),
     };
     let bytes = value.to_be_bytes();
     let tail = bytes.get(8 - len..).unwrap_or_default();
@@ -35,7 +31,11 @@ pub fn put(value: u64, out: &mut Vec<u8>) -> Result<(), TooLarge> {
             if index == 0 { byte | prefix } else { *byte }
         },
     ));
-    Ok(())
+}
+
+/// Appends a length in its shortest form.
+pub(crate) fn put_len(len: usize, out: &mut Vec<u8>) {
+    put(crate::widen(len), out);
 }
 
 /// Reads one integer from the front of `input` and advances past it, or returns `None` if
@@ -51,21 +51,9 @@ pub fn take(input: &mut &[u8]) -> Option<u64> {
     Some(value)
 }
 
-/// A value above [`MAX`], which no variable-length integer holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TooLarge(pub u64);
-
-impl std::fmt::Display for TooLarge {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} does not fit a QUIC variable-length integer", self.0)
-    }
-}
-
-impl std::error::Error for TooLarge {}
-
 #[cfg(test)]
 mod tests {
-    use super::{MAX, TooLarge, put, take};
+    use super::{MAX, put, take};
 
     #[test]
     fn rfc_9000_examples_round_trip_in_their_shortest_form() {
@@ -76,7 +64,7 @@ mod tests {
             (37, "25"),
         ] {
             let mut out = Vec::new();
-            put(value, &mut out).unwrap();
+            put(value, &mut out);
             assert_eq!(crate::testing::hex(&out), wire);
             let mut input = out.as_slice();
             assert_eq!(take(&mut input), Some(value));
@@ -85,8 +73,11 @@ mod tests {
     }
 
     #[test]
-    fn refuses_values_above_the_maximum_and_truncated_input() {
-        assert_eq!(put(MAX + 1, &mut Vec::new()), Err(TooLarge(MAX + 1)));
+    fn clamps_values_above_the_maximum_and_refuses_truncated_input() {
+        let (mut above, mut max) = (Vec::new(), Vec::new());
+        put(MAX + 1, &mut above);
+        put(MAX, &mut max);
+        assert_eq!(above, max);
         let mut truncated: &[u8] = &[0x9d, 0x7f];
         assert_eq!(take(&mut truncated), None);
         assert_eq!(truncated, [0x9d, 0x7f]);

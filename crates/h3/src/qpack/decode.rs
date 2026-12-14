@@ -76,7 +76,7 @@ impl Decoder {
         let consumed = buffered.len() - input.len();
         buffered.drain(..consumed);
         buffered.shrink_to(self.largest_instruction().try_into().unwrap_or(usize::MAX));
-        if u64::try_from(buffered.len()).unwrap_or(u64::MAX) > self.largest_instruction() {
+        if crate::widen(buffered.len()) > self.largest_instruction() {
             return Err(QpackError::TableFull);
         }
         self.incoming = buffered;
@@ -258,7 +258,7 @@ impl Decoder {
         while self.size > limit
             && let Some(oldest) = self.entries.pop_front()
         {
-            self.size -= u64::try_from(oldest.size()).unwrap_or(self.size);
+            self.size -= crate::widen(oldest.size());
         }
     }
 }

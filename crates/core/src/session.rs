@@ -8,6 +8,7 @@ use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
 use crate::address::PrivateAddresses;
+use crate::budget::{BodyBudget, Reservation};
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
@@ -44,10 +45,12 @@ pub(crate) struct Inner {
     pub(crate) template: Template,
     pub(crate) http1: Template,
     pub(crate) http1_insecure: Template,
-    pub(crate) connector: TlsConnector,
+    pub(crate) connector: Arc<TlsConnector>,
     pub(crate) proxy: Option<Proxy>,
     pub(crate) private_addresses: PrivateAddresses,
+    pub(crate) direct_policy: Option<crate::address::DirectPolicy>,
     pub(crate) limits: Limits,
+    pub(crate) body_budget: Option<BodyBudget>,
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
     pub(crate) jar: Jar,
@@ -113,6 +116,13 @@ impl fmt::Debug for Session {
 }
 
 impl Inner {
+    pub(crate) fn reserve_body(&self, max_body: usize) -> Result<Option<Reservation>, Error> {
+        self.body_budget
+            .as_ref()
+            .map(|budget| budget.reserve(max_body))
+            .transpose()
+    }
+
     /// Sends `hop` with the outgoing fields after the template's, and returns the response head
     /// with the names of the client hints sent. A hint the connection's `ACCEPT_CH` frame adds,
     /// or every hint when they go out late, goes where [`send_late`] puts it. `sent` is when the
@@ -120,15 +130,18 @@ impl Inner {
     pub(crate) async fn exchange(
         &self,
         hop: &Hop,
-        outgoing: Outgoing,
+        outgoing: Outgoing<'_>,
         sent: &mut Option<Instant>,
     ) -> Result<Exchanged, Error> {
         let Outgoing {
             mut fields,
             hints_late,
+            max_body,
+            progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
         let line = self.line(&origin, &hop.url).await?;
+        progress.connection = Some(line.connection());
         let framed = self.hints.frame_fields(&hop.url, &self.persona, &fields);
         let late: Vec<Bytes> = framed.iter().map(|field| field.name.clone()).collect();
         fields.extend(framed);
@@ -139,16 +152,16 @@ impl Inner {
         let is_late =
             |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
         let (conn, lease) = match line {
-            Line::Http1(conn, lease) => (conn, lease),
+            Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
-                let headers = send_late(ordered(&self.template, fields), is_late);
+                let headers = send_late(http1::ordered(&self.template, &[], fields), is_late);
                 let hints = hint_names(&headers);
                 let request = Request {
                     headers,
                     body: hop.body.clone(),
                     ..Request::new(hop.method.clone(), "https", authority, path)
                 };
-                let response = line.send(request, self.limits.max_body, sent).await?;
+                let response = line.send(request, max_body, sent).await?;
                 return Ok(Exchanged {
                     response: response.into(),
                     hints,
@@ -205,20 +218,6 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
     let authority = &url[Position::BeforeHost..Position::AfterPort];
     let path = &url[Position::BeforePath..Position::AfterQuery];
     (authority.to_owned(), path.to_owned())
-}
-
-fn ordered(template: &[(Bytes, Option<Bytes>)], mut given: Vec<Field>) -> Vec<Field> {
-    let mut fields = Vec::with_capacity(template.len() + given.len());
-    fields.extend(template.iter().filter_map(|(name, default)| {
-        let set = given.iter().find(|field| field.name == name);
-        let value = set
-            .map(|field| field.value.clone())
-            .or_else(|| default.clone())?;
-        Some(Field::new(name.clone(), value))
-    }));
-    given.retain(|field| !template.iter().any(|(name, _)| *name == field.name));
-    fields.append(&mut given);
-    fields
 }
 
 mod line;

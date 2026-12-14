@@ -116,10 +116,30 @@ fn sendable(spec: &TlsSpec, refused: &[Gap]) -> TlsSpec {
     spec.cipher_suites
         .retain(|suite| !refused.contains(&Gap::CipherSuite(*suite)));
     for extension in &mut spec.extensions {
-        if let Extension::SupportedGroups { groups } | Extension::KeyShare { groups } = extension {
-            groups.retain(|group| !refused.contains(&Gap::Group(*group)));
-        } else if let Extension::SignatureAlgorithms { schemes, .. } = extension {
-            schemes.retain(|scheme| !refused.contains(&Gap::SignatureScheme(*scheme)));
+        match extension {
+            Extension::SupportedGroups { groups } | Extension::KeyShare { groups } => {
+                groups.retain(|group| !refused.contains(&Gap::Group(*group)));
+            }
+            Extension::SignatureAlgorithms { schemes, .. } => {
+                schemes.retain(|scheme| !refused.contains(&Gap::SignatureScheme(*scheme)));
+            }
+            Extension::ServerName
+            | Extension::ExtendedMasterSecret
+            | Extension::RenegotiationInfo
+            | Extension::EcPointFormats
+            | Extension::SessionTicket
+            | Extension::Alpn { .. }
+            | Extension::StatusRequest
+            | Extension::SignedCertificateTimestamp
+            | Extension::PskKeyExchangeModes { .. }
+            | Extension::SupportedVersions
+            | Extension::CompressCertificate { .. }
+            | Extension::ApplicationSettings { .. }
+            | Extension::EncryptedClientHello { .. }
+            | Extension::TrustAnchors { .. }
+            | Extension::RecordSizeLimit { .. }
+            | Extension::QuicTransportParameters
+            | Extension::DelegatedCredentials { .. } => {}
         }
     }
     spec

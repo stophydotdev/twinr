@@ -34,7 +34,7 @@ impl Connection {
         if let Err(error) = result {
             return self.on_tls_error(error);
         }
-        if self.tls.is_done() && !self.connected {
+        if self.tls.is_done() && !self.is_connected() {
             self.on_handshake_done();
         }
     }
@@ -79,7 +79,6 @@ impl Connection {
             Ok(params) => {
                 self.recovery.max_ack_delay = params.max_ack_delay;
                 self.peer = Some(params);
-                self.connected = true;
                 self.events.push_back(Event::Connected);
             }
             Err(reason) => self.fail(code::TRANSPORT_PARAMETER_ERROR, reason),

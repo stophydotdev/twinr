@@ -1,11 +1,41 @@
 //! The `quic_transport_parameters` TLS extension (RFC 9000 section 18), written the way a
 //! [`TransportParameters`] spec says.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::random::Random;
 use crate::spec::{ParameterOrder, TransportParameters};
-use crate::{QuicTag, varint};
+use crate::varint;
+
+/// A Google QUIC tag: four ASCII bytes such as `ORIG`, serialized as that text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct QuicTag(pub [u8; 4]);
+
+impl TryFrom<String> for QuicTag {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let bytes = <[u8; 4]>::try_from(text.as_bytes()).ok();
+        let tag = bytes.filter(|bytes| bytes.iter().all(u8::is_ascii_graphic));
+        tag.map(Self)
+            .ok_or("a QUIC tag is four visible ASCII characters")
+    }
+}
+
+impl From<QuicTag> for String {
+    fn from(tag: QuicTag) -> Self {
+        String::from_utf8_lossy(&tag.0).into_owned()
+    }
+}
+
+impl fmt::Debug for QuicTag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", String::from_utf8_lossy(&self.0))
+    }
+}
 
 /// One transport parameter a client sends, with its value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,7 +146,7 @@ impl TransportParameter {
     fn value(&self, version: u32, source_cid: &[u8], random: &mut dyn Random) -> Vec<u8> {
         let integer = |value: u64| {
             let mut out = Vec::new();
-            varint::put(value.min(varint::MAX), &mut out).ok();
+            varint::put(value, &mut out);
             out
         };
         match self {
@@ -181,33 +211,17 @@ pub(crate) fn encode(
             || grease.clone(),
             |parameter| parameter.value(version, source_cid, random),
         );
-        let len = u64::try_from(value.len()).unwrap_or(u64::MAX);
-        varint::put(id, &mut out).ok();
-        varint::put(len, &mut out).ok();
+        varint::put(id, &mut out);
+        varint::put_len(value.len(), &mut out);
         out.extend(value);
     }
     out
 }
 
-/// The parameters in `body` as identifiers and raw values, in wire order, or `None` if `body`
-/// is malformed.
-#[must_use]
-pub fn decode(body: &[u8]) -> Option<Vec<(u64, Vec<u8>)>> {
-    let mut input = body;
-    let mut parameters = Vec::new();
-    while !input.is_empty() {
-        let id = varint::take(&mut input)?;
-        let len = usize::try_from(varint::take(&mut input)?).ok()?;
-        let (value, rest) = input.split_at_checked(len)?;
-        parameters.push((id, value.to_vec()));
-        input = rest;
-    }
-    Some(parameters)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{decode, encode};
+    use super::encode;
+    use crate::decode_transport_parameters as decode;
     use crate::testing::{Seeded, chrome_spec};
 
     #[test]

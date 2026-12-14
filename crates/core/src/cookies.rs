@@ -109,6 +109,9 @@ impl Jar {
     /// accessed at `now`.
     pub(crate) fn header(&self, url: &Url, context: Context, now: SystemTime) -> Option<String> {
         let mut cookies = self.lock();
+        if cookies.is_empty() {
+            return None;
+        }
         let sent = cookies
             .iter_mut()
             .filter(|stored| rules::goes_to(stored, url, context, now));
@@ -128,7 +131,12 @@ impl Jar {
 
     pub(crate) fn remember(&self, url: &Url, headers: &[Field], now: SystemTime) {
         let lines = headers.iter().filter(|field| field.name == "set-cookie");
-        let lines = lines.filter_map(|field| std::str::from_utf8(&field.value).ok());
+        let mut lines = lines
+            .filter_map(|field| std::str::from_utf8(&field.value).ok())
+            .peekable();
+        if lines.peek().is_none() {
+            return;
+        }
         let mut cookies = self.lock();
         for cookie in lines.filter_map(|line| rules::parse(line, url, now)) {
             let kept = is_trustworthy(url) || !rules::overlays_secure(&cookies, &cookie);

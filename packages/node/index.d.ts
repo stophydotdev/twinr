@@ -1,5 +1,6 @@
 import type {
   Browser,
+  ErrorCode,
   LimiterOptions,
   LimitSnapshot,
   Os,
@@ -39,10 +40,6 @@ export interface RequestInit {
 }
 
 /**
- * One browser identity for life: one persona, one HTTP/2 connection per origin, one cookie jar.
- * A retry with another identity is a new session.
- */
-/**
  * A cookie in the format of the Chrome DevTools protocol's `Network.Cookie` and Playwright's
  * `cookies()`, so cookies a real browser earned import as they are. Fields such as `size` are
  * ignored.
@@ -63,6 +60,10 @@ export interface Cookie {
   priority?: "Low" | "Medium" | "High";
 }
 
+/**
+ * One browser identity for life: one persona, one HTTP/2 connection per origin, one cookie jar.
+ * A retry with another identity is a new session.
+ */
 export declare class Session {
   /** @throws {TwinrError} when the settings contradict each other or the persona. */
   constructor(options: SessionOptions);
@@ -122,6 +123,8 @@ export type AnyTwinrError =
   | IoError
   | ConnectTimeoutError
   | TimeoutError
+  | HeaderTimeoutError
+  | BodyBudgetExceededError
   | OverloadedError
   | BodyTooLargeError
   | Http1Error
@@ -133,7 +136,8 @@ export type AnyTwinrError =
   | CookieError
   | CheckpointError;
 
-export type TwinrErrorCode = AnyTwinrError["code"];
+/** The `twinr::Error` variant an error carries, one per error class. */
+export type TwinrErrorCode = ErrorCode;
 
 /** The persona file is not persona JSON. */
 export declare class PersonaJsonError extends TwinrError {
@@ -176,7 +180,7 @@ export declare class TlsError extends TwinrError {
 export declare class InvalidUrlError extends TwinrError {
   readonly code: "InvalidUrl";
 }
-/** Not an `https` URL. */
+/** Neither an `https` nor an `http` URL. */
 export declare class UnsupportedSchemeError extends TwinrError {
   readonly code: "UnsupportedScheme";
 }
@@ -218,6 +222,15 @@ export declare class ConnectTimeoutError extends TwinrError {
 export declare class TimeoutError extends TwinrError {
   readonly code: "Timeout";
 }
+export declare class HeaderTimeoutError extends TwinrError {
+  readonly code: "HeaderTimeout";
+}
+export declare class BodyBudgetExceededError extends TwinrError {
+  readonly code: "BodyBudgetExceeded";
+  readonly limit: number;
+  readonly requested: number;
+  readonly available: number;
+}
 /** The session's limiter had no free slot for the site before the timeout. */
 export declare class OverloadedError extends TwinrError {
   readonly code: "Overloaded";
@@ -256,6 +269,8 @@ export declare class DecodeError extends TwinrError {
   readonly code: "Decode";
   /** The content coding, such as `gzip`. */
   readonly coding: string;
+  /** What the decoder reported. */
+  readonly reason: string;
 }
 /** A request header twinr sets itself, or one HTTP/2 cannot carry. */
 export declare class InvalidHeaderError extends TwinrError {

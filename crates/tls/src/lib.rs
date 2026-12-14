@@ -15,6 +15,7 @@ mod quic;
 mod roots;
 mod spec;
 
+pub use anchors::warm_anchors;
 pub use codepoint::{CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId};
 pub use connector::{TlsConnector, TlsStream, negotiated_alpn};
 pub use error::{Error, Invalid};

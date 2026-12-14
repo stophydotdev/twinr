@@ -1,6 +1,6 @@
-use super::{PUBLIC_LITERAL, proxy_to, refused};
+use super::{PUBLIC_LITERAL, refused};
 use crate::PrivateAddresses;
-use crate::tests::server::{Quirk, Reply, Server};
+use crate::tests::server::{Proxy, Quirk, Reply, Server};
 
 fn blocking_chrome(server: &Server) -> crate::SessionBuilder {
     server.chrome().private_addresses(PrivateAddresses::Block)
@@ -61,8 +61,8 @@ async fn https_at_a_private_address_is_refused_though_the_server_would_choose_ht
 /// redirects to `localhost`, and checks the redirect is refused with the public origin as `via`
 /// and that only the public hop was tunnelled.
 async fn public_page_redirecting_to_private(server: &Server, scheme: &str) {
-    let (proxy_port, connects) = proxy_to(server.port).await;
-    let session = blocking_chrome(server).proxy(format!("http://127.0.0.1:{proxy_port}"));
+    let proxy = Proxy::start(server.port, None).await;
+    let session = blocking_chrome(server).proxy(proxy.url());
     let session = session.build().unwrap();
     let authority = format!("{PUBLIC_LITERAL}:{}", server.port);
     let result = session
@@ -75,7 +75,7 @@ async fn public_page_redirecting_to_private(server: &Server, scheme: &str) {
         Some(&format!("{scheme}://{authority}")),
     );
     let only_the_public_hop = [format!("CONNECT {authority} HTTP/1.1")];
-    assert_eq!(*connects.lock().unwrap(), only_the_public_hop);
+    assert_eq!(proxy.connects(), only_the_public_hop);
     assert_eq!(server.seen().len(), 1);
 }
 

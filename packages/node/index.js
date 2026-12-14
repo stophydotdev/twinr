@@ -1,6 +1,6 @@
 "use strict";
 
-const { CompletionQueue, Limiter, NativeResponse, NativeSession } = loadNative();
+const { CompletionQueue, ErrorCode, Limiter, NativeResponse, NativeSession } = loadNative();
 
 /**
  * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
@@ -31,38 +31,8 @@ class TwinrError extends Error {
   }
 }
 
-const CODES = [
-  "PersonaJson",
-  "InvalidPersona",
-  "NoBrowser",
-  "NoOs",
-  "NoProfile",
-  "InvalidLocale",
-  "Conflict",
-  "Tls",
-  "InvalidUrl",
-  "UnsupportedScheme",
-  "InvalidProxy",
-  "ProxyRefused",
-  "ProxyFailed",
-  "PrivateAddress",
-  "Io",
-  "ConnectTimeout",
-  "Timeout",
-  "Overloaded",
-  "BodyTooLarge",
-  "Http1",
-  "H1",
-  "H2",
-  "TooManyRedirects",
-  "Decode",
-  "InvalidHeader",
-  "Cookie",
-  "Checkpoint",
-];
-
 const errors = Object.fromEntries(
-  CODES.map((code) => {
+  Object.values(ErrorCode).map((code) => {
     const name = `${code}Error`;
     return [name, { [name]: class extends TwinrError {} }[name]];
   }),

@@ -1,3 +1,7 @@
+use std::env;
+use std::ffi::OsString;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
 use twinr_tls::{Extension, Gap, Roots, TlsConnector, TlsSpec};
 
 use super::SessionBuilder;
@@ -16,11 +20,33 @@ impl SessionBuilder {
     }
 }
 
+/// What a connector depends on: the spec, the roots, the gaps accepted, and the two variables
+/// [`Roots::System`] reads.
+type Key = (TlsSpec, Roots, Vec<Gap>, [Option<OsString>; 2]);
+
+static SHARED: Mutex<Vec<(Key, Weak<TlsConnector>)>> = Mutex::new(Vec::new());
+
+/// The connector every live session with the same [`Key`] shares: each holds a BoringSSL context
+/// of about 200 KiB that a connection only reads.
 pub(super) fn connector(
     spec: &TlsSpec,
     roots: &Roots,
     accepted: &[Gap],
-) -> Result<TlsConnector, Error> {
+) -> Result<Arc<TlsConnector>, Error> {
+    let variables = ["SSL_CERT_FILE", "SSL_CERT_DIR"].map(env::var_os);
+    let key = (spec.clone(), roots.clone(), accepted.to_vec(), variables);
+    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    shared.retain(|(_, connector)| connector.strong_count() > 0);
+    let live = shared.iter().find(|(built, _)| *built == key);
+    if let Some(connector) = live.and_then(|(_, connector)| connector.upgrade()) {
+        return Ok(connector);
+    }
+    let connector = Arc::new(build(spec, roots, accepted)?);
+    shared.push((key, Arc::downgrade(&connector)));
+    Ok(connector)
+}
+
+fn build(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConnector, Error> {
     let gaps = match TlsConnector::new(spec, roots) {
         Err(twinr_tls::Error::Unsupported(gaps)) => gaps,
         built => return built.map_err(Error::Tls),

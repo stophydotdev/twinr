@@ -70,6 +70,10 @@ impl H2Spec {
 pub struct WindowUpdatePercent(u8);
 
 impl WindowUpdatePercent {
+    fn new(percent: u8) -> Option<Self> {
+        (percent < 100).then_some(Self(percent))
+    }
+
     /// The share, from 0 to 99.
     #[must_use]
     pub const fn get(self) -> u8 {
@@ -77,21 +81,12 @@ impl WindowUpdatePercent {
     }
 }
 
-impl TryFrom<u8> for WindowUpdatePercent {
-    type Error = &'static str;
-
-    fn try_from(percent: u8) -> Result<Self, Self::Error> {
-        (percent < 100)
-            .then_some(Self(percent))
-            .ok_or("window_update_percent must be below 100")
-    }
-}
-
-impl From<WindowUpdatePercent> for u8 {
-    fn from(percent: WindowUpdatePercent) -> Self {
-        percent.0
-    }
-}
+validated!(
+    WindowUpdatePercent,
+    u8,
+    "window_update_percent must be below 100",
+    |percent| percent.0
+);
 
 /// The priority block a request's HEADERS frame carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -137,19 +132,12 @@ impl FieldName {
     }
 }
 
-impl TryFrom<String> for FieldName {
-    type Error = &'static str;
-
-    fn try_from(name: String) -> Result<Self, Self::Error> {
-        Self::new(name).ok_or("field names must be non-empty lowercase visible ASCII")
-    }
-}
-
-impl From<FieldName> for String {
-    fn from(name: FieldName) -> Self {
-        name.0
-    }
-}
+validated!(
+    FieldName,
+    String,
+    "field names must be non-empty lowercase visible ASCII",
+    |name| name.0
+);
 
 /// A request pseudo-header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -188,7 +176,8 @@ impl PseudoHeader {
 pub struct PseudoOrder([PseudoHeader; 4]);
 
 impl PseudoOrder {
-    fn new(order: [PseudoHeader; 4]) -> Option<Self> {
+    fn new(order: Vec<PseudoHeader>) -> Option<Self> {
+        let order = <[PseudoHeader; 4]>::try_from(order).ok()?;
         let once =
             |header: &PseudoHeader| order.iter().filter(|other| *other == header).count() == 1;
         order.iter().all(once).then_some(Self(order))
@@ -199,19 +188,9 @@ impl PseudoOrder {
     }
 }
 
-impl TryFrom<Vec<PseudoHeader>> for PseudoOrder {
-    type Error = &'static str;
-
-    fn try_from(order: Vec<PseudoHeader>) -> Result<Self, Self::Error> {
-        let order = <[PseudoHeader; 4]>::try_from(order)
-            .ok()
-            .and_then(Self::new);
-        order.ok_or("pseudo_order must list :method, :authority, :scheme and :path once each")
-    }
-}
-
-impl From<PseudoOrder> for Vec<PseudoHeader> {
-    fn from(order: PseudoOrder) -> Self {
-        order.0.to_vec()
-    }
-}
+validated!(
+    PseudoOrder,
+    Vec<PseudoHeader>,
+    "pseudo_order must list :method, :authority, :scheme and :path once each",
+    |order| order.0.to_vec()
+);

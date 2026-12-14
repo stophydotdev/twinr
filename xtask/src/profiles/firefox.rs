@@ -4,7 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::fetch::{Build, room_for_a_browser, succeeds};
+use super::download::{
+    Build, fetch_unpacked, room_for_a_browser, succeeds, text, unpacking, untar,
+};
 use super::say;
 
 const RELEASES: &str = "https://ftp.mozilla.org/pub/firefox/releases/";
@@ -51,20 +53,14 @@ pub(super) fn download(major: u32, into: &Path) -> Result<Build, String> {
     room_for_a_browser()?;
     let version = release(major)?;
     let host = host(&version)?;
-    fs::create_dir_all(into).map_err(|error| format!("{}: {error}", into.display()))?;
-    let archive = into.join("firefox-archive");
     say(&format!("firefox {major}: downloading {version}"));
     let base = format!("{RELEASES}{version}/{}/en-US/", host.platform);
-    let fetched = host.archives.iter().any(|file| {
-        let url = format!("{base}{file}");
-        succeeds(Command::new("curl").arg("-sSfLo").arg(&archive).arg(url))
-    });
-    if !fetched {
-        return Err(format!("no build of {version} downloaded"));
-    }
-    let unpacked = unpack(&archive, into);
-    fs::remove_file(&archive).ok();
-    unpacked?;
+    let urls = host
+        .archives
+        .iter()
+        .map(|file| ((), format!("{base}{file}")));
+    fetch_unpacked(into, "firefox-archive", urls, unpack)?
+        .ok_or_else(|| format!("no build of {version} downloaded"))?;
     let ca = into.join(CA);
     let distribution = into.join(host.distribution);
     fs::create_dir_all(&distribution).map_err(|error| format!("{error}"))?;
@@ -82,14 +78,8 @@ pub(super) fn download(major: u32, into: &Path) -> Result<Build, String> {
 /// The newest release of `major` on ftp.mozilla.org: its newest ESR build if it had one, since
 /// that is the build people on that major run, else its last point release.
 fn release(major: u32) -> Result<String, String> {
-    let listed = Command::new("curl")
-        .args(["-sSfL", RELEASES])
-        .output()
-        .map_err(|error| format!("curl: {error}"))?;
-    if !listed.status.success() {
-        return Err(format!("curl {RELEASES} failed"));
-    }
-    let listing = String::from_utf8_lossy(&listed.stdout);
+    let listed = text(RELEASES)?;
+    let listing = String::from_utf8_lossy(&listed);
     let versions: Vec<&str> = listing
         .split("href=\"/pub/firefox/releases/")
         .skip(1)
@@ -140,15 +130,7 @@ fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
         );
         copied && detached
     } else {
-        succeeds(
-            Command::new("tar")
-                .arg("-xf")
-                .arg(archive)
-                .arg("-C")
-                .arg(into),
-        )
+        untar("tar", archive, into)
     };
-    unpacked
-        .then_some(())
-        .ok_or_else(|| "unpacking the archive failed".to_owned())
+    unpacking(unpacked)
 }

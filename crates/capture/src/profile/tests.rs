@@ -17,8 +17,12 @@ pub(super) fn capture(text: &str) -> Capture {
     Capture::from_json(text).unwrap()
 }
 
+pub(super) fn json(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
 fn linux(value: &str) -> String {
-    let os_values: Value = serde_json::from_str(OS_VALUES).unwrap();
+    let os_values = json(OS_VALUES);
     let placeholder = value.trim_start_matches('{').trim_end_matches('}');
     os_values["linux"][placeholder]
         .as_str()
@@ -26,7 +30,7 @@ fn linux(value: &str) -> String {
 }
 
 pub(super) fn asked_for_hints(navigation: &Capture, profile: &str) -> Capture {
-    let profile: Value = serde_json::from_str(profile).unwrap();
+    let profile = json(profile);
     let headers = &profile["headers"];
     let hint = |name: &str| {
         let hints = headers["client_hints"].as_array().unwrap();
@@ -72,7 +76,7 @@ pub(super) fn asked_for_hints(navigation: &Capture, profile: &str) -> Capture {
 }
 
 fn without_http1(profile: &str) -> Value {
-    let mut profile: Value = serde_json::from_str(profile).unwrap();
+    let mut profile = json(profile);
     let headers = profile["headers"].as_object_mut().unwrap();
     for template in ["http1", "http1_insecure"] {
         headers.remove(template).unwrap();
@@ -87,10 +91,7 @@ fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
     let captures = [first, second, hinted];
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &captures).unwrap();
     assert_eq!(made.golden, 0);
-    assert_eq!(
-        serde_json::from_str::<Value>(&made.json).unwrap(),
-        without_http1(CHROME_156)
-    );
+    assert_eq!(json(&made.json), without_http1(CHROME_156));
     assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
     assert!(made.notes[0].starts_with("http/1.1:"), "{:?}", made.notes);
     let unknown = Profile::new(CHROME_156, OS_VALUES, "plan9", &captures);
@@ -102,10 +103,7 @@ fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
 fn a_build_that_never_repeats_its_navigation_takes_the_base_hints_with_its_versions() {
     let unasked = CAPTURED_156.map(capture);
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &unasked).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&made.json).unwrap(),
-        without_http1(CHROME_156)
-    );
+    assert_eq!(json(&made.json), without_http1(CHROME_156));
     assert_eq!(made.notes.len(), 2, "{:?}", made.notes);
 }
 
@@ -115,7 +113,7 @@ fn a_build_that_neither_shuffles_nor_drops_padding_lists_and_pads() {
     let hinted = asked_for_hints(&navigation, CHROME_100);
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &[hinted, navigation]).unwrap();
     assert_eq!(made.golden, 1);
-    let profile: Value = serde_json::from_str(&made.json).unwrap();
+    let profile = json(&made.json);
     assert_eq!(profile, without_http1(CHROME_100));
     assert_eq!(profile["tls"]["extension_order"], "listed");
     assert_eq!(profile["tls"]["padding"], "to512");
@@ -132,8 +130,8 @@ fn the_159_http1_templates_are_what_its_http1_and_plain_navigations_make() {
     .map(capture);
     let made = Profile::new(chrome_159, OS_VALUES, "linux", &captures).unwrap();
     assert_eq!((made.http1_golden, made.plain_golden), (Some(1), Some(2)));
-    let made: Value = serde_json::from_str(&made.json).unwrap();
-    let saved: Value = serde_json::from_str(chrome_159).unwrap();
+    let made = json(&made.json);
+    let saved = json(chrome_159);
     for template in ["http1", "http1_insecure"] {
         assert_eq!(made["headers"][template], saved["headers"][template]);
     }
@@ -153,8 +151,8 @@ fn firefox_profiles_are_what_their_captures_make_from_the_153_base() {
     ]
     .map(capture);
     let made = Profile::new(base, os_values, "linux", &captures).unwrap();
-    let made: Value = serde_json::from_str(&made.json).unwrap();
-    assert_eq!(made, serde_json::from_str::<Value>(base).unwrap());
+    let made = json(&made.json);
+    assert_eq!(made, json(base));
     assert_eq!(made["browser"], "firefox");
     assert_eq!(made["version"], "153.0");
     assert_eq!(made["h2"]["first_stream_id"], 3);

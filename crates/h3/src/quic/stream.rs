@@ -57,7 +57,7 @@ impl SendBuf {
     }
 
     fn end(&self) -> u64 {
-        self.base + u64::try_from(self.data.len()).unwrap_or(u64::MAX)
+        self.base + crate::widen(self.data.len())
     }
 
     /// How many new bytes, never sent before, the stream limit allows now.
@@ -73,7 +73,7 @@ impl SendBuf {
     /// then new ones. Returns its offset, bytes, whether it carries the fin, and how many new
     /// bytes it used.
     pub(crate) fn next(&mut self, room: usize, credit: u64) -> Option<(u64, Vec<u8>, bool, u64)> {
-        let room = u64::try_from(room).unwrap_or(u64::MAX);
+        let room = crate::widen(room);
         let (offset, len, fresh) = if let Some((low, high)) = self.lost.descending().last() {
             (low, (high - low + 1).min(room), 0)
         } else {
@@ -167,7 +167,7 @@ impl RecvBuf {
     /// Takes in `data` at `offset`, keeping only bytes not seen before. Returns how far the
     /// highest offset moved, for connection flow control.
     pub(crate) fn insert(&mut self, offset: u64, data: &[u8], fin: bool) -> Result<u64, DataError> {
-        let end = offset + u64::try_from(data.len()).unwrap_or(u64::MAX);
+        let end = offset + crate::widen(data.len());
         if end > self.max {
             return Err(DataError::FlowControl);
         }
@@ -230,7 +230,7 @@ impl RecvBuf {
             .first_entry()
             .filter(|entry| *entry.key() == self.read)?;
         let piece = entry.remove();
-        self.read += u64::try_from(piece.len()).unwrap_or(0);
+        self.read += crate::widen(piece.len());
         Some(piece)
     }
 

@@ -1,6 +1,9 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from types import TracebackType
+from typing import TypedDict
+
+from typing_extensions import Unpack
 
 from twinr._catalog import Browser, Os
 from twinr._cookie import Cookie
@@ -58,6 +61,25 @@ class LimitSnapshot:
     def since_backoff(self) -> float | None:
         """How long ago the limit last halved."""
 
+class SessionOptions(TypedDict, total=False):
+    """The keyword arguments both sessions take besides `browser` and `os`; see `Session`."""
+
+    version: int | None
+    locale: str | None
+    accept_language: str | None
+    proxy: str | None
+    roots: bytes | None
+    timeout: float | None
+    connect_timeout: float | None
+    idle_timeout: float | None
+    max_redirects: int | None
+    max_body_size: int | None
+    max_connections: int | None
+    retries: int | None
+    limiter: Limiter | None
+    lane: str | None
+    allow_private_addresses: bool | None
+
 class Session:
     """A browser identity for asyncio code: one persona for life, one HTTP/2 connection per
     origin, one cookie jar. A retry with another identity is a new session.
@@ -77,27 +99,7 @@ class Session:
     `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true.
     """
 
-    def __init__(
-        self,
-        *,
-        browser: Browser,
-        os: Os,
-        version: int | None = None,
-        locale: str | None = None,
-        accept_language: str | None = None,
-        proxy: str | None = None,
-        roots: bytes | None = None,
-        timeout: float | None = None,
-        connect_timeout: float | None = None,
-        idle_timeout: float | None = None,
-        max_redirects: int | None = None,
-        max_body_size: int | None = None,
-        max_connections: int | None = None,
-        retries: int | None = None,
-        limiter: Limiter | None = None,
-        lane: str | None = None,
-        allow_private_addresses: bool | None = None,
-    ) -> None: ...
+    def __init__(self, *, browser: Browser, os: Os, **options: Unpack[SessionOptions]) -> None: ...
     def get(
         self, url: str, *, headers: Mapping[str, str | bytes] | None = None
     ) -> asyncio.Future[Response]:
@@ -131,27 +133,7 @@ class BlockingSession:
     """`Session` for scripts and notebooks: each request blocks until its response is read, with
     the GIL released while it runs. It takes the same arguments as `Session`."""
 
-    def __init__(
-        self,
-        *,
-        browser: Browser,
-        os: Os,
-        version: int | None = None,
-        locale: str | None = None,
-        accept_language: str | None = None,
-        proxy: str | None = None,
-        roots: bytes | None = None,
-        timeout: float | None = None,
-        connect_timeout: float | None = None,
-        idle_timeout: float | None = None,
-        max_redirects: int | None = None,
-        max_body_size: int | None = None,
-        max_connections: int | None = None,
-        retries: int | None = None,
-        limiter: Limiter | None = None,
-        lane: str | None = None,
-        allow_private_addresses: bool | None = None,
-    ) -> None: ...
+    def __init__(self, *, browser: Browser, os: Os, **options: Unpack[SessionOptions]) -> None: ...
     def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
         """A `GET` navigation to `url`; raises a `twinr.errors.Error` when it fails."""
     def request(

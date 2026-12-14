@@ -1,8 +1,9 @@
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Once, OnceLock};
+use std::thread;
 
-use aho_corasick::Anchored;
 use aho_corasick::automaton::{Automaton, StateID};
-use aho_corasick::dfa::{Builder, DFA};
+use aho_corasick::nfa::contiguous::{self, NFA};
+use aho_corasick::{Anchored, dfa};
 
 use super::page::{Rule, Test};
 use super::{gates, table};
@@ -13,11 +14,17 @@ const LANES: usize = 4;
 /// The word [`Test::BlockPageReference`] searches for before it reads a reference number.
 const REFERENCE: &str = "reference";
 
-/// Every wall rule, each with the strings its tests search for, and one automaton that finds
+/// Every wall rule, each with the strings its tests search for, and an automaton that finds
 /// all of those strings in a single pass over a page. Each of its match states lists every string
 /// that ends there, so stepping it byte by byte finds overlapping strings too.
+///
+/// The DFA steps fastest but takes about 1.3 ms to build, so it is built on its own thread and
+/// the NFA, built in about a third of that, answers until it is ready. Both are built from the
+/// same strings with the same options, so they find the same strings.
 pub(super) struct Walls {
-    automaton: DFA,
+    strings: Vec<&'static str>,
+    first: NFA,
+    fast: OnceLock<dfa::DFA>,
     pub(super) rules: Vec<Wall>,
 }
 
@@ -29,7 +36,7 @@ pub(super) struct Wall {
 
 /// The strings a page holds: those that end within its first 16 KiB, and those anywhere in the
 /// part of it that is read.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Found {
     pub(super) early: u128,
     pub(super) anywhere: u128,
@@ -37,6 +44,9 @@ pub(super) struct Found {
 
 /// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
 pub(super) static WALLS: LazyLock<Walls> = LazyLock::new(Walls::new);
+
+/// Set once a thread has been started to build the DFA of [`WALLS`].
+static BUILDING: Once = Once::new();
 
 impl Walls {
     #[expect(
@@ -63,12 +73,32 @@ impl Walls {
                     .collect(),
             })
             .collect();
-        let automaton = Builder::new()
+        let first = contiguous::Builder::new()
             .ascii_case_insensitive(true)
             .prefilter(false)
             .build(&strings)
             .expect("the rule tables' strings build an automaton");
-        Self { automaton, rules }
+        Self {
+            strings,
+            first,
+            fast: OnceLock::new(),
+            rules,
+        }
+    }
+
+    /// Builds the DFA here unless it is built already.
+    #[expect(
+        clippy::expect_used,
+        reason = "the same strings already built the NFA, and the tests build the DFA from them"
+    )]
+    pub(super) fn build_fast(&self) {
+        self.fast.get_or_init(|| {
+            dfa::Builder::new()
+                .ascii_case_insensitive(true)
+                .prefilter(false)
+                .build(&self.strings)
+                .expect("the rule tables' strings build a DFA")
+        });
     }
 
     /// The strings `body` holds, searched without regard to ASCII case, each wherever it
@@ -78,62 +108,70 @@ impl Walls {
     /// [`LANES`] stretches searched side by side. Each lane finds the strings that start in its
     /// stretch, reading on past its end by the longest string less one byte.
     pub(super) fn find(&self, body: &[u8], early_end: usize) -> Found {
-        let Ok(start) = self.automaton.start_state(Anchored::No) else {
-            return Found::default();
-        };
-        let stretch = body.len().div_ceil(LANES);
-        let reach = stretch + self.automaton.max_pattern_len().saturating_sub(1);
-        let stretch_at = |index: usize| {
-            let from = (index * stretch).min(body.len());
-            let to = (from + reach).min(body.len());
-            (from, body.get(from..to).unwrap_or_default())
-        };
-        let lanes = [0, 1, 2, 3].map(stretch_at);
-        let mut search = Search {
-            walls: self,
-            early_end,
-            found: Found::default(),
-        };
-        let [(from_a, a), (from_b, b), (from_c, c), (from_d, d)] = lanes;
-        let mut states = [start; LANES];
-        for (step, (((&byte_a, &byte_b), &byte_c), &byte_d)) in
-            a.iter().zip(b).zip(c).zip(d).enumerate()
-        {
-            let [state_a, state_b, state_c, state_d] = states;
-            states = [
-                search.advance(state_a, byte_a, from_a + step),
-                search.advance(state_b, byte_b, from_b + step),
-                search.advance(state_c, byte_c, from_c + step),
-                search.advance(state_d, byte_d, from_d + step),
-            ];
+        if let Some(fast) = self.fast.get() {
+            return find_with(fast, body, early_end);
         }
-        for ((from, bytes), state) in lanes.into_iter().zip(states) {
-            let rest = bytes.get(d.len()..).unwrap_or_default();
-            search.alone(state, from + d.len(), rest);
-        }
-        search.found
+        BUILDING.call_once(|| drop(thread::Builder::new().spawn(|| WALLS.build_fast())));
+        find_with(&self.first, body, early_end)
     }
+}
 
-    /// The bits of the strings that end in match state `state`.
-    fn ending(&self, state: StateID) -> u128 {
-        let automaton = &self.automaton;
-        let strings = 0..automaton.match_len(state);
-        let strings = strings.map(|index| automaton.match_pattern(state, index).as_u32());
-        strings.fold(0, |bits, string| {
-            bits | 1_u128.checked_shl(string).unwrap_or(0)
-        })
+/// The strings `body` holds, found by `automaton` as [`Walls::find`] says.
+fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found {
+    let Ok(start) = automaton.start_state(Anchored::No) else {
+        return Found::default();
+    };
+    let stretch = body.len().div_ceil(LANES);
+    let reach = stretch + automaton.max_pattern_len().saturating_sub(1);
+    let stretch_at = |index: usize| {
+        let from = (index * stretch).min(body.len());
+        let to = (from + reach).min(body.len());
+        (from, body.get(from..to).unwrap_or_default())
+    };
+    let lanes = [0, 1, 2, 3].map(stretch_at);
+    let mut search = Search {
+        automaton,
+        early_end,
+        found: Found::default(),
+    };
+    let [(from_a, a), (from_b, b), (from_c, c), (from_d, d)] = lanes;
+    let mut states = [start; LANES];
+    for (step, (((&byte_a, &byte_b), &byte_c), &byte_d)) in
+        a.iter().zip(b).zip(c).zip(d).enumerate()
+    {
+        let [state_a, state_b, state_c, state_d] = states;
+        states = [
+            search.advance(state_a, byte_a, from_a + step),
+            search.advance(state_b, byte_b, from_b + step),
+            search.advance(state_c, byte_c, from_c + step),
+            search.advance(state_d, byte_d, from_d + step),
+        ];
     }
+    for ((from, bytes), state) in lanes.into_iter().zip(states) {
+        let rest = bytes.get(d.len()..).unwrap_or_default();
+        search.alone(state, from + d.len(), rest);
+    }
+    search.found
+}
+
+/// The bits of the strings that end in `automaton`'s match state `state`.
+fn ending(automaton: &impl Automaton, state: StateID) -> u128 {
+    let strings = 0..automaton.match_len(state);
+    let strings = strings.map(|index| automaton.match_pattern(state, index).as_u32());
+    strings.fold(0, |bits, string| {
+        bits | 1_u128.checked_shl(string).unwrap_or(0)
+    })
 }
 
 /// A search of one body and what it found so far. Each lane's automaton state stays with the
 /// caller, in a register, so the lanes' steps do not wait on memory.
-struct Search<'w> {
-    walls: &'w Walls,
+struct Search<'a, A> {
+    automaton: &'a A,
     early_end: usize,
     found: Found,
 }
 
-impl Search<'_> {
+impl<A: Automaton> Search<'_, A> {
     /// Moves one lane from `state` alone past `bytes`, the first of them at `from` in the body.
     fn alone(&mut self, mut state: StateID, from: usize, bytes: &[u8]) {
         for (at, &byte) in (from..).zip(bytes) {
@@ -145,9 +183,8 @@ impl Search<'_> {
     /// there.
     #[inline]
     fn advance(&mut self, state: StateID, byte: u8, at: usize) -> StateID {
-        let automaton = &self.walls.automaton;
-        let next = automaton.next_state(Anchored::No, state, byte);
-        if automaton.is_special(next) {
+        let next = self.automaton.next_state(Anchored::No, state, byte);
+        if self.automaton.is_special(next) {
             self.special(next, at);
         }
         next
@@ -155,8 +192,8 @@ impl Search<'_> {
 
     #[cold]
     fn special(&mut self, state: StateID, at: usize) {
-        if self.walls.automaton.is_match(state) {
-            let ending = self.walls.ending(state);
+        if self.automaton.is_match(state) {
+            let ending = ending(self.automaton, state);
             self.found.anywhere |= ending;
             self.found.early |= ending * u128::from(at < self.early_end);
         }
@@ -194,3 +231,6 @@ pub(super) fn searched(test: Test) -> &'static [&'static str] {
         | Test::NoForm => &[],
     }
 }
+
+#[cfg(test)]
+mod tests;

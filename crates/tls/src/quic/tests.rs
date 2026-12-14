@@ -19,7 +19,7 @@ fn chrome_159_quic() -> TlsSpec {
 }
 
 fn hex(text: &str) -> Vec<u8> {
-    serde_json::from_value::<Hex>(text.into()).unwrap().0
+    text.parse::<Hex>().unwrap().0
 }
 
 fn chrome_159_hello() -> ClientHello {

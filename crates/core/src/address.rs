@@ -226,6 +226,28 @@ impl PrivateAddresses {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DirectPolicy {
+    pub(crate) host: fn(&str) -> bool,
+    pub(crate) address: fn(IpAddr) -> bool,
+}
+
+impl DirectPolicy {
+    pub(crate) async fn check(self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
+        if !(self.host)(&origin.host) {
+            return Err(refused(&origin.host));
+        }
+        let addresses = resolve(origin).await?;
+        if addresses
+            .iter()
+            .any(|peer| !(self.address)(peer.ip()) || !is_public(peer.ip()))
+        {
+            return Err(refused(&origin.host));
+        }
+        Ok(addresses)
+    }
+}
+
 async fn resolve(origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
     let resolved: Vec<SocketAddr> = lookup_host((origin.host.as_str(), origin.port))
         .await?

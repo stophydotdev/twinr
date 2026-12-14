@@ -74,13 +74,15 @@ async function run(url, bodyBytes, sessions, inFlight, warmup, measure) {
   const start = performance.now();
   await phase(start + measure * 1e3, tally);
   const seconds = (performance.now() - start) / 1e3;
+  const elapsedCpu = cpuSeconds() - cpu;
+  const elapsedThreads = since(threads, threadCpu());
   tally.latencies.sort((a, b) => a - b);
   return {
-    thread_cpu: since(threads, threadCpu()),
+    thread_cpu: elapsedThreads,
     requests: tally.latencies.length,
     errors: tally.errors,
     seconds,
-    cpu_seconds: cpuSeconds() - cpu,
+    cpu_seconds: elapsedCpu,
     p50_ms: percentileMs(tally.latencies, 50),
     p99_ms: percentileMs(tally.latencies, 99),
   };
@@ -122,7 +124,8 @@ async function idle(url, bodyBytes, count) {
 /** The proxy bench/sites.py routes live pages through, if any; never printed. */
 export const PROXY = process.env.BENCH_PROXY || undefined;
 
-function writePage(prefix, [status, url, headers, body]) {
+/** Writes `<prefix>.head`, the status line and one `name: value` line per header, and `<prefix>.body`. */
+export function writePage(prefix, [status, url, headers, body]) {
   const lines = [`${status} ${url}`, ...headers.map(([name, value]) => `${name.toLowerCase()}: ${value}`)];
   writeFileSync(`${prefix}.head`, `${lines.join("\n")}\n`);
   writeFileSync(`${prefix}.body`, body);

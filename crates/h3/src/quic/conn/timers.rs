@@ -31,7 +31,8 @@ impl Connection {
             let recovery = self.recovery.timer(&state.flight, space == SpaceId::Data);
             [recovery, state.ack_deadline]
         });
-        let probe = (!self.connected).then(|| self.last_sent + self.recovery.backed_off(false));
+        let probe =
+            (!self.is_connected()).then(|| self.last_sent + self.recovery.backed_off(false));
         timers.chain([idle, probe]).flatten().min()
     }
 
@@ -50,7 +51,7 @@ impl Connection {
             probed |= self.on_space_timeout(space, now);
         }
         let handshake_stalled =
-            !self.connected && now >= self.last_sent + self.recovery.backed_off(false);
+            !self.is_connected() && now >= self.last_sent + self.recovery.backed_off(false);
         if handshake_stalled && !probed {
             self.probe(self.handshake_probe_space());
             probed = true;

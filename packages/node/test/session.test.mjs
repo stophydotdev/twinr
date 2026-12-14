@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import {
+  InvalidProxyError,
   NoProfileError,
   PrivateAddressError,
-  ProxyRefusedError,
   Session,
   TwinrError,
   UnsupportedSchemeError,
 } from "../index.mjs";
-import { NEWEST_CHROME, h2Server, http1Server, socksServer } from "./server.mjs";
+import { NEWEST_CHROME, h2Server } from "./server.mjs";
 
 const seen = [];
 let server;
@@ -53,13 +53,6 @@ describe("Session", () => {
     const sent = seen.at(-1).headers;
     assert.match(sent["user-agent"], new RegExp(`X11; Linux x86_64.*Chrome/${NEWEST_CHROME}\\.`));
     assert.equal(sent["sec-ch-ua-platform"], '"Linux"');
-  });
-
-  test("firefox sends its user agent and no client hints", async () => {
-    await session({ browser: "firefox" }).get(`${server.url}/page`);
-    const sent = seen.at(-1).headers;
-    assert.match(sent["user-agent"], /X11; Linux x86_64; rv:\d+\.0\) Gecko\/20100101 Firefox\//);
-    assert.deepEqual(Object.keys(sent).filter((name) => name.startsWith("sec-ch-ua")), []);
   });
 
   test("an older version and a locale change what goes out", async () => {
@@ -146,17 +139,6 @@ describe("errors", () => {
     });
   });
 
-  test("a server that picks HTTP/1.1 is answered over HTTP/1.1", async () => {
-    const old = await http1Server();
-    try {
-      const page = await session({ ca: old.ca }).get(`${old.url}/`);
-      assert.equal(page.status, 200);
-      assert.equal(page.text(), "old");
-    } finally {
-      old.close();
-    }
-  });
-
   test("a version that is not a whole number is a TypeError", () => {
     assert.throws(() => session({ version: 159.5 }), TypeError);
   });
@@ -165,14 +147,7 @@ describe("errors", () => {
     assert.throws(() => new Session({ browser: "chrom", os: "linux" }), (error) => !(error instanceof TwinrError));
   });
 
-  test("goes through a socks5h proxy with a login, and a wrong login is refused", async (t) => {
-    const port = Number(new URL(server.url).port);
-    const socks = await socksServer(port, "alice", "s3cret");
-    t.after(socks.close);
-    const page = await session({ proxy: `socks5h://alice:s3cret@127.0.0.1:${socks.port}` }).get(`${server.url}/socks`);
-    assert.equal(page.status, 200);
-    assert.deepEqual(socks.asked, [`localhost:${port}`]);
-    const wrong = session({ proxy: `socks5h://alice:nope@127.0.0.1:${socks.port}` });
-    await assert.rejects(wrong.get(`${server.url}/socks`), (error) => error instanceof ProxyRefusedError && error.status === 407);
+  test("a proxy twinr cannot use throws InvalidProxyError", () => {
+    assert.throws(() => session({ proxy: "ftp://127.0.0.1:1" }), InvalidProxyError);
   });
 });

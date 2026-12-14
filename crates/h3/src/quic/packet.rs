@@ -14,7 +14,8 @@ const RETRY_KEY: [u8; 16] = [
 const RETRY_NONCE: [u8; 12] = [
     0x46, 0x15, 0x99, 0xd3, 0x5d, 0x63, 0x2b, 0xf2, 0x23, 0x98, 0x25, 0xbb,
 ];
-const MAX_CID_LEN: usize = 20;
+/// RFC 9000 section 17.2: QUIC version 1 connection IDs hold at most 20 bytes.
+pub(crate) const MAX_CID_LEN: u8 = 20;
 
 /// The kind of packet a header starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +59,7 @@ impl Cursor<'_> {
 
     fn connection_id(&mut self) -> Option<Range<usize>> {
         let len = usize::from(*self.datagram.get(self.bytes(1)?.start)?);
-        (len <= MAX_CID_LEN).then_some(())?;
+        (len <= usize::from(MAX_CID_LEN)).then_some(())?;
         self.bytes(len)
     }
 
@@ -229,7 +230,8 @@ pub(crate) struct Plain {
 }
 
 /// Appends the protected packet to `out`. A long header's Length field must be the last two
-/// bytes before the packet number; it is filled in here.
+/// bytes before the packet number; it is filled in here, and grows past two bytes only for a
+/// packet of 16 KiB or more.
 pub(crate) fn seal(
     mut plain: Plain,
     keys: &mut Keys,
@@ -239,12 +241,12 @@ pub(crate) fn seal(
     if plain.payload.len() < min_payload {
         plain.payload.resize(min_payload, 0);
     }
-    let number_at = plain.header.len() - plain.number_len;
+    let mut number_at = plain.header.len() - plain.number_len;
     if plain.header.first().is_some_and(|first| first & 0x80 != 0) {
-        let length = plain.number_len + plain.payload.len() + TAG_LEN;
-        let field = 0x4000 | u16::try_from(length).map_err(|_| CryptoError)?;
+        let field = length_field(plain.number_len + plain.payload.len() + TAG_LEN);
         let at = number_at.checked_sub(2).ok_or(CryptoError)?;
-        plain.header.splice(at..number_at, field.to_be_bytes());
+        plain.header.splice(at..number_at, field.iter().copied());
+        number_at = at + field.len();
     }
     keys.seal(plain.number, &plain.header, &mut plain.payload)?;
     let start = out.len();
@@ -267,6 +269,19 @@ pub(crate) fn seal(
         *byte ^= bits;
     }
     Ok(())
+}
+
+/// A long header's Length field: two bytes, as Chrome writes it, unless `length` needs more.
+fn length_field(length: usize) -> Vec<u8> {
+    let mut field = Vec::new();
+    if let Ok(short) = u16::try_from(length)
+        && short < 0x4000
+    {
+        field.extend((0x4000 | short).to_be_bytes());
+    } else {
+        varint::put_len(length, &mut field);
+    }
+    field
 }
 
 #[cfg(test)]
