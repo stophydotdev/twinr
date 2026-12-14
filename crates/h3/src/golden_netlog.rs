@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::decode_transport_parameters as decode;
 use crate::testing::{Seeded, chrome_spec};
-use crate::transport::{decode, encode};
+use crate::transport::encode;
 
 #[derive(Deserialize)]
 struct Netlog {

@@ -21,7 +21,7 @@ pub trait Random {
 
     /// Like [`below`](Self::below), for counts and indices.
     fn index(&mut self, bound: usize) -> usize {
-        let drawn = self.below(u64::try_from(bound).unwrap_or(u64::MAX));
+        let drawn = self.below(crate::widen(bound));
         usize::try_from(drawn).unwrap_or(0)
     }
 }

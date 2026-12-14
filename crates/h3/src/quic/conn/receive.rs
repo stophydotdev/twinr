@@ -2,7 +2,6 @@ use std::ops::Range;
 use std::time::Instant;
 
 use super::{Connection, SpaceId};
-use crate::initial::secrets;
 use crate::quic::error::{ConnectionError, code};
 use crate::quic::frame::{Frame, read_all};
 use crate::quic::keys::Keys;
@@ -91,10 +90,7 @@ impl Connection {
         if !retry_is_authentic(datagram, &self.original_dcid) || scid == self.original_dcid {
             return;
         }
-        let Ok((client, server)) = secrets(scid) else {
-            return;
-        };
-        let (Ok(write), Ok(read)) = (Keys::new(0x1301, &client), Keys::new(0x1301, &server)) else {
+        let Ok((write, read)) = Keys::initial(scid) else {
             return;
         };
         self.dcid = scid.to_vec();

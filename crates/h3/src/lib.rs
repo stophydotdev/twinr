@@ -10,31 +10,33 @@ mod client;
 mod flight;
 mod frame;
 mod http;
-pub mod initial;
 pub mod qpack;
 mod quic;
 mod random;
 mod spec;
-mod tag;
 mod transport;
 mod validate;
 pub mod varint;
 
 pub use client::{Driver, Error, H3Client, Persona, Response, connect};
 pub use flight::{ConnectionIds, first_flight, transport_parameters};
-pub use frame::{Frame, read_frames};
 pub use http::{
     H3Frame, control_stream_start, data_frame_header, priority_update, read_frame, request_headers,
 };
 pub use quic::ConnectionError;
+pub use quic::params::decode as decode_transport_parameters;
 pub use random::{Random, SystemRandom};
 pub use spec::{
     Chaos, CryptoLayout, H3Grease, H3Spec, ParameterOrder, QpackPolicy, QuicSpec, Setting,
     TransportParameters,
 };
-pub use tag::QuicTag;
-pub use transport::{TransportParameter, decode as decode_transport_parameters};
+pub use transport::{QuicTag, TransportParameter};
 pub use validate::Invalid;
+
+/// `value` as a `u64`, which holds every `usize` on the targets Rust supports.
+fn widen(value: usize) -> u64 {
+    u64::try_from(value).unwrap_or(u64::MAX)
+}
 
 #[cfg(test)]
 mod golden_h3;

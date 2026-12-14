@@ -68,7 +68,7 @@ impl Space {
             && let Some((offset, bytes, _, _)) = self.crypto_send.next(chunk, u64::MAX)
         {
             write::crypto(offset, &bytes, &mut draft.payload);
-            let len = u64::try_from(bytes.len()).unwrap_or(0);
+            let len = crate::widen(bytes.len());
             draft.frames.push(Sent::Crypto { offset, len });
             draft.eliciting = true;
         }
@@ -153,7 +153,7 @@ impl Stream {
             };
             write::stream(&chunk, &mut draft.payload);
             budget.sent += fresh;
-            let len = u64::try_from(bytes.len()).unwrap_or(0);
+            let len = crate::widen(bytes.len());
             draft.frames.push(Sent::Stream {
                 id,
                 offset,

@@ -1,6 +1,7 @@
 //! Every QUIC version 1 frame a client receives (RFC 9000 section 19), read from a decrypted
 //! payload. Anything malformed is a `FRAME_ENCODING_ERROR`.
 
+use crate::quic::packet::MAX_CID_LEN;
 use crate::varint;
 
 /// ACK ranges kept from one frame; a frame may list more, which are read and dropped.
@@ -238,7 +239,7 @@ fn read_new_connection_id<'a>(input: &mut &'a [u8]) -> Option<Frame<'a>> {
     let retire_prior_to = take(input).filter(|retire| *retire <= sequence)?;
     let (&len, rest) = input.split_first()?;
     *input = rest;
-    let id = bytes(input, u64::from(len)).filter(|id| (1..=20).contains(&id.len()))?;
+    let id = bytes(input, u64::from(len)).filter(|_| (1..=MAX_CID_LEN).contains(&len))?;
     bytes(input, 16)?;
     Some(Frame::NewConnectionId {
         sequence,
@@ -276,8 +277,15 @@ mod tests {
             &[0x02, 0x01, 0x00, 0x00, 0x02],
             &[0x1f],
             &[0x12, 0xd0, 0, 0, 0, 0, 0, 0, 1],
+            &[0x01, 0x40],
+            &[0x02, 0x05, 0x00, 0x00, 0x06],
+            &[0x02, 0x05, 0x00, 0x01, 0x01, 0x02, 0x01],
+            &[
+                0x06, 0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00,
+            ],
         ] {
             assert_eq!(read_all(bad), None, "{bad:02x?}");
         }
+        assert!(read_all(&[0x02, 0x05, 0x00, 0x01, 0x01, 0x01, 0x01]).is_some());
     }
 }

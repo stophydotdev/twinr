@@ -1,15 +1,7 @@
 //! The frames a client sends, appended to a packet payload.
 
 use crate::quic::ranges::Ranges;
-use crate::varint;
-
-fn put(value: u64, out: &mut Vec<u8>) {
-    varint::put(value.min(varint::MAX), out).ok();
-}
-
-fn put_len(len: usize, out: &mut Vec<u8>) {
-    put(u64::try_from(len).unwrap_or(varint::MAX), out);
-}
+use crate::varint::{put, put_len};
 
 /// An ACK frame for `received`, highest first, with up to `max_ranges` ranges, and `delay`
 /// already scaled by the ack delay exponent.

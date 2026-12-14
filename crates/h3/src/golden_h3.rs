@@ -60,8 +60,8 @@ fn our_control_stream_is_chromes_given_its_grease() {
 fn frames_len(frames: &[H3Frame<'_>]) -> usize {
     let len = |frame: &H3Frame<'_>| {
         let mut header = Vec::new();
-        varint::put(frame.kind, &mut header).unwrap();
-        varint::put(u64::try_from(frame.payload.len()).unwrap(), &mut header).unwrap();
+        varint::put(frame.kind, &mut header);
+        varint::put_len(frame.payload.len(), &mut header);
         header.len() + frame.payload.len()
     };
     frames.iter().map(len).sum()
@@ -81,8 +81,8 @@ fn our_priority_updates_are_chromes() {
         let mut payload = update.payload;
         let stream_id = varint::take(&mut payload).unwrap();
         let mut frame = Vec::new();
-        varint::put(PRIORITY_UPDATE_REQUEST, &mut frame).unwrap();
-        varint::put(u64::try_from(update.payload.len()).unwrap(), &mut frame).unwrap();
+        varint::put(PRIORITY_UPDATE_REQUEST, &mut frame);
+        varint::put_len(update.payload.len(), &mut frame);
         frame.extend(update.payload);
         assert_eq!(hex(&priority_update(stream_id, payload)), hex(&frame));
     }
@@ -121,8 +121,8 @@ fn our_request_headers_are_chromes_byte_for_byte() {
         [&b":method"[..], b":authority", b":scheme", b":path"]
     );
     let mut frame = Vec::new();
-    varint::put(0x01, &mut frame).unwrap();
-    varint::put(u64::try_from(headers.payload.len()).unwrap(), &mut frame).unwrap();
+    varint::put(0x01, &mut frame);
+    varint::put_len(headers.payload.len(), &mut frame);
     frame.extend(headers.payload);
     assert_eq!(
         hex(&request_headers(&chrome_spec().h3, &request)),

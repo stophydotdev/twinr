@@ -1,11 +1,10 @@
 use std::fmt;
 
+use crate::quic::packet::MAX_CID_LEN;
 use crate::spec::{CryptoLayout, H3Spec, QuicSpec};
 use crate::transport::TransportParameter;
 use crate::varint;
 
-/// RFC 9000 section 17.2: connection IDs of QUIC version 1 hold at most 20 bytes.
-const MAX_CID_LEN: u8 = 20;
 /// RFC 9000 section 7.2: a client's first destination connection ID holds at least 8 bytes.
 const MIN_FIRST_DCID_LEN: u8 = 8;
 /// RFC 9000 section 14.1: a client pads every datagram carrying an Initial to at least this.

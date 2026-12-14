@@ -7,27 +7,22 @@ use std::time::Instant;
 use twinr_tls::{Alpn, QuicTls, TlsConnector};
 
 use crate::flight::{ConnectionIds, FlightPacket, first_flight_packets, transport_parameters};
-use crate::initial::secrets;
 use crate::quic::error::{ConnectionError, code};
 use crate::quic::keys::Keys;
-use crate::quic::params::PeerParams;
+use crate::quic::params::{Limits, PeerParams};
 use crate::quic::ranges::Ranges;
 use crate::quic::recovery::{Flight, Recovery, Sent, SentPacket};
 use crate::quic::stream::{RecvBuf, SendBuf};
 use crate::random::Random;
 use crate::spec::QuicSpec;
-use crate::transport::decode;
 
 mod draft;
 mod frames;
 mod handshake;
-mod limits;
 mod receive;
 mod streams;
 mod timers;
 mod transmit;
-
-pub(crate) use limits::Limits;
 
 /// CRYPTO bytes one level buffers out of order before `CRYPTO_BUFFER_EXCEEDED`.
 const CRYPTO_BUFFER: u64 = 64 * 1024;
@@ -118,7 +113,7 @@ impl Space {
             .collect();
         let sent = SentPacket {
             time: now,
-            size: u64::try_from(packet.datagram.len()).unwrap_or(0),
+            size: crate::widen(packet.datagram.len()),
             eliciting: true,
             frames,
         };
@@ -134,10 +129,10 @@ fn initial_space(
     destination: &[u8],
     hello: &[u8],
 ) -> Result<Space, ConnectionError> {
-    let (client, server) = secrets(destination).map_err(|_| crypto_error())?;
+    let (write, read) = Keys::initial(destination).map_err(|_| crypto_error())?;
     let mut initial = Space {
-        write: Some(Keys::new(0x1301, &client).map_err(|_| crypto_error())?),
-        read: Some(Keys::new(0x1301, &server).map_err(|_| crypto_error())?),
+        write: Some(write),
+        read: Some(read),
         next_number: spec.first_packet_number,
         ..Space::level()
     };
@@ -182,6 +177,7 @@ pub(crate) struct Connection {
     cid_sequence: u64,
     retire: Vec<u64>,
     recovery: Recovery,
+    /// The server's transport parameters, once the handshake finished.
     peer: Option<PeerParams>,
     limits: Limits,
     streams: BTreeMap<u64, Stream>,
@@ -197,7 +193,6 @@ pub(crate) struct Connection {
     events: VecDeque<Event>,
     error: Option<ConnectionError>,
     close: Option<(u64, bool, Vec<u8>)>,
-    connected: bool,
     key_phase: bool,
     last_activity: Instant,
     last_sent: Instant,
@@ -266,7 +261,7 @@ impl Connection {
             retire: Vec::new(),
             recovery,
             peer: None,
-            limits: Limits::of(&decode(&parameters).unwrap_or_default()),
+            limits: Limits::of(&parameters),
             streams: BTreeMap::new(),
             opened_bidi: 0,
             opened_uni: 0,
@@ -280,7 +275,6 @@ impl Connection {
             events: VecDeque::new(),
             error: None,
             close: None,
-            connected: false,
             key_phase: false,
             last_activity: now,
             last_sent: now,
@@ -324,9 +318,14 @@ impl Connection {
         self.tls.alpn() == Some(Alpn::H3)
     }
 
+    /// Whether the handshake finished and the server's parameters were accepted.
+    const fn is_connected(&self) -> bool {
+        self.peer.is_some()
+    }
+
     /// Whether the handshake finished with a protocol other than `h3`.
     pub(crate) fn alpn_chosen_other(&self) -> bool {
-        self.connected && !self.alpn_is_h3()
+        self.is_connected() && !self.alpn_is_h3()
     }
 }
 
