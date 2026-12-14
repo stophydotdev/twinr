@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { BodyTooLargeError, CookieError, Limiter, Session, TimeoutError, TooManyRedirectsError } from "../index.mjs";
+import { BodyTooLargeError, CookieError, Limiter, OverloadedError, Session, TimeoutError, TooManyRedirectsError } from "../index.mjs";
 import { h2Server } from "./server.mjs";
 
 let server;
@@ -64,7 +64,7 @@ test("a shared limiter learns from one session's throttle and holds back another
   assert.ok(seen.pausedFor > 50 && seen.pausedFor <= 60, `${seen.pausedFor}`);
   assert.ok(seen.sinceBackoff >= 0 && seen.sinceBackoff < 5);
   const second = session({ limiter, lane: "api", timeout: 1 });
-  await assert.rejects(second.get(`${server.url}/`), (error) => error.code === "Overloaded" && error.lane === "api");
+  await assert.rejects(second.get(`${server.url}/`), (error) => error instanceof OverloadedError && error.site === "localhost" && error.lane === "api");
   assert.equal((await session({ limiter, lane: "other" }).get(`${server.url}/`)).status, 200);
   assert.throws(() => session({ lane: "api" }), /lane needs a limiter/);
 });

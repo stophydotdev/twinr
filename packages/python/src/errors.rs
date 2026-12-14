@@ -20,6 +20,13 @@ fn instance(py: Python<'_>, error: &Error) -> PyResult<PyErr> {
 
 type Fields<'py> = Vec<(&'static str, Bound<'py, PyAny>)>;
 
+/// The attributes `name = value, ...` as [`Fields`], returning early when one fails to convert.
+macro_rules! fields {
+    ($py:ident; $($name:ident = $value:expr),* $(,)?) => {
+        vec![$((stringify!($name), $value.into_bound_py_any($py)?)),*]
+    };
+}
+
 fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<'py>)> {
     Ok(match error {
         Error::PersonaJson(_) => ("PersonaJson", vec![]),
@@ -34,13 +41,7 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
             newest,
         } => (
             "NoProfile",
-            vec![
-                ("browser", browser.key().into_bound_py_any(py)?),
-                ("os", os.key().into_bound_py_any(py)?),
-                ("version", version.into_bound_py_any(py)?),
-                ("oldest", oldest.into_bound_py_any(py)?),
-                ("newest", newest.into_bound_py_any(py)?),
-            ],
+            fields!(py; browser = browser.key(), os = os.key(), version = version, oldest = oldest, newest = newest),
         ),
         Error::InvalidLocale(_) => ("InvalidLocale", vec![]),
         Error::Conflict(_) => ("Conflict", vec![]),
@@ -48,57 +49,27 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::InvalidUrl(_) => ("InvalidUrl", vec![]),
         Error::UnsupportedScheme(_) => ("UnsupportedScheme", vec![]),
         Error::InvalidProxy(_) => ("InvalidProxy", vec![]),
-        Error::ProxyRefused(status) => (
-            "ProxyRefused",
-            vec![("status", status.into_bound_py_any(py)?)],
-        ),
+        Error::ProxyRefused(status) => ("ProxyRefused", fields!(py; status = status)),
         Error::ProxyFailed(_) => ("ProxyFailed", vec![]),
+        Error::PrivateAddress { host, via } => {
+            ("PrivateAddress", fields!(py; host = host, via = via))
+        }
         Error::Io(_) => ("Io", vec![]),
-        Error::ConnectTimeout { origin } => (
-            "ConnectTimeout",
-            vec![("origin", origin.into_bound_py_any(py)?)],
-        ),
+        Error::ConnectTimeout { origin } => ("ConnectTimeout", fields!(py; origin = origin)),
         Error::Timeout => ("Timeout", vec![]),
-        Error::BodyTooLarge { limit } => (
-            "BodyTooLarge",
-            vec![("limit", limit.into_bound_py_any(py)?)],
-        ),
-        Error::Http1 { origin, persona } => (
-            "Http1",
-            vec![
-                ("origin", origin.into_bound_py_any(py)?),
-                ("persona", persona.into_bound_py_any(py)?),
-            ],
-        ),
+        Error::Overloaded { site, lane } => ("Overloaded", fields!(py; site = site, lane = lane)),
+        Error::BodyTooLarge { limit } => ("BodyTooLarge", fields!(py; limit = limit)),
+        Error::Http1 { origin, persona } => {
+            ("Http1", fields!(py; origin = origin, persona = persona))
+        }
         Error::H1(_) => ("H1", vec![]),
         Error::H2(_) => ("H2", vec![]),
-        Error::TooManyRedirects(limit) => (
-            "TooManyRedirects",
-            vec![("limit", limit.into_bound_py_any(py)?)],
-        ),
-        Error::Decode { coding, reason } => (
-            "Decode",
-            vec![
-                ("coding", coding.into_bound_py_any(py)?),
-                ("reason", reason.into_bound_py_any(py)?),
-            ],
-        ),
+        Error::TooManyRedirects(limit) => ("TooManyRedirects", fields!(py; limit = limit)),
+        Error::Decode { coding, reason } => {
+            ("Decode", fields!(py; coding = coding, reason = reason))
+        }
         Error::InvalidHeader(_) => ("InvalidHeader", vec![]),
         Error::Cookie(_) => ("Cookie", vec![]),
         Error::Checkpoint(_) => ("Checkpoint", vec![]),
-        Error::PrivateAddress { host, via } => (
-            "PrivateAddress",
-            vec![
-                ("host", host.into_bound_py_any(py)?),
-                ("via", via.into_bound_py_any(py)?),
-            ],
-        ),
-        Error::Overloaded { site, lane } => (
-            "Overloaded",
-            vec![
-                ("site", site.into_bound_py_any(py)?),
-                ("lane", lane.into_bound_py_any(py)?),
-            ],
-        ),
     })
 }

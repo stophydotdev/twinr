@@ -46,6 +46,7 @@ def test_a_shared_limiter_learns_from_a_throttle_and_holds_back_other_sessions(s
     assert (seen.limit, seen.in_flight) == (4, 0)
     assert seen.paused_for is not None and 5 < seen.paused_for <= 7
     assert seen.since_backoff is not None and seen.since_backoff < 5
+    assert seen.baseline is None
     with pytest.raises(errors.Overloaded) as held:
         opened(server, limiter=limiter, lane="api", timeout=1).get(server.url + "/")
     assert (held.value.site, held.value.lane) == ("localhost", "api")

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import {
+  InvalidProxyError,
   NoProfileError,
   PrivateAddressError,
   ProxyRefusedError,
@@ -174,5 +175,9 @@ describe("errors", () => {
     assert.deepEqual(socks.asked, [`localhost:${port}`]);
     const wrong = session({ proxy: `socks5h://alice:nope@127.0.0.1:${socks.port}` });
     await assert.rejects(wrong.get(`${server.url}/socks`), (error) => error instanceof ProxyRefusedError && error.status === 407);
+  });
+
+  test("a proxy twinr cannot use throws InvalidProxyError", () => {
+    assert.throws(() => session({ proxy: "ftp://127.0.0.1:1" }), InvalidProxyError);
   });
 });

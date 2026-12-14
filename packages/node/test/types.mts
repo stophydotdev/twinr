@@ -1,4 +1,4 @@
-import { Limiter, Session, TwinrError, type AnyTwinrError, type Browser, type Cookie, type LimitSnapshot, type Os, type Vendor } from "@stophy/twinr";
+import { Limiter, Session, TwinrError, type AnyTwinrError, type TwinrErrorCode, type Browser, type Cookie, type LimitSnapshot, type Os, type Vendor } from "@stophy/twinr";
 
 const session = new Session({ browser: "chrome", os: "linux", version: 159, locale: "de-DE" });
 new Session({ browser: "chrome", os: "linux" });
@@ -53,6 +53,8 @@ try {
     }
     // @ts-expect-error codes are the twinr::Error variants
     if (error.code === "Nope") void 0;
+    const everyCodeHasItsClass: TwinrErrorCode extends AnyTwinrError["code"] ? true : never = true;
+    void everyCodeHasItsClass;
   }
 }
 

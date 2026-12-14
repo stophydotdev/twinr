@@ -1,5 +1,40 @@
 use napi::Status;
+use napi_derive::napi;
 use serde_json::{Value, json};
+
+/// The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
+/// error class per value, so this enum is the only list of them.
+#[napi(string_enum)]
+#[derive(Debug)]
+pub enum ErrorCode {
+    PersonaJson,
+    InvalidPersona,
+    NoBrowser,
+    NoOs,
+    NoProfile,
+    InvalidLocale,
+    Conflict,
+    Tls,
+    InvalidUrl,
+    UnsupportedScheme,
+    InvalidProxy,
+    ProxyRefused,
+    ProxyFailed,
+    PrivateAddress,
+    Io,
+    ConnectTimeout,
+    Timeout,
+    Overloaded,
+    BodyTooLarge,
+    Http1,
+    H1,
+    H2,
+    TooManyRedirects,
+    Decode,
+    InvalidHeader,
+    Cookie,
+    Checkpoint,
+}
 
 /// Carries a `twinr::Error` to `index.js`, which raises the typed error class for its `code`.
 ///
@@ -8,21 +43,22 @@ use serde_json::{Value, json};
 /// and the variant's fields follow in camelCase.
 pub(crate) fn to_js(error: &twinr::Error) -> napi::Error {
     let (code, fields) = describe(error);
-    let mut detail = json!({ "code": code, "message": error.to_string() });
+    let mut detail = json!({ "code": format!("{code:?}"), "message": error.to_string() });
     if let (Value::Object(detail), Value::Object(fields)) = (&mut detail, fields) {
         detail.extend(fields);
     }
     napi::Error::new(Status::GenericFailure, detail.to_string())
 }
 
-fn describe(error: &twinr::Error) -> (&'static str, Value) {
+fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
+    use ErrorCode as C;
     use twinr::Error as E;
     let none = Value::Null;
     match error {
-        E::PersonaJson(_) => ("PersonaJson", none),
-        E::InvalidPersona(_) => ("InvalidPersona", none),
-        E::NoBrowser => ("NoBrowser", none),
-        E::NoOs => ("NoOs", none),
+        E::PersonaJson(_) => (C::PersonaJson, none),
+        E::InvalidPersona(_) => (C::InvalidPersona, none),
+        E::NoBrowser => (C::NoBrowser, none),
+        E::NoOs => (C::NoOs, none),
         E::NoProfile {
             browser,
             os,
@@ -30,30 +66,30 @@ fn describe(error: &twinr::Error) -> (&'static str, Value) {
             oldest,
             newest,
         } => (
-            "NoProfile",
+            C::NoProfile,
             json!({ "browser": browser.key(), "os": os.key(), "version": version, "oldest": oldest, "newest": newest }),
         ),
-        E::InvalidLocale(_) => ("InvalidLocale", none),
-        E::Conflict(_) => ("Conflict", none),
-        E::Tls(_) => ("Tls", none),
-        E::InvalidUrl(_) => ("InvalidUrl", none),
-        E::UnsupportedScheme(_) => ("UnsupportedScheme", none),
-        E::InvalidProxy(_) => ("InvalidProxy", none),
-        E::ProxyRefused(status) => ("ProxyRefused", json!({ "status": status })),
-        E::ProxyFailed(_) => ("ProxyFailed", none),
-        E::PrivateAddress { host, via } => ("PrivateAddress", json!({ "host": host, "via": via })),
-        E::Io(_) => ("Io", none),
-        E::ConnectTimeout { origin } => ("ConnectTimeout", json!({ "origin": origin })),
-        E::Timeout => ("Timeout", none),
-        E::Overloaded { site, lane } => ("Overloaded", json!({ "site": site, "lane": lane })),
-        E::BodyTooLarge { limit } => ("BodyTooLarge", json!({ "limit": limit })),
-        E::Http1 { origin, persona } => ("Http1", json!({ "origin": origin, "persona": persona })),
-        E::H1(_) => ("H1", none),
-        E::H2(_) => ("H2", none),
-        E::TooManyRedirects(limit) => ("TooManyRedirects", json!({ "limit": limit })),
-        E::Decode { coding, .. } => ("Decode", json!({ "coding": coding })),
-        E::InvalidHeader(_) => ("InvalidHeader", none),
-        E::Cookie(_) => ("Cookie", none),
-        E::Checkpoint(_) => ("Checkpoint", none),
+        E::InvalidLocale(_) => (C::InvalidLocale, none),
+        E::Conflict(_) => (C::Conflict, none),
+        E::Tls(_) => (C::Tls, none),
+        E::InvalidUrl(_) => (C::InvalidUrl, none),
+        E::UnsupportedScheme(_) => (C::UnsupportedScheme, none),
+        E::InvalidProxy(_) => (C::InvalidProxy, none),
+        E::ProxyRefused(status) => (C::ProxyRefused, json!({ "status": status })),
+        E::ProxyFailed(_) => (C::ProxyFailed, none),
+        E::PrivateAddress { host, via } => (C::PrivateAddress, json!({ "host": host, "via": via })),
+        E::Io(_) => (C::Io, none),
+        E::ConnectTimeout { origin } => (C::ConnectTimeout, json!({ "origin": origin })),
+        E::Timeout => (C::Timeout, none),
+        E::Overloaded { site, lane } => (C::Overloaded, json!({ "site": site, "lane": lane })),
+        E::BodyTooLarge { limit } => (C::BodyTooLarge, json!({ "limit": limit })),
+        E::Http1 { origin, persona } => (C::Http1, json!({ "origin": origin, "persona": persona })),
+        E::H1(_) => (C::H1, none),
+        E::H2(_) => (C::H2, none),
+        E::TooManyRedirects(limit) => (C::TooManyRedirects, json!({ "limit": limit })),
+        E::Decode { coding, reason } => (C::Decode, json!({ "coding": coding, "reason": reason })),
+        E::InvalidHeader(_) => (C::InvalidHeader, none),
+        E::Cookie(_) => (C::Cookie, none),
+        E::Checkpoint(_) => (C::Checkpoint, none),
     }
 }

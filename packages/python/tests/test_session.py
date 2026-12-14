@@ -134,3 +134,8 @@ def test_a_socks5h_proxy_with_a_login_carries_the_request(server: Server, socks:
     with pytest.raises(errors.ProxyRefused) as refused:
         wrong.get(server.url + "/")
     assert refused.value.status == 407
+
+
+def test_a_proxy_twinr_cannot_use_raises_invalid_proxy() -> None:
+    with pytest.raises(errors.InvalidProxy):
+        twinr.blocking.Session(browser="chrome", os="linux", proxy="ftp://127.0.0.1:1")

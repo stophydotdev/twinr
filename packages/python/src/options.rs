@@ -34,13 +34,9 @@ impl Held {
                 key => builder = set(builder, key, &value)?,
             }
         }
-        builder = match (limiter, lane) {
-            (Some(limiter), lane) => {
-                builder.limiter(&limiter.get().inner, lane.unwrap_or_default())
-            }
-            (None, Some(_)) => return Err(PyValueError::new_err("lane needs a limiter")),
-            (None, None) => builder,
-        };
+        let limiter = limiter.as_ref().map(|limiter| &limiter.get().inner);
+        let builder = crate::builder::limited(builder, limiter, lane)
+            .ok_or_else(|| PyValueError::new_err("lane needs a limiter"))?;
         let session = builder.build().map_err(|error| errors::to_py(&error))?;
         Ok(Self(Mutex::new(Some(session))))
     }
@@ -144,16 +140,10 @@ fn named<T: Copy>(given: &str, all: &[T], key: fn(T) -> &'static str, what: &str
     })
 }
 
-/// The longest duration a setting takes, about 136 years: any longer could not be added to a
-/// monotonic clock reading, and a request would get no deadline at all.
-const MAX_SECONDS: f64 = 4_294_967_295.0;
-
 fn seconds(value: &Bound<'_, PyAny>) -> PyResult<Duration> {
     let seconds: f64 = value.extract()?;
-    let duration = Some(seconds)
-        .filter(|seconds| *seconds <= MAX_SECONDS)
-        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
-    duration.ok_or_else(|| PyValueError::new_err(format!("not a duration in seconds: {seconds}")))
+    crate::builder::duration(seconds)
+        .ok_or_else(|| PyValueError::new_err(format!("not a duration in seconds: {seconds}")))
 }
 
 fn bytes(value: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
