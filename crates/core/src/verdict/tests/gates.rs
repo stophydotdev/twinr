@@ -18,7 +18,7 @@ const ROBOT: &str = "<html><head><title>Are you a robot?</title></head><body><p>
 const WEIBO: &str = r#"<html><head><meta charset="utf-8"><title>Sina Visitor System</title></head><body><script src="//passport.sinaimg.cn/js/visitor/mini_original.js"></script></body></html>"#;
 const BLOCKED: &str = "<html><head><title>Attention Required!</title></head><body><h1>Sorry, you have been blocked</h1><p>You are unable to access example.com</p></body></html>";
 const RATE_LIMITED: &str = "<html><head><title>Too Many Requests</title></head><body><h1>Too Many Requests</h1><p>Please try again in a few minutes.</p></body></html>";
-const ROBOTER: &str = "<html><head><title>Sicherheitsprüfung</title></head><body><p>Bitte bestätigen Sie, dass Sie kein Roboter sind.</p></body></html>";
+const ROBOTER: &str = "<html><head><title>Sicherheitsprüfung</title></head><body><p>Ich bin kein Roboter.</p></body></html>";
 const REDDIT: &str = "<html><body><h1>whoa there, pardner!</h1><p>Your request has been blocked by network security.</p><p>To continue, log in to your Reddit account or use your developer token.</p></body></html>";
 const AUTOMATED: &str = "<html><body><p>This website doesn't allow unidentified, automated traffic. If you think you were blocked by mistake, contact the site owner.</p></body></html>";
 
