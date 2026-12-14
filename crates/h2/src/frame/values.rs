@@ -27,19 +27,7 @@ impl StreamId {
     }
 }
 
-impl TryFrom<u32> for StreamId {
-    type Error = &'static str;
-
-    fn try_from(id: u32) -> Result<Self, Self::Error> {
-        Self::new(id).ok_or("stream id out of range")
-    }
-}
-
-impl From<StreamId> for u32 {
-    fn from(id: StreamId) -> Self {
-        id.get()
-    }
-}
+validated!(StreamId, u32, "stream id out of range", |id| id.get());
 
 /// A `WINDOW_UPDATE` increment: between 1 and `2^31 - 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,19 +50,12 @@ impl WindowIncrement {
     }
 }
 
-impl TryFrom<u32> for WindowIncrement {
-    type Error = &'static str;
-
-    fn try_from(increment: u32) -> Result<Self, Self::Error> {
-        Self::new(increment).ok_or("window increment out of range")
-    }
-}
-
-impl From<WindowIncrement> for u32 {
-    fn from(increment: WindowIncrement) -> Self {
-        increment.get()
-    }
-}
+validated!(
+    WindowIncrement,
+    u32,
+    "window increment out of range",
+    |increment| increment.get()
+);
 
 /// A stream weight from 1 to 256, as RFC 9113 means it. The wire byte is one less, so a
 /// browser's "weight 256" goes out as `0xff`.
@@ -101,19 +82,8 @@ impl Weight {
     }
 }
 
-impl TryFrom<u16> for Weight {
-    type Error = &'static str;
-
-    fn try_from(weight: u16) -> Result<Self, Self::Error> {
-        Self::new(weight).ok_or("weight must be from 1 to 256")
-    }
-}
-
-impl From<Weight> for u16 {
-    fn from(weight: Weight) -> Self {
-        weight.get()
-    }
-}
+validated!(Weight, u16, "weight must be from 1 to 256", |weight| weight
+    .get());
 
 /// The priority block of a HEADERS or PRIORITY frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
