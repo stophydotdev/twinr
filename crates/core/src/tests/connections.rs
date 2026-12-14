@@ -1,12 +1,11 @@
 use std::future::Future;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
-use super::server::{Quirk, Reply, Server, Then};
+use super::server::{Proxy, Quirk, Reply, Server, Then};
 use super::{chromium_session, gzip};
 use crate::Error;
 
@@ -182,50 +181,12 @@ async fn a_server_that_picks_http1_is_a_typed_error() {
     );
 }
 
-async fn proxy(credentials: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let heads = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&heads);
-    tokio::spawn(async move {
-        loop {
-            let (client, _) = listener.accept().await.unwrap();
-            tokio::spawn(tunnel(client, credentials, Arc::clone(&seen)));
-        }
-    });
-    (port, heads)
-}
-
-async fn tunnel(mut client: TcpStream, credentials: &str, heads: Arc<Mutex<Vec<String>>>) {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        head.push(client.read_u8().await.unwrap());
-    }
-    let head = String::from_utf8(head).unwrap();
-    heads.lock().unwrap().push(head.clone());
-    if !head.contains(&format!("Proxy-Authorization: Basic {credentials}\r\n")) {
-        let refusal = b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n";
-        client.write_all(refusal).await.unwrap();
-        return;
-    }
-    let mut upstream = TcpStream::connect(head.split(' ').nth(1).unwrap())
-        .await
-        .unwrap();
-    client
-        .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
-        .await
-        .unwrap();
-    tokio::io::copy_bidirectional(&mut client, &mut upstream)
-        .await
-        .ok();
-}
-
 #[tokio::test]
 async fn connections_tunnel_through_an_authenticating_proxy() {
     let server = Server::start(|_| Reply::ok("through")).await;
-    let (port, heads) = proxy("dXNlcjpwQHNz").await;
+    let proxy = Proxy::start(server.port, Some("dXNlcjpwQHNz")).await;
     let through = |password: &str| {
-        let proxy = format!("http://user:{password}@127.0.0.1:{port}");
+        let proxy = format!("http://user:{password}@127.0.0.1:{}", proxy.port);
         let session = chromium_session(server.roots.clone())
             .proxy(proxy)
             .build()
@@ -239,7 +200,7 @@ async fn connections_tunnel_through_an_authenticating_proxy() {
         .unwrap()
         .to_owned();
     assert_eq!(
-        heads.lock().unwrap().first().unwrap(),
+        proxy.heads().first().unwrap(),
         &format!(
             "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: keep-alive\r\n\
              User-Agent: {agent}\r\nProxy-Authorization: Basic dXNlcjpwQHNz\r\n\r\n"

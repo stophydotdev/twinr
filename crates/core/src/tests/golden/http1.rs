@@ -11,7 +11,7 @@ use twinr_tls::Roots;
 
 use crate::http1::{encode, ordered, template};
 use crate::tests::profiles::{directory, http1_profiles, profile};
-use crate::tests::server::mapping_proxy;
+use crate::tests::server::Proxy;
 use crate::{Browser, PrivateAddresses, Session};
 
 fn captures((browser, major): (Browser, u32)) -> (String, String) {
@@ -130,12 +130,12 @@ async fn session_sends_the_capture((browser, major): (Browser, u32)) {
             .unwrap()
             .to_pem()
             .unwrap();
-        let proxy = mapping_proxy(server.local_addr().unwrap().port()).await;
+        let proxy = Proxy::start(server.local_addr().unwrap().port(), None).await;
         let session = Session::builder().persona(profile(browser, major));
         let session = session
             .roots(Roots::Pem(pem))
             .private_addresses(PrivateAddresses::Allow)
-            .proxy(format!("http://127.0.0.1:{proxy}"));
+            .proxy(proxy.url());
         let session = session.build().unwrap();
         let capturing = thread::spawn(move || server.capture_next());
         session.get(&url).send().await.unwrap();
