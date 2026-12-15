@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from types import TracebackType
-from typing import TypedDict
+from typing import TypedDict, overload
 
 from typing_extensions import Unpack
 
@@ -72,7 +72,7 @@ class HintMemory:
         """How many (persona, origin) asks it holds."""
 
 class SessionOptions(TypedDict, total=False):
-    """The keyword arguments both sessions take besides `browser` and `os`; see `Session`."""
+    """The keyword arguments both sessions take besides their identity; see `Session`."""
 
     version: int | None
     locale: str | None
@@ -113,9 +113,26 @@ class Session:
     to the IP addresses to connect to in place of asking DNS, as curl's `--resolve` does; they
     still pass that check. Every other host goes to the process's DNS cache, which keeps an answer
     for 60 seconds, as Chrome does.
+
+    `user_agent`, a real browser's exact `User-Agent`, takes the place of `browser`, `os` and
+    `version`: the session is the bundled persona that sends it, so cookies that browser earned
+    keep working. `user_agent_data` (its `navigator.userAgentData`, as a dict or JSON) and
+    `user_agent_hints` (its `sec-ch-ua*` headers) are checked against that persona. A mobile
+    browser, Edge, Opera, HeadlessChrome and any other user agent no persona sends raise
+    `twinr.errors.UserAgent`, or `twinr.errors.NoProfile` for a major twinr does not bundle.
     """
 
+    @overload
     def __init__(self, *, browser: Browser, os: Os, **options: Unpack[SessionOptions]) -> None: ...
+    @overload
+    def __init__(
+        self,
+        *,
+        user_agent: str,
+        user_agent_data: str | Mapping[str, object] | None = None,
+        user_agent_hints: Mapping[str, str] | None = None,
+        **options: Unpack[SessionOptions],
+    ) -> None: ...
     def get(
         self, url: str, *, headers: Mapping[str, str | bytes] | None = None
     ) -> asyncio.Future[Response]:
@@ -149,7 +166,17 @@ class BlockingSession:
     """`Session` for scripts and notebooks: each request blocks until its response is read, with
     the GIL released while it runs. It takes the same arguments as `Session`."""
 
+    @overload
     def __init__(self, *, browser: Browser, os: Os, **options: Unpack[SessionOptions]) -> None: ...
+    @overload
+    def __init__(
+        self,
+        *,
+        user_agent: str,
+        user_agent_data: str | Mapping[str, object] | None = None,
+        user_agent_hints: Mapping[str, str] | None = None,
+        **options: Unpack[SessionOptions],
+    ) -> None: ...
     def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
         """A `GET` navigation to `url`; raises a `twinr.errors.Error` when it fails."""
     def request(

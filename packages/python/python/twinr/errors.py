@@ -30,6 +30,20 @@ class NoProfile(Error):
     newest: int
 
 
+class UserAgent(Error):
+    """A `user_agent` picks no bundled persona. `reason` says why: `unknown-browser`, `mobile`,
+    `derived` (a browser built on a bundled one, such as Edge, Opera or HeadlessChrome, named by
+    `product` and `base`), `unknown-os` (`base` has no values for its platform), `differs` (the
+    persona of that release, `persona`, sends `expected`) or `hints` (the client hints contradict
+    it)."""
+
+    reason: str
+    product: str | None
+    base: str | None
+    persona: str | None
+    expected: str | None
+
+
 class InvalidLocale(Error):
     """A locale is not a language tag such as `en-US` or `de`."""
 

@@ -1,8 +1,10 @@
+mod corpus;
 mod gates;
 mod pages;
 mod precedence;
 mod refused;
 mod scans;
+mod soft;
 mod sourced;
 mod throttle;
 

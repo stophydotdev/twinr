@@ -10,6 +10,10 @@ new Session({ browser: "chrome", os: "windows-xp" });
 // @ts-expect-error the operating system is required
 new Session({ browser: "chrome" });
 
+new Session({ userAgent: "Mozilla/5.0", userAgentData: { mobile: false }, userAgentHints: { "sec-ch-ua-mobile": "?0" } });
+// @ts-expect-error a user agent picks the browser, so naming one too fails type-checking
+new Session({ userAgent: "Mozilla/5.0", browser: "chrome", os: "linux" });
+
 const browser: Browser = "firefox";
 const os: Os = "linux";
 new Session({ browser, os });

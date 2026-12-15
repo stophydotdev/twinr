@@ -15,13 +15,17 @@ pub(crate) struct Held(Mutex<Option<twinr::Session>>);
 
 impl Held {
     pub(crate) fn build(
-        browser: &str,
-        os: &str,
+        browser: Option<&str>,
+        os: Option<&str>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
-        let browser = named(browser, Browser::ALL, Browser::key, "browser")?;
-        let os = named(os, Os::ALL, Os::key, "os")?;
-        let mut builder = twinr::Session::builder().browser(browser).os(os);
+        let mut builder = twinr::Session::builder();
+        if let Some(browser) = browser {
+            builder = builder.browser(named(browser, Browser::ALL, Browser::key, "browser")?);
+        }
+        if let Some(os) = os {
+            builder = builder.os(named(os, Os::ALL, Os::key, "os")?);
+        }
         let given = options
             .into_iter()
             .flatten()
@@ -112,6 +116,9 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
         "accept_language" => builder.accept_language(value.extract::<String>()?),
         "proxy" => builder.proxy(value.extract::<String>()?),
         "resolve" => pinned(builder, value.cast::<PyMapping>()?)?,
+        "user_agent" => builder.user_agent(value.extract::<String>()?),
+        "user_agent_data" => builder.user_agent_data(json(value)?),
+        "user_agent_hints" => hinted(builder, value.cast::<PyMapping>()?)?,
         "roots" => builder.roots(Roots::Pem(value.cast::<PyBytes>()?.as_bytes().to_vec())),
         "timeout" => builder.timeout(seconds(value)?),
         "connect_timeout" => builder.connect_timeout(seconds(value)?),
@@ -142,6 +149,24 @@ fn pinned(mut builder: SessionBuilder, pins: &Bound<'_, PyMapping>) -> PyResult<
             ))
         })?;
         builder = builder.resolve(&host, parsed);
+    }
+    Ok(builder)
+}
+
+/// `value` as JSON text: a `str` as it is, anything else through `json.dumps`.
+fn json(value: &Bound<'_, PyAny>) -> PyResult<String> {
+    if let Ok(text) = value.cast::<PyString>() {
+        return Ok(text.to_str()?.to_owned());
+    }
+    let dumps = value.py().import("json")?.getattr("dumps")?;
+    dumps.call1((value,))?.extract()
+}
+
+/// `builder` checking each `sec-ch-ua*` header in `headers` against its user agent's persona.
+fn hinted(mut builder: SessionBuilder, headers: &Bound<'_, PyMapping>) -> PyResult<SessionBuilder> {
+    for item in headers.items()?.iter() {
+        let (name, value): (String, String) = item.extract()?;
+        builder = builder.user_agent_hint(name, value);
     }
     Ok(builder)
 }
