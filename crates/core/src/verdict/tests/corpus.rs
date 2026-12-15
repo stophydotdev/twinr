@@ -14,13 +14,9 @@ use twinr_h2::Field;
 
 use crate::verdict::{Verdict, classify};
 
-/// Walls no rule recognises yet: an Akamai denial sent as `application/blank`, and two 403
-/// pages behind Cloudflare whose only sign is their wording, which stay [`Verdict::Refused`].
-const KNOWN_MISSES: [&str; 3] = [
-    "wall-akamai--ups-bare",
-    "wall-other--indeed-bare",
-    "wall-other--stockx",
-];
+/// Walls no rule recognises yet: an Akamai denial sent as `application/blank`, and a 403 page
+/// behind Cloudflare whose only sign is its wording, which stay [`Verdict::Refused`].
+const KNOWN_MISSES: [&str; 2] = ["wall-akamai--ups-bare", "wall-other--stockx"];
 
 struct Capture {
     name: String,
@@ -44,14 +40,15 @@ fn capture(path: &Path) -> Capture {
     let file = std::fs::File::open(path).unwrap();
     GzDecoder::new(file).read_to_end(&mut raw).unwrap();
     let split = raw.windows(2).position(|pair| pair == b"\n\n").unwrap();
-    let head = String::from_utf8(raw.get(..split).unwrap().to_vec()).unwrap();
+    let (head, rest) = raw.split_at(split);
+    let head = String::from_utf8(head.to_vec()).unwrap();
     let mut lines = head.lines();
     let status = lines.next().unwrap().parse().unwrap();
     let headers: Vec<Field> = lines
         .map(|line| line.split_once(": ").unwrap())
         .map(|(name, value)| Field::new(name.to_owned(), value.to_owned()))
         .collect();
-    let mut body = raw.get(split + 2..).unwrap().to_vec();
+    let mut body = rest.strip_prefix(b"\n\n").unwrap().to_vec();
     let length = headers
         .iter()
         .find(|field| field.name.eq_ignore_ascii_case(b"x-corpus-length"))
