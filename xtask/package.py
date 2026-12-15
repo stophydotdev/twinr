@@ -2,10 +2,12 @@
 
 A crate whose version crates.io already has, such as the patched `boring` crates whose version
 follows BoringSSL's, is left out of the stage: the crates depending on it take that version from
-crates.io, and `cargo publish --workspace` publishes only what is new.
+crates.io, and `cargo publish --workspace` publishes only what is new. `--all` stages every crate
+whatever crates.io has, as a pull request or `main` checks that each still packages.
 """
 
 import json
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -134,7 +136,7 @@ def main():
     new, published = [], []
     for folder in FORKS + LIBRARIES:
         name, crate_version = staged_version(folder, version)
-        on_index = on_crates_io(name, crate_version)
+        on_index = "--all" not in sys.argv[1:] and on_crates_io(name, crate_version)
         (published if on_index else new).append(folder)
         print(f"{name} {crate_version}: {'on crates.io, not published again' if on_index else 'new'}", flush=True)
     if not new:

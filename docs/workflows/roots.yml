@@ -1,0 +1,52 @@
+name: roots
+
+on:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - crates/tls/**
+      - crates/core/src/tests/roots.rs
+      - .github/workflows/roots.yml
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  roots:
+    name: default roots on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: runner.os == 'Windows'
+        name: BoringSSL's Windows assembly needs NASM
+        run: choco install nasm --no-progress -y && echo "C:\Program Files\NASM" >> "$GITHUB_PATH"
+      - run: cargo test --locked --package twinr --lib --no-run
+      - name: A default session verifies real sites and refuses bad certificates with no roots at BoringSSL's paths
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-roots"
+          SSL_CERT_FILE="$RUNNER_TEMP/no-roots/cert.pem" SSL_CERT_DIR="$RUNNER_TEMP/no-roots" \
+            cargo test --locked --package twinr --lib tests::roots -- --ignored
