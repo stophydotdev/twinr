@@ -222,6 +222,7 @@ pub(super) fn searched(test: Test) -> &'static [&'static str] {
         | Test::BlockPagePhrase(strings) => strings,
         Test::BlockPageReference => &[REFERENCE],
         Test::Status(_)
+        | Test::BlockPageEdgeId
         | Test::HeaderPresent(_)
         | Test::HeaderContains(..)
         | Test::HeaderNamePrefix(_)

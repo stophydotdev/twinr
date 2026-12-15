@@ -10,6 +10,7 @@ documentation = "https://docs.rs/twinr"
 readme = "README.md"
 keywords = ["http-client", "web-scraping", "browser", "tls-fingerprint", "ja4"]
 categories = ["web-programming::http-client", "network-programming"]
+exclude = ["fixtures/pages/"]
 publish = false
 
 [package.metadata.docs.rs]
