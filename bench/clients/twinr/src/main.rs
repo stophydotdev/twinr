@@ -6,9 +6,12 @@
 //! - `cold <url> <ca.pem> <body bytes>`: one session, one request
 //! - `burst <url> <ca.pem> <body bytes> <in flight>`: one new session, every request at once
 //! - `idle <url> <ca.pem> <body bytes> <sessions>`: holds the sessions until stdin closes
+//! - `hinted <url> <ca.pem> <body bytes> <rounds>`: for `url` answering with `critical-ch`, a new
+//!   session's first response, alone and sharing a [`twinr::HintMemory`] an earlier session filled
 //! - `peet`: prints what <https://tls.peet.ws/api/all> saw
 //! - `page <url> <prefix>` and `judge <prefix>`: see [`sites`]
 
+mod hints;
 mod measure;
 mod sites;
 
@@ -53,6 +56,9 @@ fn main() -> Result<(), BoxError> {
             ["idle", url, ca, body, sessions] => {
                 idle(&target(url, ca, body)?, sessions.parse()?).await
             }
+            ["hinted", url, ca, body, rounds] => {
+                print(&hints::hinted(&target(url, ca, body)?, rounds.parse()?).await?)
+            }
             ["peet"] => print(&peet().await?),
             ["page", url, prefix] => sites::page(url, prefix).await,
             ["judge", prefix] => print(&sites::judge(prefix)?),
@@ -82,13 +88,15 @@ fn print(line: &str) -> Result<(), BoxError> {
 }
 
 fn session(roots: Roots) -> Result<Session, BoxError> {
-    let session = Session::builder()
+    Ok(builder(roots).build()?)
+}
+
+fn builder(roots: Roots) -> twinr::SessionBuilder {
+    Session::builder()
         .browser(Browser::Chrome)
         .os(Os::Linux)
         .roots(roots)
         .private_addresses(PrivateAddresses::Allow)
-        .build()?;
-    Ok(session)
 }
 
 fn trusting(target: &Target) -> Result<Session, BoxError> {

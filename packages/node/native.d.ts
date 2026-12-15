@@ -16,6 +16,19 @@ export declare class CompletionQueue {
 }
 
 /**
+ * The client hints each origin asked for with `accept-ch`, kept for every session given it as
+ * the session option `hintMemory`: a new session's first request to an origin a session of the
+ * same persona heard from sends them up front, as Chrome does on a later visit, with no
+ * `critical-ch` restart. It keeps at most 10,000 asks, which never expire, as Chrome's do not.
+ */
+export declare class HintMemory {
+  /** An empty memory. */
+  constructor()
+  /** How many (persona, origin) asks it holds. */
+  get size(): number
+}
+
+/**
  * Learns how many requests each site takes at once and holds requests to it. Share one between
  * sessions with the session option `limiter`.
  */
@@ -62,7 +75,7 @@ export declare class NativeSession {
    *
    * Every error `twinr::SessionBuilder::build` returns, carried as described in `error.rs`.
    */
-  constructor(options: SessionOptions, limiter?: Limiter | undefined | null)
+  constructor(options: SessionOptions, limiter?: Limiter | undefined | null, hintMemory?: HintMemory | undefined | null)
   /**
    * Adds cookies to the jar from `json`, an array in the `DevTools` `Network.Cookie` format.
    *

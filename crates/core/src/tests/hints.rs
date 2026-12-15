@@ -1,3 +1,5 @@
+mod memory;
+
 use serde::Deserialize;
 use twinr_capture::http2::Http2Capture;
 

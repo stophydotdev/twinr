@@ -1,6 +1,6 @@
 "use strict";
 
-const { CompletionQueue, ErrorCode, Limiter, NativeResponse, NativeSession } = loadNative();
+const { CompletionQueue, ErrorCode, HintMemory, Limiter, NativeResponse, NativeSession } = loadNative();
 
 /**
  * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
@@ -128,7 +128,7 @@ class Session {
       throw new TypeError(`version must be a whole number from 0 to 65535, not ${version}`);
     }
     try {
-      this.#native = new NativeSession(options, options?.limiter);
+      this.#native = new NativeSession(options, options?.limiter, options?.hintMemory);
     } catch (error) {
       throw typedError(error);
     }
@@ -171,4 +171,4 @@ class Session {
   }
 }
 
-module.exports = { Session, Response, Limiter, TwinrError, ...errors };
+module.exports = { Session, Response, Limiter, HintMemory, TwinrError, ...errors };

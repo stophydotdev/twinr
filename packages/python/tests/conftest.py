@@ -14,6 +14,7 @@ from hypercorn.asyncio import serve
 from hypercorn.config import Config
 
 FLAKY: list[str] = []
+HINTED: list[str] = []
 PAGE = b"<html><head><title>hi</title></head><body><p>hello from the test server</p></body></html>"
 
 
@@ -34,10 +35,14 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
             break
     path = scope["path"]
     status, headers, content = 200, [(b"content-type", b"text/html")], PAGE
-    if path == "/echo":
+    if path in ("/echo", "/hinted"):
         seen = [[name.decode(), value.decode()] for name, value in scope["headers"]]
         reply = {"method": scope["method"], "headers": seen, "body": body.decode()}
         headers, content = [(b"content-type", b"application/json")], json.dumps(reply).encode()
+    if path == "/hinted":
+        HINTED.append(path)
+        hints = b"sec-ch-ua-arch, sec-ch-ua-bitness"
+        headers = [*headers, (b"accept-ch", hints), (b"critical-ch", hints)]
     elif path == "/throttled":
         status, headers = 429, [*headers, (b"retry-after", b"7")]
     elif path == "/walled":

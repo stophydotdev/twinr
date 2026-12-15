@@ -9,6 +9,7 @@ mod builder;
 mod completions;
 mod error;
 mod limiter;
+mod memory;
 mod response;
 mod session;
 
