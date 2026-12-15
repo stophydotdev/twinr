@@ -37,7 +37,8 @@ pub enum Error {
     Invalid(Invalid),
     /// BoringSSL would send a different ClientHello than the spec, in each of these ways.
     Unsupported(Vec<Gap>),
-    /// No root certificate to trust: a PEM bundle or BoringSSL's default verify paths hold none.
+    /// No root certificate to trust: a PEM bundle or the paths [`Roots::System`](crate::Roots)
+    /// reads hold none.
     NoRoots,
     /// BoringSSL refused a setting.
     Tls(ErrorStack),

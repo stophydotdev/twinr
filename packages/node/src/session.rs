@@ -36,7 +36,8 @@ pub struct SessionOptions {
     /// A proxy every connection goes through: `http://`, `socks5://` (names resolved here) or
     /// `socks5h://` (names resolved by the proxy), as `scheme://[user:password@]host:port`.
     pub proxy: Option<String>,
-    /// PEM certificates trusted as roots in place of the system's.
+    /// PEM certificates trusted as roots in place of the Chrome Root Store twinr bundles and
+    /// verifies with by default on every OS.
     pub ca: Option<Either<String, Buffer>>,
     /// Whether hosts that are not public, such as `localhost`, a private network or a cloud
     /// metadata address, may be reached; refused with `PrivateAddressError` by default.
