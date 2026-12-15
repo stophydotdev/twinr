@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "es2022",
+    "strict": true,
+    "declaration": true,
+    "stripInternal": true,
+    "removeComments": false,
+    "skipLibCheck": false,
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "."
+  },
+  "files": ["index.ts", "errors.ts"]
+}

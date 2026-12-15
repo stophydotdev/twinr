@@ -29,6 +29,7 @@
     "index.js",
     "index.mjs",
     "index.d.ts",
+    "errors.js",
     "errors.d.ts",
     "index.d.mts",
     "native.d.ts"
@@ -50,8 +51,10 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "napi build --release --no-const-enum --dts native.d.ts",
-    "build:debug": "napi build --no-const-enum --dts native.d.ts",
+    "build": "napi build --release --no-const-enum --dts native.d.ts && tsc -p tsconfig.json",
+    "build:debug": "napi build --no-const-enum --dts native.d.ts && tsc -p tsconfig.json",
+    "build:ts": "tsc -p tsconfig.json",
+    "prepack": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.mjs test/*.test.cjs && tsc -p test",
     "build:platform": "napi build --platform --no-js --release --no-const-enum --dts native.d.ts"
   },
