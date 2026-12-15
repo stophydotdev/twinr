@@ -5,6 +5,7 @@ use super::{Kind, Proxy, status_code};
 use crate::Error;
 use crate::address::PrivateAddresses;
 use crate::pool::Origin;
+use crate::resolver::{Names, Resolver};
 
 #[test]
 fn proxy_urls_give_an_address_and_basic_credentials() {
@@ -101,6 +102,14 @@ async fn scripted(steps: Vec<(Vec<u8>, Vec<u8>)>, echo: bool) -> u16 {
     port
 }
 
+fn allowed() -> Names {
+    Names {
+        resolver: Resolver::new(),
+        pins: std::collections::HashMap::new(),
+        private: PrivateAddresses::Allow,
+    }
+}
+
 fn target(host: &str) -> Origin {
     Origin {
         tls: true,
@@ -111,9 +120,7 @@ fn target(host: &str) -> Origin {
 
 async fn tunnel(scheme: &str, port: u16, host: &str) -> Result<tokio::net::TcpStream, Error> {
     let proxy = Proxy::parse(&format!("{scheme}127.0.0.1:{port}")).unwrap();
-    proxy
-        .connect(&target(host), None, PrivateAddresses::Allow)
-        .await
+    proxy.connect(&target(host), None, &allowed()).await
 }
 
 fn by_name(host: &str) -> Vec<u8> {

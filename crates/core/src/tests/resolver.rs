@@ -1,0 +1,128 @@
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::Ordering::SeqCst;
+use std::time::Duration;
+
+use super::addresses::{PUBLIC_LITERAL, refused};
+use super::chromium;
+use super::server::{Proxy, Reply, Server};
+use super::socks::socks_to;
+use crate::resolver::tests::counting;
+use crate::{PrivateAddresses, Session, SessionBuilder};
+
+const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+fn builder(server: &Server) -> SessionBuilder {
+    Session::builder()
+        .persona(chromium())
+        .roots(server.roots.clone())
+}
+
+#[tokio::test]
+async fn sessions_sharing_a_resolver_look_a_host_up_once_within_the_ttl() {
+    let server = Server::start(|_| Reply::ok("cached")).await;
+    let (resolver, lookups) = counting(Duration::from_millis(5), |_| Ok(vec![LOOPBACK]));
+    let sessions: Vec<Session> = (0..4)
+        .map(|_| {
+            let shared = builder(&server).resolver(&resolver);
+            shared
+                .private_addresses(PrivateAddresses::Allow)
+                .build()
+                .unwrap()
+        })
+        .collect();
+    let requests = sessions.iter().flat_map(|session| [session; 3]);
+    for session in requests {
+        let page = session.get(&server.url("/")).send().await.unwrap();
+        assert_eq!(page.text(), "cached");
+    }
+    assert_eq!((lookups.load(SeqCst), server.connections()), (1, 4));
+}
+
+#[tokio::test]
+async fn a_pinned_loopback_host_is_dialed_only_when_private_addresses_are_allowed() {
+    let server = Server::start(|_| Reply::ok("pinned")).await;
+    let (resolver, lookups) = counting(Duration::ZERO, |_| Ok(vec![LOOPBACK]));
+    let pinned = || {
+        builder(&server)
+            .resolver(&resolver)
+            .resolve("localhost", [LOOPBACK])
+    };
+    let blocked = pinned().build().unwrap();
+    refused(
+        &blocked.get(&server.url("/")).send().await,
+        "localhost",
+        None,
+    );
+    assert_eq!(server.connections(), 0);
+    let allowed = pinned().private_addresses(PrivateAddresses::Allow).build();
+    let page = allowed.unwrap().get(&server.url("/")).send().await.unwrap();
+    assert_eq!(page.text(), "pinned");
+    resolver.resolve("localhost", [LOOPBACK]);
+    let shared_pin = builder(&server).resolver(&resolver).build().unwrap();
+    refused(
+        &shared_pin.get(&server.url("/")).send().await,
+        "localhost",
+        None,
+    );
+    assert_eq!(lookups.load(SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_cached_private_answer_is_refused_on_every_redirect_and_every_session() {
+    let server = Server::start(|seen| match seen.path.as_str() {
+        "/" => Reply::status(302).with("location", "https://internal.test/admin"),
+        _ => Reply::ok("leaked"),
+    })
+    .await;
+    let proxy = Proxy::start(server.port, None).await;
+    let (resolver, lookups) = counting(Duration::ZERO, |_| {
+        Ok(vec![IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))])
+    });
+    let public: IpAddr = PUBLIC_LITERAL.parse().unwrap();
+    let url = format!("https://h1.test:{}/", server.port);
+    let origin = format!("https://h1.test:{}", server.port);
+    for _ in 0..2 {
+        let session = builder(&server)
+            .resolver(&resolver)
+            .resolve("h1.test", [public]);
+        let session = session.proxy(proxy.url()).build().unwrap();
+        refused(
+            &session.get(&url).send().await,
+            "internal.test",
+            Some(&origin),
+        );
+    }
+    assert_eq!(lookups.load(SeqCst), 1);
+    assert_eq!(server.seen().len(), 2);
+    let connects = proxy.connects();
+    assert!(
+        connects.iter().all(|line| line.contains("h1.test")),
+        "{connects:?}"
+    );
+}
+
+#[tokio::test]
+async fn socks5_resolves_through_the_cache_and_proxies_that_resolve_names_never_ask_it() {
+    let server = Server::start(|_| Reply::ok("tunneled")).await;
+    let (resolver, lookups) = counting(Duration::ZERO, |_| Ok(vec![LOOPBACK]));
+    let (socks, _) = socks_to(server.port, None).await;
+    let http = Proxy::start(server.port, None).await;
+    let through = |proxy: String| {
+        let session = builder(&server).resolver(&resolver).proxy(proxy);
+        session
+            .private_addresses(PrivateAddresses::Allow)
+            .build()
+            .unwrap()
+    };
+    let proxies = [
+        format!("socks5://127.0.0.1:{socks}"),
+        format!("socks5://127.0.0.1:{socks}"),
+        format!("socks5h://127.0.0.1:{socks}"),
+        http.url(),
+    ];
+    for proxy in proxies {
+        let page = through(proxy).get(&server.url("/")).send().await.unwrap();
+        assert_eq!(page.text(), "tunneled");
+    }
+    assert_eq!(lookups.load(SeqCst), 1);
+}

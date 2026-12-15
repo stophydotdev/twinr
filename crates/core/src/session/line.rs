@@ -101,11 +101,11 @@ impl Inner {
     async fn dial(&self, origin: &Origin, url: &Url) -> Result<Dialed, Error> {
         let tcp = if let Some(proxy) = &self.proxy {
             let agent = self.persona.navigation_header("user-agent");
-            proxy.connect(origin, agent, self.private_addresses).await?
+            proxy.connect(origin, agent, &self.names).await?
         } else {
             let addresses = match self.direct_policy {
-                Some(policy) => policy.check(origin).await?,
-                None => self.private_addresses.dialable(origin).await?,
+                Some(policy) => policy.check(origin, &self.names).await?,
+                None => self.names.dialable(origin).await?,
             };
             TcpStream::connect(addresses.as_slice()).await?
         };

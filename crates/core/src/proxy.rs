@@ -6,9 +6,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use url::{Host, Url};
 
-use crate::address::PrivateAddresses;
 use crate::error::Error;
 use crate::pool::Origin;
+use crate::resolver::Names;
 
 const MAX_HEAD: usize = 16 * 1024;
 
@@ -72,21 +72,21 @@ impl Proxy {
         Ok(Self { address, kind })
     }
 
-    /// Opens a tunnel to `target` after checking it against `private`. Over HTTP it sends
+    /// Opens a tunnel to `target` after checking it against `names`' private-address policy. Over HTTP it sends
     /// `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
     pub(crate) async fn connect(
         &self,
         target: &Origin,
         user_agent: Option<&str>,
-        private: PrivateAddresses,
+        names: &Names,
     ) -> Result<TcpStream, Error> {
         match &self.kind {
             Kind::Http { preemptive_basic } => {
-                private.check_tunnel(target).await?;
+                names.check_tunnel(target).await?;
                 let stream = self.dial().await?;
                 http_connect(stream, target, user_agent, preemptive_basic.as_deref()).await
             }
-            Kind::Socks5(socks) => socks.connect(self, target, private).await,
+            Kind::Socks5(socks) => socks.connect(self, target, names).await,
         }
     }
 

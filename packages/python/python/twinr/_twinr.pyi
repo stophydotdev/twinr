@@ -88,6 +88,7 @@ class SessionOptions(TypedDict, total=False):
     retries: int | None
     limiter: Limiter | None
     lane: str | None
+    resolve: Mapping[str, Sequence[str]] | None
     hint_memory: HintMemory | None
     allow_private_addresses: bool | None
 
@@ -108,7 +109,10 @@ class Session:
     sessions, which holds this session's requests in `lane` (`""`). `hint_memory` is a
     `HintMemory` shared between sessions, so origins get the client hints they asked for up front. Hosts that are not public,
     such as `localhost`, a private network or a cloud metadata address, fail with
-    `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true.
+    `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true. `resolve` maps a host
+    to the IP addresses to connect to in place of asking DNS, as curl's `--resolve` does; they
+    still pass that check. Every other host goes to the process's DNS cache, which keeps an answer
+    for 60 seconds, as Chrome does.
 
     `user_agent`, a real browser's exact `User-Agent`, takes the place of `browser`, `os` and
     `version`: the session is the bundled persona that sends it, so cookies that browser earned

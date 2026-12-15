@@ -10,6 +10,7 @@ mod live;
 mod navigation;
 mod os_captures;
 pub(crate) mod profiles;
+mod resolver;
 mod retries;
 mod roots;
 pub(crate) mod server;

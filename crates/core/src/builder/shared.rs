@@ -1,6 +1,9 @@
+use std::net::IpAddr;
+
 use crate::budget::BodyBudget;
 use crate::hints::HintMemory;
 use crate::limiter::Limiter;
+use crate::resolver::Resolver;
 
 use super::SessionBuilder;
 
@@ -27,6 +30,25 @@ impl SessionBuilder {
     #[must_use]
     pub fn hint_memory(mut self, memory: &HintMemory) -> Self {
         self.hint_memory = Some(memory.clone());
+        self
+    }
+
+    /// Resolves hosts with `resolver`, sharing its cache, in place of [`Resolver::process`].
+    #[must_use]
+    pub fn resolver(mut self, resolver: &Resolver) -> Self {
+        self.resolver = Some(resolver.clone());
+        self
+    }
+
+    /// Connects to `host` at `addresses`, for this session only, without asking DNS, as curl's
+    /// `--resolve` does, for every port. The addresses still pass the session's
+    /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
+    /// [`PrivateAddresses::Allow`]. Through an `http://` or `socks5h://` proxy, which resolves
+    /// the name itself, a pin answers only the local check made before the tunnel.
+    #[must_use]
+    pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {
+        self.pins
+            .insert(host.to_ascii_lowercase(), addresses.into_iter().collect());
         self
     }
 }

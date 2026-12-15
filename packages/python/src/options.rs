@@ -115,6 +115,7 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
         "locale" => builder.locale(value.extract::<String>()?),
         "accept_language" => builder.accept_language(value.extract::<String>()?),
         "proxy" => builder.proxy(value.extract::<String>()?),
+        "resolve" => pinned(builder, value.cast::<PyMapping>()?)?,
         "user_agent" => builder.user_agent(value.extract::<String>()?),
         "user_agent_data" => builder.user_agent_data(json(value)?),
         "user_agent_hints" => hinted(builder, value.cast::<PyMapping>()?)?,
@@ -136,6 +137,20 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
             return Err(PyTypeError::new_err(reason));
         }
     })
+}
+
+/// `builder` connecting to each host of `pins` at its addresses in place of asking DNS.
+fn pinned(mut builder: SessionBuilder, pins: &Bound<'_, PyMapping>) -> PyResult<SessionBuilder> {
+    for item in pins.items()?.iter() {
+        let (host, addresses): (String, Vec<String>) = item.extract()?;
+        let parsed = crate::builder::addresses(&addresses).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "resolve: {host} needs IP addresses, not {addresses:?}"
+            ))
+        })?;
+        builder = builder.resolve(&host, parsed);
+    }
+    Ok(builder)
 }
 
 /// `value` as JSON text: a `str` as it is, anything else through `json.dumps`.
