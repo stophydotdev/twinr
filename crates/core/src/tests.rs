@@ -11,6 +11,7 @@ mod os_captures;
 mod profiles;
 mod resolver;
 mod retries;
+mod roots;
 pub(crate) mod server;
 mod socks;
 

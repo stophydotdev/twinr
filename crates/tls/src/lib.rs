@@ -22,7 +22,7 @@ pub use error::{Error, Invalid};
 pub use gap::Gap;
 pub use protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
 pub use quic::QuicTls;
-pub use roots::Roots;
+pub use roots::{Roots, warm_roots};
 pub use spec::{AlpsProtocol, Extension, ExtensionOrder, Padding, TlsSpec};
 
 #[cfg(test)]

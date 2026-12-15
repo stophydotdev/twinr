@@ -7,7 +7,8 @@
 //! Firefox releases into browser profiles, a dev tool that downloads each build and needs `curl`,
 //! `unzip` or `tar`, and `df`. `cargo xtask capture` records one release on this machine's OS, and
 //! `cargo xtask land` turns the Linux, Windows and macOS captures of a release into its profile
-//! files; `.github/workflows/capture.yml` runs both.
+//! files; `.github/workflows/capture.yml` runs both. `cargo xtask roots [commit]` writes the
+//! Chrome Root Store at a Chromium commit, the recorded one by default, into `crates/tls/roots/`.
 
 mod advisories;
 mod boringssl;
@@ -16,6 +17,7 @@ mod hostile;
 mod pr;
 mod profiles;
 mod repo;
+mod roots;
 
 use std::io::Write;
 use std::process::{Command, ExitCode};
@@ -45,8 +47,9 @@ fn main() -> ExitCode {
         Some("kani") => hostile::kani(),
         Some("capture") => profiles::capture(&args.collect::<Vec<_>>()),
         Some("land") => profiles::land(&args.collect::<Vec<_>>()),
+        Some("roots") => roots::run(&args.collect::<Vec<_>>()),
         _ => Err(vec![
-            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles [firefox] <from>..=<to> | capture | land"
+            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles [firefox] <from>..=<to> | capture | land | roots [commit]"
                 .to_owned(),
         ]),
     };

@@ -1,9 +1,13 @@
+mod chrome;
+
 use std::path::Path;
 use std::{env, fs};
 
 use boring::ssl::SslContextBuilder;
 use boring::x509::X509;
 use boring::x509::store::X509StoreBuilder;
+
+pub use chrome::warm_roots;
 
 use crate::error::Error;
 
@@ -13,11 +17,22 @@ const DEFAULT_CERT_FILE: &str = "/etc/ssl/cert.pem";
 /// `X509_CERT_DIR` in BoringSSL's `crypto/x509/x509_def.cc`, read when `SSL_CERT_DIR` is unset.
 const DEFAULT_CERT_DIR: &str = "/etc/ssl/certs";
 
+/// Whether BoringSSL's default paths are where this OS keeps its roots. On Windows they do not
+/// exist, and macOS keeps its roots in the keychain: its `/etc/ssl/cert.pem` lacks some.
+const DEFAULT_PATHS_HOLD_THE_OS_ROOTS: bool = cfg!(not(any(windows, target_vendor = "apple")));
+
 /// The certificates a connector trusts as roots.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Roots {
-    /// BoringSSL's default verify paths: the file in `SSL_CERT_FILE`, else `/etc/ssl/cert.pem`,
-    /// and the hashed certificates in each directory of `SSL_CERT_DIR`, else `/etc/ssl/certs`.
+    /// The Chrome Root Store twinr bundles, which Chrome itself verifies with on every OS, so
+    /// a session trusts the same roots wherever it runs and whatever the machine has installed.
+    #[default]
+    Chrome,
+    /// BoringSSL's default verify paths: the file in `SSL_CERT_FILE` and the hashed certificates
+    /// in each directory of `SSL_CERT_DIR`. On Linux and the BSDs, unset variables fall back to
+    /// `/etc/ssl/cert.pem` and `/etc/ssl/certs`. On Windows and macOS twinr does not read the
+    /// OS's store, so one of the variables must name a PEM bundle or a hashed directory, else
+    /// building a connector fails with [`Error::NoRoots`].
     System,
     /// Only the certificates in this PEM bundle.
     Pem(Vec<u8>),
@@ -26,6 +41,10 @@ pub enum Roots {
 impl Roots {
     pub(crate) fn install(&self, builder: &mut SslContextBuilder) -> Result<(), Error> {
         let pem = match self {
+            Self::Chrome => {
+                builder.set_cert_store_ref(chrome::store().ok_or(Error::NoRoots)?);
+                return Ok(());
+            }
             Self::System if system_file_holds_a_root() || system_dirs_hold_a_root() => {
                 builder.set_default_verify_paths()?;
                 return Ok(());
@@ -47,13 +66,19 @@ impl Roots {
 }
 
 fn system_file_holds_a_root() -> bool {
-    let file = env::var_os("SSL_CERT_FILE").unwrap_or_else(|| DEFAULT_CERT_FILE.into());
+    let default = DEFAULT_PATHS_HOLD_THE_OS_ROOTS.then(|| DEFAULT_CERT_FILE.into());
+    let Some(file) = env::var_os("SSL_CERT_FILE").or(default) else {
+        return false;
+    };
     let begin = b"-----BEGIN CERTIFICATE-----";
     fs::read(file).is_ok_and(|pem| pem.windows(begin.len()).any(|window| window == begin))
 }
 
 fn system_dirs_hold_a_root() -> bool {
-    let dirs = env::var("SSL_CERT_DIR").unwrap_or_else(|_| DEFAULT_CERT_DIR.to_owned());
+    let default = DEFAULT_PATHS_HOLD_THE_OS_ROOTS.then(|| DEFAULT_CERT_DIR.to_owned());
+    let Some(dirs) = env::var("SSL_CERT_DIR").ok().or(default) else {
+        return false;
+    };
     dirs.split(':')
         .any(|dir| holds_hashed_certificate(Path::new(dir)))
 }
@@ -80,22 +105,4 @@ fn holds_hashed_certificate(dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::holds_hashed_certificate;
-
-    #[test]
-    fn only_a_hashed_certificate_file_counts_as_a_system_root() {
-        let dir = std::env::temp_dir().join(format!("twinr-roots-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        assert!(!holds_hashed_certificate(&dir));
-        fs::write(dir.join("README"), "not a root").unwrap();
-        fs::create_dir(dir.join("0123abcd.0")).unwrap();
-        assert!(!holds_hashed_certificate(&dir));
-        fs::write(dir.join("89abcdef.1"), "a root").unwrap();
-        assert!(holds_hashed_certificate(&dir));
-        assert!(!holds_hashed_certificate(&dir.join("missing")));
-        fs::remove_dir_all(dir).unwrap();
-    }
-}
+mod tests;
