@@ -217,17 +217,21 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    /// The addresses a direct connection to `origin` may dial: every one it resolves to, or under
-    /// [`PrivateAddresses::Block`] only the public ones.
+    /// The addresses a direct connection to `origin` may dial: every one it resolves to when the
+    /// session [trusts](Self::trusts) it, else only the public ones.
     pub(crate) async fn dialable(&self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
         let resolved = self.resolve(origin).await?;
-        self.private.keep(&origin.host, resolved)
+        if self.trusts(origin) {
+            return Ok(resolved);
+        }
+        PrivateAddresses::public_only(&origin.host, resolved)
     }
 
-    /// Checks `origin` before a proxy tunnels to it: under [`PrivateAddresses::Block`], every
-    /// address it resolves to here must be public, since the proxy picks which one it dials.
+    /// Checks `origin` before a proxy tunnels to it: unless the session
+    /// [trusts](Self::trusts) it, every address it resolves to here must be public, since the
+    /// proxy picks which one it dials.
     pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<(), Error> {
-        if self.private == PrivateAddresses::Allow {
+        if self.trusts(origin) {
             return Ok(());
         }
         let resolved = self.resolve(origin).await?;
@@ -235,6 +239,19 @@ impl Names {
             Ok(())
         } else {
             Err(refused(&origin.host))
+        }
+    }
+
+    /// Whether `origin` may be dialed at an address that is not public: under
+    /// [`PrivateAddresses::Allow`] always, under [`PrivateAddresses::AllowPinned`] when its host
+    /// is a name the session pinned, never an IP literal.
+    fn trusts(&self, origin: &Origin) -> bool {
+        match self.private {
+            PrivateAddresses::Allow => true,
+            PrivateAddresses::Block => false,
+            PrivateAddresses::AllowPinned => {
+                origin.host.parse::<IpAddr>().is_err() && self.pins.contains_key(&origin.host)
+            }
         }
     }
 

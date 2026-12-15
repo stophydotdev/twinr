@@ -186,7 +186,7 @@ impl SessionBuilder {
     pub fn build(mut self) -> Result<Session, Error> {
         if self.direct_policy.is_some()
             && (matches!(self.proxy, Ok(Some(_)))
-                || self.private_addresses == PrivateAddresses::Allow)
+                || self.private_addresses != PrivateAddresses::Block)
         {
             return Err(Error::Conflict(
                 "a direct policy requires direct public connections".into(),

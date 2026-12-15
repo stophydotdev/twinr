@@ -127,4 +127,48 @@ async fn through_a_proxy_private_hosts_are_refused_before_connect() {
     assert_eq!(page.text(), "private");
 }
 
+#[tokio::test]
+async fn allow_pinned_reaches_only_pinned_names_at_private_addresses() {
+    let server = Server::start(|seen| match seen.path.as_str() {
+        "/hop" => Reply::status(302).with("location", "https://localhost/admin"),
+        _ => Reply::ok("pinned"),
+    })
+    .await;
+    let port = server.port;
+    let session = blocking(&server)
+        .private_addresses(crate::PrivateAddresses::AllowPinned)
+        .resolve("h1.test", [std::net::Ipv4Addr::LOCALHOST.into()])
+        .build()
+        .unwrap();
+    let page = session
+        .get(&format!("https://h1.test:{port}/"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.text(), "pinned");
+
+    let origin = format!("https://h1.test:{port}");
+    refused(
+        &session.get(&format!("{origin}/hop")).send().await,
+        "localhost",
+        Some(&origin),
+    );
+    for (url, host) in [
+        (format!("https://localhost:{port}/"), "localhost"),
+        (format!("https://127.0.0.1:{port}/"), "127.0.0.1"),
+        ("https://169.254.169.254/".to_owned(), "169.254.169.254"),
+    ] {
+        refused(&session.get(&url).send().await, host, None);
+    }
+    assert_eq!(server.seen().len(), 2);
+    assert!(matches!(
+        Session::builder()
+            .persona(chromium())
+            .direct_policy(|_| true, |_| true)
+            .private_addresses(crate::PrivateAddresses::AllowPinned)
+            .build(),
+        Err(Error::Conflict(_))
+    ));
+}
+
 mod protocols;

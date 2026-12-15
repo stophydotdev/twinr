@@ -109,13 +109,11 @@ fn ipv6_that_embeds_ipv4_is_judged_by_it() {
 fn a_host_with_some_public_addresses_keeps_only_those() {
     let address = |text: &str| SocketAddr::new(ip(text), 443);
     let resolved = ["127.0.0.1", "8.8.8.8", "::1", "2606:4700:4700::1111"].map(address);
-    let kept = PrivateAddresses::Block.keep("mixed.example", resolved.to_vec());
+    let kept = PrivateAddresses::public_only("mixed.example", resolved.to_vec());
     let public = ["8.8.8.8", "2606:4700:4700::1111"].map(address);
     assert_eq!(kept.unwrap(), public);
-    let allowed = PrivateAddresses::Allow.keep("mixed.example", resolved.to_vec());
-    assert_eq!(allowed.unwrap(), resolved);
     let private = ["10.0.0.1", "fd00::1"].map(address).to_vec();
-    let refused = PrivateAddresses::Block.keep("internal.example", private);
+    let refused = PrivateAddresses::public_only("internal.example", private);
     assert!(
         matches!(&refused, Err(Error::PrivateAddress { host, via: None }) if host == "internal.example"),
         "{refused:?}"
