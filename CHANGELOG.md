@@ -1,0 +1,49 @@
+# Changelog
+
+Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI shares one version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may break the API.
+
+## [Unreleased]
+
+## [0.1.0]
+
+The first release.
+
+### Profiles
+
+- Chrome 100 to 159 and Firefox 115 to 162 on Linux, Chrome 145 to 157 on Windows and 145 to 158 on macOS, each a JSON file made from that release's own build and proven in CI against bytes captured from it: the TLS `ClientHello`, HTTP/2 SETTINGS, `WINDOW_UPDATE`, priorities, HPACK, header order, client hints and the HTTP/1.1 head.
+- A setting BoringSSL can't send fails `build` with a typed `Gap`, unless `accept_tls_gaps` lists it.
+- A session can be built from a real browser's `User-Agent`, and its `userAgentData` or `sec-ch-ua*` headers, picking the bundled persona with the same browser, major version and OS, so cookies that browser earned keep working.
+
+### Sessions and requests
+
+- One identity per session: profile, Chrome-faithful cookie jar, connection pool, proxy (`http://`, `socks5://`, `socks5h://`) and locale.
+- HTTP/2 and HTTP/1.1, one HTTP/2 connection per origin as Chrome keeps, strict HTTP/1.1 parsing, gzip, brotli, zstd and deflate.
+- Cookie import and export in the DevTools and Playwright format.
+- Session limits: timeouts, body size on the wire and decoded, redirects, connections, and repeats of failed tries that are safe to repeat.
+- Per-request `timeout`, `header_timeout` and `max_body_size`, with `Error::HeaderTimeout`.
+- `BodyBudget`: a body memory budget shared across sessions, with `Error::BodyBudgetExceeded`.
+- `Response::attempts`: every try with its protocol, connection reuse, time to headers and encoded body bytes.
+- `Limiter`: an adaptive in-flight limit per site and lane, shared across sessions.
+- `HintMemory`: the client hints origins asked for, shared across sessions, so a new session sends them up front as Chrome does on a later visit.
+- `Resolver`: a shared DNS answer cache with coalesced lookups, and `resolve` pins like curl's `--resolve`.
+- Private and loopback addresses refused on every redirect hop.
+- Crawling with scopes, `robots.txt`, sitemaps and checkpoints, behind the `crawl` feature.
+
+### TLS
+
+- Certificates are verified against the bundled Chrome Root Store on every OS, as Chrome does.
+- twinr's BoringSSL is built with every symbol prefixed `TWINR_`, so a binary can also link another BoringSSL, such as `wreq`'s.
+
+### Verdicts
+
+- `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused` and `Throttled { retry_after }` on every response, for Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva, AWS WAF, Fastly, Vercel, Sucuri, Anubis, SiteGround, Hostinger, SafeLine, Amazon, Google, Alibaba and generic captcha gates, including walls served with a 200.
+- `twinr::verdict` judges a response fetched by any client.
+
+### Packages
+
+- `@stophy/twinr` for Node.js 20+, ESM and CommonJS, typed, prebuilt for Linux, macOS and Windows.
+- `twinr` for Python 3.10+, asyncio and `twinr.blocking`, typed, prebuilt for Linux and macOS.
+- One error class per `twinr::Error` variant in each.
+
+[Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/stophydotdev/twinr/releases/tag/v0.1.0
