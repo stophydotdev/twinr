@@ -9,9 +9,8 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
-      - crates/core/**
+      - rust-toolchain.toml
       - crates/tls/**
-      - crates/h2/**
       - bench/clients/coexist/**
       - .github/workflows/coexist.yml
   push:
