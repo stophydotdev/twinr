@@ -37,12 +37,14 @@ pub struct SessionBuilder {
     limiter: Option<(Limiter, String)>,
 }
 
-/// Set once the first session built in this process has started parsing the trust anchors and
-/// building the verdict automaton on their own thread, while its first connection is dialed.
+/// Set once the first session built in this process has started parsing the trust anchors and the
+/// Chrome Root Store and building the verdict automaton on their own thread, while its first
+/// connection is dialed.
 static WARMED: Once = Once::new();
 
 fn warm() {
     twinr_tls::warm_anchors();
+    twinr_tls::warm_roots();
     crate::verdict::warm();
 }
 
@@ -53,7 +55,7 @@ impl SessionBuilder {
             browser: None,
             os: None,
             version: None,
-            roots: Roots::System,
+            roots: Roots::Chrome,
             proxy: Ok(None),
             locale: None,
             accept_language: None,
@@ -122,7 +124,8 @@ impl SessionBuilder {
         self
     }
 
-    /// The certificates trusted as roots; the system's by default.
+    /// The certificates trusted as roots; by default the Chrome Root Store twinr bundles, which
+    /// Chrome verifies with on every OS.
     #[must_use]
     pub fn roots(mut self, roots: Roots) -> Self {
         self.roots = roots;
