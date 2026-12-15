@@ -15,7 +15,7 @@ pub(super) async fn serve(mut io: impl AsyncRead + AsyncWrite + Unpin, shared: A
         if reply.then == Then::Refuse {
             return;
         }
-        if reply.then == Then::Stall {
+        if matches!(reply.then, Then::Stall | Then::StallHead) {
             std::future::pending::<()>().await;
         }
         if io.write_all(&response(&reply, &seen.method)).await.is_err() {

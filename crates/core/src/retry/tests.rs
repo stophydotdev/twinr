@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::Url;
 
-use super::Retries;
+use super::{Progress, Retries};
 use crate::Error;
 use crate::navigation::Hop;
 use crate::response::Response;
@@ -37,8 +37,9 @@ fn page(status: u16, retry_after: Option<&str>, verdict: Verdict) -> Response {
 }
 
 async fn again(retries: &mut Retries, method: &str, answer: Response) -> bool {
-    let started = Instant::now();
-    let last = retries.after_page(&hop(method), started, answer).await;
+    let last = retries
+        .after_page(&hop(method), &Progress::start(), answer)
+        .await;
     last.is_none()
 }
 
@@ -64,7 +65,9 @@ async fn gateway_failures_wait_one_then_two_seconds_and_never_past_the_deadline(
     );
     let before_last = Instant::now();
     let answer = page(522, None, Verdict::Ok);
-    let last = retries.after_page(&hop("GET"), before_last, answer).await;
+    let last = retries
+        .after_page(&hop("GET"), &Progress::start(), answer)
+        .await;
     assert_eq!(before_last.elapsed(), Duration::ZERO);
     assert!(Instant::now() < deadline);
     let attempts = last.map_or_default(|answered| answered.attempts);
@@ -108,7 +111,9 @@ async fn blocks_throttles_and_other_answers_are_never_repeated() {
     ] {
         let mut retries = Retries::new(2, None);
         let answer = page(status, None, verdict);
-        let last = retries.after_page(&hop("GET"), started, answer).await;
+        let last = retries
+            .after_page(&hop("GET"), &Progress::start(), answer)
+            .await;
         let attempts = last.map(|answered| answered.attempts.len());
         assert_eq!(attempts, Some(1), "{status} {verdict:?}");
     }
@@ -146,7 +151,9 @@ async fn a_request_that_may_have_been_processed_is_repeated_only_when_idempotent
     for (method, error, waits) in cases {
         let mut retries = Retries::new(1, None);
         let started = Instant::now();
-        let sent_again = retries.after_error(&hop(method), started, error()).await;
+        let sent_again = retries
+            .after_error(&hop(method), &Progress::start(), error())
+            .await;
         let waited = sent_again.is_ok().then(|| started.elapsed());
         let expected = match waits {
             Some(0) => waited == Some(Duration::ZERO),
@@ -164,11 +171,13 @@ async fn a_budget_of_zero_never_repeats() {
     let mut retries = Retries::new(0, None);
     let refused = Error::H2(twinr_h2::Error::Refused);
     let get = hop("GET");
-    let sent_again = retries.after_error(&get, Instant::now(), refused).await;
+    let sent_again = retries.after_error(&get, &Progress::start(), refused).await;
     assert!(sent_again.is_err());
     let gateway = page(502, None, Verdict::Ok);
     let last = retries
-        .after_page(&hop("GET"), Instant::now(), gateway)
+        .after_page(&hop("GET"), &Progress::start(), gateway)
         .await;
     assert_eq!(last.map(|answered| answered.attempts.len()), Some(1));
 }
+
+mod telemetry;

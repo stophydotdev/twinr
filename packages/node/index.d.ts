@@ -138,6 +138,8 @@ export type AnyTwinrError =
   | IoError
   | ConnectTimeoutError
   | TimeoutError
+  | HeaderTimeoutError
+  | BodyBudgetExceededError
   | OverloadedError
   | BodyTooLargeError
   | Http1Error
@@ -234,6 +236,15 @@ export declare class ConnectTimeoutError extends TwinrError {
 /** The request, its redirects and its body took longer than the session's timeout. */
 export declare class TimeoutError extends TwinrError {
   readonly code: "Timeout";
+}
+export declare class HeaderTimeoutError extends TwinrError {
+  readonly code: "HeaderTimeout";
+}
+export declare class BodyBudgetExceededError extends TwinrError {
+  readonly code: "BodyBudgetExceeded";
+  readonly limit: number;
+  readonly requested: number;
+  readonly available: number;
 }
 /** The session's limiter had no free slot for the site before the timeout. */
 export declare class OverloadedError extends TwinrError {

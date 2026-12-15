@@ -25,6 +25,9 @@ enum Coding {
 /// When any listed coding is not one of the four, `identity` included, the body stays as it
 /// arrived, as Chromium's `URLRequestHttpJob` passes it through; empty list elements are skipped.
 pub(crate) fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
+    if content_encoding.is_empty() || body.is_empty() {
+        return Ok(body);
+    }
     let codings: Option<Vec<Coding>> = content_encoding
         .split(',')
         .map(str::trim)
@@ -38,11 +41,11 @@ pub(crate) fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Resul
         })
         .collect();
     match codings {
-        Some(codings) if !body.is_empty() => {
+        Some(codings) => {
             let undo = |layer: Bytes, coding: &Coding| coding.undo(&layer, limit);
             codings.iter().rev().try_fold(body, undo)
         }
-        _ => Ok(body),
+        None => Ok(body),
     }
 }
 
