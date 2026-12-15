@@ -8,6 +8,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 - `Session::fork`: a session with its own empty cookie jar that shares everything else, connections included, so independent callers can share a pool without sharing cookies.
 - `RequestBuilder::follow_redirects`: `false` answers a redirect with the redirect itself.
+- `RequestBuilder::proxy` and `RequestBuilder::no_proxy`: one request through another proxy, or none, in place of the session's. The pool keys connections by origin and proxy, credentials included, so a connection opened through one proxy or username never carries a request for another, or a direct one.
 
 ### Changed
 

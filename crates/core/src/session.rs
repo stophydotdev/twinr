@@ -17,7 +17,7 @@ use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::{Hop, Outgoing};
 use crate::persona::Persona;
-use crate::pool::{Origin, Pool};
+use crate::pool::{Origin, Pool, Route};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
 use crate::resolver::Names;
@@ -47,7 +47,7 @@ pub(crate) struct Inner {
     pub(crate) http1: Template,
     pub(crate) http1_insecure: Template,
     pub(crate) connector: Arc<TlsConnector>,
-    pub(crate) proxy: Option<Proxy>,
+    pub(crate) proxy: Option<Arc<Proxy>>,
     pub(crate) names: Names,
     pub(crate) direct_policy: Option<crate::address::DirectPolicy>,
     pub(crate) limits: Limits,
@@ -150,10 +150,15 @@ impl Inner {
             mut fields,
             hints_late,
             max_body,
+            proxy,
             progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
-        let line = self.line(&origin, &hop.url).await?;
+        let route = Route {
+            origin,
+            proxy: proxy.cloned(),
+        };
+        let line = self.line(&route, &hop.url).await?;
         progress.connection = Some(line.connection());
         let framed = self.hints.frame_fields(&hop.url, &self.persona, &fields);
         let late: Vec<Bytes> = framed.iter().map(|field| field.name.clone()).collect();
@@ -182,7 +187,7 @@ impl Inner {
             }
         };
         fields.push(Field::new("host", authority));
-        let template = self.http1_template(&hop.url, &origin)?;
+        let template = self.http1_template(&hop.url, &route.origin)?;
         let headers = send_late(http1::ordered(template, &self.template, fields), is_late);
         let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
         *sent = Some(Instant::now());

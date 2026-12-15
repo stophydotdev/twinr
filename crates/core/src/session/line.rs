@@ -12,7 +12,7 @@ use super::Inner;
 use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
-use crate::pool::{Checkout, Dialing, Lease, Origin};
+use crate::pool::{Checkout, Dialing, Lease, Route};
 use crate::retry::Protocol;
 
 /// A connection a request goes out on.
@@ -61,12 +61,12 @@ enum Dialed {
 }
 
 impl Inner {
-    /// A connection to `origin`: the pool's, or one dialed now whose ALPS settings `url`'s
+    /// A connection on `route`: the pool's, or one dialed now whose ALPS settings `url`'s
     /// origin is asked about. An origin that chose HTTP/1.1 gets up to six; a request past them
     /// waits for one to free.
-    pub(super) async fn line(&self, origin: &Origin, url: &Url) -> Result<Line<'_>, Error> {
+    pub(super) async fn line(&self, route: &Route, url: &Url) -> Result<Line<'_>, Error> {
         let opening = loop {
-            match self.pool.checkout(origin) {
+            match self.pool.checkout(route) {
                 Checkout::Reuse(client) => return Ok(Line::H2(H2::Open(client))),
                 Checkout::Http1(conn, lease) => return Ok(Line::pooled(conn, lease)),
                 Checkout::Wait(mut done) => done.changed().await.unwrap_or_default(),
@@ -76,9 +76,9 @@ impl Inner {
         };
         let _slot = self.pool.dial_slot().await;
         let limit = self.limits.connect_timeout;
-        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(origin, url))).await;
+        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(route, url))).await;
         let Ok(dialed) = dialed else {
-            let origin = origin.authority();
+            let origin = route.origin.authority();
             return Err(Error::ConnectTimeout { origin });
         };
         Ok(match (dialed?, opening) {
@@ -94,12 +94,13 @@ impl Inner {
         })
     }
 
-    /// Dials `origin`: plain TCP for `http`, which speaks HTTP/1.1, and TLS for `https`, which
+    /// Dials `route`'s origin, through its proxy if it has one: plain TCP for `http`, which speaks HTTP/1.1, and TLS for `https`, which
     /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does. Every
     /// path is checked against the session's [`PrivateAddresses`](crate::PrivateAddresses) here,
     /// before the protocol is chosen, so none dials an address the policy refuses.
-    async fn dial(&self, origin: &Origin, url: &Url) -> Result<Dialed, Error> {
-        let tcp = if let Some(proxy) = &self.proxy {
+    async fn dial(&self, route: &Route, url: &Url) -> Result<Dialed, Error> {
+        let origin = &route.origin;
+        let tcp = if let Some(proxy) = &route.proxy {
             let agent = self.persona.navigation_header("user-agent");
             proxy.connect(origin, agent, &self.names).await?
         } else {

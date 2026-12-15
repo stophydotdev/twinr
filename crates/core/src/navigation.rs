@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
@@ -8,6 +9,7 @@ use url::{Origin, Url};
 use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
+use crate::proxy::Proxy;
 use crate::redirect::{self, ReferrerPolicy};
 use crate::response::Response;
 use crate::retry::{Progress, Resend, Retries, idempotent};
@@ -29,20 +31,22 @@ struct Navigation {
     restarted: Vec<Origin>,
 }
 
-/// The fields a hop sends, and whether its client hints go out late because `critical-ch`
-/// restarted the navigation.
+/// The fields a hop sends, whether its client hints go out late because `critical-ch`
+/// restarted the navigation, and the proxy it goes through.
 pub(crate) struct Outgoing<'a> {
     pub(crate) fields: Vec<Field>,
     pub(crate) hints_late: bool,
     pub(crate) max_body: usize,
+    pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) progress: &'a mut Progress,
 }
 
-/// How one request is sent: the jar its cookies come from and go to, the limiter that holds it,
-/// whether it follows redirects or answers with the redirect, how long each try waits for its
-/// response head and how large its body may be.
+/// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
+/// the limiter that holds it, whether it follows redirects or answers with the redirect, how long
+/// each try waits for its response head and how large its body may be.
 pub(crate) struct Sending<'a> {
     pub(crate) jar: &'a Jar,
+    pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
     pub(crate) follows_redirects: bool,
     pub(crate) header_timeout: Option<Duration>,
@@ -74,6 +78,7 @@ pub(crate) async fn follow(
             fields: navigation.fields(inner, sending.jar, &hop),
             hints_late: !navigation.restarted.is_empty(),
             max_body: sending.max_body,
+            proxy: sending.proxy,
             progress: &mut progress,
         };
         let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);

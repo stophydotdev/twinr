@@ -8,6 +8,7 @@ use url::{Host, Url};
 
 use crate::error::Error;
 use crate::http1::Conn;
+use crate::proxy::Proxy;
 use http1::Http1Conns;
 pub(crate) use http1::Lease;
 
@@ -47,6 +48,16 @@ impl Origin {
     }
 }
 
+/// An origin and the proxy a connection to it goes through, which together key the pool, as
+/// Chrome keys its connection groups by proxy chain. A connection is reused only to the same
+/// origin through the same proxy with the same credentials, since a proxy may pick the exit by
+/// the username.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Route {
+    pub(crate) origin: Origin,
+    pub(crate) proxy: Option<Arc<Proxy>>,
+}
+
 #[derive(Debug)]
 pub(crate) struct Pool(Arc<Shared>);
 
@@ -60,7 +71,7 @@ struct Shared {
 
 #[derive(Debug, Default)]
 struct State {
-    entries: HashMap<Origin, Entry>,
+    entries: HashMap<Route, Entry>,
     sweeping: bool,
 }
 
@@ -81,7 +92,7 @@ pub(crate) enum Checkout<'pool> {
 
 pub(crate) struct Dialing<'pool> {
     pool: &'pool Pool,
-    origin: Origin,
+    route: Route,
     _done: watch::Sender<()>,
 }
 
@@ -104,27 +115,25 @@ impl Pool {
         self.0.dials.acquire().await.ok()
     }
 
-    pub(crate) fn checkout(&self, origin: &Origin) -> Checkout<'_> {
+    pub(crate) fn checkout(&self, route: &Route) -> Checkout<'_> {
         let mut state = self.0.lock();
         let now = Instant::now();
         state.sweep(now, self.0.idle);
-        match state.entries.get_mut(origin) {
+        match state.entries.get_mut(route) {
             Some(Entry::Open { client, used }) if client.is_open() => {
                 *used = now;
                 return Checkout::Reuse(client.clone());
             }
             Some(Entry::Dialing(done)) => return Checkout::Wait(done.clone()),
-            Some(Entry::Http1(conns)) => return conns.checkout(self, origin),
+            Some(Entry::Http1(conns)) => return conns.checkout(self, route),
             Some(Entry::Open { .. }) | None => {}
         }
         let (done, waiting) = watch::channel(());
-        state
-            .entries
-            .insert(origin.clone(), Entry::Dialing(waiting));
-        let origin = origin.clone();
+        state.entries.insert(route.clone(), Entry::Dialing(waiting));
+        let route = route.clone();
         Checkout::Dial(Dialing {
             pool: self,
-            origin,
+            route,
             _done: done,
         })
     }
@@ -137,7 +146,7 @@ impl Dialing<'_> {
         let used = Instant::now();
         state
             .entries
-            .insert(self.origin.clone(), Entry::Open { client, used });
+            .insert(self.route.clone(), Entry::Open { client, used });
         state.evict(shared.max);
         State::start_sweeping(&mut state, shared);
     }
@@ -146,8 +155,8 @@ impl Dialing<'_> {
 impl Drop for Dialing<'_> {
     fn drop(&mut self) {
         let mut state = self.pool.0.lock();
-        if matches!(state.entries.get(&self.origin), Some(Entry::Dialing(_))) {
-            state.entries.remove(&self.origin);
+        if matches!(state.entries.get(&self.route), Some(Entry::Dialing(_))) {
+            state.entries.remove(&self.route);
         }
     }
 }
@@ -174,37 +183,37 @@ impl State {
         }
     }
 
-    /// Each idle connection by when it was last used: an HTTP/2 one per origin, and every idle
+    /// Each idle connection by when it was last used: an HTTP/2 one per route, and every idle
     /// HTTP/1.1 one.
-    fn open(&self) -> impl Iterator<Item = (&Origin, Instant)> {
-        self.entries.iter().flat_map(|(origin, entry)| {
+    fn open(&self) -> impl Iterator<Item = (&Route, Instant)> {
+        self.entries.iter().flat_map(|(route, entry)| {
             let used: Vec<Instant> = match entry {
                 Entry::Open { used, .. } => vec![*used],
                 Entry::Http1(conns) => conns.idle.iter().map(|(_, used)| *used).collect(),
                 Entry::Dialing(_) => Vec::new(),
             };
-            used.into_iter().map(move |used| (origin, used))
+            used.into_iter().map(move |used| (route, used))
         })
     }
 
     /// Closes the least recently used idle connections past `max`: an HTTP/2 origin's, or an
     /// HTTP/1.1 origin's oldest idle one.
     fn evict(&mut self, max: usize) {
-        let mut open: Vec<(Instant, Origin)> = self
+        let mut open: Vec<(Instant, Route)> = self
             .open()
-            .map(|(origin, used)| (used, origin.clone()))
+            .map(|(route, used)| (used, route.clone()))
             .collect();
         open.sort_by_key(|(used, _)| *used);
         let surplus = open.len().saturating_sub(max);
-        for (_, origin) in open.into_iter().take(surplus) {
-            self.close_oldest(&origin);
+        for (_, route) in open.into_iter().take(surplus) {
+            self.close_oldest(&route);
         }
     }
 
-    fn close_oldest(&mut self, origin: &Origin) {
-        match self.entries.get_mut(origin) {
+    fn close_oldest(&mut self, route: &Route) {
+        match self.entries.get_mut(route) {
             Some(Entry::Http1(conns)) => drop(conns.idle.drain(..conns.idle.len().min(1))),
-            Some(Entry::Open { .. }) => drop(self.entries.remove(origin)),
+            Some(Entry::Open { .. }) => drop(self.entries.remove(route)),
             Some(Entry::Dialing(_)) | None => {}
         }
     }

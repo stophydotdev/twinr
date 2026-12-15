@@ -3,7 +3,7 @@ use std::time::Duration;
 use url::Url;
 
 use super::http1::PER_ORIGIN;
-use super::{Checkout, Lease, Origin, Pool};
+use super::{Checkout, Lease, Origin, Pool, Route};
 use crate::Error;
 use crate::http1::Conn;
 use crate::session::pseudo_headers;
@@ -11,6 +11,14 @@ use crate::tests::chromium;
 
 fn origin(text: &str) -> Result<Origin, Error> {
     Origin::of(&Url::parse(text).unwrap())
+}
+
+fn direct(text: &str) -> Route {
+    let origin = origin(text).unwrap();
+    Route {
+        origin,
+        proxy: None,
+    }
 }
 
 #[test]
@@ -39,7 +47,7 @@ fn urls_give_the_verified_host_the_pool_key_and_the_pseudo_headers() {
 #[tokio::test]
 async fn an_idle_timeout_past_the_end_of_time_never_expires() {
     let pool = Pool::new(8, Duration::MAX);
-    let example = origin("https://example.com/").unwrap();
+    let example = direct("https://example.com/");
     let Checkout::Dial(dialing) = pool.checkout(&example) else {
         panic!("the first request dials");
     };
@@ -59,8 +67,8 @@ fn dialed(checkout: Checkout<'_>) -> Lease {
 #[tokio::test]
 async fn an_http1_origin_holds_six_connections_and_frees_a_place_for_a_waiter() {
     let pool = Pool::new(8, Duration::from_secs(60));
-    let plain = origin("http://example.com/").unwrap();
-    assert_ne!(plain, origin("https://example.com:80/").unwrap());
+    let plain = direct("http://example.com/");
+    assert_ne!(plain.origin, origin("https://example.com:80/").unwrap());
     let Checkout::Dial(dialing) = pool.checkout(&plain) else {
         panic!("the first request dials");
     };

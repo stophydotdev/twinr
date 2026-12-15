@@ -30,7 +30,7 @@ const HOST_UNREACHABLE: u16 = 4;
 pub(crate) const REFUSED_CREDENTIALS: u16 = 407;
 
 /// How to reach a target through a SOCKS5 proxy.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Socks5 {
     /// Whether the proxy resolves the target's name (`socks5h://`), or twinr does and sends it
     /// an address (`socks5://`).

@@ -14,6 +14,7 @@ pub(crate) mod profiles;
 mod resolver;
 mod retries;
 mod roots;
+mod routes;
 pub(crate) mod server;
 mod socks;
 
