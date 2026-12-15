@@ -1,2 +1,8 @@
 [extend]
 useDefault = true
+
+# The vendor/boring-5.6.1 branch starts with an import of cloudflare/boring v5.6.1, whose test
+# keys and documentation examples are public fixtures, not secrets. Every later commit is scanned.
+[[allowlists]]
+description = "cloudflare/boring v5.6.1 import"
+commits = ["d877c42b0c17d7735a98710af26ef7247fc21eaf"]
