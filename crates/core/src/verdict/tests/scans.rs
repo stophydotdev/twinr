@@ -4,7 +4,7 @@ use super::pages::{HOLLOW, SHOWN};
 use crate::verdict::html::{Visible, attributes, declares};
 use crate::verdict::markers::{WALLS, searched};
 use crate::verdict::page::Test;
-use crate::verdict::text::{contains_phrase_ci, find_ci, has_reference_number};
+use crate::verdict::text::{contains_phrase_ci, find_ci, has_edge_id, has_reference_number};
 use crate::verdict::walls;
 
 #[test]
@@ -61,6 +61,28 @@ fn only_a_four_field_akamai_reference_counts() {
         "see reference 18.2d351ab8.1557333295.a4e16ab",
     ] {
         assert!(!has_reference_number(text.as_bytes()), "{text}");
+    }
+}
+
+#[test]
+fn an_akamai_edge_id_counts_however_it_is_labelled() {
+    for text in [
+        "Reference #18.2d351ab8.1557333295.a4e16ab",
+        "Reference Error: 18.e1ce2e17.1797292058.c892f13",
+        "Incident Number: 18.ccce2e17.1797292039.6fa5e8",
+        "server.<br/>0.15ce2e17.1797292038.34b089a9</body>",
+        "Reference&#32;&#35;18&#46;96645b17&#46;1797291341&#46;5c0e5b7",
+    ] {
+        assert!(has_edge_id(text.as_bytes()), "{text}");
+    }
+    for text in [
+        "version 1180.2d351ab8.1557333295.a4e16ab",
+        "v18.2d351ab8.1557333295.a4e16ab",
+        "1.18.2d351ab8.155733",
+        "18.2d351ab8.1557333295",
+        "call 555.0100.1557333295.a4e16ab",
+    ] {
+        assert!(!has_edge_id(text.as_bytes()), "{text}");
     }
 }
 
