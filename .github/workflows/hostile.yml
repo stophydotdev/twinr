@@ -2,6 +2,19 @@ name: hostile
 
 on:
   pull_request:
+    paths:
+      - Cargo.lock
+      - rust-toolchain.toml
+      - fuzz/**
+      - crates/h2/**
+      - crates/tls/**
+      - crates/core/src/cookies.rs
+      - crates/core/src/cookies/**
+      - crates/core/src/decode.rs
+      - crates/core/src/decode/**
+      - crates/core/src/fuzzing.rs
+      - xtask/src/hostile.rs
+      - .github/workflows/hostile.yml
   push:
     branches: [main]
   schedule:
