@@ -4,6 +4,18 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Fixed
+
+- The `twinr` crate itself is on crates.io: 0.1.0 published its dependencies, then crates.io's limit on new crates refused `twinr`.
+- A release publishes only the crates whose version crates.io doesn't have, so the patched `boring` crates, whose version follows BoringSSL's, are not published twice, and a release that stopped partway can run again.
+- The release no longer ties the staging of `twinr` to one version of the `twinr-capture` dev-dependency.
+
+### Changed
+
+- New README, and new pages on npm, PyPI and crates.io.
+
 ## [0.1.0]
 
 The first release.
@@ -45,5 +57,6 @@ The first release.
 - `twinr` for Python 3.10+, asyncio and `twinr.blocking`, typed, prebuilt for Linux and macOS.
 - One error class per `twinr::Error` variant in each.
 
-[Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/stophydotdev/twinr/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/stophydotdev/twinr/releases/tag/v0.1.0

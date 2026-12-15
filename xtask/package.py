@@ -1,6 +1,13 @@
-"""Stage Twinr's Rust release from the locked sources and verify its Cargo packages."""
+"""Stage Twinr's Rust release from the locked sources and verify its Cargo packages.
+
+A crate whose version crates.io already has, such as the patched `boring` crates whose version
+follows BoringSSL's, is left out of the stage: the crates depending on it take that version from
+crates.io, and `cargo publish --workspace` publishes only what is new.
+"""
 
 import json
+import urllib.error
+import urllib.request
 from pathlib import Path
 import re
 import shutil
@@ -75,12 +82,43 @@ def stage_libraries():
         path = directory / "Cargo.toml"
         text = replace_once(path.read_text(), "publish = false", 'publish = ["crates-io"]')
         if name == "core":
-            text = replace_once(text, 'twinr-capture = { path = "../capture", version = "0.1.0" }', '')
+            text, dropped = re.subn(r'^twinr-capture = \{ path = "\.\./capture", version = "[^"]+" \}$', "", text, flags=re.M)
+            if dropped != 1:
+                raise ValueError("expected exactly one twinr-capture dev-dependency")
         path.write_text(text)
     core = STAGE / "core"
     shutil.copytree(ROOT / "profiles", core / "profiles", ignore=shutil.ignore_patterns("*.capture.json", "*.md"))
     build = core / "build.rs"
     build.write_text(replace_once(build.read_text(), 'join("../../profiles")', 'join("profiles")'))
+
+
+def index_path(name):
+    """`name`'s path in the crates.io sparse index."""
+    if len(name) <= 2:
+        return f"{len(name)}/{name}"
+    if len(name) == 3:
+        return f"3/{name[0]}/{name}"
+    return f"{name[:2]}/{name[2:4]}/{name}"
+
+
+def on_crates_io(name, version):
+    """Whether crates.io's index lists `version` of `name`."""
+    url = f"https://index.crates.io/{index_path(name)}"
+    request = urllib.request.Request(url, headers={"User-Agent": "twinr-release"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            lines = answer.read().decode().splitlines()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return any(json.loads(line)["vers"] == version for line in lines if line)
+
+
+def staged_version(folder, workspace_version):
+    package = tomllib.loads((STAGE / folder / "Cargo.toml").read_text())["package"]
+    version = package["version"]
+    return package["name"], workspace_version if isinstance(version, dict) else version
 
 
 def main():
@@ -92,9 +130,23 @@ def main():
     dependencies = stage_forks(source)
     stage_libraries()
     workspace = (ROOT / "Cargo.toml").read_text().split("[workspace.package]", 1)[1]
-    members = json.dumps(FORKS + LIBRARIES)
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    new, published = [], []
+    for folder in FORKS + LIBRARIES:
+        name, crate_version = staged_version(folder, version)
+        on_index = on_crates_io(name, crate_version)
+        (published if on_index else new).append(folder)
+        print(f"{name} {crate_version}: {'on crates.io, not published again' if on_index else 'new'}", flush=True)
+    if not new:
+        raise SystemExit("every crate of this version is on crates.io already")
+    for folder in published:
+        shutil.rmtree(STAGE / folder)
+        dependencies = re.sub(rf'^({folder} = \{{ package = "[^"]+"), path = "{folder}",', r"\1,", dependencies, flags=re.M)
+        for dependent in new:
+            manifest = STAGE / dependent / "Cargo.toml"
+            manifest.write_text(re.sub(rf'path = "\.\./{folder}", ', "", manifest.read_text()))
     (STAGE / "Cargo.toml").write_text(
-        f'[workspace]\nmembers = {members}\nresolver = "3"\n'
+        f'[workspace]\nmembers = {json.dumps(new)}\nresolver = "3"\n'
         f'[workspace.dependencies]\n{dependencies}\n[workspace.package]{workspace}'
     )
     shutil.copyfile(ROOT / "Cargo.lock", STAGE / "Cargo.lock")
