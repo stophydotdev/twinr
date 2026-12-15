@@ -2,7 +2,10 @@
 //! with a fresh self-signed certificate for `localhost` and `localtest.me`, a public name whose DNS
 //! answers `127.0.0.1`, it writes to `cert.pem` for clients to
 //! trust. It prints `<https port> <stats port> <page bytes>`; each connection to the stats port
-//! reads `<requests> <connections> <open connections> <failed handshakes>`.
+//! reads `<requests> <connections> <open connections> <failed handshakes>`. `/critical-ch`
+//! answers with `accept-ch` and `critical-ch` naming the high-entropy client hints, as a site
+//! that needs them does, and `/rtt/<ms>/critical-ch` the same `<ms>` milliseconds late, to stand for
+//! a server that far away.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -19,6 +22,7 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 const PAGE: &[u8] = include_bytes!("page.html");
 const MAX_CONCURRENT_STREAMS: u32 = 256;
+const HINTS: &str = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version-list, sec-ch-ua-model, sec-ch-ua-platform-version";
 
 #[derive(Default)]
 struct Counters {
@@ -34,6 +38,7 @@ fn main() -> Result<(), BoxError> {
         .ok_or("usage: bench-server <cert.pem>")?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_io()
+        .enable_time()
         .build()?;
     runtime.block_on(serve(&cert_path))
 }
@@ -99,20 +104,39 @@ async fn handshake(acceptor: TlsAcceptor, tcp: TcpStream) -> Result<Connection, 
 }
 
 async fn serve_streams(mut h2: Connection, counters: &Counters) {
-    while let Some(Ok((_, respond))) = h2.accept().await {
-        let answered = answer(respond).is_ok();
+    while let Some(Ok((request, respond))) = h2.accept().await {
+        let path = request.uri().path();
+        let hinted = path.ends_with("/critical-ch");
+        let late = path
+            .strip_prefix("/rtt/")
+            .and_then(|rest| rest.split('/').next()?.parse().ok());
+        let answered = match late {
+            Some(millis) => {
+                drop(tokio::spawn(answer_late(respond, hinted, millis)));
+                true
+            }
+            None => answer(respond, hinted).is_ok(),
+        };
         counters
             .requests
             .fetch_add(u64::from(answered), Ordering::Relaxed);
     }
 }
 
-fn answer(mut respond: h2::server::SendResponse<Bytes>) -> Result<(), BoxError> {
-    let head = http::Response::builder()
+async fn answer_late(respond: h2::server::SendResponse<Bytes>, hinted: bool, millis: u64) {
+    tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
+    answer(respond, hinted).ok();
+}
+
+fn answer(mut respond: h2::server::SendResponse<Bytes>, hinted: bool) -> Result<(), BoxError> {
+    let mut head = http::Response::builder()
         .status(200)
         .header("content-type", "text/html; charset=utf-8")
-        .header("content-length", PAGE.len())
-        .body(())?;
+        .header("content-length", PAGE.len());
+    if hinted {
+        head = head.header("accept-ch", HINTS).header("critical-ch", HINTS);
+    }
+    let head = head.body(())?;
     let mut body = respond.send_response(head, false)?;
     body.send_data(Bytes::from_static(PAGE), true)?;
     Ok(())

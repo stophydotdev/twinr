@@ -6,7 +6,7 @@ notebooks. Everything but the sessions loads on first use, so `import twinr` sta
 
 from importlib import import_module
 
-from twinr._twinr import LimitSnapshot, Limiter, Response, Session
+from twinr._twinr import HintMemory, LimitSnapshot, Limiter, Response, Session
 
 TYPE_CHECKING = False
 
@@ -20,6 +20,7 @@ __all__ = [
     "Browser",
     "Cookie",
     "Error",
+    "HintMemory",
     "Hollow",
     "LimitSnapshot",
     "Limiter",

@@ -61,6 +61,16 @@ class LimitSnapshot:
     def since_backoff(self) -> float | None:
         """How long ago the limit last halved."""
 
+class HintMemory:
+    """The client hints each origin asked for with `accept-ch`, shared by the sessions given it as
+    `hint_memory`: a new session's first request to an origin a session of the same persona heard
+    from sends them up front, as Chrome does on a later visit, with no `critical-ch` restart. It
+    keeps at most 10,000 asks, which never expire, as Chrome's do not."""
+
+    def __init__(self) -> None: ...
+    def __len__(self) -> int:
+        """How many (persona, origin) asks it holds."""
+
 class SessionOptions(TypedDict, total=False):
     """The keyword arguments both sessions take besides `browser` and `os`; see `Session`."""
 
@@ -79,6 +89,7 @@ class SessionOptions(TypedDict, total=False):
     limiter: Limiter | None
     lane: str | None
     resolve: Mapping[str, Sequence[str]] | None
+    hint_memory: HintMemory | None
     allow_private_addresses: bool | None
 
 class Session:
@@ -95,7 +106,8 @@ class Session:
     `max_redirects` the redirects one request follows (20), `retries` the extra tries a request
     that failed in a way safe to repeat gets (2; 0 turns them off) and `max_connections` the
     idle connections kept and dials at once (256). `limiter` is a `Limiter` shared between
-    sessions, which holds this session's requests in `lane` (`""`). Hosts that are not public,
+    sessions, which holds this session's requests in `lane` (`""`). `hint_memory` is a
+    `HintMemory` shared between sessions, so origins get the client hints they asked for up front. Hosts that are not public,
     such as `localhost`, a private network or a cloud metadata address, fail with
     `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true. `resolve` maps a host
     to the IP addresses to connect to in place of asking DNS, as curl's `--resolve` does; they

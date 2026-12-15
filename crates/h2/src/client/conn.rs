@@ -43,6 +43,7 @@ pub(super) struct Conn {
     local_max_frame_size: u32,
     push_enabled: bool,
     send_window: i64,
+    first_upload: Option<StreamId>,
     recv_window: RecvWindow,
     partial: Option<(BlockStart, BytesMut)>,
     settings_received: bool,
@@ -91,6 +92,7 @@ impl Conn {
             local_max_frame_size: local(SettingId::MAX_FRAME_SIZE, MIN_MAX_FRAME_SIZE),
             push_enabled: spec.setting(SettingId::ENABLE_PUSH) != Some(0),
             send_window: i64::from(DEFAULT_WINDOW),
+            first_upload: None,
             recv_window: RecvWindow::new(recv_window, spec.window_update_percent),
             partial: None,
             settings_received: false,
@@ -147,6 +149,9 @@ impl Conn {
             return refuse(open.respond);
         };
         self.next_stream_id += 2;
+        if !open.request.body.is_empty() {
+            self.first_upload.get_or_insert(stream_id);
+        }
         let headers = Headers {
             stream_id,
             priority: self.priority(),
@@ -201,10 +206,18 @@ impl Conn {
 
     fn send_round(&mut self) -> bool {
         let (window, max_frame_size) = (&mut self.send_window, self.peer_max_frame_size);
+        let Some(first) = self.first_upload.take() else {
+            return false;
+        };
         let frames = self
             .streams
-            .iter_mut()
-            .filter_map(|(&stream_id, stream)| stream.send_data(stream_id, window, max_frame_size));
+            .range_mut(first..)
+            .filter_map(|(&stream_id, stream)| {
+                let data = stream.send_data(stream_id, window, max_frame_size);
+                let pending = (!stream.pending.is_empty()).then_some(stream_id);
+                self.first_upload = self.first_upload.or(pending);
+                data
+            });
         let mut sent = 0;
         for data in frames {
             Frame::Data(data).encode(&mut self.out);

@@ -2,7 +2,8 @@ use bytes::Bytes;
 use twinr_h2::Field;
 use url::Url;
 
-use super::{AcceptCh, MAX_HINTS, MAX_ORIGINS, frame_hints, key, send_late};
+use super::origins::MAX_HINTS;
+use super::{AcceptCh, MAX_ORIGINS, frame_hints, key, send_late};
 use crate::tests::chromium;
 
 const SETTINGS: u8 = 0x4;
@@ -173,7 +174,7 @@ fn the_origin_that_asked_first_is_forgotten_past_the_cap_and_asks_stay_short() {
     }
     assert_eq!(hints.fields(&asking(0), &persona), []);
     assert_eq!(names(&hints.fields(&asking(1), &persona)).len(), MAX_HINTS);
-    assert_eq!(hints.lock().header.order.len(), MAX_ORIGINS);
+    assert_eq!(hints.lock().header.len(), MAX_ORIGINS);
     hints.remember(&asking(MAX_ORIGINS + 1), &[Field::new("accept-ch", "")]);
     assert_eq!(names(&hints.fields(&asking(1), &persona)).len(), MAX_HINTS);
     let unknown = vec!["x"; 100].join(",");

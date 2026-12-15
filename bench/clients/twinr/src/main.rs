@@ -8,10 +8,13 @@
 //! - `idle <url> <ca.pem> <body bytes> <sessions>`: holds the sessions until stdin closes
 //! - `resolved <url> <ca.pem> <body bytes> <rounds>`: a new session's first response for `url`
 //!   by a public DNS name, looking the name up per session and through one shared cache
+//! - `hinted <url> <ca.pem> <body bytes> <rounds>`: for `url` answering with `critical-ch`, a new
+//!   session's first response, alone and sharing a [`twinr::HintMemory`] an earlier session filled
 //! - `peet`: prints what <https://tls.peet.ws/api/all> saw
 //! - `page <url> <prefix>` and `judge <prefix>`: see [`sites`]
 
 mod dns;
+mod hints;
 mod measure;
 mod sites;
 
@@ -58,6 +61,9 @@ fn main() -> Result<(), BoxError> {
             }
             ["resolved", url, ca, body, rounds] => {
                 print(&dns::resolved(&target(url, ca, body)?, rounds.parse()?).await?)
+            }
+            ["hinted", url, ca, body, rounds] => {
+                print(&hints::hinted(&target(url, ca, body)?, rounds.parse()?).await?)
             }
             ["peet"] => print(&peet().await?),
             ["page", url, prefix] => sites::page(url, prefix).await,

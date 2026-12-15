@@ -1,4 +1,4 @@
-import { Limiter, Session, TwinrError, type AnyTwinrError, type TwinrErrorCode, type Browser, type Cookie, type LimitSnapshot, type Os, type Vendor } from "@stophy/twinr";
+import { HintMemory, Limiter, Session, TwinrError, type AnyTwinrError, type TwinrErrorCode, type Browser, type Cookie, type LimitSnapshot, type Os, type Vendor } from "@stophy/twinr";
 
 const session = new Session({ browser: "chrome", os: "linux", version: 159, locale: "de-DE" });
 new Session({ browser: "chrome", os: "linux" });
@@ -60,6 +60,9 @@ try {
 }
 
 const limiter = new Limiter({ max: 64 });
+const hints: number = new HintMemory().size;
+new Session({ browser: "chrome", os: "linux", hintMemory: new HintMemory() });
+void hints;
 new Session({ browser: "chrome", os: "linux", limiter, lane: "api", timeout: 10, connectTimeout: 2.5, retries: 0, maxBodySize: 1 << 20, maxRedirects: 5, maxConnections: 8, idleTimeout: 60 });
 const snapshot: LimitSnapshot | null = limiter.snapshot("example.com", "api");
 const inFlight: number | undefined = snapshot?.inFlight;
