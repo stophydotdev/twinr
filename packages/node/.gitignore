@@ -1,3 +1,7 @@
 node_modules/
 *.node
 npm/
+index.js
+index.d.ts
+errors.js
+errors.d.ts
