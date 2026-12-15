@@ -4,6 +4,11 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- `Session::fork`: a session with its own empty cookie jar that shares everything else, connections included, so independent callers can share a pool without sharing cookies.
+- `RequestBuilder::follow_redirects`: `false` answers a redirect with the redirect itself.
+
 ## [0.1.1]
 
 ### Fixed

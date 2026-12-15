@@ -26,8 +26,8 @@ use crate::site::is_trustworthy;
 use line::Line;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
-/// or up to six HTTP/1.1 ones, one cookie jar. Clones share everything; a retry with another
-/// identity is a new session.
+/// or up to six HTTP/1.1 ones, one cookie jar. Clones share everything, a [`fork`](Self::fork)
+/// everything but the jar; a retry with another identity is a new session.
 ///
 /// Requests need a tokio runtime with IO and time enabled; each HTTP/2 connection runs as its own
 /// task, an HTTP/1.1 one is driven by the request on it, and one more task closes idle
@@ -35,6 +35,7 @@ use line::Line;
 #[derive(Clone)]
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
+    pub(crate) jar: Arc<Jar>,
 }
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
@@ -53,7 +54,6 @@ pub(crate) struct Inner {
     pub(crate) body_budget: Option<BodyBudget>,
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
-    pub(crate) jar: Jar,
     pub(crate) hints: AcceptCh,
 }
 
@@ -77,6 +77,19 @@ impl Session {
         &self.inner.locale
     }
 
+    /// A session with its own empty cookie jar that shares everything else with this one: the
+    /// persona, connections, proxy, resolver, limits, body budget, limiter and client hint memory.
+    /// Cookies either one keeps, by `set-cookie` or [`import_cookies`](Self::import_cookies), are
+    /// never sent by the other, so independent callers can share warm connections without sharing
+    /// cookies.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            jar: Arc::default(),
+        }
+    }
+
     /// A `GET` navigation to `url`.
     pub fn get(&self, url: &str) -> RequestBuilder {
         self.request("GET", url)
@@ -95,13 +108,13 @@ impl Session {
     /// [`Error::Cookie`] if a cookie breaks the rules a `set-cookie` must pass, such as a domain
     /// that is not a host name; nothing is imported then.
     pub fn import_cookies(&self, cookies: impl IntoIterator<Item = Cookie>) -> Result<(), Error> {
-        self.inner.jar.import(cookies)
+        self.jar.import(cookies)
     }
 
     /// Every unexpired cookie in the jar, session cookies included.
     #[must_use]
     pub fn export_cookies(&self) -> Vec<Cookie> {
-        self.inner.jar.export()
+        self.jar.export()
     }
 }
 

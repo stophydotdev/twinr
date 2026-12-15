@@ -9,7 +9,6 @@ use twinr_tls::{Gap, Roots};
 use crate::address::PrivateAddresses;
 use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
-use crate::cookies::Jar;
 use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
 use crate::http1;
@@ -229,9 +228,9 @@ impl SessionBuilder {
                 body_budget: self.body_budget,
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
-                jar: Jar::default(),
                 hints,
             }),
+            jar: Arc::default(),
         })
     }
 

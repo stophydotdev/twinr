@@ -5,7 +5,7 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::{Origin, Url};
 
-use crate::cookies::Context;
+use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::redirect::{self, ReferrerPolicy};
@@ -38,9 +38,11 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) progress: &'a mut Progress,
 }
 
-/// How one request is sent: the limiter that holds it, whether it follows redirects or answers
-/// with the redirect, how long each try waits for its response head and how large its body may be.
+/// How one request is sent: the jar its cookies come from and go to, the limiter that holds it,
+/// whether it follows redirects or answers with the redirect, how long each try waits for its
+/// response head and how large its body may be.
 pub(crate) struct Sending<'a> {
+    pub(crate) jar: &'a Jar,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
     pub(crate) follows_redirects: bool,
     pub(crate) header_timeout: Option<Duration>,
@@ -69,7 +71,7 @@ pub(crate) async fn follow(
             }
         };
         let outgoing = Outgoing {
-            fields: navigation.fields(inner, &hop),
+            fields: navigation.fields(inner, sending.jar, &hop),
             hints_late: !navigation.restarted.is_empty(),
             max_body: sending.max_body,
             progress: &mut progress,
@@ -91,7 +93,7 @@ pub(crate) async fn follow(
         let (url, status) = (&hop.url, exchanged.response.status);
         let headers = &exchanged.response.headers;
         slot.answered(status, headers);
-        inner.jar.remember(url, headers, SystemTime::now());
+        sending.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
         let next = redirect::next(&hop, status, headers)?.filter(|_| sending.follows_redirects);
         let replayable = next.is_none() && idempotent(&first.as_ref().unwrap_or(&hop).method);
@@ -192,7 +194,7 @@ impl Navigation {
         Some(missing)
     }
 
-    fn fields(&mut self, inner: &Inner, hop: &Hop) -> Vec<Field> {
+    fn fields(&mut self, inner: &Inner, jar: &Jar, hop: &Hop) -> Vec<Field> {
         let mut fields = hop.headers.clone();
         let here = self
             .initiator
@@ -209,7 +211,7 @@ impl Navigation {
             same_site: here != Some(Relation::CrossSite),
             safe: matches!(hop.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE"),
         };
-        if let Some(cookie) = inner.jar.header(&hop.url, context, SystemTime::now()) {
+        if let Some(cookie) = jar.header(&hop.url, context, SystemTime::now()) {
             fields.push(Field::new("cookie", cookie));
         }
         for hint in inner.hints.fields(&hop.url, &inner.persona) {

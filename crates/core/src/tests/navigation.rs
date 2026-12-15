@@ -192,3 +192,19 @@ async fn cookies_round_trip_through_export_and_import() {
         .await;
     assert!(matches!(manual, Err(Error::InvalidHeader(_))), "{manual:?}");
 }
+
+#[tokio::test]
+async fn a_request_that_follows_no_redirects_answers_with_the_redirect() {
+    let server = Server::start(route).await;
+    let session = server.session();
+    let form = session.get(&server.url("/form")).follow_redirects(false);
+    let page = form.send().await.unwrap();
+    assert_eq!(
+        (page.status, page.header("location")),
+        (302, Some("/landed"))
+    );
+    let paths: Vec<String> = server.seen().into_iter().map(|seen| seen.path).collect();
+    assert_eq!(paths, ["/form"]);
+    let echoed = session.get(&server.url("/echo")).send().await.unwrap();
+    assert_eq!(echoed.text(), "en-US,en;q=0.9 visited=1");
+}

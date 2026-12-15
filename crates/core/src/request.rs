@@ -92,10 +92,11 @@ impl RequestBuilder {
         self
     }
 
-    /// Answers a redirect with the redirect itself, so a crawl can check where it leads first.
-    #[cfg(feature = "crawl")]
-    pub(crate) const fn without_redirects(mut self) -> Self {
-        self.follows_redirects = false;
+    /// Whether a redirect is followed, as it is by default. With `false`, a `3xx` with a
+    /// `location` is the response, its `set-cookie` and `accept-ch` kept, and nothing is sent to
+    /// where it leads, so the caller can check the target before following it.
+    pub const fn follow_redirects(mut self, follow: bool) -> Self {
+        self.follows_redirects = follow;
         self
     }
 
@@ -185,6 +186,7 @@ impl RequestBuilder {
         let timeout = self.timeout.unwrap_or(inner.limits.timeout);
         let deadline = Instant::now().checked_add(timeout);
         let sending = Sending {
+            jar: &self.session.jar,
             limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
             follows_redirects: self.follows_redirects,
             header_timeout: self.header_timeout,
