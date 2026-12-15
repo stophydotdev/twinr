@@ -93,6 +93,18 @@ class Timeout(Error, TimeoutError):
     """The request, its redirects and its body took longer than the session's timeout."""
 
 
+class HeaderTimeout(Error, TimeoutError):
+    """The response headers did not arrive before the attempt's deadline."""
+
+
+class BodyBudgetExceeded(Error):
+    """The shared response body budget cannot admit another attempt."""
+
+    limit: int
+    requested: int
+    available: int
+
+
 class BodyTooLarge(Error):
     """A response body grew past `limit` bytes, as it arrived or after a content coding."""
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 use twinr_tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
+use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
@@ -35,7 +36,9 @@ pub struct SessionBuilder {
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
     private_addresses: PrivateAddresses,
+    direct_policy: Option<crate::address::DirectPolicy>,
     limits: Limits,
+    body_budget: Option<BodyBudget>,
     limiter: Option<(Limiter, String)>,
     hint_memory: Option<HintMemory>,
 }
@@ -65,7 +68,9 @@ impl SessionBuilder {
             accept_language: None,
             accepted_gaps: Vec::new(),
             private_addresses: PrivateAddresses::Block,
+            direct_policy: None,
             limiter: None,
+            body_budget: None,
             hint_memory: None,
             limits: Limits {
                 max_redirects: 20,
@@ -160,22 +165,6 @@ impl SessionBuilder {
         self
     }
 
-    /// Holds requests to `limiter`'s per-site limit for `lane`.
-    #[must_use]
-    pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
-        self.limiter = Some((limiter.clone(), lane.into()));
-        self
-    }
-
-    /// Keeps the client hints origins ask for in `memory`, shared with every session given it,
-    /// so this session's first request to an origin a session of the same persona heard from
-    /// sends them, as [`HintMemory`] describes.
-    #[must_use]
-    pub fn hint_memory(mut self, memory: &HintMemory) -> Self {
-        self.hint_memory = Some(memory.clone());
-        self
-    }
-
     /// Builds the session.
     ///
     /// # Errors
@@ -188,6 +177,14 @@ impl SessionBuilder {
     /// [`Error::Tls`] when the ClientHello has a gap not accepted, [`Error::InvalidProxy`] for a
     /// proxy URL twinr cannot use.
     pub fn build(mut self) -> Result<Session, Error> {
+        if self.direct_policy.is_some()
+            && (matches!(self.proxy, Ok(Some(_)))
+                || self.private_addresses == PrivateAddresses::Allow)
+        {
+            return Err(Error::Conflict(
+                "a direct policy requires direct public connections".into(),
+            ));
+        }
         WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
@@ -216,7 +213,9 @@ impl SessionBuilder {
                 connector,
                 proxy: self.proxy?,
                 private_addresses: self.private_addresses,
+                direct_policy: self.direct_policy,
                 limits,
+                body_budget: self.body_budget,
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),
@@ -285,6 +284,7 @@ fn localized(slots: &[(String, Option<String>)], accept_language: Option<&str>) 
 
 mod agent;
 mod limits;
+mod shared;
 #[cfg(test)]
 mod tests;
 mod tls;

@@ -58,6 +58,15 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::Io(_) => ("Io", vec![]),
         Error::ConnectTimeout { origin } => ("ConnectTimeout", fields!(py; origin = origin)),
         Error::Timeout => ("Timeout", vec![]),
+        Error::HeaderTimeout => ("HeaderTimeout", vec![]),
+        Error::BodyBudgetExceeded {
+            limit,
+            requested,
+            available,
+        } => (
+            "BodyBudgetExceeded",
+            fields!(py; limit = limit, requested = requested, available = available),
+        ),
         Error::Overloaded { site, lane } => ("Overloaded", fields!(py; site = site, lane = lane)),
         Error::BodyTooLarge { limit } => ("BodyTooLarge", fields!(py; limit = limit)),
         Error::Http1 { origin, persona } => {

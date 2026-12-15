@@ -17,6 +17,38 @@ const GATEWAY: [u16; 6] = [502, 503, 504, 521, 522, 524];
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const JITTER_MILLIS: u64 = 100;
 
+/// The HTTP protocol of the connection selected for an attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Protocol {
+    /// HTTP/1.1.
+    Http1,
+    /// HTTP/2.
+    H2,
+}
+
+pub(crate) struct Progress {
+    started: Instant,
+    pub(crate) connection: Option<(Protocol, bool)>,
+    time_to_headers: Option<Duration>,
+    pub(crate) encoded_body_len: Option<usize>,
+}
+
+impl Progress {
+    pub(crate) fn start() -> Self {
+        Self {
+            started: Instant::now(),
+            connection: None,
+            time_to_headers: None,
+            encoded_body_len: None,
+        }
+    }
+
+    pub(crate) fn headed(&mut self) {
+        self.time_to_headers = Some(self.started.elapsed());
+    }
+}
+
 /// One try at sending a request, in the order [`Response::attempts`] lists them.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -27,6 +59,15 @@ pub struct Attempt {
     pub result: Result<u16, Arc<Error>>,
     /// From waiting for a limiter slot to the response read, or the failure.
     pub elapsed: Duration,
+    /// The selected connection's protocol, or `None` if no connection was acquired.
+    pub protocol: Option<Protocol>,
+    /// Whether the pool supplied an existing connection, or `None` if none was acquired.
+    pub connection_reused: Option<bool>,
+    /// From the same start as `elapsed` until the response head, or `None` without a head.
+    pub time_to_headers: Option<Duration>,
+    /// Body bytes consumed before content decoding, excluding HTTP framing and TLS overhead.
+    /// `None` for an unread body, `Some(0)` for an empty body read to completion.
+    pub encoded_body_len: Option<usize>,
     /// Why the navigation started again from its first request though this try was answered.
     pub resent: Option<Resend>,
 }
@@ -61,8 +102,8 @@ impl Retries {
     }
 
     /// Records a try that got `status`.
-    pub(crate) fn answered(&mut self, url: &Url, started: Instant, status: u16) {
-        self.record(url, started, Ok(status));
+    pub(crate) fn answered(&mut self, url: &Url, progress: &Progress, status: u16) {
+        self.record(url, progress, Ok(status));
     }
 
     /// Marks the last try recorded as sent again for `why`, which spends no retry.
@@ -77,7 +118,7 @@ impl Retries {
     pub(crate) async fn after_error(
         &mut self,
         hop: &Hop,
-        started: Instant,
+        progress: &Progress,
         error: Error,
     ) -> Result<(), Error> {
         let undialed = matches!(
@@ -100,7 +141,7 @@ impl Retries {
         if !safe || !self.may_wait(wait) {
             return Err(error);
         }
-        self.record(&hop.url, started, Err(Arc::new(error)));
+        self.record(&hop.url, progress, Err(Arc::new(error)));
         self.again(wait).await;
         Ok(())
     }
@@ -111,20 +152,28 @@ impl Retries {
     pub(crate) async fn after_page(
         &mut self,
         hop: &Hop,
-        started: Instant,
+        progress: &Progress,
         mut page: Response,
     ) -> Option<Response> {
-        self.answered(&hop.url, started, page.status);
-        let gateway = GATEWAY.contains(&page.status) && page.verdict == Verdict::Ok;
-        let asked = page.header("retry-after");
-        let asked = asked.and_then(|value| verdict::retry_after(value, SystemTime::now()));
-        let wait = self.backoff().max(asked.unwrap_or_default());
-        if gateway && idempotent(&hop.method) && self.may_wait(wait) {
+        self.answered(&hop.url, progress, page.status);
+        if let Some(wait) = self.gateway_wait(hop, &page) {
+            drop(page);
             self.again(wait).await;
             return None;
         }
         page.attempts = std::mem::take(&mut self.attempts);
         Some(page)
+    }
+
+    fn gateway_wait(&self, hop: &Hop, page: &Response) -> Option<Duration> {
+        let gateway = GATEWAY.contains(&page.status) && page.verdict == Verdict::Ok;
+        if !gateway || self.left == 0 || !idempotent(&hop.method) {
+            return None;
+        }
+        let asked = page.header("retry-after");
+        let asked = asked.and_then(|value| verdict::retry_after(value, SystemTime::now()));
+        let wait = self.backoff().max(asked.unwrap_or_default());
+        self.may_wait(wait).then_some(wait)
     }
 
     fn may_wait(&self, wait: Duration) -> bool {
@@ -150,13 +199,20 @@ impl Retries {
         doubled.saturating_sub(Duration::from_millis(JITTER_MILLIS)) + Duration::from_millis(jitter)
     }
 
-    fn record(&mut self, url: &Url, started: Instant, result: Result<u16, Arc<Error>>) {
+    fn record(&mut self, url: &Url, progress: &Progress, result: Result<u16, Arc<Error>>) {
         let url = url.clone();
-        let elapsed = started.elapsed();
+        let elapsed = progress.started.elapsed();
+        if self.attempts.is_empty() {
+            self.attempts.reserve_exact(1);
+        }
         self.attempts.push(Attempt {
             url,
             result,
             elapsed,
+            protocol: progress.connection.map(|(protocol, _)| protocol),
+            connection_reused: progress.connection.map(|(_, reused)| reused),
+            time_to_headers: progress.time_to_headers,
+            encoded_body_len: progress.encoded_body_len,
             resent: None,
         });
     }

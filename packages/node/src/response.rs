@@ -77,7 +77,8 @@ pub enum Verdict {
 }
 
 impl Response {
-    pub(crate) const fn new(inner: twinr::Response) -> Self {
+    pub(crate) fn new(mut inner: twinr::Response) -> Self {
+        inner.attempts = Vec::new();
         Self { inner }
     }
 }

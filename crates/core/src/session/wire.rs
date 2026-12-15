@@ -1,5 +1,4 @@
 use std::io::{self, IoSlice};
-use std::mem::MaybeUninit;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
@@ -8,7 +7,7 @@ use tokio::net::TcpStream;
 
 /// BoringSSL reads each TLS record in two calls, its 5-byte header and then its body, so the
 /// socket is read through a buffer this large to take several records per read.
-const READ_AHEAD: usize = 16 * 1024;
+const READ_AHEAD: usize = 64 * 1024;
 
 /// A connection's TCP stream, read through a buffer that exists only while bytes wait in it: a
 /// busy connection takes many TLS records per socket read, an idle one holds nothing.
@@ -29,10 +28,15 @@ impl Wire {
     }
 
     fn poll_fill(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let mut space = [MaybeUninit::uninit(); READ_AHEAD];
-        let mut chunk = ReadBuf::uninit(&mut space);
-        ready!(Pin::new(&mut self.tcp).poll_read(cx, &mut chunk))?;
-        (self.ahead, self.start) = (chunk.filled().to_vec(), 0);
+        self.ahead = loop {
+            ready!(self.tcp.poll_read_ready(cx))?;
+            let mut chunk = Vec::with_capacity(READ_AHEAD);
+            match self.tcp.try_read_buf(&mut chunk) {
+                Ok(_) => break chunk,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
+                Err(error) => return Poll::Ready(Err(error)),
+            }
+        };
         Poll::Ready(Ok(()))
     }
 }

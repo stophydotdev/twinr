@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::time::Instant;
@@ -36,6 +37,9 @@ pub struct RequestBuilder {
     body: Bytes,
     limiter: Option<(Limiter, String)>,
     follows_redirects: bool,
+    timeout: Option<Duration>,
+    header_timeout: Option<Duration>,
+    max_body: Option<usize>,
 }
 
 impl fmt::Debug for RequestBuilder {
@@ -58,6 +62,9 @@ impl fmt::Debug for RequestBuilder {
             .field("body_bytes", &self.body.len())
             .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
             .field("follows_redirects", &self.follows_redirects)
+            .field("timeout", &self.timeout)
+            .field("header_timeout", &self.header_timeout)
+            .field("max_body", &self.max_body)
             .finish()
     }
 }
@@ -72,6 +79,9 @@ impl RequestBuilder {
             body: Bytes::new(),
             limiter: None,
             follows_redirects: true,
+            timeout: None,
+            header_timeout: None,
+            max_body: None,
         }
     }
 
@@ -86,6 +96,36 @@ impl RequestBuilder {
     #[cfg(feature = "crawl")]
     pub(crate) const fn without_redirects(mut self) -> Self {
         self.follows_redirects = false;
+        self
+    }
+
+    /// How long this request may take, in place of the session's
+    /// [`timeout`](crate::SessionBuilder::timeout): from [`send`](Self::send) to the decoded
+    /// body, every redirect, retry, wait for the session's limiter and backoff included. A slower
+    /// request fails with [`Error::Timeout`]. Only this request is cut short: an HTTP/2 stream
+    /// still open is reset with `CANCEL`, as Chrome cancels one, and its connection stays pooled;
+    /// an HTTP/1.1 connection mid-response is closed.
+    pub const fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    /// How long each try may wait for its response head, none by default: from leaving the
+    /// session's limiter, the dial included, until the status and headers arrive; the body is
+    /// not covered. A try that waits longer fails the request with [`Error::HeaderTimeout`],
+    /// which is never retried, and is cut short as [`timeout`](Self::timeout) describes. When
+    /// the request's `timeout` ends first, it fails with [`Error::Timeout`] instead.
+    pub const fn header_timeout(mut self, timeout: Duration) -> Self {
+        self.header_timeout = Some(timeout);
+        self
+    }
+
+    /// The most bytes this request's final body may take, as it arrives and after each content
+    /// coding, in place of the session's [`max_body_size`](crate::SessionBuilder::max_body_size).
+    /// A larger body fails with [`Error::BodyTooLarge`] carrying this limit, and is cut short as
+    /// [`timeout`](Self::timeout) describes.
+    pub const fn max_body_size(mut self, bytes: usize) -> Self {
+        self.max_body = Some(bytes);
         self
     }
 
@@ -131,6 +171,7 @@ impl RequestBuilder {
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
     /// persona, all before anything is dialed; [`Error::TooManyRedirects`], [`Error::Decode`] for
     /// a body that does not decode, [`Error::BodyTooLarge`], [`Error::Timeout`],
+    /// [`Error::HeaderTimeout`], [`Error::BodyBudgetExceeded`] when the shared budget is full,
     /// [`Error::Overloaded`] when the session's limiter has no slot in time, and any connection
     /// error.
     pub async fn send(self) -> Result<Response, Error> {
@@ -141,13 +182,16 @@ impl RequestBuilder {
             url: self.url?,
             body: self.body,
         };
-        let deadline = Instant::now().checked_add(inner.limits.timeout);
+        let timeout = self.timeout.unwrap_or(inner.limits.timeout);
+        let deadline = Instant::now().checked_add(timeout);
         let sending = Sending {
             limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
             follows_redirects: self.follows_redirects,
+            header_timeout: self.header_timeout,
+            max_body: self.max_body.unwrap_or(inner.limits.max_body),
         };
         let following = Box::pin(follow(inner, first, sending, deadline));
-        tokio::time::timeout(inner.limits.timeout, following)
+        tokio::time::timeout(timeout, following)
             .await
             .map_err(|_| Error::Timeout)?
     }
