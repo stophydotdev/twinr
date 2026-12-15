@@ -163,7 +163,10 @@ export interface SessionOptions {
    * `socks5h://` (names resolved by the proxy), as `scheme://[user:password@]host:port`.
    */
   proxy?: string
-  /** PEM certificates trusted as roots in place of the system's. */
+  /**
+   * PEM certificates trusted as roots in place of the Chrome Root Store twinr bundles and
+   * verifies with by default on every OS.
+   */
   ca?: string | Buffer
   /**
    * Whether hosts that are not public, such as `localhost`, a private network or a cloud

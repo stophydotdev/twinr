@@ -99,7 +99,7 @@ class Session:
     replaces the persona's language, and `accept-language` follows it. `proxy` is an
     `http://`, `socks5://` (names resolved here) or `socks5h://` (names resolved by the proxy)
     proxy, as `scheme://[user:password@]host:port`. `roots` is a PEM bundle trusted in place of the
-    system's roots. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
+    Chrome Root Store twinr bundles and verifies with by default on every OS. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
     connection may sit unused (300). `max_body_size` caps a body in bytes (20 MiB),
     `max_redirects` the redirects one request follows (20), `retries` the extra tries a request
