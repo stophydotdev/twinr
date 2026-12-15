@@ -7,6 +7,7 @@ use std::time::Duration;
 use twinr_tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
+use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
@@ -38,7 +39,9 @@ pub struct SessionBuilder {
     private_addresses: PrivateAddresses,
     resolver: Option<Resolver>,
     pins: HashMap<String, Arc<[IpAddr]>>,
+    direct_policy: Option<crate::address::DirectPolicy>,
     limits: Limits,
+    body_budget: Option<BodyBudget>,
     limiter: Option<(Limiter, String)>,
     hint_memory: Option<HintMemory>,
 }
@@ -69,7 +72,9 @@ impl SessionBuilder {
             private_addresses: PrivateAddresses::Block,
             resolver: None,
             pins: HashMap::new(),
+            direct_policy: None,
             limiter: None,
+            body_budget: None,
             hint_memory: None,
             limits: Limits {
                 max_redirects: 20,
@@ -164,41 +169,6 @@ impl SessionBuilder {
         self
     }
 
-    /// Resolves hosts with `resolver`, sharing its cache, in place of [`Resolver::process`].
-    #[must_use]
-    pub fn resolver(mut self, resolver: &Resolver) -> Self {
-        self.resolver = Some(resolver.clone());
-        self
-    }
-
-    /// Connects to `host` at `addresses`, for this session only, without asking DNS, as curl's
-    /// `--resolve` does, for every port. The addresses still pass the session's
-    /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
-    /// [`PrivateAddresses::Allow`]. Through an `http://` or `socks5h://` proxy, which resolves
-    /// the name itself, a pin answers only the local check made before the tunnel.
-    #[must_use]
-    pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {
-        self.pins
-            .insert(host.to_ascii_lowercase(), addresses.into_iter().collect());
-        self
-    }
-
-    /// Holds requests to `limiter`'s per-site limit for `lane`.
-    #[must_use]
-    pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
-        self.limiter = Some((limiter.clone(), lane.into()));
-        self
-    }
-
-    /// Keeps the client hints origins ask for in `memory`, shared with every session given it,
-    /// so this session's first request to an origin a session of the same persona heard from
-    /// sends them, as [`HintMemory`] describes.
-    #[must_use]
-    pub fn hint_memory(mut self, memory: &HintMemory) -> Self {
-        self.hint_memory = Some(memory.clone());
-        self
-    }
-
     /// Builds the session.
     ///
     /// # Errors
@@ -210,6 +180,14 @@ impl SessionBuilder {
     /// [`Error::Tls`] when the ClientHello has a gap not accepted, [`Error::InvalidProxy`] for a
     /// proxy URL twinr cannot use.
     pub fn build(mut self) -> Result<Session, Error> {
+        if self.direct_policy.is_some()
+            && (matches!(self.proxy, Ok(Some(_)))
+                || self.private_addresses == PrivateAddresses::Allow)
+        {
+            return Err(Error::Conflict(
+                "a direct policy requires direct public connections".into(),
+            ));
+        }
         WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
@@ -242,7 +220,9 @@ impl SessionBuilder {
                     pins: self.pins,
                     private: self.private_addresses,
                 },
+                direct_policy: self.direct_policy,
                 limits,
+                body_budget: self.body_budget,
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),
@@ -304,6 +284,7 @@ fn localized(slots: &[(String, Option<String>)], accept_language: Option<&str>) 
 }
 
 mod limits;
+mod shared;
 #[cfg(test)]
 mod tests;
 mod tls;

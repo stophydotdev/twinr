@@ -1,0 +1,54 @@
+use std::net::IpAddr;
+
+use crate::budget::BodyBudget;
+use crate::hints::HintMemory;
+use crate::limiter::Limiter;
+use crate::resolver::Resolver;
+
+use super::SessionBuilder;
+
+impl SessionBuilder {
+    /// Shares `budget` with every session using it. By default there is no shared limit.
+    /// Each attempt needs its full body limit free or fails without waiting. A request's
+    /// [`crate::RequestBuilder::max_body_size`] overrides [`Self::max_body_size`].
+    #[must_use]
+    pub fn body_budget(mut self, budget: &BodyBudget) -> Self {
+        self.body_budget = Some(budget.clone());
+        self
+    }
+
+    /// Holds requests to `limiter`'s per-site limit for `lane`.
+    #[must_use]
+    pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
+        self.limiter = Some((limiter.clone(), lane.into()));
+        self
+    }
+
+    /// Keeps the client hints origins ask for in `memory`, shared with every session given it,
+    /// so this session's first request to an origin a session of the same persona heard from
+    /// sends them, as [`HintMemory`] describes.
+    #[must_use]
+    pub fn hint_memory(mut self, memory: &HintMemory) -> Self {
+        self.hint_memory = Some(memory.clone());
+        self
+    }
+
+    /// Resolves hosts with `resolver`, sharing its cache, in place of [`Resolver::process`].
+    #[must_use]
+    pub fn resolver(mut self, resolver: &Resolver) -> Self {
+        self.resolver = Some(resolver.clone());
+        self
+    }
+
+    /// Connects to `host` at `addresses`, for this session only, without asking DNS, as curl's
+    /// `--resolve` does, for every port. The addresses still pass the session's
+    /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
+    /// [`PrivateAddresses::Allow`]. Through an `http://` or `socks5h://` proxy, which resolves
+    /// the name itself, a pin answers only the local check made before the tunnel.
+    #[must_use]
+    pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {
+        self.pins
+            .insert(host.to_ascii_lowercase(), addresses.into_iter().collect());
+        self
+    }
+}

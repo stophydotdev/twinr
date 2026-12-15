@@ -238,7 +238,7 @@ impl Names {
         }
     }
 
-    async fn resolve(&self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
+    pub(crate) async fn resolve(&self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
         let (host, port) = (origin.host.as_str(), origin.port);
         if let Ok(ip) = host.parse::<IpAddr>() {
             return Ok(vec![SocketAddr::new(ip, port)]);

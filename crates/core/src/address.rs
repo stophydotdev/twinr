@@ -1,6 +1,8 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::error::Error;
+use crate::pool::Origin;
+use crate::resolver::Names;
 
 /// Whether a session may connect to addresses that are not public: loopback, private networks,
 /// link-local addresses such as the `169.254.169.254` cloud metadata service, and every other
@@ -200,6 +202,32 @@ impl PrivateAddresses {
             return Err(refused(host));
         }
         Ok(kept)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DirectPolicy {
+    pub(crate) host: fn(&str) -> bool,
+    pub(crate) address: fn(IpAddr) -> bool,
+}
+
+impl DirectPolicy {
+    pub(crate) async fn check(
+        self,
+        origin: &Origin,
+        names: &Names,
+    ) -> Result<Vec<SocketAddr>, Error> {
+        if !(self.host)(&origin.host) {
+            return Err(refused(&origin.host));
+        }
+        let addresses = names.resolve(origin).await?;
+        if addresses
+            .iter()
+            .any(|peer| !(self.address)(peer.ip()) || !is_public(peer.ip()))
+        {
+            return Err(refused(&origin.host));
+        }
+        Ok(addresses)
     }
 }
 

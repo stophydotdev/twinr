@@ -6,9 +6,7 @@
 
 `--sites` runs only the live bot-wall test in sites.py and rewrites only its section of results.md.
 
-bench/run.sh builds the Rust binaries and installs the other clients first. The server runs on
-SERVER_CPUS and each client on CLIENT_CPUS (taskset lists, "2,3" and "0,1" by default); every
-scenario runs each client once per round, rotating the order every round.
+bench/run.sh installs the clients. SERVER_CPUS and CLIENT_CPUS set CPU affinity.
 """
 
 import argparse

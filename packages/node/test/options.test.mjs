@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { BodyTooLargeError, CookieError, Limiter, OverloadedError, Session, TimeoutError, TooManyRedirectsError } from "../index.mjs";
+import {
+  BodyBudgetExceededError,
+  BodyTooLargeError,
+  CookieError,
+  HeaderTimeoutError,
+  Limiter,
+  OverloadedError,
+  Session,
+  TimeoutError,
+  TooManyRedirectsError,
+  TwinrError,
+} from "../index.mjs";
 import { h2Server } from "./server.mjs";
 
 let server;
@@ -44,6 +55,17 @@ test("timeout, body size and redirect limits fail with their errors", async () =
     assert.throws(() => session({ retries }), /retries must be a whole number/);
   }
   assert.throws(() => new Limiter({ max: -2 }), /max must be a whole number/);
+});
+
+test("the header timeout and body budget errors are twinr errors of their own", () => {
+  for (const [Class, name] of [
+    [HeaderTimeoutError, "HeaderTimeoutError"],
+    [BodyBudgetExceededError, "BodyBudgetExceededError"],
+  ]) {
+    assert.ok(Class.prototype instanceof TwinrError);
+    assert.equal(Class.name, name);
+  }
+  assert.notEqual(HeaderTimeoutError, TimeoutError);
 });
 
 test("retries 0 returns a gateway failure that the default tries again", async () => {

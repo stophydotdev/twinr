@@ -25,6 +25,8 @@ export const {
   IoError,
   ConnectTimeoutError,
   TimeoutError,
+  HeaderTimeoutError,
+  BodyBudgetExceededError,
   OverloadedError,
   BodyTooLargeError,
   Http1Error,
