@@ -23,6 +23,39 @@ pub(super) fn refused(
 }
 
 #[tokio::test]
+async fn a_direct_policy_only_narrows_public_connections() {
+    let build = || {
+        Session::builder()
+            .persona(chromium())
+            .direct_policy(|host| host != "blocked.invalid", |_| true)
+    };
+    let session = build().build().unwrap();
+    for host in ["blocked.invalid", "127.0.0.1"] {
+        refused(
+            &session.get(&format!("https://{host}/")).send().await,
+            host,
+            None,
+        );
+    }
+    let strict = build().direct_policy(|_| true, |_| false).build().unwrap();
+    refused(
+        &strict.get("https://1.1.1.1/").send().await,
+        PUBLIC_LITERAL,
+        None,
+    );
+    assert!(matches!(
+        build().proxy("http://localhost:9000").build(),
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        build()
+            .private_addresses(crate::PrivateAddresses::Allow)
+            .build(),
+        Err(Error::Conflict(_))
+    ));
+}
+
+#[tokio::test]
 async fn private_literals_and_hosts_that_resolve_to_loopback_are_refused_before_dialing() {
     let server = Server::start(|_| Reply::ok("private")).await;
     let session = blocking(&server).build().unwrap();

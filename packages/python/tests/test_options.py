@@ -30,6 +30,14 @@ def test_timeout_body_size_and_redirect_limits_raise_their_errors(server: Server
         opened(server, retries=-1)
 
 
+def test_the_header_timeout_and_body_budget_errors_are_errors_of_their_own() -> None:
+    assert issubclass(errors.HeaderTimeout, errors.Error)
+    assert issubclass(errors.HeaderTimeout, TimeoutError)
+    assert not issubclass(errors.HeaderTimeout, errors.Timeout)
+    assert issubclass(errors.BodyBudgetExceeded, errors.Error)
+    assert set(errors.BodyBudgetExceeded.__annotations__) == {"limit", "requested", "available"}
+
+
 def test_retries_zero_returns_a_gateway_failure_the_default_tries_again(server: Server) -> None:
     FLAKY.clear()
     assert opened(server, retries=0).get(server.url + "/flaky").status == 502

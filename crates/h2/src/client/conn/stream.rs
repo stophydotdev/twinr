@@ -206,8 +206,16 @@ impl Stream {
         }
         if start.end_stream {
             self.end(None);
+            return Ok(());
         }
-        Ok(())
+        match (buffer, remaining) {
+            (Some(limit), Some(announced))
+                if announced > u64::try_from(limit).unwrap_or(u64::MAX) =>
+            {
+                Err((ErrorCode::CANCEL, Error::BodyTooLarge(limit)))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn end(&mut self, trailers: Option<Vec<Field>>) {

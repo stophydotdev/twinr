@@ -98,7 +98,7 @@ export type Browser = 'chrome' | 'firefox'
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
  * error class per value, so this enum is the only list of them.
  */
-export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
+export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
 
 /** How a limiter is built. */
 export interface LimiterOptions {

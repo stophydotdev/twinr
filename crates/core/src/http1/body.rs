@@ -48,6 +48,15 @@ impl Body {
         body
     }
 
+    /// The bytes a `content-length` body still has to send, before any of it is read.
+    pub(crate) const fn length_left(&self) -> Option<u64> {
+        if let Decoder::Length(left) = self.decoder {
+            Some(left)
+        } else {
+            None
+        }
+    }
+
     /// The next bytes of the body, `None` at its end.
     pub(crate) async fn chunk(&mut self) -> Option<Result<Bytes, Http1Error>> {
         let next = self.next().await;

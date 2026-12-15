@@ -1,3 +1,4 @@
+use std::future::poll_fn;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -52,7 +53,10 @@ pub(crate) struct Reply {
 pub(crate) enum Then {
     Answer,
     Refuse,
+    /// Sends the head and the body without ending it, then waits.
     Stall,
+    /// Waits before the head.
+    StallHead,
 }
 
 impl Reply {
@@ -106,6 +110,7 @@ struct Shared {
     quirk: Quirk,
     alps: Vec<u8>,
     seen: Mutex<Vec<Seen>>,
+    resets: Mutex<Vec<h2::Reason>>,
     connections: AtomicUsize,
     open: AtomicUsize,
 }
@@ -172,6 +177,7 @@ impl Server {
             quirk,
             alps: settings.unwrap_or_default(),
             seen: Mutex::default(),
+            resets: Mutex::new(Vec::new()),
             connections: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
         });
@@ -206,6 +212,11 @@ impl Server {
 
     pub(crate) fn seen(&self) -> Vec<Seen> {
         self.shared.seen.lock().unwrap().clone()
+    }
+
+    /// The codes of the `RST_STREAM`s the client sent on streams the server stalled.
+    pub(crate) fn resets(&self) -> Vec<h2::Reason> {
+        self.shared.resets.lock().unwrap().clone()
     }
 
     pub(crate) fn connections(&self) -> usize {
@@ -297,6 +308,10 @@ async fn answer(
         respond.send_reset(h2::Reason::REFUSED_STREAM);
         return;
     }
+    if reply.then == Then::StallHead {
+        let reset = poll_fn(|cx| respond.poll_reset(cx)).await;
+        return shared.resets.lock().unwrap().extend(reset.ok());
+    }
     let mut head = http::Response::builder().status(reply.status);
     for (name, value) in &reply.headers {
         head = head.header(*name, value);
@@ -306,7 +321,9 @@ async fn answer(
         .send_response(head.body(()).unwrap(), empty)
         .unwrap();
     if reply.then == Then::Stall {
-        std::future::pending::<()>().await;
+        stream.send_data(Bytes::from(reply.body), false).unwrap();
+        let reset = poll_fn(|cx| stream.poll_reset(cx)).await;
+        return shared.resets.lock().unwrap().extend(reset.ok());
     }
     if !empty {
         stream.send_data(Bytes::from(reply.body), true).unwrap();
