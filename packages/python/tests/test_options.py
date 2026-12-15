@@ -6,7 +6,7 @@ import twinr
 import twinr.blocking
 from twinr import errors
 
-from conftest import FLAKY, Server
+from conftest import FLAKY, HINTED, Server
 
 
 def opened(server: Server, **options: object) -> twinr.blocking.Session:
@@ -73,3 +73,14 @@ def test_cookies_a_browser_exported_import_and_come_back_out(server: Server) -> 
     with pytest.raises(errors.Cookie):
         session.import_cookies([{"value": "no name"}])  # type: ignore[typeddict-item]
     assert len(session.export_cookies()) == 1
+
+
+def test_a_session_sharing_a_hint_memory_sends_the_hints_an_origin_asked_an_earlier_one_for(server: Server) -> None:
+    memory = twinr.HintMemory()
+    first = opened(server, hint_memory=memory).get(server.url + "/hinted")
+    assert (len(HINTED), len(memory)) == (2, 1)
+    second = opened(server, hint_memory=memory).get(server.url + "/hinted")
+    assert len(HINTED) == 3
+    for page in (first, second):
+        sent = dict(json.loads(page.content)["headers"])
+        assert (sent["sec-ch-ua-arch"], sent["sec-ch-ua-bitness"]) == ('"x86"', '"64"')

@@ -75,6 +75,7 @@ pub use builder::SessionBuilder;
 pub use catalog::{Browser, Os, Unmatched};
 pub use cookies::{Cookie, Priority, SameSite};
 pub use error::Error;
+pub use hints::HintMemory;
 pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;

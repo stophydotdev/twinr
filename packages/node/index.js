@@ -1,6 +1,6 @@
 "use strict";
 
-const { CompletionQueue, ErrorCode, Limiter, NativeResponse, NativeSession } = loadNative();
+const { CompletionQueue, ErrorCode, HintMemory, Limiter, NativeResponse, NativeSession } = loadNative();
 
 /**
  * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
@@ -130,7 +130,7 @@ class Session {
     const data = options?.userAgentData;
     const native = typeof data === "object" && data !== null ? { ...options, userAgentData: JSON.stringify(data) } : options;
     try {
-      this.#native = new NativeSession(native, options?.limiter);
+      this.#native = new NativeSession(native, options?.limiter, options?.hintMemory);
     } catch (error) {
       throw typedError(error);
     }
@@ -173,4 +173,4 @@ class Session {
   }
 }
 
-module.exports = { Session, Response, Limiter, TwinrError, ...errors };
+module.exports = { Session, Response, Limiter, HintMemory, TwinrError, ...errors };

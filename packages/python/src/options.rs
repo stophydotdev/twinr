@@ -8,6 +8,7 @@ use twinr::{Browser, Os, PrivateAddresses, RequestBuilder, Roots, SessionBuilder
 
 use crate::errors;
 use crate::limiter::Limiter;
+use crate::memory::HintMemory;
 
 /// A session as both Python classes hold it: `None` once closed.
 pub(crate) struct Held(Mutex<Option<twinr::Session>>);
@@ -35,6 +36,7 @@ impl Held {
             match key.extract::<String>()?.as_str() {
                 "limiter" => limiter = Some(value.cast_into::<Limiter>()?),
                 "lane" => lane = Some(value.extract::<String>()?),
+                "hint_memory" => builder = remembering(builder, &value)?,
                 key => builder = set(builder, key, &value)?,
             }
         }
@@ -152,6 +154,11 @@ fn hinted(mut builder: SessionBuilder, headers: &Bound<'_, PyMapping>) -> PyResu
         builder = builder.user_agent_hint(name, value);
     }
     Ok(builder)
+}
+
+/// `builder` sharing the `HintMemory` that `memory` holds.
+fn remembering(builder: SessionBuilder, memory: &Bound<'_, PyAny>) -> PyResult<SessionBuilder> {
+    Ok(builder.hint_memory(&memory.cast::<HintMemory>()?.get().inner))
 }
 
 fn named<T: Copy>(given: &str, all: &[T], key: fn(T) -> &'static str, what: &str) -> PyResult<T> {

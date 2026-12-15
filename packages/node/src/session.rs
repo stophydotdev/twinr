@@ -7,6 +7,7 @@ use napi_derive::napi;
 use crate::completions::CompletionQueue;
 use crate::error::to_js;
 use crate::limiter::{Limiter, count, seconds};
+use crate::memory::HintMemory;
 use crate::{Browser, Os};
 
 /// How a session is built: `browser` and `os`, or `userAgent`, are required.
@@ -95,7 +96,11 @@ impl Session {
     ///
     /// Every error `twinr::SessionBuilder::build` returns, carried as described in `error.rs`.
     #[napi(constructor)]
-    pub fn new(options: SessionOptions, limiter: Option<&Limiter>) -> Result<Self> {
+    pub fn new(
+        options: SessionOptions,
+        limiter: Option<&Limiter>,
+        hint_memory: Option<&HintMemory>,
+    ) -> Result<Self> {
         let mut builder = identity(twinr::Session::builder(), &options);
         builder = limits(builder, &options)?;
         if let Some(version) = options.version {
@@ -116,6 +121,9 @@ impl Session {
                 Either::B(bytes) => bytes.to_vec(),
             };
             builder = builder.roots(twinr::Roots::Pem(pem));
+        }
+        if let Some(memory) = hint_memory {
+            builder = builder.hint_memory(&memory.inner);
         }
         if options.allow_private_addresses == Some(true) {
             builder = builder.private_addresses(twinr::PrivateAddresses::Allow);

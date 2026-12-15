@@ -38,6 +38,7 @@ pub struct Driver<T> {
     read_buf: BytesMut,
     frames_left: usize,
     unflushed: bool,
+    deferred: bool,
     phase: Phase,
 }
 
@@ -59,6 +60,7 @@ impl<T> Driver<T> {
             read_buf: BytesMut::new(),
             frames_left: FRAMES_PER_POLL,
             unflushed: false,
+            deferred: false,
             phase: Phase::Open,
         }
     }
@@ -80,6 +82,17 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let driver = self.get_mut();
+        if !driver.deferred
+            && matches!(driver.phase, Phase::Open)
+            && !driver.conn.is_idle()
+            && driver.conn.out.is_empty()
+            && !driver.commands.is_empty()
+            && pin!(tokio::task::yield_now()).poll(cx).is_pending()
+        {
+            driver.deferred = true;
+            return Poll::Pending;
+        }
+        driver.deferred = false;
         driver.frames_left = FRAMES_PER_POLL;
         while !driver.is_closing() && driver.frames_left > 0 && driver.step(cx) {}
         if !driver.is_closing() && driver.frames_left == 0 {
