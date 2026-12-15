@@ -73,3 +73,13 @@ def test_cookies_a_browser_exported_import_and_come_back_out(server: Server) -> 
     with pytest.raises(errors.Cookie):
         session.import_cookies([{"value": "no name"}])  # type: ignore[typeddict-item]
     assert len(session.export_cookies()) == 1
+
+
+def test_a_resolve_pin_is_dialed_without_dns_and_still_passes_the_private_address_check(server: Server) -> None:
+    pins = {"localhost": ["127.0.0.1"]}
+    assert opened(server, resolve=pins).get(server.url + "/").status == 200
+    guarded = twinr.blocking.Session(browser="chrome", os="linux", roots=server.roots, resolve=pins)
+    with pytest.raises(errors.PrivateAddress):
+        guarded.get(server.url + "/")
+    with pytest.raises(ValueError, match="resolve: localhost needs IP addresses"):
+        opened(server, resolve={"localhost": ["not an address"]})

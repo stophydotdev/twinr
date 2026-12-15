@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use napi::bindgen_prelude::{Buffer, Either};
 use napi::{Env, Result, Status};
 use napi_derive::napi;
@@ -43,6 +45,11 @@ pub struct SessionOptions {
     pub retries: Option<f64>,
     /// How many idle connections the session keeps, and dials at once; 256 by default.
     pub max_connections: Option<f64>,
+    /// Addresses to connect to for a host in place of asking DNS, as curl's `--resolve` does, such
+    /// as `{ "lab.example": ["10.0.0.7"] }`. They still pass the private-address check: a pin to a
+    /// loopback or private address needs `allowPrivateAddresses`. Every other host goes to the
+    /// process's DNS cache, which keeps an answer for 60 seconds as Chrome does.
+    pub resolve: Option<HashMap<String, Vec<String>>>,
     /// The lane of the limiter passed beside these options; `""` by default.
     pub lane: Option<String>,
 }
@@ -104,6 +111,15 @@ impl Session {
                 Either::B(bytes) => bytes.to_vec(),
             };
             builder = builder.roots(twinr::Roots::Pem(pem));
+        }
+        for (host, addresses) in options.resolve.iter().flatten() {
+            builder = builder.resolve(
+                host,
+                crate::builder::addresses(addresses).ok_or_else(|| {
+                    let reason = format!("resolve: {host} needs IP addresses, not {addresses:?}");
+                    napi::Error::new(Status::InvalidArg, reason)
+                })?,
+            );
         }
         if options.allow_private_addresses == Some(true) {
             builder = builder.private_addresses(twinr::PrivateAddresses::Allow);

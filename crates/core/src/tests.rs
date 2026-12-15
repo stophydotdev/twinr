@@ -9,6 +9,7 @@ mod live;
 mod navigation;
 mod os_captures;
 mod profiles;
+mod resolver;
 mod retries;
 pub(crate) mod server;
 mod socks;

@@ -7,7 +7,6 @@ use twinr_h2::{Field, Request};
 use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
-use crate::address::PrivateAddresses;
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
@@ -20,6 +19,7 @@ use crate::persona::Persona;
 use crate::pool::{Origin, Pool};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
+use crate::resolver::Names;
 use crate::response::{Answer, Body};
 use crate::site::is_trustworthy;
 use line::Line;
@@ -46,7 +46,7 @@ pub(crate) struct Inner {
     pub(crate) http1_insecure: Template,
     pub(crate) connector: Arc<TlsConnector>,
     pub(crate) proxy: Option<Proxy>,
-    pub(crate) private_addresses: PrivateAddresses,
+    pub(crate) names: Names,
     pub(crate) limits: Limits,
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,

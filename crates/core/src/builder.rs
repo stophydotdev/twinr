@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Once};
 use std::thread;
 use std::time::Duration;
@@ -15,6 +17,7 @@ use crate::locale::Locale;
 use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
+use crate::resolver::{Names, Resolver};
 use crate::session::{Inner, Session, Template};
 pub(crate) use limits::Limits;
 use tls::connector;
@@ -33,6 +36,8 @@ pub struct SessionBuilder {
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
     private_addresses: PrivateAddresses,
+    resolver: Option<Resolver>,
+    pins: HashMap<String, Arc<[IpAddr]>>,
     limits: Limits,
     limiter: Option<(Limiter, String)>,
 }
@@ -59,6 +64,8 @@ impl SessionBuilder {
             accept_language: None,
             accepted_gaps: Vec::new(),
             private_addresses: PrivateAddresses::Block,
+            resolver: None,
+            pins: HashMap::new(),
             limiter: None,
             limits: Limits {
                 max_redirects: 20,
@@ -152,6 +159,25 @@ impl SessionBuilder {
         self
     }
 
+    /// Resolves hosts with `resolver`, sharing its cache, in place of [`Resolver::process`].
+    #[must_use]
+    pub fn resolver(mut self, resolver: &Resolver) -> Self {
+        self.resolver = Some(resolver.clone());
+        self
+    }
+
+    /// Connects to `host` at `addresses`, for this session only, without asking DNS, as curl's
+    /// `--resolve` does, for every port. The addresses still pass the session's
+    /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
+    /// [`PrivateAddresses::Allow`]. Through an `http://` or `socks5h://` proxy, which resolves
+    /// the name itself, a pin answers only the local check made before the tunnel.
+    #[must_use]
+    pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {
+        self.pins
+            .insert(host.to_ascii_lowercase(), addresses.into_iter().collect());
+        self
+    }
+
     /// Holds requests to `limiter`'s per-site limit for `lane`.
     #[must_use]
     pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
@@ -191,7 +217,11 @@ impl SessionBuilder {
                 http1_insecure,
                 connector,
                 proxy: self.proxy?,
-                private_addresses: self.private_addresses,
+                names: Names {
+                    resolver: self.resolver.unwrap_or_else(Resolver::process),
+                    pins: self.pins,
+                    private: self.private_addresses,
+                },
                 limits,
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),

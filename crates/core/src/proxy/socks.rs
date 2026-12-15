@@ -8,9 +8,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use super::Proxy;
-use crate::address::PrivateAddresses;
 use crate::error::Error;
 use crate::pool::Origin;
+use crate::resolver::Names;
 
 const VERSION: u8 = 5;
 const NO_AUTHENTICATION: u8 = 0;
@@ -71,15 +71,15 @@ impl Socks5 {
         &self,
         proxy: &Proxy,
         target: &Origin,
-        private: PrivateAddresses,
+        names: &Names,
     ) -> Result<TcpStream, Error> {
         if self.remote_dns {
-            private.check_tunnel(target).await?;
+            names.check_tunnel(target).await?;
             let destination = destination_by_name(target)?;
             return self.handshake(proxy.dial().await?, &destination).await;
         }
         let mut tried = Err(Error::ProxyRefused(HOST_UNREACHABLE));
-        let mut addresses = private.dialable(target).await?.into_iter();
+        let mut addresses = names.dialable(target).await?.into_iter();
         while worth_another_address(&tried)
             && let Some(address) = addresses.next()
         {

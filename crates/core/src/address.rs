@@ -1,10 +1,6 @@
-use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use tokio::net::lookup_host;
-
 use crate::error::Error;
-use crate::pool::Origin;
 
 /// Whether a session may connect to addresses that are not public: loopback, private networks,
 /// link-local addresses such as the `169.254.169.254` cloud metadata service, and every other
@@ -13,6 +9,8 @@ use crate::pool::Origin;
 /// [`Block`](Self::Block) is the default, so a URL from an untrusted user cannot reach the
 /// machine's own network. Each host is resolved, every address checked, and the connection dials
 /// only an address that passed, so DNS that answers differently the second time cannot slip past.
+/// The check runs on every connection, whether the addresses came from DNS, the
+/// [`Resolver`](crate::Resolver)'s cache or a pin.
 /// Every redirect hop is checked the same way. Through an `http://` or `socks5h://` proxy, the
 /// URL's host is resolved locally and every address it has must be public before `CONNECT` goes
 /// out. `CONNECT` names the host, not the address, and the proxy resolves it again with its own
@@ -186,27 +184,6 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 }
 
 impl PrivateAddresses {
-    /// The addresses a direct connection to `origin` may dial: every one it resolves to, or under
-    /// [`Block`](Self::Block) only the public ones.
-    pub(crate) async fn dialable(self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
-        let resolved = resolve(origin).await?;
-        self.keep(&origin.host, resolved)
-    }
-
-    /// Checks `origin` before a proxy tunnels to it: under [`Block`](Self::Block), every address
-    /// it resolves to here must be public, since the proxy picks which one it dials.
-    pub(crate) async fn check_tunnel(self, origin: &Origin) -> Result<(), Error> {
-        if self == Self::Allow {
-            return Ok(());
-        }
-        let resolved = resolve(origin).await?;
-        if resolved.iter().all(|address| is_public(address.ip())) {
-            Ok(())
-        } else {
-            Err(refused(&origin.host))
-        }
-    }
-
     pub(crate) fn keep(
         self,
         host: &str,
@@ -226,18 +203,7 @@ impl PrivateAddresses {
     }
 }
 
-async fn resolve(origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
-    let resolved: Vec<SocketAddr> = lookup_host((origin.host.as_str(), origin.port))
-        .await?
-        .collect();
-    if resolved.is_empty() {
-        let reason = format!("{} resolves to no address", origin.host);
-        return Err(io::Error::new(io::ErrorKind::NotFound, reason).into());
-    }
-    Ok(resolved)
-}
-
-fn refused(host: &str) -> Error {
+pub(crate) fn refused(host: &str) -> Error {
     Error::PrivateAddress {
         host: host.to_owned(),
         via: None,

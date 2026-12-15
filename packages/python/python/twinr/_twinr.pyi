@@ -78,6 +78,7 @@ class SessionOptions(TypedDict, total=False):
     retries: int | None
     limiter: Limiter | None
     lane: str | None
+    resolve: Mapping[str, Sequence[str]] | None
     allow_private_addresses: bool | None
 
 class Session:
@@ -96,7 +97,10 @@ class Session:
     idle connections kept and dials at once (256). `limiter` is a `Limiter` shared between
     sessions, which holds this session's requests in `lane` (`""`). Hosts that are not public,
     such as `localhost`, a private network or a cloud metadata address, fail with
-    `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true.
+    `twinr.errors.PrivateAddress` unless `allow_private_addresses` is true. `resolve` maps a host
+    to the IP addresses to connect to in place of asking DNS, as curl's `--resolve` does; they
+    still pass that check. Every other host goes to the process's DNS cache, which keeps an answer
+    for 60 seconds, as Chrome does.
     """
 
     def __init__(self, *, browser: Browser, os: Os, **options: Unpack[SessionOptions]) -> None: ...

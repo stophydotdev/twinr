@@ -2,6 +2,7 @@ import { Limiter, Session, TwinrError, type AnyTwinrError, type TwinrErrorCode, 
 
 const session = new Session({ browser: "chrome", os: "linux", version: 159, locale: "de-DE" });
 new Session({ browser: "chrome", os: "linux" });
+new Session({ browser: "chrome", os: "linux", resolve: { "lab.example": ["10.0.0.7", "::1"] } });
 // @ts-expect-error a typo in the browser fails type-checking
 new Session({ browser: "chrom", os: "linux" });
 // @ts-expect-error so does an operating system twinr has no profile values for

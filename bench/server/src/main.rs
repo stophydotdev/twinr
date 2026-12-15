@@ -1,5 +1,6 @@
 //! `bench-server <cert.pem>` serves one fixed HTML page on every path over TLS and HTTP/2 only,
-//! with a fresh self-signed certificate for `localhost` it writes to `cert.pem` for clients to
+//! with a fresh self-signed certificate for `localhost` and `localtest.me`, a public name whose DNS
+//! answers `127.0.0.1`, it writes to `cert.pem` for clients to
 //! trust. It prints `<https port> <stats port> <page bytes>`; each connection to the stats port
 //! reads `<requests> <connections> <open connections> <failed handshakes>`.
 
@@ -63,7 +64,7 @@ async fn serve(cert_path: &str) -> Result<(), BoxError> {
 )]
 fn tls_config(cert_path: &str) -> Result<ServerConfig, BoxError> {
     let key = rcgen::KeyPair::generate()?;
-    let names = ["localhost", "127.0.0.1", "::1"].map(str::to_owned);
+    let names = ["localhost", "localtest.me", "127.0.0.1", "::1"].map(str::to_owned);
     let certificate = rcgen::CertificateParams::new(names)?.self_signed(&key)?;
     std::fs::write(cert_path, certificate.pem())?;
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));

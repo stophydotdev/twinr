@@ -137,6 +137,14 @@ describe("errors", () => {
     );
   });
 
+  test("a resolve pin is dialed without DNS and still passes the private-address check", async () => {
+    const resolve = { localhost: ["127.0.0.1"] };
+    assert.equal((await session({ resolve }).get(`${server.url}/page`)).status, 200);
+    const guarded = new Session({ browser: "chrome", os: "linux", ca: server.ca, resolve });
+    await assert.rejects(guarded.get(`${server.url}/page`), PrivateAddressError);
+    assert.throws(() => session({ resolve: { localhost: ["not an address"] } }), /resolve: localhost needs IP addresses/);
+  });
+
   test("a private host rejects with PrivateAddressError unless the session allows it", async () => {
     const guarded = new Session({ browser: "chrome", os: "linux", ca: server.ca });
     await assert.rejects(guarded.get(`${server.url}/`), (error) => {
