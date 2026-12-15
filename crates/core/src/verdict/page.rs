@@ -3,7 +3,7 @@ use std::cell::OnceCell;
 use super::Vendor;
 use super::html::{Visible, without_byte_order_mark};
 use super::markers::{Found, WALLS, Wall};
-use super::text::{contains_phrase_ci, find_ci, has_reference_number, starts_with_ci};
+use super::text::{contains_phrase_ci, find_ci, has_edge_id, has_reference_number, starts_with_ci};
 use twinr_h2::Field;
 
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -35,6 +35,8 @@ pub(super) enum Test {
     AnyPageMarker(&'static [&'static str]),
     BlockPagePhrase(&'static [&'static str]),
     BlockPageReference,
+    /// An Akamai edge id in the first 16 KiB of a block page: Akamai's denials are a few KiB.
+    BlockPageEdgeId,
     BodyAtMost(usize),
     TextAtMost(usize),
     NoForm,
@@ -102,6 +104,10 @@ impl<'r> Page<'r> {
                 !body.is_empty()
                     && self.found().anywhere & strings != 0
                     && has_reference_number(body)
+            }
+            Test::BlockPageEdgeId => {
+                let body = self.block_page_body();
+                has_edge_id(body.get(..SMALL_PAGE_BYTES).unwrap_or(body))
             }
             Test::BodyAtMost(limit) => self.body.len() <= limit,
             Test::TextAtMost(limit) => self.visible().text <= limit,

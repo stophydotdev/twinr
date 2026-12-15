@@ -2,8 +2,9 @@ use super::Vendor::{
     Akamai, Anubis, AwsWaf, Cloudflare, DataDome, Human, Imperva, Kasada, Other, Sucuri, Vercel,
 };
 use super::page::Test::{
-    AnyPageMarker, BlockPageMarker, BlockPagePhrase, BlockPageReference, BodyAtMost, Cookie,
-    HeaderContains, HeaderNamePrefix, HeaderPresent, NoForm, Status, TextAtMost,
+    AnyPageMarker, BlockPageEdgeId, BlockPageMarker, BlockPagePhrase, BlockPageReference,
+    BodyAtMost, Cookie, HeaderContains, HeaderNamePrefix, HeaderPresent, NoForm, Status,
+    TextAtMost,
 };
 use super::page::{Rule, rule};
 
@@ -44,6 +45,11 @@ pub(super) const VENDOR_WALLS: &[Rule] = &[
         BlockPageMarker(&[".awswaf.com/"]),
         BlockPageMarker(&["/challenge.js"]),
     ),
+    rule!(AwsWaf, "cookie-domain-list" =>
+        Status(&[202, 403, 405]),
+        BlockPageMarker(&["awswafcookiedomainlist"]),
+        BlockPageMarker(&["/challenge.js"]),
+    ),
     rule!(AwsWaf, "cloudfront-block" =>
         Status(&[403]),
         BlockPageMarker(&["request blocked"]),
@@ -63,6 +69,15 @@ pub(super) const VENDOR_WALLS: &[Rule] = &[
         BlockPageMarker(&["reference&#32;&#35;", "errors.edgesuite.net"]),
     ),
     rule!(Akamai, "reference-number" => Status(&[403]), BlockPageReference),
+    rule!(Akamai, "edge-denied" =>
+        BlockPageMarker(&[
+            "access denied",
+            "permission to access",
+            "permission to view",
+            "unable to give you access",
+        ]),
+        BlockPageEdgeId,
+    ),
     rule!(Akamai, "sec-if-cpt-container" =>
         AnyPageMarker(&["id=\"sec-if-cpt-container\"", "id='sec-if-cpt-container'"]),
     ),

@@ -57,4 +57,12 @@ pub(super) const GATES: &[Rule] = &[
         Status(&[403, 429]),
         BlockPageMarker(&["unidentified, automated traffic"]),
     ),
+    rule!(Other, "duckduckgo-anomaly" =>
+        Status(&[202]),
+        BlockPageMarker(&["duckduckgo.com/anomaly.js"]),
+    ),
+    rule!(Other, "reddit-js-challenge" =>
+        BlockPageMarker(&["name=\"jsc_token\""]),
+        TextAtMost(GATE_TEXT_BYTES),
+    ),
 ];

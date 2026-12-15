@@ -45,7 +45,7 @@ fn of_overlapping_rules_the_one_listed_first_names_the_wall() {
             403,
             akamai,
             AKAMAI_REFERENCE,
-            &["akamaighost-denied", "reference-number"],
+            &["akamaighost-denied", "reference-number", "edge-denied"],
         ),
         (
             403,
