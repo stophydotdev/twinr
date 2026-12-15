@@ -1,50 +1,143 @@
 # @stophy/twinr
 
-An HTTP client for Node.js whose TLS handshake, HTTP/2 frames and header order match a real Chrome byte for byte, with a verdict on every response. It runs on twinr's Rust core.
+**The HTTP client for Node.js that looks like a real browser, down to the bytes.**
+
+[![npm](https://img.shields.io/npm/v/@stophy/twinr.svg)](https://www.npmjs.com/package/@stophy/twinr) [![CI](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml/badge.svg)](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/twinr/blob/main/LICENSE)
+
+Its TLS handshake, HTTP/2 frames, header order and client hints match a real Chrome or Firefox byte for byte, and every response tells you whether a bot wall answered instead of the page. It runs on [twinr](https://github.com/stophydotdev/twinr)'s Rust engine.
+
+## Install
 
 ```sh
 npm install @stophy/twinr
 ```
 
-Node.js 20 or later, ESM and CommonJS. `browser`, `os` and `version` are typed from the bundled profiles, so a typo fails type-checking. Until it is on npm, build it from the repository with `npm install && npm run build` in `packages/node`.
+Node.js 20 or later, ESM and CommonJS, written in TypeScript. Prebuilt for Linux (x64 and arm64, glibc and musl), macOS (x64 and arm64) and Windows x64.
+
+## Features
+
+- Chrome 100–159 and Firefox 115–162, each checked against bytes captured from the real browser
+- A verdict on every response, for 17 bot-wall vendors and captcha gates
+- Parallel requests share one HTTP/2 connection, as Chrome's do
+- Sessions built from a real browser's `User-Agent`, for cookie handoff
+- HTTP, SOCKS5 and SOCKS5h proxies with login
+- A shared per-site limiter, client-hint memory and DNS cache
+- `browser`, `os` and `version` typed from the bundled profiles, so a typo fails type-checking
+
+## Quick start
 
 ```ts
 import { Session } from "@stophy/twinr";
 
-const session = new Session({
-  browser: "chrome",
-  os: "linux",
-  version: 159, // leave it out for the newest
-  locale: "de-DE",
-  proxy: "socks5h://user:pass@de.proxy.example:1080",
-});
-
+const session = new Session({ browser: "chrome", os: "linux" });
 const page = await session.get("https://example.com");
+
 switch (page.verdict.kind) {
   case "ok":
     console.log(page.text());
     break;
   case "walled":
-    console.log(page.verdict.vendor, page.verdict.signal);
+    console.log("blocked by", page.verdict.vendor, page.verdict.signal);
     break;
   case "throttled":
-    console.log(`retry in ${page.verdict.retryAfter} s`);
+    console.log(`retry in ${page.verdict.retryAfter ?? "?"} s`);
     break;
+  default:
+    console.log(page.status, page.verdict.kind); // "refused" or "hollow"
 }
 ```
 
-A verdict is `ok`, `hollow`, `walled`, `refused` or `throttled`. `session.importCookies` and `exportCookies` carry cookies a real browser earned, in the DevTools format. Errors are classes named for each `twinr::Error` variant, such as `NoProfileError` or `ConnectTimeoutError`, all extending `TwinrError` with the variant's name in `code`.
+## Sessions
+
+A session is one browser identity for life: its profile, cookie jar, connection pool, proxy and locale.
+
+```ts
+const session = new Session({
+  browser: "chrome",        // "chrome" | "firefox"
+  os: "windows",            // "linux" | "windows" | "macos"
+  version: 157,             // leave it out for the newest
+  locale: "de-DE",
+  timeout: 60,              // seconds, the whole request
+  connectTimeout: 10,
+  maxBodySize: 10 * 1024 * 1024,
+  retries: 2,
+});
+
+const created = await session.request("POST", "https://api.example.com/items", {
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ q: "shoes" }),
+});
+```
+
+## Cookie handoff
+
+A clearance cookie only keeps working from a client that presents the same browser. Build the session from the browser's own `User-Agent`, then import its cookies in the DevTools or Playwright format:
+
+```ts
+const session = new Session({
+  userAgent: await page.evaluate(() => navigator.userAgent),
+  userAgentData: await page.evaluate(async () =>
+    await navigator.userAgentData.getHighEntropyValues(["platformVersion"]),
+  ),
+});
+session.importCookies(await browserContext.cookies());
+```
+
+A mobile browser, Edge, Opera or any user agent no bundled profile sends throws `UserAgentError` with its `reason`.
+
+## Proxies
+
+```ts
+new Session({ browser: "chrome", os: "linux", proxy: "socks5h://user:pass@de.proxy.example:1080" });
+```
+
+`http://` (CONNECT), `socks5://` and `socks5h://`. A refused tunnel throws `ProxyRefusedError` with `status`.
+
+## Shared across sessions
+
+```ts
+import { HintMemory, Limiter, Session } from "@stophy/twinr";
+
+const limiter = new Limiter({ max: 64 });     // learns each site's limit, backs off on throttles
+const hintMemory = new HintMemory();          // sends the client hints a site asked for up front
+const session = new Session({
+  browser: "chrome", os: "linux",
+  limiter, lane: "search", hintMemory,
+  resolve: { "lab.example": ["10.0.0.5"] },   // pin a host, like curl --resolve
+});
+limiter.snapshot("example.com", "search");
+```
+
+## Errors
+
+Bot walls, throttles and 403s are responses with verdicts, not errors. Failures are classes named for each error, such as `NoProfileError`, `TimeoutError` or `ProxyRefusedError`, all extending `TwinrError` with the name in `code`:
+
+```ts
+import { ProxyRefusedError, TimeoutError } from "@stophy/twinr";
+
+try {
+  await session.get(url);
+} catch (error) {
+  if (error instanceof ProxyRefusedError) console.log("proxy said", error.status);
+  else if (!(error instanceof TimeoutError)) throw error;
+}
+```
 
 ## Performance
 
-From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): one 4-core AMD EPYC 9684X VM, twinr at git cfb7d20 with uncommitted changes, the median of 5 runs against one local HTTPS server.
+From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): 64 requests in flight on one session, one local HTTPS server, the median of 5 runs.
 
-| | twinr-node | wreq-js 3.3.0 |
-|---|---:|---:|
-| Newest Chrome vs the real one | 159: matches | 149: matches |
-| req/s, 64 in flight, one session | **61,232** | 40,523 |
-| Engine-thread CPU µs/req, 64 in flight | **14.7** | 23.9 |
-| Cold start, ms | **48.2** | 72.3 |
-| KiB per idle session | **49.1** | 65.0 |
+| | @stophy/twinr | wreq-js 3.3.0 |
+|---|--:|--:|
+| Newest Chrome it matches | 159 | 149 |
+| req/s | **58,312** | 39,470 |
+| CPU µs per request | **25.0** | 46.4 |
+| Cold start | **64.8 ms** | 74.6 ms |
+| Live sites behind bot walls passed | **13/27** | 12/27 |
 
-See the [repository](https://github.com/stophydotdev/twinr) for what twinr matches, what it doesn't, and how each profile is proven. MIT licensed.
+## Documentation
+
+- [Repository](https://github.com/stophydotdev/twinr): profiles, verdicts, benchmarks
+- [llms.txt](https://github.com/stophydotdev/twinr/blob/main/docs/llms.txt) for coding agents
+
+MIT licensed. Use twinr to collect public data, test, research and automate your own accounts, within each site's terms and the law where you run it.
