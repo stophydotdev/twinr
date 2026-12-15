@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import {
+  HintMemory,
   InvalidProxyError,
   NoProfileError,
   PrivateAddressError,
@@ -24,6 +25,10 @@ before(async () => {
       if (request.url === "/challenge") {
         response.writeHead(403, { "cf-mitigated": "challenge", "content-type": "text/html" });
         response.end("<html><title>Just a moment...</title></html>");
+      } else if (request.url === "/hinted") {
+        const hints = "sec-ch-ua-arch, sec-ch-ua-bitness";
+        response.writeHead(200, { "accept-ch": hints, "critical-ch": hints });
+        response.end("hinted");
       } else if (request.url === "/slow-down") {
         response.writeHead(429, { "retry-after": "7" });
         response.end();
@@ -54,6 +59,20 @@ describe("Session", () => {
     const sent = seen.at(-1).headers;
     assert.match(sent["user-agent"], new RegExp(`X11; Linux x86_64.*Chrome/${NEWEST_CHROME}\\.`));
     assert.equal(sent["sec-ch-ua-platform"], '"Linux"');
+  });
+
+  test("a session sharing a HintMemory sends the hints an origin asked an earlier one for", async () => {
+    const hintMemory = new HintMemory();
+    const before = seen.length;
+    await session({ hintMemory }).get(`${server.url}/hinted`);
+    assert.equal(seen.length - before, 2);
+    assert.equal(seen.at(-2).headers["sec-ch-ua-arch"], undefined);
+    assert.equal(hintMemory.size, 1);
+    const page = await session({ hintMemory }).get(`${server.url}/hinted`);
+    assert.equal(page.status, 200);
+    assert.equal(seen.length - before, 3);
+    assert.equal(seen.at(-1).headers["sec-ch-ua-arch"], '"x86"');
+    assert.equal(seen.at(-1).headers["sec-ch-ua-bitness"], '"64"');
   });
 
   test("firefox sends its user agent and no client hints", async () => {

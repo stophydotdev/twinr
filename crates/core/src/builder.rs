@@ -9,7 +9,7 @@ use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
 use crate::cookies::Jar;
 use crate::error::Error;
-use crate::hints::AcceptCh;
+use crate::hints::{AcceptCh, HintMemory};
 use crate::http1;
 use crate::limiter::Limiter;
 use crate::locale::Locale;
@@ -38,6 +38,7 @@ pub struct SessionBuilder {
     limits: Limits,
     body_budget: Option<BodyBudget>,
     limiter: Option<(Limiter, String)>,
+    hint_memory: Option<HintMemory>,
 }
 
 /// Set once the first session built in this process has started parsing the trust anchors and the
@@ -67,6 +68,7 @@ impl SessionBuilder {
             direct_policy: None,
             limiter: None,
             body_budget: None,
+            hint_memory: None,
             limits: Limits {
                 max_redirects: 20,
                 max_body: 20 * 1024 * 1024,
@@ -176,6 +178,15 @@ impl SessionBuilder {
         self
     }
 
+    /// Keeps the client hints origins ask for in `memory`, shared with every session given it,
+    /// so this session's first request to an origin a session of the same persona heard from
+    /// sends them, as [`HintMemory`] describes.
+    #[must_use]
+    pub fn hint_memory(mut self, memory: &HintMemory) -> Self {
+        self.hint_memory = Some(memory.clone());
+        self
+    }
+
     /// Builds the session.
     ///
     /// # Errors
@@ -207,6 +218,12 @@ impl SessionBuilder {
         let http1_insecure = localize(&persona.headers.http1_insecure);
         let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
+        let hints = self
+            .hint_memory
+            .as_ref()
+            .map_or_else(AcceptCh::default, |memory| {
+                AcceptCh::shared(memory, &persona.name)
+            });
         Ok(Session {
             inner: Arc::new(Inner {
                 persona,
@@ -223,7 +240,7 @@ impl SessionBuilder {
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 jar: Jar::default(),
-                hints: AcceptCh::default(),
+                hints,
             }),
         })
     }

@@ -6,6 +6,7 @@ export const {
   Session,
   Response,
   Limiter,
+  HintMemory,
   TwinrError,
   PersonaJsonError,
   InvalidPersonaError,

@@ -23,10 +23,25 @@ export declare class Limiter {
   snapshot(host: string, lane?: string): LimitSnapshot | null;
 }
 
+/**
+ * The client hints each origin asked for with `accept-ch`, shared by the sessions given it as
+ * `hintMemory`: a new session's first request to an origin a session of the same persona heard from
+ * sends them up front, as Chrome does on a later visit. It keeps at most 10,000 asks, which never
+ * expire, as Chrome's do not.
+ */
+export declare class HintMemory {
+  #private;
+  constructor();
+  /** How many (persona, origin) asks it holds. */
+  readonly size: number;
+}
+
 /** How a session is built; only `browser` and `os` are required. */
 export interface SessionOptions extends NativeSessionOptions {
   /** A limiter shared between sessions; this session's requests to each site wait for its limit in `lane`. */
   limiter?: Limiter;
+  /** Client hints shared between sessions, so origins get the hints they asked for up front. */
+  hintMemory?: HintMemory;
 }
 
 /** Request headers, sent after the persona's in this order. */

@@ -7,6 +7,7 @@ mod blocking;
 mod builder;
 mod errors;
 mod limiter;
+mod memory;
 mod options;
 mod response;
 mod session;
@@ -47,6 +48,7 @@ fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     module.add_class::<response::Response>()?;
     module.add_class::<limiter::Limiter>()?;
+    module.add_class::<memory::HintMemory>()?;
     module.add_class::<limiter::LimitSnapshot>()?;
     module.add_class::<waker::Waker>()?;
     module.add_class::<waker::Abort>()?;
