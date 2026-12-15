@@ -1,4 +1,4 @@
-use crate::{Browser, Error, Os, Session, SessionBuilder};
+use crate::{Browser, Error, Os, Response, Session, SessionBuilder};
 
 /// Handshakes with badssl.com a test tries before giving up: it resets some connections.
 const BADSSL_TRIES: usize = 8;
@@ -23,15 +23,21 @@ async fn live_the_default_roots_verify_public_sites_on_every_os() {
 async fn live_the_default_roots_refuse_bad_certificates() {
     let session = chrome().retries(0).build().unwrap();
     for host in ["expired", "wrong.host", "self-signed", "untrusted-root"] {
-        let url = format!("https://{host}.badssl.com/");
-        let mut result = session.get(&url).send().await;
-        for _ in 1..BADSSL_TRIES {
-            if !matches!(result, Err(Error::Tls(twinr_tls::Error::Handshake(_)))) {
-                break;
-            }
-            result = session.get(&url).send().await;
-        }
+        let result = past_resets(&session, &format!("https://{host}.badssl.com/")).await;
         let refused = matches!(result, Err(Error::Tls(twinr_tls::Error::Certificate(_))));
         assert!(refused, "{host}: {result:?}");
     }
+}
+
+/// The first outcome of a GET to `url` that is not a reset handshake, or the last of
+/// [`BADSSL_TRIES`].
+async fn past_resets(session: &Session, url: &str) -> Result<Response, Error> {
+    let mut result = session.get(url).send().await;
+    for _ in 1..BADSSL_TRIES {
+        if !matches!(result, Err(Error::Tls(twinr_tls::Error::Handshake(_)))) {
+            break;
+        }
+        result = session.get(url).send().await;
+    }
+    result
 }
