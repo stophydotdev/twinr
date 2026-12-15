@@ -113,13 +113,7 @@ impl Session {
             builder = builder.roots(twinr::Roots::Pem(pem));
         }
         for (host, addresses) in options.resolve.iter().flatten() {
-            builder = builder.resolve(
-                host,
-                crate::builder::addresses(addresses).ok_or_else(|| {
-                    let reason = format!("resolve: {host} needs IP addresses, not {addresses:?}");
-                    napi::Error::new(Status::InvalidArg, reason)
-                })?,
-            );
+            builder = builder.resolve(host, resolve_addresses(host, addresses)?);
         }
         if options.allow_private_addresses == Some(true) {
             builder = builder.private_addresses(twinr::PrivateAddresses::Allow);
@@ -172,6 +166,13 @@ impl Session {
     ) -> Result<()> {
         completions.send(env, id, self.request(&url, init))
     }
+}
+
+fn resolve_addresses(host: &str, addresses: &[String]) -> Result<Vec<std::net::IpAddr>> {
+    crate::builder::addresses(addresses).ok_or_else(|| {
+        let reason = format!("resolve: {host} needs IP addresses, not {addresses:?}");
+        napi::Error::new(Status::InvalidArg, reason)
+    })
 }
 
 fn limits(

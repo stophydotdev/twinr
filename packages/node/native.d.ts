@@ -174,6 +174,13 @@ export interface SessionOptions {
   retries?: number
   /** How many idle connections the session keeps, and dials at once; 256 by default. */
   maxConnections?: number
+  /**
+   * Addresses to connect to for a host in place of asking DNS, as curl's `--resolve` does, such
+   * as `{ "lab.example": ["10.0.0.7"] }`. They still pass the private-address check: a pin to a
+   * loopback or private address needs `allowPrivateAddresses`. Every other host goes to the
+   * process's DNS cache, which keeps an answer for 60 seconds as Chrome does.
+   */
+  resolve?: Record<string, Array<string>>
   /** The lane of the limiter passed beside these options; `""` by default. */
   lane?: string
 }
