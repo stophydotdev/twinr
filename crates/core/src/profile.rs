@@ -104,7 +104,10 @@ fn filled_pair(
     Ok(Some(pair))
 }
 
-fn filled(text: &str, values: &BTreeMap<String, Option<String>>) -> Result<Option<String>, Error> {
+pub(crate) fn filled(
+    text: &str,
+    values: &BTreeMap<String, Option<String>>,
+) -> Result<Option<String>, Error> {
     let mut filled = text.to_owned();
     for (placeholder, value) in values {
         let placeholder = format!("{{{placeholder}}}");

@@ -22,8 +22,12 @@ pub(crate) struct Session {
 #[pymethods]
 impl Session {
     #[new]
-    #[pyo3(signature = (*, browser, os, **options))]
-    fn new(browser: &str, os: &str, options: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+    #[pyo3(signature = (*, browser = None, os = None, **options))]
+    fn new(
+        browser: Option<&str>,
+        os: Option<&str>,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
         let held = Held::build(browser, os, options)?;
         Ok(Self { held })
     }

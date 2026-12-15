@@ -1,3 +1,4 @@
+mod agent;
 mod http1;
 mod http2;
 mod profiles;
