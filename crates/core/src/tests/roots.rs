@@ -1,9 +1,16 @@
-use crate::{Error, Session};
+use crate::{Browser, Error, Os, Session, SessionBuilder};
+
+/// Handshakes with badssl.com a test tries before giving up: it resets some connections.
+const BADSSL_TRIES: usize = 8;
+
+fn chrome() -> SessionBuilder {
+    Session::builder().browser(Browser::Chrome).os(Os::Windows)
+}
 
 #[tokio::test]
 #[ignore = "needs the network; CI runs it on macOS and Windows, where the OS keeps no roots at BoringSSL's paths"]
 async fn live_the_default_roots_verify_public_sites_on_every_os() {
-    let session = Session::builder().build().unwrap();
+    let session = chrome().build().unwrap();
     for url in ["https://example.com/", "https://www.cloudflare.com/"] {
         let page = session.get(url).send().await;
         let page = page.unwrap_or_else(|error| panic!("{url}: {error:?}"));
@@ -14,12 +21,16 @@ async fn live_the_default_roots_verify_public_sites_on_every_os() {
 #[tokio::test]
 #[ignore = "needs the network; run with --run-ignored only to check bad certificates are refused"]
 async fn live_the_default_roots_refuse_bad_certificates() {
-    let session = Session::builder().retries(0).build().unwrap();
+    let session = chrome().retries(0).build().unwrap();
     for host in ["expired", "wrong.host", "self-signed", "untrusted-root"] {
-        let result = session
-            .get(&format!("https://{host}.badssl.com/"))
-            .send()
-            .await;
+        let url = format!("https://{host}.badssl.com/");
+        let mut result = session.get(&url).send().await;
+        for _ in 1..BADSSL_TRIES {
+            if !matches!(result, Err(Error::Tls(twinr_tls::Error::Handshake(_)))) {
+                break;
+            }
+            result = session.get(&url).send().await;
+        }
         let refused = matches!(result, Err(Error::Tls(twinr_tls::Error::Certificate(_))));
         assert!(refused, "{host}: {result:?}");
     }
