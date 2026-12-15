@@ -19,6 +19,7 @@ export type AnyTwinrError =
   | NoBrowserError
   | NoOsError
   | NoProfileError
+  | UserAgentError
   | InvalidLocaleError
   | ConflictError
   | TlsError
@@ -71,6 +72,20 @@ export class NoProfileError extends TwinrError {
   declare readonly version: number;
   declare readonly oldest: number;
   declare readonly newest: number;
+}
+/**
+ * A `userAgent` picks no bundled persona. `reason` says why: `unknown-browser`, `mobile`,
+ * `derived` (a browser built on a bundled one, such as Edge, Opera or HeadlessChrome, named by
+ * `product` and `base`), `unknown-os`, `differs` (the persona of that release sends `expected`) or
+ * `hints` (the client hints contradict it).
+ */
+export class UserAgentError extends TwinrError {
+  declare readonly code: "UserAgent";
+  declare readonly reason: "unknown-browser" | "mobile" | "derived" | "unknown-os" | "differs" | "hints";
+  declare readonly product?: string;
+  declare readonly base?: Browser;
+  declare readonly persona?: string;
+  declare readonly expected?: string;
 }
 /** A locale is not a language tag such as `en-US` or `de`. */
 export class InvalidLocaleError extends TwinrError {
@@ -200,6 +215,7 @@ export const errorClasses = {
   NoBrowser: NoBrowserError,
   NoOs: NoOsError,
   NoProfile: NoProfileError,
+  UserAgent: UserAgentError,
   InvalidLocale: InvalidLocaleError,
   Conflict: ConflictError,
   Tls: TlsError,

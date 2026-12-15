@@ -66,6 +66,38 @@ async def test_firefox_sends_its_user_agent_and_no_client_hints(server: Server) 
     assert not [name for name in sent if name.startswith("sec-ch-ua")]
 
 
+def chrome_agent(major: int) -> str:
+    return f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+
+
+async def test_a_browsers_user_agent_picks_its_persona(server: Server) -> None:
+    async with session(server) as named:
+        by_name = dict(json.loads((await named.get(server.url + "/echo")).content)["headers"])
+    major = int(by_name["user-agent"].split("Chrome/")[1].split(".")[0])
+    data = {"brands": [{"brand": "Chromium", "version": str(major)}], "mobile": False, "platform": "Linux"}
+    opened = twinr.Session(
+        user_agent=chrome_agent(major),
+        user_agent_data=data,
+        user_agent_hints={"sec-ch-ua-mobile": "?0"},
+        roots=server.roots,
+        allow_private_addresses=True,
+    )
+    async with opened:
+        by_agent = dict(json.loads((await opened.get(server.url + "/echo")).content)["headers"])
+    assert by_agent == by_name
+    twinr.blocking.Session(user_agent=chrome_agent(major), user_agent_data=json.dumps(data))
+    with pytest.raises(errors.UserAgent) as edge:
+        twinr.Session(user_agent=chrome_agent(major) + f" Edg/{major}.0.0.0")
+    assert (edge.value.reason, edge.value.product, edge.value.base) == ("derived", "Edg", "chrome")
+    with pytest.raises(errors.UserAgent) as mobile:
+        twinr.Session(user_agent=chrome_agent(major), user_agent_hints={"sec-ch-ua-mobile": "?1"})
+    assert (mobile.value.reason, mobile.value.product) == ("mobile", None)
+    with pytest.raises(errors.NoProfile):
+        twinr.Session(user_agent=chrome_agent(99))
+    with pytest.raises(errors.Conflict):
+        twinr.Session(user_agent=chrome_agent(major), browser="chrome", os="linux")  # type: ignore[call-overload]
+
+
 async def test_many_requests_share_one_session(server: Server) -> None:
     opened = session(server)
     pages = await asyncio.gather(*(opened.get(server.url + "/") for _ in range(200)))
@@ -101,9 +133,9 @@ async def test_a_private_host_raises_private_address_unless_allowed(server: Serv
 
 def test_unknown_names_and_closed_sessions_fail_plainly(server: Server) -> None:
     with pytest.raises(ValueError, match="no browser 'chorme'"):
-        twinr.Session(browser="chorme", os="linux")  # type: ignore[arg-type]
+        twinr.Session(browser="chorme", os="linux")  # type: ignore[call-overload]
     with pytest.raises(TypeError, match="unexpected keyword argument 'retry'"):
-        twinr.blocking.Session(browser="chrome", os="linux", retry=3)  # type: ignore[call-arg]
+        twinr.blocking.Session(browser="chrome", os="linux", retry=3)  # type: ignore[call-overload]
     opened = blocking(server)
     opened.close()
     with pytest.raises(RuntimeError, match="closed"):

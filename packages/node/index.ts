@@ -10,6 +10,7 @@ export {
   NoBrowserError,
   NoOsError,
   NoProfileError,
+  UserAgentError,
   InvalidLocaleError,
   ConflictError,
   TlsError,
@@ -90,13 +91,30 @@ declare class HintMemoryClass {
 export const HintMemory = native.HintMemory as unknown as typeof HintMemoryClass;
 export type HintMemory = HintMemoryClass;
 
-/** How a session is built; only `browser` and `os` are required. */
-export interface SessionOptions extends NativeSessionOptions {
-  /** A limiter shared between sessions; this session's requests to each site wait for its limit in `lane`. */
-  limiter?: Limiter;
-  /** Client hints shared between sessions, so origins get the hints they asked for up front. */
-  hintMemory?: HintMemory;
-}
+/** The bundled browser a session is: by name, or by a real browser's exact `User-Agent`. */
+export type SessionIdentity =
+  | { browser: Browser; os: Os; version?: number; userAgent?: never; userAgentData?: never; userAgentHints?: never }
+  | {
+      userAgent: string;
+      /** `navigator.userAgentData`, or its JSON. */
+      userAgentData?: string | Readonly<Record<string, unknown>>;
+      userAgentHints?: Readonly<Record<string, string>>;
+      browser?: never;
+      os?: never;
+      version?: never;
+    };
+
+/** How a session is built: `browser` and `os`, or `userAgent`, are required. */
+export type SessionOptions = Omit<
+  NativeSessionOptions,
+  "browser" | "os" | "version" | "userAgent" | "userAgentData" | "userAgentHints"
+> &
+  SessionIdentity & {
+    /** A limiter shared between sessions; this session's requests to each site wait for its limit in `lane`. */
+    limiter?: Limiter;
+    /** Client hints shared between sessions, so origins get the hints they asked for up front. */
+    hintMemory?: HintMemory;
+  };
 
 /** Request headers, sent after the persona's in this order. */
 export type HeadersInit = ReadonlyArray<readonly [string, string]> | Readonly<Record<string, string>>;
@@ -239,10 +257,12 @@ export class Session {
     if (version !== undefined && !(Number.isInteger(version) && version >= 0 && version <= 0xffff)) {
       throw new TypeError(`version must be a whole number from 0 to 65535, not ${version}`);
     }
+    const data = options?.userAgentData;
+    const sent = (typeof data === "object" && data !== null ? { ...options, userAgentData: JSON.stringify(data) } : options) as NativeSessionOptions;
     try {
       const limiter = options?.limiter as unknown as Native.Limiter | undefined;
       const hints = options?.hintMemory as unknown as Native.HintMemory | undefined;
-      this.#native = new native.NativeSession(options, limiter, hints);
+      this.#native = new native.NativeSession(sent, limiter, hints);
     } catch (error) {
       throw typedError(error);
     }
