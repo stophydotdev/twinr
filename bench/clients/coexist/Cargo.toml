@@ -1,0 +1,20 @@
+[package]
+name = "coexist"
+description = "Links twinr and wreq into one binary, each with its own BoringSSL, and fetches through both."
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: wreq's BoringSSL stays out of twinr's and the bench's lockfiles.
+[workspace]
+
+[dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+twinr = { path = "../../../crates/core" }
+wreq = { git = "https://github.com/0x676e67/wreq", rev = "cd76bcdf1307153de289d34e072528bdf0510a3b", default-features = false, features = ["chromium-roots", "cookies", "stream", "tokio-rt"] }
+
+# wreq at this rev builds against btls's main branch through its own [patch], which doesn't reach
+# dependents: the same commit its Cargo.lock pins.
+[patch.crates-io]
+btls = { git = "https://github.com/0x676e67/btls", rev = "de7ab84fdb58641a2bdfdf9d8ebd7db1dcf4b29b" }
+btls-sys = { git = "https://github.com/0x676e67/btls", rev = "de7ab84fdb58641a2bdfdf9d8ebd7db1dcf4b29b" }
