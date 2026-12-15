@@ -32,8 +32,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "net", "rt", "sync", "time"] }
-twinr-h2 = { path = "../h2", version = "0.1.0" }
-twinr-tls = { path = "../tls", version = "0.1.0" }
+twinr-h2 = { path = "../h2", version = "0.1.1" }
+twinr-tls = { path = "../tls", version = "0.1.1" }
 url = "2.5.9"
 
 [features]
@@ -51,7 +51,7 @@ http = "1.6.0"
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
 tokio-boring.workspace = true
-twinr-capture = { path = "../capture", version = "0.1.0" }
+twinr-capture = { path = "../capture", version = "0.1.1" }
 
 [lints]
 workspace = true
