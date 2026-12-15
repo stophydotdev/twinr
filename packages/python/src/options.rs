@@ -8,6 +8,7 @@ use twinr::{Browser, Os, PrivateAddresses, RequestBuilder, Roots, SessionBuilder
 
 use crate::errors;
 use crate::limiter::Limiter;
+use crate::memory::HintMemory;
 
 /// A session as both Python classes hold it: `None` once closed.
 pub(crate) struct Held(Mutex<Option<twinr::Session>>);
@@ -31,6 +32,9 @@ impl Held {
             match key.extract::<String>()?.as_str() {
                 "limiter" => limiter = Some(value.cast_into::<Limiter>()?),
                 "lane" => lane = Some(value.extract::<String>()?),
+                "hint_memory" => {
+                    builder = builder.hint_memory(&value.cast_into::<HintMemory>()?.get().inner);
+                }
                 key => builder = set(builder, key, &value)?,
             }
         }

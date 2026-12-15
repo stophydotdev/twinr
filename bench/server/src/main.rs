@@ -1,7 +1,9 @@
 //! `bench-server <cert.pem>` serves one fixed HTML page on every path over TLS and HTTP/2 only,
 //! with a fresh self-signed certificate for `localhost` it writes to `cert.pem` for clients to
 //! trust. It prints `<https port> <stats port> <page bytes>`; each connection to the stats port
-//! reads `<requests> <connections> <open connections> <failed handshakes>`.
+//! reads `<requests> <connections> <open connections> <failed handshakes>`. `/critical-ch`
+//! answers with `accept-ch` and `critical-ch` naming the high-entropy client hints, as a site
+//! that needs them does.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -18,6 +20,7 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 const PAGE: &[u8] = include_bytes!("page.html");
 const MAX_CONCURRENT_STREAMS: u32 = 256;
+const HINTS: &str = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version-list, sec-ch-ua-model, sec-ch-ua-platform-version";
 
 #[derive(Default)]
 struct Counters {
@@ -98,20 +101,24 @@ async fn handshake(acceptor: TlsAcceptor, tcp: TcpStream) -> Result<Connection, 
 }
 
 async fn serve_streams(mut h2: Connection, counters: &Counters) {
-    while let Some(Ok((_, respond))) = h2.accept().await {
-        let answered = answer(respond).is_ok();
+    while let Some(Ok((request, respond))) = h2.accept().await {
+        let hinted = request.uri().path() == "/critical-ch";
+        let answered = answer(respond, hinted).is_ok();
         counters
             .requests
             .fetch_add(u64::from(answered), Ordering::Relaxed);
     }
 }
 
-fn answer(mut respond: h2::server::SendResponse<Bytes>) -> Result<(), BoxError> {
-    let head = http::Response::builder()
+fn answer(mut respond: h2::server::SendResponse<Bytes>, hinted: bool) -> Result<(), BoxError> {
+    let mut head = http::Response::builder()
         .status(200)
         .header("content-type", "text/html; charset=utf-8")
-        .header("content-length", PAGE.len())
-        .body(())?;
+        .header("content-length", PAGE.len());
+    if hinted {
+        head = head.header("accept-ch", HINTS).header("critical-ch", HINTS);
+    }
+    let head = head.body(())?;
     let mut body = respond.send_response(head, false)?;
     body.send_data(Bytes::from_static(PAGE), true)?;
     Ok(())

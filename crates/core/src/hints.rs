@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use twinr_h2::Field;
@@ -7,6 +6,8 @@ use url::{Position, Url};
 
 use crate::persona::Persona;
 use crate::site::is_trustworthy;
+pub use memory::HintMemory;
+use origins::Origins;
 
 const ACCEPT_CH_FRAME: u8 = 0x89;
 const STREAM_ID: u32 = 0x7fff_ffff;
@@ -17,9 +18,6 @@ const FETCH_METADATA: &[u8] = b"sec-fetch-";
 /// forgotten, and gets the hints any origin gets until it asks again.
 const MAX_ORIGINS: usize = 1_000;
 
-/// The most hints one ask keeps; Chrome defines fewer.
-const MAX_HINTS: usize = 64;
-
 /// The client hints each origin asked for: by `accept-ch`, kept for the session, and by the
 /// `ACCEPT_CH` frame in the ALPS settings of its connection, kept until the next one opens.
 ///
@@ -27,8 +25,14 @@ const MAX_HINTS: usize = 64;
 /// a response without one leaves it, as Chromium's `ParseAndPersistAcceptCHForNavigation` persists
 /// hints from every response of a navigation, redirects included. Chrome 159 never persists an
 /// `ACCEPT_CH` frame: a later connection without one sends none of its hints.
+///
+/// With a [`HintMemory`], an origin this session has not heard from sends what the memory kept
+/// for it, and every `accept-ch` this session keeps goes into the memory too.
 #[derive(Debug, Default)]
-pub(crate) struct AcceptCh(Mutex<Asked>);
+pub(crate) struct AcceptCh {
+    asked: Mutex<Asked>,
+    memory: Option<(HintMemory, String)>,
+}
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -36,50 +40,39 @@ struct Asked {
     frame: Origins,
 }
 
-/// The hints each origin asked for, the first to ask first.
-#[derive(Debug, Default)]
-struct Origins {
-    hints: HashMap<String, Vec<String>>,
-    order: VecDeque<String>,
-}
-
-impl Origins {
-    /// Keeps `hints` for `origin`, the first `MAX_HINTS` of them; an empty ask forgets it.
-    fn insert(&mut self, origin: String, mut hints: Vec<String>) {
-        if hints.is_empty() {
-            return self.remove(&origin);
-        }
-        hints.truncate(MAX_HINTS);
-        if self.hints.insert(origin.clone(), hints).is_some() {
-            return;
-        }
-        self.order.push_back(origin);
-        if self.order.len() > MAX_ORIGINS {
-            let first = self.order.pop_front();
-            first.inspect(|first| drop(self.hints.remove(first)));
-        }
-    }
-
-    fn remove(&mut self, origin: &str) {
-        if self.hints.remove(origin).is_some() {
-            self.order.retain(|kept| kept != origin);
-        }
-    }
-
-    fn get(&self, origin: &str) -> &[String] {
-        self.hints.get(origin).map_or(&[], Vec::as_slice)
-    }
-}
-
 impl AcceptCh {
+    /// Keeps asks for `persona`, a persona's name, in `memory` as well as in the session.
+    pub(crate) fn shared(memory: &HintMemory, persona: &str) -> Self {
+        Self {
+            asked: Mutex::default(),
+            memory: Some((memory.clone(), persona.to_owned())),
+        }
+    }
+
     /// Keeps the hints a response from `url` asks for by `accept-ch`; only a potentially
     /// trustworthy origin may ask, as Chrome ignores the header elsewhere.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field]) {
         if !is_trustworthy(url) {
             return;
         }
-        if let Some(hints) = listed(headers, "accept-ch") {
-            self.lock().header.insert(key(url).into_owned(), hints);
+        let Some(hints) = listed(headers, "accept-ch") else {
+            return;
+        };
+        if let Some((memory, persona)) = &self.memory {
+            memory.keep(persona, &key(url), hints.clone());
+        }
+        self.lock()
+            .header
+            .insert(key(url).into_owned(), hints, MAX_ORIGINS);
+    }
+
+    /// What `url`'s origin asked for by `accept-ch`: in this session, or else in the memory.
+    fn accepted(&self, url: &Url) -> Vec<String> {
+        let origin = key(url);
+        let kept = self.lock().header.get(&origin).to_vec();
+        match &self.memory {
+            Some((memory, persona)) if kept.is_empty() => memory.get(persona, &origin),
+            _ => kept,
         }
     }
 
@@ -90,13 +83,18 @@ impl AcceptCh {
         let hints = settings.and_then(|settings| frame_hints(settings, url));
         let mut asked = self.lock();
         match hints {
-            Some(hints) => asked.frame.insert(key(url).into_owned(), hints),
+            Some(hints) => asked
+                .frame
+                .insert(key(url).into_owned(), hints, MAX_ORIGINS),
             None => asked.frame.remove(&key(url)),
         }
     }
 
     /// The hints `url`'s origin asked for by `accept-ch`, with the persona's values.
     pub(crate) fn fields(&self, url: &Url, persona: &Persona) -> Vec<Field> {
+        if self.memory.is_some() {
+            return valued(&self.accepted(url), persona, &[]);
+        }
         valued(self.lock().header.get(&key(url)), persona, &[])
     }
 
@@ -116,15 +114,14 @@ impl AcceptCh {
         let Some(critical) = listed(headers, "critical-ch") else {
             return Vec::new();
         };
-        let asked = self.lock();
-        let accepted = asked.header.get(&key(url));
+        let accepted = self.accepted(url);
         let missing = critical.into_iter();
         let missing = missing.filter(|hint| accepted.contains(hint) && unsent(hint));
         missing.collect()
     }
 
     fn lock(&self) -> MutexGuard<'_, Asked> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -235,5 +232,7 @@ fn same_origin(origin: &[u8], url: &Url) -> bool {
     origin.is_some_and(|origin| origin.origin() == url.origin())
 }
 
+mod memory;
+mod origins;
 #[cfg(test)]
 pub(crate) mod tests;
