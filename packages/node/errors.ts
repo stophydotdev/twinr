@@ -29,6 +29,8 @@ export type AnyTwinrError =
   | ProxyRefusedError
   | ProxyFailedError
   | PrivateAddressError
+  | NoSuchHostError
+  | ResolverUnavailableError
   | IoError
   | ConnectTimeoutError
   | TimeoutError
@@ -131,6 +133,18 @@ export class PrivateAddressError extends TwinrError {
   /** The origin whose redirect led there, or `null` for the URL the request named. */
   declare readonly via: string | null;
 }
+/** DNS answered that the host does not exist or has no address; the request is not tried again. */
+export class NoSuchHostError extends TwinrError {
+  declare readonly code: "NoSuchHost";
+  /** The host looked up, as the URL names it. */
+  declare readonly host: string;
+}
+/** The resolver gave no answer for the host: no name server replied, or one failed. The host may exist. */
+export class ResolverUnavailableError extends TwinrError {
+  declare readonly code: "ResolverUnavailable";
+  /** The host looked up, as the URL names it. */
+  declare readonly host: string;
+}
 /** Connecting failed. */
 export class IoError extends TwinrError {
   declare readonly code: "Io";
@@ -225,6 +239,8 @@ export const errorClasses = {
   ProxyRefused: ProxyRefusedError,
   ProxyFailed: ProxyFailedError,
   PrivateAddress: PrivateAddressError,
+  NoSuchHost: NoSuchHostError,
+  ResolverUnavailable: ResolverUnavailableError,
   Io: IoError,
   ConnectTimeout: ConnectTimeoutError,
   Timeout: TimeoutError,

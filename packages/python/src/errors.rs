@@ -55,6 +55,10 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::PrivateAddress { host, via } => {
             ("PrivateAddress", fields!(py; host = host, via = via))
         }
+        Error::NoSuchHost { host } => ("NoSuchHost", fields!(py; host = host)),
+        Error::ResolverUnavailable { host, .. } => {
+            ("ResolverUnavailable", fields!(py; host = host))
+        }
         Error::Io(_) => ("Io", vec![]),
         Error::ConnectTimeout { origin } => ("ConnectTimeout", fields!(py; origin = origin)),
         Error::Timeout => ("Timeout", vec![]),

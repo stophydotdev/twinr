@@ -23,6 +23,8 @@ export const {
   ProxyRefusedError,
   ProxyFailedError,
   PrivateAddressError,
+  NoSuchHostError,
+  ResolverUnavailableError,
   IoError,
   ConnectTimeoutError,
   TimeoutError,

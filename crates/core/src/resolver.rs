@@ -245,13 +245,49 @@ impl Names {
         }
         let resolved = match self.pins.get(host) {
             Some(pinned) => with_port(pinned, port),
-            None => self.resolver.addresses(host, port).await?,
+            None => (self.resolver.addresses(host, port).await)
+                .map_err(|error| unresolved(host, error))?,
         };
         if resolved.is_empty() {
-            let reason = format!("{host} resolves to no address");
-            return Err(io::Error::new(io::ErrorKind::NotFound, reason).into());
+            let host = host.to_owned();
+            return Err(Error::NoSuchHost { host });
         }
         Ok(resolved)
+    }
+}
+
+/// What `getaddrinfo` says, as `gai_strerror` words it, when a name has no address: glibc's and
+/// macOS's `EAI_NONAME` and `EAI_NODATA`, and musl's `EAI_NONAME`. On Unix the standard library
+/// keeps only this text of the error code, and in English, since it never calls `setlocale`.
+const NO_SUCH_HOST: [&str; 5] = [
+    "Name or service not known",
+    "No address associated with hostname",
+    "nodename nor servname provided, or not known",
+    "no address associated with nodename",
+    "Name does not resolve",
+];
+
+/// Windows' `WSAHOST_NOT_FOUND` and `WSANO_DATA`, which its `getaddrinfo` returns for a name with
+/// no address.
+const NO_SUCH_HOST_WINDOWS: [i32; 2] = [11_001, 11_004];
+
+/// [`Error::NoSuchHost`] when the system's resolver said `host` has no address, else
+/// [`Error::ResolverUnavailable`]: a failure it words otherwise blames the resolver, never the
+/// name.
+fn unresolved(host: &str, error: io::Error) -> Error {
+    let host = host.to_owned();
+    let windows = cfg!(windows)
+        && error
+            .raw_os_error()
+            .is_some_and(|code| NO_SUCH_HOST_WINDOWS.contains(&code));
+    let text = error.to_string();
+    if windows || NO_SUCH_HOST.iter().any(|said| text.contains(said)) {
+        Error::NoSuchHost { host }
+    } else {
+        Error::ResolverUnavailable {
+            host,
+            source: error,
+        }
     }
 }
 
