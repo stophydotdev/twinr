@@ -5,6 +5,7 @@ mod headers;
 mod http1;
 mod http2;
 mod os;
+mod post;
 mod tls;
 
 use std::collections::BTreeMap;
@@ -70,9 +71,15 @@ struct Headers {
     client_hints: Vec<(String, String)>,
     post: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    navigation_post: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     http1: Vec<(String, Option<String>)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     http1_insecure: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    http1_post: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    http1_insecure_post: Vec<(String, Option<String>)>,
 }
 
 impl Profile {
@@ -118,6 +125,7 @@ impl Profile {
         };
         let mut headers = headers::templates(request, hints, &base.headers)?;
         let (http1_golden, plain_golden) = http1::templates(captures, &mut headers, &mut notes)?;
+        post::templates(captures, &mut headers)?;
         headers::placeholders(&mut headers, values, &mut notes);
         let agent = request
             .fields

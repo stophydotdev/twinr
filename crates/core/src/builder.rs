@@ -197,11 +197,17 @@ impl SessionBuilder {
         let (locale, accept_language) = self.language(&persona)?;
         let localize =
             |slots: &[(String, Option<String>)]| localized(slots, accept_language.as_deref());
-        let navigation = persona.headers.navigation.iter();
-        let navigation = navigation.map(|(name, value)| (name.as_str().to_owned(), value.clone()));
-        let template = localize(&navigation.collect::<Vec<_>>());
+        let owned = |slots: &[(twinr_h2::FieldName, Option<String>)]| {
+            let slots = slots.iter();
+            let slots = slots.map(|(name, value)| (name.as_str().to_owned(), value.clone()));
+            slots.collect::<Vec<_>>()
+        };
+        let template = localize(&owned(&persona.headers.navigation));
+        let post_template = localize(&owned(&persona.headers.navigation_post));
         let http1 = localize(&persona.headers.http1);
         let http1_insecure = localize(&persona.headers.http1_insecure);
+        let http1_post = localize(&persona.headers.http1_post);
+        let http1_insecure_post = localize(&persona.headers.http1_insecure_post);
         let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
         let hints = self
@@ -215,8 +221,11 @@ impl SessionBuilder {
                 persona,
                 locale,
                 template,
+                post_template,
                 http1,
                 http1_insecure,
+                http1_post,
+                http1_insecure_post,
                 connector,
                 proxy: self.proxy?.map(Arc::new),
                 names: Names {
