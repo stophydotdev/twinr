@@ -11,14 +11,13 @@ use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
 use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
-use crate::http1;
 use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::resolver::{Names, Resolver};
-use crate::session::{Inner, Session, Template};
+use crate::session::{Inner, Session};
 use agent::Agent;
 pub(crate) use limits::Limits;
 use tls::connector;
@@ -195,19 +194,7 @@ impl SessionBuilder {
         WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
-        let localize =
-            |slots: &[(String, Option<String>)]| localized(slots, accept_language.as_deref());
-        let owned = |slots: &[(twinr_h2::FieldName, Option<String>)]| {
-            let slots = slots.iter();
-            let slots = slots.map(|(name, value)| (name.as_str().to_owned(), value.clone()));
-            slots.collect::<Vec<_>>()
-        };
-        let template = localize(&owned(&persona.headers.navigation));
-        let post_template = localize(&owned(&persona.headers.navigation_post));
-        let http1 = localize(&persona.headers.http1);
-        let http1_insecure = localize(&persona.headers.http1_insecure);
-        let http1_post = localize(&persona.headers.http1_post);
-        let http1_insecure_post = localize(&persona.headers.http1_insecure_post);
+        let templates = templates::templates(&persona, accept_language.as_deref());
         let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
         let hints = self
@@ -220,12 +207,12 @@ impl SessionBuilder {
             inner: Arc::new(Inner {
                 persona,
                 locale,
-                template,
-                post_template,
-                http1,
-                http1_insecure,
-                http1_post,
-                http1_insecure_post,
+                template: templates.navigation,
+                post_template: templates.navigation_post,
+                http1: templates.http1,
+                http1_insecure: templates.http1_insecure,
+                http1_post: templates.http1_post,
+                http1_insecure_post: templates.http1_insecure_post,
                 connector,
                 proxy: self.proxy?.map(Arc::new),
                 names: Names {
@@ -288,23 +275,10 @@ impl SessionBuilder {
     }
 }
 
-/// A template with `accept_language` in place of its default.
-fn localized(slots: &[(String, Option<String>)], accept_language: Option<&str>) -> Template {
-    let slots = slots.iter().map(|(name, value)| {
-        let language = name.eq_ignore_ascii_case("accept-language");
-        let value = if language {
-            accept_language.map(str::to_owned)
-        } else {
-            value.clone()
-        };
-        (name.clone(), value)
-    });
-    http1::template(&slots.collect::<Vec<_>>())
-}
-
 mod agent;
 mod limits;
 mod shared;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod tls;
