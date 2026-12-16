@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "twinr"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aho-corasick",
  "brotli-decompressor",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-h2"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "memchr",
@@ -985,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-tls"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "boring",
  "boring-sys",
