@@ -9,6 +9,8 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `Session::fork`: a session with its own empty cookie jar that shares everything else, connections included, so independent callers can share a pool without sharing cookies.
 - `RequestBuilder::follow_redirects`: `false` answers a redirect with the redirect itself.
 - `RequestBuilder::proxy` and `RequestBuilder::no_proxy`: one request through another proxy, or none, in place of the session's. The pool keys connections by origin and proxy, credentials included, so a connection opened through one proxy or username never carries a request for another, or a direct one.
+- `RequestBuilder::override_header`: sends a `user-agent`, `accept-language`, `priority` or `sec-ch-ua*` value the persona doesn't, in the persona's slot, for a caller that forwards another client's headers. `header` still refuses them with `Conflict`.
+- `PrivateAddresses::AllowPinned`: refuses private addresses as `Block` does, except at host names pinned with `SessionBuilder::resolve`, so a test server on loopback can sit beside URLs from untrusted users. IP literals and every other name stay refused.
 
 ### Changed
 

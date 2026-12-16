@@ -12,21 +12,8 @@ use crate::limiter::Limiter;
 use crate::navigation::{Hop, Sending, follow};
 use crate::proxy::Proxy;
 use crate::response::Response;
-use crate::session::{Inner, Session};
-
-const SET_BY_SESSION: [&str; 3] = ["cookie", "content-length", "host"];
-
-const CONNECTION_SPECIFIC: [&str; 5] = [
-    "connection",
-    "keep-alive",
-    "transfer-encoding",
-    "upgrade",
-    "te",
-];
-
-const FOR_THE_PROXY: [&str; 2] = ["proxy-authorization", "proxy-connection"];
-
-const IDENTITY: [&str; 3] = ["user-agent", "accept-language", "priority"];
+use crate::session::Session;
+use headers::{checked, overridden};
 
 /// A navigation about to be sent, from [`Session::get`] or [`Session::request`]. Its `Debug`
 /// output names the headers set but never shows their values, nor credentials in the URL.
@@ -36,6 +23,7 @@ pub struct RequestBuilder {
     method: String,
     url: Result<Url, Error>,
     headers: Vec<Field>,
+    overrides: Vec<Field>,
     body: Bytes,
     limiter: Option<(Limiter, String)>,
     follows_redirects: bool,
@@ -56,6 +44,7 @@ impl fmt::Debug for RequestBuilder {
         let headers = self
             .headers
             .iter()
+            .chain(&self.overrides)
             .map(|field| String::from_utf8_lossy(&field.name));
         f.debug_struct("RequestBuilder")
             .field("session", &self.session)
@@ -80,6 +69,7 @@ impl RequestBuilder {
             method: method.to_owned(),
             url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
             headers: Vec::new(),
+            overrides: Vec::new(),
             body: Bytes::new(),
             limiter: None,
             follows_redirects: true,
@@ -164,6 +154,19 @@ impl RequestBuilder {
         self
     }
 
+    /// Sets a header the persona's identity owns, `user-agent`, `accept-language`, `priority` or
+    /// a `sec-ch-ua*` hint, to `value` where [`header`](Self::header) would refuse it, for a
+    /// caller who forwards another client's headers. Like a header from [`header`](Self::header),
+    /// it goes out on every hop in the slot the persona's template gives its name, or after the
+    /// template's headers, and a client hint set here replaces the persona's value. The TLS and HTTP/2 fingerprint stay the persona's, so a value another browser sends
+    /// contradicts them: a site that compares the two sees the mismatch. Any other name fails
+    /// [`send`](Self::send) with [`Error::InvalidHeader`]; use [`header`](Self::header) for it.
+    pub fn override_header(mut self, name: &str, value: impl Into<Bytes>) -> Self {
+        let name = name.to_ascii_lowercase();
+        self.overrides.push(Field::new(name, value.into()));
+        self
+    }
+
     /// Sets the body, sent with `content-length`. A `POST` or `PUT` without one sends
     /// `content-length: 0`, as Chromium's `HttpNetworkTransaction` does.
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
@@ -201,7 +204,7 @@ impl RequestBuilder {
     pub async fn send(self) -> Result<Response, Error> {
         let inner = &self.session.inner;
         let first = Hop {
-            headers: checked(self.headers, inner)?,
+            headers: overridden(checked(self.headers, inner)?, self.overrides)?,
             method: self.method,
             url: self.url?,
             body: self.body,
@@ -231,35 +234,4 @@ impl RequestBuilder {
     }
 }
 
-fn checked(headers: Vec<Field>, inner: &Inner) -> Result<Vec<Field>, Error> {
-    let mut kept = Vec::with_capacity(headers.len());
-    for field in headers {
-        let name = String::from_utf8_lossy(&field.name);
-        let is = |names: &[&str]| names.contains(&name.as_ref());
-        if is(&SET_BY_SESSION) {
-            return Err(Error::InvalidHeader(format!(
-                "the session sets {name:?} itself"
-            )));
-        }
-        if is(&CONNECTION_SPECIFIC) {
-            let reason = format!("{name:?} is connection-specific, which HTTP/2 cannot carry");
-            return Err(Error::InvalidHeader(reason));
-        }
-        let sent = || {
-            let template = inner.template.iter().find(|(slot, _)| *slot == field.name);
-            let default = template.and_then(|(_, value)| value.as_deref());
-            default.or_else(|| inner.persona.client_hint(&field.name).map(str::as_bytes))
-        };
-        let identity = is(&IDENTITY) || name.starts_with("sec-ch-ua");
-        if identity && sent() != Some(&field.value[..]) {
-            let value = String::from_utf8_lossy(&field.value);
-            let persona = &inner.persona.name;
-            let reason = format!("{name}: {value:?} is not what persona {persona} sends");
-            return Err(Error::Conflict(reason));
-        }
-        if !is(&FOR_THE_PROXY) {
-            kept.push(field);
-        }
-    }
-    Ok(kept)
-}
+mod headers;

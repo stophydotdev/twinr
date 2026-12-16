@@ -65,14 +65,7 @@ async fn a_request_may_repeat_but_never_contradict_what_the_session_sends() {
         .last()
         .map(|seen| seen.header("sec-ch-ua-arch").to_owned());
     assert_eq!(arch.as_deref(), Some("\"x86\""));
-    for (name, value) in [
-        ("user-agent", "curl/8.0"),
-        ("sec-ch-ua", "\"Chromium\";v=\"120\""),
-        ("sec-ch-ua-arch", "\"arm\""),
-        ("sec-ch-ua-unheard-of", "?0"),
-        ("accept-language", "en-US,en;q=0.9"),
-        ("priority", "u=1"),
-    ] {
+    for (name, value) in CONTRADICTING {
         let refused = german
             .get(&server.url("/"))
             .header(name, value)
@@ -113,4 +106,64 @@ async fn a_request_may_repeat_but_never_contradict_what_the_session_sends() {
     let busy = german.get(&server.url("/busy")).send().await.unwrap();
     let wait = Some(Duration::from_secs(5));
     assert_eq!(busy.verdict, Verdict::Throttled { retry_after: wait });
+}
+
+const CONTRADICTING: [(&str, &str); 6] = [
+    ("user-agent", "curl/8.0"),
+    ("sec-ch-ua", "\"Chromium\";v=\"120\""),
+    ("sec-ch-ua-arch", "\"arm\""),
+    ("sec-ch-ua-unheard-of", "?0"),
+    ("accept-language", "en-US,en;q=0.9"),
+    ("priority", "u=1"),
+];
+
+#[tokio::test]
+async fn an_override_takes_the_personas_slot_once_and_only_for_identity_headers() {
+    let server = Server::start(route).await;
+    let german = chromium_session(server.roots.clone())
+        .locale("de-DE")
+        .build()
+        .unwrap();
+    german.get(&server.url("/ask")).send().await.unwrap();
+    german.get(&server.url("/echo")).send().await.unwrap();
+    let mut overriding = german.get(&server.url("/echo")).header(
+        "user-agent",
+        german
+            .persona()
+            .navigation_header("user-agent")
+            .unwrap()
+            .to_owned(),
+    );
+    for (name, value) in CONTRADICTING {
+        overriding = overriding.override_header(&name.to_ascii_uppercase(), value);
+    }
+    overriding.send().await.unwrap();
+    let requests = server.seen();
+    let [.., persona, overridden] = requests.as_slice() else {
+        panic!("{requests:?}")
+    };
+    for (name, value) in CONTRADICTING {
+        let sent = overridden.headers.iter().filter(|(sent, _)| sent == name);
+        let sent: Vec<&str> = sent.map(|(_, sent)| sent.as_str()).collect();
+        assert_eq!(sent, [value], "{name}");
+    }
+    let names = |request: &Seen| -> Vec<String> {
+        let names = request.headers.iter().map(|(name, _)| name.clone());
+        names
+            .filter(|name| name != "sec-ch-ua-unheard-of")
+            .collect()
+    };
+    assert_eq!(names(overridden), names(persona));
+
+    for name in ["referer", "accept", "cookie"] {
+        let refused = german
+            .get("https://127.0.0.1:1/")
+            .override_header(name, "x")
+            .send()
+            .await;
+        assert!(
+            matches!(refused, Err(Error::InvalidHeader(_))),
+            "{name}: {refused:?}"
+        );
+    }
 }

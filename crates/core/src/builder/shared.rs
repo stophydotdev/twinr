@@ -43,7 +43,8 @@ impl SessionBuilder {
     /// Connects to `host` at `addresses`, for this session only, without asking DNS, as curl's
     /// `--resolve` does, for every port. The addresses still pass the session's
     /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
-    /// [`PrivateAddresses::Allow`]. Through an `http://` or `socks5h://` proxy, which resolves
+    /// [`PrivateAddresses::Allow`], or [`PrivateAddresses::AllowPinned`] to keep refusing every
+    /// other host that is not public. Through an `http://` or `socks5h://` proxy, which resolves
     /// the name itself, a pin answers only the local check made before the tunnel.
     #[must_use]
     pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {

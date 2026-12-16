@@ -26,6 +26,11 @@ pub enum PrivateAddresses {
     Block,
     /// Connect to any address, as for a server on the same machine or network.
     Allow,
+    /// [`Block`](Self::Block), except a host pinned with
+    /// [`SessionBuilder::resolve`](crate::SessionBuilder::resolve) dials its pinned addresses,
+    /// private or not, as for a test server on loopback beside URLs from untrusted users. A
+    /// redirect to a pinned host is allowed the same way; an IP literal never is.
+    AllowPinned,
 }
 
 /// IPv4 ranges the IANA special-purpose registry marks not globally reachable, plus multicast and
@@ -186,14 +191,11 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 }
 
 impl PrivateAddresses {
-    pub(crate) fn keep(
-        self,
+    /// The public addresses of `resolved`, or [`Error::PrivateAddress`] when it has none.
+    pub(crate) fn public_only(
         host: &str,
         resolved: Vec<SocketAddr>,
     ) -> Result<Vec<SocketAddr>, Error> {
-        if self == Self::Allow {
-            return Ok(resolved);
-        }
         let kept: Vec<SocketAddr> = resolved
             .into_iter()
             .filter(|address| is_public(address.ip()))
