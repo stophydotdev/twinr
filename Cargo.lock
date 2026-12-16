@@ -1551,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "twinr"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aho-corasick",
  "boring",
@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-capture"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "boring",
  "bytes",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-h2"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "h2",
@@ -1610,7 +1610,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-h3"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "boring",
  "bytes",
@@ -1623,7 +1623,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-node"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "mimalloc",
  "napi",
@@ -1635,7 +1635,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-python"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "mimalloc",
  "pyo3",
@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-tls"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "boring",
  "boring-sys",
@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
 ]

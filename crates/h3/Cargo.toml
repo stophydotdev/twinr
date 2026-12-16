@@ -16,8 +16,8 @@ boring.workspace = true
 bytes = "1.12.2"
 serde = { version = "1.0.230", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["macros", "net", "rt", "sync", "time"] }
-twinr-h2 = { path = "../h2", version = "0.1.1" }
-twinr-tls = { path = "../tls", version = "0.1.1" }
+twinr-h2 = { path = "../h2", version = "0.1.2" }
+twinr-tls = { path = "../tls", version = "0.1.2" }
 
 [dev-dependencies]
 serde_json = "1.0.157"
