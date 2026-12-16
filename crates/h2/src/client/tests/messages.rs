@@ -108,6 +108,45 @@ async fn window_updates_wait_until_the_spec_share_of_the_window_is_read() {
     }
 }
 
+#[tokio::test]
+async fn the_connection_returns_its_bytes_at_its_own_share_of_the_window() {
+    let split = spec(|json| {
+        json["settings"] = json!([[4, 65535]]);
+        json["connection_window_increment"] = Value::Null;
+        json["window_update_percent"] = 25.into();
+        json["connection_window_update_percent"] = 50.into();
+    });
+    let (client, mut peer) = start(&split, &[]).await;
+    let pending = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    peer.write(&[
+        headers(1, block(&[OK]), false),
+        data(1, vec![0; 16_384], false),
+    ])
+    .await;
+    let mut response = within(pending).await.unwrap().unwrap();
+    within(response.body.chunk()).await.unwrap().unwrap();
+    let stream = |increment| {
+        Frame::WindowUpdate(WindowUpdate {
+            stream_id: Some(id(1)),
+            increment: WindowIncrement::new(increment).unwrap(),
+        })
+    };
+    assert_eq!(
+        peer.frame().await,
+        stream(16_384),
+        "a quarter returns the stream's"
+    );
+    peer.write(&[data(1, vec![0; 16_384], false)]).await;
+    within(response.body.chunk()).await.unwrap().unwrap();
+    assert_eq!(
+        peer.frame().await,
+        connection_window_update(32_768),
+        "half returns the connection's"
+    );
+    assert_eq!(peer.frame().await, stream(16_384));
+}
+
 fn connection_window_update(increment: u32) -> Frame {
     Frame::WindowUpdate(WindowUpdate {
         stream_id: None,

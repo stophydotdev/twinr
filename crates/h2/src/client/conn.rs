@@ -93,7 +93,11 @@ impl Conn {
             push_enabled: spec.setting(SettingId::ENABLE_PUSH) != Some(0),
             send_window: i64::from(DEFAULT_WINDOW),
             first_upload: None,
-            recv_window: RecvWindow::new(recv_window, spec.window_update_percent),
+            recv_window: RecvWindow::new(
+                recv_window,
+                spec.connection_window_update_percent
+                    .unwrap_or(spec.window_update_percent),
+            ),
             partial: None,
             settings_received: false,
             peer_go_away: None,

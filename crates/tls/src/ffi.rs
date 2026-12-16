@@ -155,6 +155,22 @@ pub(crate) fn set_ech_grease_shape(ssl: &mut SslRef, length: u16, random_aead: b
     unsafe { boring_sys::SSL_set_ech_grease_shape(ssl.as_ptr(), length, random) }
 }
 
+/// Offers `schemes` in `signature_algorithms` and accepts them from the server, keeping a scheme
+/// the list repeats, as Safari's does; fails for a scheme BoringSSL lacks.
+#[expect(
+    unsafe_code,
+    reason = "SSL_CTX_set_verify_algorithm_prefs_with_repeats copies schemes.len() values from a live slice"
+)]
+pub(crate) fn set_verify_algorithms(
+    builder: &mut SslContextBuilder,
+    schemes: &[u16],
+) -> Result<(), ErrorStack> {
+    let (list, length) = (schemes.as_ptr(), schemes.len());
+    succeeded(unsafe {
+        boring_sys::SSL_CTX_set_verify_algorithm_prefs_with_repeats(builder.as_ptr(), list, length)
+    })
+}
+
 /// Lets connections from `builder` take a certificate compressed with zstd (RFC 8879 algorithm
 /// 3), which the `boring` API has no constant for.
 #[expect(

@@ -141,13 +141,13 @@ fn curves(builder: &mut SslContextBuilder, groups: &[NamedGroup]) -> Vec<Gap> {
 
 fn verify_algorithms(builder: &mut SslContextBuilder, schemes: &[SignatureScheme]) -> Vec<Gap> {
     let algorithm = |scheme: &SignatureScheme| SslSignatureAlgorithm::from(scheme.0);
-    let (known, unknown): (Vec<_>, Vec<_>) = schemes.iter().partition(|scheme| {
+    let (known, unknown): (Vec<&SignatureScheme>, Vec<_>) = schemes.iter().partition(|scheme| {
         builder
             .set_verify_algorithm_prefs(&[algorithm(scheme)])
             .is_ok()
     });
-    let known: Vec<SslSignatureAlgorithm> = known.into_iter().map(algorithm).collect();
-    builder.set_verify_algorithm_prefs(&known).ok();
+    let known: Vec<u16> = known.into_iter().map(|scheme| scheme.0).collect();
+    ffi::set_verify_algorithms(builder, &known).ok();
     unknown
         .into_iter()
         .map(|scheme| Gap::SignatureScheme(*scheme))
@@ -211,9 +211,6 @@ fn contradiction(extension: &Extension, alpn: &[Alpn]) -> Option<Invalid> {
         Extension::CompressCertificate { algorithms } => {
             repeated(algorithms).map(|&algorithm| Invalid::DuplicateCertCompression(algorithm))
         }
-        Extension::SignatureAlgorithms { schemes, .. } => {
-            repeated(schemes).map(|&scheme| Invalid::DuplicateSignatureScheme(scheme))
-        }
         Extension::ApplicationSettings { protocols, .. } => protocols
             .iter()
             .find(|alps| !alpn.contains(&alps.protocol))
@@ -227,6 +224,7 @@ fn contradiction(extension: &Extension, alpn: &[Alpn]) -> Option<Invalid> {
         | Extension::SessionTicket
         | Extension::Alpn { .. }
         | Extension::StatusRequest
+        | Extension::SignatureAlgorithms { .. }
         | Extension::SignedCertificateTimestamp
         | Extension::KeyShare { .. }
         | Extension::PskKeyExchangeModes { .. }

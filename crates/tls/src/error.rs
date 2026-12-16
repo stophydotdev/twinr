@@ -2,7 +2,7 @@ use std::fmt;
 
 use boring::error::ErrorStack;
 
-use crate::codepoint::{ExtensionType, SignatureScheme};
+use crate::codepoint::ExtensionType;
 use crate::gap::Gap;
 use crate::protocol::{Alpn, CertCompression};
 
@@ -13,8 +13,6 @@ pub enum Invalid {
     DuplicateExtension(ExtensionType),
     /// The algorithm is listed twice; BoringSSL registers each once.
     DuplicateCertCompression(CertCompression),
-    /// The scheme is listed twice; BoringSSL refuses a list that repeats one.
-    DuplicateSignatureScheme(SignatureScheme),
     /// `min_version` is newer than `max_version`.
     VersionRange,
     /// A key share group is missing from `supported_groups` or out of its order.
