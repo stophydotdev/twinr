@@ -2,6 +2,7 @@ mod agent;
 mod http1;
 mod http2;
 mod profiles;
+mod safari;
 mod tls;
 
 use std::sync::Arc;

@@ -11,10 +11,15 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `RequestBuilder::proxy` and `RequestBuilder::no_proxy`: one request through another proxy, or none, in place of the session's. The pool keys connections by origin and proxy, credentials included, so a connection opened through one proxy or username never carries a request for another, or a direct one.
 - `RequestBuilder::override_header`: sends a `user-agent`, `accept-language`, `priority` or `sec-ch-ua*` value the persona doesn't, in the persona's slot, for a caller that forwards another client's headers. `header` still refuses them with `Conflict`.
 - `PrivateAddresses::AllowPinned`: refuses private addresses as `Block` does, except at host names pinned with `SessionBuilder::resolve`, so a test server on loopback can sit beside URLs from untrusted users. IP literals and every other name stay refused.
+- Safari 27.2 on macOS: `Browser::Safari`, and `"safari"` in the Node and Python packages, captured from real Safari 27.2 (21625.2.8.18.4) on macOS 26.7.3 over HTTP/2, HTTP/1.1 by TLS and plain `http`, with its link navigations, cookies and form submissions.
+- Templates for a form submitted with `POST`, `navigation_post`, `http1_post` and `http1_insecure_post`, for a browser that orders a form otherwise than a navigation, as Safari does. The capture tool writes them only then.
+- `connection_window_update_percent` in an HTTP/2 spec: when the connection returns received bytes, where that differs from the streams, as Safari returns a stream's past 24% of its window and the connection's past 50%.
+- A BoringSSL patch for Safari's `ClientHello`: its two ECDHE 3DES suites, and a signature algorithm it lists twice.
 
 ### Changed
 
 - A failed DNS lookup is `Error::NoSuchHost` when the name has no address, which is not retried, or `Error::ResolverUnavailable` when the resolver gave no answer, which is retried as before; both were `Error::Io`. The Node and Python packages have an error class for each.
+- A TLS spec may list a signature scheme twice, as Safari does: `Invalid::DuplicateSignatureScheme` is gone.
 
 ## [0.1.1]
 
