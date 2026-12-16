@@ -39,6 +39,10 @@ pub struct H2Spec {
     pub assumed_max_concurrent_streams: u32,
     /// When each stream and the connection return the bytes read with `WINDOW_UPDATE`.
     pub window_update_percent: WindowUpdatePercent,
+    /// When the connection returns them, where it differs from the streams: Safari returns a
+    /// stream's bytes past 24% of its window and the connection's past 50%.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_window_update_percent: Option<WindowUpdatePercent>,
 }
 
 impl H2Spec {
