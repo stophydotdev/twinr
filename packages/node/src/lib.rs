@@ -22,15 +22,11 @@ include!(concat!(env!("OUT_DIR"), "/kinds.rs"));
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Gives napi-rs a tokio runtime with one worker per core but the one the JavaScript thread needs,
-/// and at least one. Workers share CPU time with the JavaScript thread, so
-/// workers that outnumber the free cores park and unpark against it: on 2 cores, 2 workers halved
-/// sequential requests per second against 1.
+/// Gives napi-rs a tokio runtime with tokio's default of one worker per core, as the Python package
+/// has. With one fewer, a 2-core client ran all TLS and HTTP/2 work on a single saturated worker.
 #[napi_derive::module_init]
 pub fn init() {
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let runtime = napi::tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(cores.saturating_sub(1).max(1))
         .thread_name("twinr-worker")
         .enable_all()
         .build();
