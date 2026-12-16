@@ -31,6 +31,7 @@ pub struct RequestBuilder {
     timeout: Option<Duration>,
     header_timeout: Option<Duration>,
     max_body: Option<usize>,
+    on_head: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl fmt::Debug for RequestBuilder {
@@ -58,6 +59,7 @@ impl fmt::Debug for RequestBuilder {
             .field("timeout", &self.timeout)
             .field("header_timeout", &self.header_timeout)
             .field("max_body", &self.max_body)
+            .field("on_head", &self.on_head.is_some())
             .finish()
     }
 }
@@ -77,6 +79,7 @@ impl RequestBuilder {
             timeout: None,
             header_timeout: None,
             max_body: None,
+            on_head: None,
         }
     }
 
@@ -139,6 +142,14 @@ impl RequestBuilder {
     /// [`timeout`](Self::timeout) describes.
     pub const fn max_body_size(mut self, bytes: usize) -> Self {
         self.max_body = Some(bytes);
+        self
+    }
+
+    /// Calls `heard` as each response head arrives, before its body is read: the redirects', a
+    /// restart's and the final one's. A caller racing a slow route against another can tell a
+    /// route that answered from one still waiting.
+    pub fn on_head(mut self, heard: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_head = Some(Box::new(heard));
         self
     }
 
@@ -226,6 +237,7 @@ impl RequestBuilder {
             follows_redirects: self.follows_redirects,
             header_timeout: self.header_timeout,
             max_body: self.max_body.unwrap_or(inner.limits.max_body),
+            on_head: self.on_head.as_deref(),
         };
         let following = Box::pin(follow(inner, first, sending, deadline));
         tokio::time::timeout(timeout, following)

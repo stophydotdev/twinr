@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -194,4 +196,40 @@ async fn an_announced_length_over_the_cap_fails_at_the_head_on_both_protocols() 
     }
     assert_eq!(resets(&server, 1).await, [h2::Reason::CANCEL]);
     assert_eq!(server.connections(), 1);
+}
+
+/// A count of heads and the callback that adds one.
+fn heads() -> (Arc<AtomicUsize>, impl Fn() + Send + Sync + 'static) {
+    let heads = Arc::new(AtomicUsize::new(0));
+    let heard = Arc::clone(&heads);
+    let hear = move || {
+        heard.fetch_add(1, Ordering::Relaxed);
+    };
+    (heads, hear)
+}
+
+#[tokio::test]
+async fn on_head_hears_each_head_before_its_body_and_never_without_one() {
+    let server = stalling(Quirk::None).await;
+    let session = server.session();
+    let counted = |path: &str| {
+        let (heads, heard) = heads();
+        let request = session
+            .get(&server.url(path))
+            .timeout(Duration::from_millis(300));
+        (request.on_head(heard), heads)
+    };
+    let (stalled_body, heads) = counted("/body");
+    assert!(matches!(failed(stalled_body).await.0, Error::Timeout));
+    assert_eq!(
+        heads.load(Ordering::Relaxed),
+        1,
+        "the head came before the stalled body"
+    );
+    let (stalled_head, unheard) = counted("/head");
+    assert!(matches!(failed(stalled_head).await.0, Error::Timeout));
+    assert_eq!(unheard.load(Ordering::Relaxed), 0, "no head, no call");
+    let (answered, heard) = counted("/fine");
+    bounded(answered.send()).await.unwrap();
+    assert_eq!(heard.load(Ordering::Relaxed), 1);
 }
