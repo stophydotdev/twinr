@@ -171,4 +171,24 @@ async fn allow_pinned_reaches_only_pinned_names_at_private_addresses() {
     ));
 }
 
+#[tokio::test]
+async fn connect_to_dials_the_pinned_port_and_names_the_urls() {
+    let server = Server::start(|seen| Reply::ok(seen.path.clone())).await;
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], server.port));
+    let session = blocking(&server)
+        .private_addresses(crate::PrivateAddresses::AllowPinned)
+        .connect_to("h1.test", address)
+        .build()
+        .unwrap();
+    let page = session.get("https://h1.test/lab").send().await.unwrap();
+    assert_eq!(page.text(), "/lab");
+    assert_eq!(page.url.as_str(), "https://h1.test/lab");
+    refused(
+        &session.get("https://localhost/").send().await,
+        "localhost",
+        None,
+    );
+    assert_eq!(server.seen().len(), 1);
+}
+
 mod protocols;
