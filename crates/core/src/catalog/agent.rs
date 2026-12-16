@@ -13,7 +13,7 @@ pub(crate) use hints::Hints;
 /// one is picked only by the exact user agent it sends.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Unmatched {
-    /// The user agent names no browser twinr bundles, such as `Safari`.
+    /// The user agent names no browser twinr bundles, such as `curl`.
     #[error("it names no browser twinr bundles")]
     UnknownBrowser,
     /// A phone's or tablet's browser, by a `Mobile` token or the hints' `mobile`.

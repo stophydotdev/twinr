@@ -2,10 +2,14 @@ use twinr_capture::Capture;
 use twinr_capture::http2::{Frame, HeaderBlock, HeaderField};
 use twinr_h2::hpack::huffman_len;
 
-fn expected(field: &HeaderField, port: u16) -> HeaderField {
+/// `field` as twinr sends it to the test's server on `port`: the captured `authority`, in the
+/// `:authority` and in a `referer` or `origin` that names it, becomes `localhost:{port}`.
+fn expected(field: &HeaderField, authority: &str, port: u16) -> HeaderField {
     let mut field = field.clone();
+    let ours = format!("localhost:{port}");
     match field.name.as_str() {
-        ":authority" => field.value = format!("localhost:{port}"),
+        ":authority" => field.value = ours,
+        "referer" | "origin" => field.value = field.value.replace(authority, &ours),
         "user-agent" => field.value = field.value.replace("HeadlessChrome/", "Chrome/"),
         _ => {}
     }
@@ -56,10 +60,15 @@ pub(super) fn compare(ours: &Capture, golden: &Capture, port: u16) {
         assert_eq!(block.priority, golden_block.priority);
         assert_eq!(block.pad_length, golden_block.pad_length);
         assert_eq!(block.table_size_updates, golden_block.table_size_updates);
+        let authority = golden_block
+            .fields
+            .iter()
+            .find(|field| field.name == ":authority");
+        let authority = authority.map_or("", |field| field.value.as_str());
         let fields: Vec<HeaderField> = golden_block
             .fields
             .iter()
-            .map(|field| expected(field, port))
+            .map(|field| expected(field, authority, port))
             .collect();
         assert_eq!(
             block.fields, fields,

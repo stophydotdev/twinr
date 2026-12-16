@@ -3,7 +3,7 @@ use std::fs;
 
 use serde::Deserialize;
 
-use super::profiles::{captured, directory};
+use super::profiles::{captured, directory, golden_os};
 use crate::catalog::persona;
 use crate::{Browser, Os};
 
@@ -47,7 +47,8 @@ pub(crate) fn ours(browser: Browser) -> Vec<(u16, Os)> {
 }
 
 pub(crate) fn os_files(browser: Browser) -> Vec<String> {
-    let others = Os::ALL.iter().filter(|&&os| os != Os::Linux);
+    let golden = golden_os(browser);
+    let others = Os::ALL.iter().filter(|os| os.key() != golden);
     let pairs = others.flat_map(|&os| browser.versions_for(os).map(move |major| (major, os)));
     pairs
         .map(|(major, os)| format!("{major}.{os}.json"))

@@ -1,5 +1,5 @@
 use super::{Capturing, matches};
-use crate::tests::profiles::captured;
+use crate::tests::profiles::{captured, golden_os};
 use crate::{Browser, PrivateAddresses, Session};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -16,7 +16,8 @@ async fn a_session_from_a_captured_browsers_user_agent_sends_what_that_browser_s
             .private_addresses(PrivateAddresses::Allow)
             .build()
             .unwrap();
-        assert_eq!(session.persona().name, format!("{browser}-{major}-linux"));
+        let os = golden_os(browser);
+        assert_eq!(session.persona().name, format!("{browser}-{major}-{os}"));
         let ours = capturing.capture(&session, Session::get).await;
         matches(&ours, &golden, session.persona(), capturing.port);
     }

@@ -1,0 +1,48 @@
+{
+  "browser": "Safari 27.2 (21625.2.8.18.4)",
+  "fingerprints": {
+    "ja3": "771,4866-4867-4865-49196-49195-52393-49200-49199-52392-49162-49161-49172-49171-157-156-53-47-49160-49170-10,0-23-65281-10-11-16-5-13-18-51-45-43-27,4588-29-23-24-25,0",
+    "ja3_hash": "ecdf4f49dd59effc439639da29186671",
+    "ja3_sorted": "771,4866-4867-4865-49196-49195-52393-49200-49199-52392-49162-49161-49172-49171-157-156-53-47-49160-49170-10,0-5-10-11-13-16-18-23-27-43-45-51-65281,4588-29-23-24-25,0",
+    "ja3_sorted_hash": "63eaa93caec132011d68ceb96955c1ee",
+    "ja4": "t13d2013h1_a09f3c656075_7f0f34a4126d",
+    "akamai": null
+  },
+  "tls": {
+    "records": "16030105f4010005f0030316f57f3ea8dbf4e49f8915ac7a1673e0c0fceee28643e8e137d8cf1fff5c3e3d20ed62d9a59b3f1c8d1c569695d38ea7316067071bcaee91e1bbd5be51f35ed282002acaca130213031301c02cc02bcca9c030c02fcca8c00ac009c014c013009d009c0035002fc008c012000a0100057d8a8a00000000000e000c0000096c6f63616c686f737400170000ff01000100000a000e000c3a3a11ec001d001700180019000b000201000010000b000908687474702f312e31000500050100000000000d00160014040308040401050308050805050108060601020100120000003304ef04ed3a3a00010011ec04c03fb84ba8562b6772a4cae48d16695ae76c9f6b640c47f71bd7bc1d0afc6f2bf5c676cc24a2b30b322c5f2bf8cd10b28a40d54e6debaea3da26c8479ca07ac83cc45d18842c1105b10e774066815d4c2a47591a9290622acd32a875980a1548461a89c79958a53d6338e8b20b3ee88408778bbcd043c2c13aa69a88ab2731957734383303ae4b808643109bb40314ec7bfcf52057305bd69b6f9441c851208fc2b705b2887fcb2607445004c7994cea157704e79cac37534cd05d28635e376b20c4632daeb93a37255c9c7330f6c9584844201c993b0355709a110c3d3b3e8536c789493574d538b8e71feb06c979315193c1a06e6c56c22c1388aa227472c224cac05fc7be3781b50828802e9a451221b9c031c74935cc59721296439de762258638837744c9fbaaab9f074462d42ad5c33fb8963be1309f335906506a13ab75cac06a545e85c89c26728b73667bc15e04780548d057e7aa4370d20f4da843e7b26687877d88c1cfffdbacfb7a8af500603bc05b5ac2af325a3e4191b277090136060a91a20d7f094e369c9b66f101e3b07c47d927019b7569da2ddd46a47528bbe36a729d768d303929de6bb378699d47c788003769ffaab9f18bc88b072902d83652911b0e69aa067468fcc0c67a900fb7aa752f38ac967594d7c9b996d56c22a4c4061207ebe51488c92716902f2966436e49be61d7207f2234bf9475bd11868f4251e4c0623be56791eb1f3397b1c36224b4a015d56301db3872a9003e54f86320711675527479b35da3fbc1b6a70c7f76344540998ec639d37479d017194be235e9d733d4cb8d370aac3ef0cf60ccad49a8baabe963345ab8768ab4a4c6a695b95e5a1240ec3c644f44c3150ac2e4c26e727808f9729b083246bbe850f04824a5d999912a334fb4765e829159a3459ad654e4411697c5b9f25b7f747c021df4651c290188c69ac5ca26f4b358368c14e264c9ce77a6b3524a0055b64781c602f756a3d63d14340f826106b808abd6c628a9db61af578321647ef172aef5ca13c0513b18a52e9b091e1d2036af0679726834f08c51a61c7d14d602db5932943a44f9ab5792db1925a0b82cf96970a45c9944c4422cc7c3a225df701186393ab2e97c5ec85ea9cca2781107f0434287b1270d7b5e6c28701474143d90716372c896250913021b3994056eccb728b011f522c3ca92baa8e5652cb96117fc0801f30c7a3c3f6b18a4097142ce71ad55bc8f2909263b1c05fb1310d7f734803a5e27fc1949ec4a7114932bc069498a073a0a5c2f78c444b71b8df24753a04c57d38589ba4fae48982d515a03c82cd956025f49780da22b7b657ca1ca11eb520952882419db3d047ba3f9927b31519849c0b97ec055e35c3453fcbb6745468508b88cbc25fdc715dee76ce1b89b429a0e1e550b4aa65c04849507b14bac066df306222580165cb45e992cb9a8ac5a25e83a7f154432e4151cd42bc546585b23710977b74dc50d4970c5d5385905582c6651b8428c3d6c8103b35a8db3d5b3a3db59812b14abec35fa8b1ab067a2b83556bf2cbf043166e6c7549b471e50f4261d200eb59a4173b6a3fed2b9f24b57af536bee425655fa1af90867a53296d328023735beb116d0c1f3f72a6f8e6a13548dfb3c84777f76149dbca2fcde5831f32b0e5847d598db78f625682b077faafed2a6910d5aa572f38bb1a927fadcc6e84f001d00207419bb9ca23d56f920374c6f89169b5cc39e7210f67039b008714bbee2588d76002d00020101002b0007061a1a03040303001b00030200017a7a000100",
+    "record_version": 769,
+    "legacy_version": 771,
+    "session_id_length": 32,
+    "cipher_suites": ["GREASE", 4866, 4867, 4865, 49196, 49195, 52393, 49200, 49199, 52392, 49162, 49161, 49172, 49171, 157, 156, 53, 47, 49160, 49170, 10],
+    "compression_methods": [0],
+    "extensions": [
+      {"type": "GREASE", "name": "GREASE", "length": 0, "data": ""},
+      {"type": 0, "name": "server_name", "length": 14, "server_names": ["localhost"]},
+      {"type": 23, "name": "extended_master_secret", "length": 0, "data": ""},
+      {"type": 65281, "name": "renegotiation_info", "length": 1, "renegotiated_connection": ""},
+      {"type": 10, "name": "supported_groups", "length": 14, "groups": ["GREASE", 4588, 29, 23, 24, 25]},
+      {"type": 11, "name": "ec_point_formats", "length": 2, "formats": [0]},
+      {"type": 16, "name": "application_layer_protocol_negotiation", "length": 11, "protocols": ["http/1.1"]},
+      {"type": 5, "name": "status_request", "length": 5, "status_request": {"status_type": 1, "responder_id_list": "", "request_extensions": ""}},
+      {"type": 13, "name": "signature_algorithms", "length": 22, "algorithms": [1027, 2052, 1025, 1283, 2053, 2053, 1281, 2054, 1537, 513]},
+      {"type": 18, "name": "signed_certificate_timestamp", "length": 0, "data": ""},
+      {"type": 51, "name": "key_share", "length": 1263, "key_shares": [{"group": "GREASE", "length": 1}, {"group": 4588, "length": 1216}, {"group": 29, "length": 32}]},
+      {"type": 45, "name": "psk_key_exchange_modes", "length": 2, "modes": [1]},
+      {"type": 43, "name": "supported_versions", "length": 7, "versions": ["GREASE", 772, 771]},
+      {"type": 27, "name": "compress_certificate", "length": 3, "algorithms": [1]},
+      {"type": "GREASE", "name": "GREASE", "length": 1, "data": "00"}
+    ]
+  },
+  "http2": null,
+  "http1": [
+    {
+      "head": "GET / HTTP/1.1\r\nHost: localhost:8444\r\nSec-Fetch-Dest: document\r\nUser-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nSec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\nAccept-Language: en-US,en;q=0.9\r\nPriority: u=0, i\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nConnection: keep-alive\r\n\r\n",
+      "body": ""
+    },
+    {
+      "head": "POST /form HTTP/1.1\r\nHost: localhost:8444\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nContent-Type: application/x-www-form-urlencoded\r\nOrigin: https://localhost:8444\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: navigate\r\nUser-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15\r\nReferer: https://localhost:8444/\r\nSec-Fetch-Dest: document\r\nContent-Length: 7\r\nAccept-Language: en-US,en;q=0.9\r\nPriority: u=0, i\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nCookie: twinr=1\r\nConnection: keep-alive\r\n\r\n",
+      "body": "713d7477696e72"
+    }
+  ],
+  "error": null
+}

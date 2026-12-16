@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{Hints, Unmatched, persona};
-use crate::tests::profiles::{captured, every_profile};
+use crate::tests::profiles::{captured, every_profile, golden_os};
 use crate::{Browser, Error, Os};
 
 const SEEN: [(Os, &str); 2] = [
@@ -75,7 +75,7 @@ fn real_browsers_user_agents_pick_the_persona_captured_from_them() {
     for (browser, major) in every_profile() {
         let capture = captured(browser, major);
         let agent = capture.header("user-agent").unwrap();
-        let name = format!("{browser}-{major}-linux");
+        let name = format!("{browser}-{major}-{}", golden_os(browser));
         if agent.contains("HeadlessChrome/") {
             let headless = Unmatched::Derived {
                 product: "HeadlessChrome".to_owned(),
@@ -123,7 +123,7 @@ fn browsers_twinr_does_not_bundle_are_refused_with_their_reason() {
             Unmatched::Mobile,
         ),
         (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15".to_owned(),
+            "curl/8.7.1".to_owned(),
             Unmatched::UnknownBrowser,
         ),
         (
@@ -152,10 +152,12 @@ fn browsers_twinr_does_not_bundle_are_refused_with_their_reason() {
 fn a_major_twinr_does_not_bundle_names_the_range_on_that_os() {
     let linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.0.0 Safari/537.36";
     let windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    let safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
     let newest = Browser::Chrome.versions_for(Os::Windows).max().unwrap();
-    for (agent, os, version, oldest) in [
-        (linux, Os::Linux, 99, 100),
-        (windows, Os::Windows, 120, 145),
+    for (agent, expected, os, version, oldest) in [
+        (linux, Browser::Chrome, Os::Linux, 99, 100),
+        (windows, Browser::Chrome, Os::Windows, 120, 145),
+        (safari, Browser::Safari, Os::MacOs, 18, 27),
     ] {
         let missing = persona(agent, &[]).unwrap_err();
         let Error::NoProfile {
@@ -168,10 +170,7 @@ fn a_major_twinr_does_not_bundle_names_the_range_on_that_os() {
         else {
             panic!("{agent}: {missing:?}");
         };
-        assert_eq!(
-            (browser, on, asked, first),
-            (Browser::Chrome, os, version, oldest)
-        );
+        assert_eq!((browser, on, asked, first), (expected, os, version, oldest));
         assert!(os != Os::Windows || last == newest);
     }
 }

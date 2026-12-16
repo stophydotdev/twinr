@@ -27,7 +27,19 @@ pub(crate) fn http1_profiles() -> impl Iterator<Item = (Browser, u32)> {
 pub(crate) fn profile(browser: Browser, major: u32) -> Persona {
     let read = |name: &str| fs::read_to_string(directory(browser).join(name)).unwrap();
     let profile = read(&format!("{major}.json"));
-    Persona::from_profile(&profile, &read("os.json"), "linux").unwrap()
+    Persona::from_profile(&profile, &read("os.json"), &golden_os(browser)).unwrap()
+}
+
+/// The operating system a browser's `<major>.capture.json` was taken on: the one its `os.json`
+/// holds, Linux for Chrome and Firefox and macOS for Safari.
+pub(crate) fn golden_os(browser: Browser) -> String {
+    let os_values = fs::read_to_string(directory(browser).join("os.json")).unwrap();
+    let named: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&os_values).unwrap();
+    let [os] = named.keys().collect::<Vec<_>>()[..] else {
+        panic!("{browser}'s os.json holds one operating system: {os_values}")
+    };
+    os.clone()
 }
 
 pub(crate) fn session(browser: Browser, major: u32, roots: Roots) -> Session {
@@ -60,7 +72,9 @@ fn every_profile_has_a_golden_capture() {
             "159.accept-ch.json",
             "159.critical-ch.json",
         ];
+        let safari = ["27.link.capture.json", "27.form.capture.json"];
         let extras = chrome.into_iter().filter(|_| browser == Browser::Chrome);
+        let extras = extras.chain(safari.into_iter().filter(|_| browser == Browser::Safari));
         let os_captures = super::os_captures::ours(browser).into_iter();
         let mut expected: Vec<String> = majors
             .iter()

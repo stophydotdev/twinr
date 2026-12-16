@@ -2,5 +2,5 @@
 
 from typing import Literal
 
-Browser = Literal["chrome", "firefox"]
+Browser = Literal["chrome", "firefox", "safari"]
 Os = Literal["linux", "macos", "windows"]
