@@ -212,8 +212,16 @@ fn make_room(hosts: &mut HashMap<String, Entry>, now: Instant) {
 #[derive(Clone, Debug)]
 pub(crate) struct Names {
     pub(crate) resolver: Resolver,
-    pub(crate) pins: HashMap<String, Arc<[IpAddr]>>,
+    pub(crate) pins: HashMap<String, Pinned>,
     pub(crate) private: PrivateAddresses,
+}
+
+/// Where a session dials a host it pinned: these addresses, at the URL's port unless `port`
+/// overrides it.
+#[derive(Clone, Debug)]
+pub(crate) struct Pinned {
+    pub(crate) addresses: Arc<[IpAddr]>,
+    pub(crate) port: Option<u16>,
 }
 
 impl Names {
@@ -261,7 +269,7 @@ impl Names {
             return Ok(vec![SocketAddr::new(ip, port)]);
         }
         let resolved = match self.pins.get(host) {
-            Some(pinned) => with_port(pinned, port),
+            Some(pin) => with_port(&pin.addresses, pin.port.unwrap_or(port)),
             None => (self.resolver.addresses(host, port).await)
                 .map_err(|error| unresolved(host, error))?,
         };

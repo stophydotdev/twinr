@@ -43,7 +43,7 @@ pub(crate) struct Outgoing<'a> {
 
 /// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
 /// the limiter that holds it, whether it follows redirects or answers with the redirect, how long
-/// each try waits for its response head and how large its body may be.
+/// each try waits for its response head, how large its body may be, and who hears each head.
 pub(crate) struct Sending<'a> {
     pub(crate) jar: &'a Jar,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
@@ -51,6 +51,7 @@ pub(crate) struct Sending<'a> {
     pub(crate) follows_redirects: bool,
     pub(crate) header_timeout: Option<Duration>,
     pub(crate) max_body: usize,
+    pub(crate) on_head: Option<&'a (dyn Fn() + Send + Sync)>,
 }
 
 pub(crate) async fn follow(
@@ -95,6 +96,9 @@ pub(crate) async fn follow(
             }
         };
         progress.headed();
+        if let Some(heard) = sending.on_head {
+            heard();
+        }
         let (url, status) = (&hop.url, exchanged.response.status);
         let headers = &exchanged.response.headers;
         slot.answered(status, headers);

@@ -1,9 +1,10 @@
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 use crate::budget::BodyBudget;
 use crate::hints::HintMemory;
 use crate::limiter::Limiter;
-use crate::resolver::Resolver;
+use crate::resolver::{Pinned, Resolver};
 
 use super::SessionBuilder;
 
@@ -48,8 +49,25 @@ impl SessionBuilder {
     /// the name itself, a pin answers only the local check made before the tunnel.
     #[must_use]
     pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {
-        self.pins
-            .insert(host.to_ascii_lowercase(), addresses.into_iter().collect());
+        let addresses = addresses.into_iter().collect();
+        let pin = Pinned {
+            addresses,
+            port: None,
+        };
+        self.pins.insert(host.to_ascii_lowercase(), pin);
+        self
+    }
+
+    /// Connects to `host` at `address`, its port in place of the URL's, for this session only, as
+    /// curl's `--connect-to` does: `Host` and TLS's server name still name `host` and the URL's
+    /// port. Otherwise as [`resolve`](Self::resolve), [`PrivateAddresses`] checks included.
+    #[must_use]
+    pub fn connect_to(mut self, host: &str, address: SocketAddr) -> Self {
+        let pin = Pinned {
+            addresses: Arc::from([address.ip()]),
+            port: Some(address.port()),
+        };
+        self.pins.insert(host.to_ascii_lowercase(), pin);
         self
     }
 }
