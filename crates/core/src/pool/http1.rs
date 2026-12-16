@@ -4,14 +4,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use twinr_h2::Client;
 
-use super::{Checkout, Dialing, Entry, Origin, Pool, Shared, State};
+use super::{Checkout, Dialing, Entry, Pool, Route, Shared, State};
 use crate::http1::Conn;
 
 /// Chrome's limit on HTTP/1.1 connections to one origin, `max_sockets_per_group` for normal
 /// pools, the same in every version twinr bundles.
 pub(crate) const PER_ORIGIN: usize = 6;
 
-/// The HTTP/1.1 connections to one origin: the idle ones, most recently used last, and how many
+/// The HTTP/1.1 connections on one route: the idle ones, most recently used last, and how many
 /// are busy or being dialed.
 #[derive(Debug)]
 pub(super) struct Http1Conns {
@@ -25,7 +25,7 @@ pub(super) struct Http1Conns {
 #[derive(Debug)]
 pub(crate) struct Lease {
     pool: Weak<Shared>,
-    origin: Origin,
+    route: Route,
     held: bool,
 }
 
@@ -38,22 +38,18 @@ impl Http1Conns {
         }
     }
 
-    pub(super) fn checkout<'pool>(
-        &mut self,
-        pool: &'pool Pool,
-        origin: &Origin,
-    ) -> Checkout<'pool> {
+    pub(super) fn checkout<'pool>(&mut self, pool: &'pool Pool, route: &Route) -> Checkout<'pool> {
         let idle = std::iter::from_fn(|| self.idle.pop());
         let reusable = idle
             .into_iter()
             .find_map(|(mut conn, _)| conn.is_reusable().then_some(conn));
         if let Some(conn) = reusable {
             self.busy += 1;
-            return Checkout::Http1(conn, Lease::new(pool, origin));
+            return Checkout::Http1(conn, Lease::new(pool, route));
         }
         if self.busy < PER_ORIGIN {
             self.busy += 1;
-            return Checkout::DialHttp1(Lease::new(pool, origin));
+            return Checkout::DialHttp1(Lease::new(pool, route));
         }
         Checkout::Wait(self.freed.subscribe())
     }
@@ -66,10 +62,10 @@ impl Http1Conns {
 }
 
 impl Lease {
-    fn new(pool: &Pool, origin: &Origin) -> Self {
+    fn new(pool: &Pool, route: &Route) -> Self {
         Self {
             pool: Arc::downgrade(&pool.0),
-            origin: origin.clone(),
+            route: route.clone(),
             held: true,
         }
     }
@@ -86,7 +82,7 @@ impl Lease {
         if let Some(shared) = self.pool.upgrade() {
             let used = Instant::now();
             let open = Entry::Open { client, used };
-            shared.lock().entries.insert(self.origin.clone(), open);
+            shared.lock().entries.insert(self.route.clone(), open);
         }
     }
 
@@ -98,7 +94,7 @@ impl Lease {
             return;
         };
         let mut state = shared.lock();
-        let Some(Entry::Http1(conns)) = state.entries.get_mut(&self.origin) else {
+        let Some(Entry::Http1(conns)) = state.entries.get_mut(&self.route) else {
             return;
         };
         conns.busy -= 1;
@@ -107,7 +103,7 @@ impl Lease {
         }
         conns.freed.send_replace(());
         if conns.busy == 0 && conns.idle.is_empty() {
-            state.entries.remove(&self.origin);
+            state.entries.remove(&self.route);
         }
         state.evict(shared.max);
         State::start_sweeping(&mut state, &shared);
@@ -125,11 +121,7 @@ impl Dialing<'_> {
     /// it: requests waiting on the dial then dial connections of their own.
     pub(crate) fn http1(self) -> Lease {
         let entry = Entry::Http1(Http1Conns::busy_one());
-        self.pool
-            .0
-            .lock()
-            .entries
-            .insert(self.origin.clone(), entry);
-        Lease::new(self.pool, &self.origin)
+        self.pool.0.lock().entries.insert(self.route.clone(), entry);
+        Lease::new(self.pool, &self.route)
     }
 }

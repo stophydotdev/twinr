@@ -17,7 +17,7 @@ use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::{Hop, Outgoing};
 use crate::persona::Persona;
-use crate::pool::{Origin, Pool};
+use crate::pool::{Origin, Pool, Route};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
 use crate::resolver::Names;
@@ -26,8 +26,8 @@ use crate::site::is_trustworthy;
 use line::Line;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
-/// or up to six HTTP/1.1 ones, one cookie jar. Clones share everything; a retry with another
-/// identity is a new session.
+/// or up to six HTTP/1.1 ones, one cookie jar. Clones share everything, a [`fork`](Self::fork)
+/// everything but the jar; a retry with another identity is a new session.
 ///
 /// Requests need a tokio runtime with IO and time enabled; each HTTP/2 connection runs as its own
 /// task, an HTTP/1.1 one is driven by the request on it, and one more task closes idle
@@ -35,6 +35,7 @@ use line::Line;
 #[derive(Clone)]
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
+    pub(crate) jar: Arc<Jar>,
 }
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
@@ -46,14 +47,13 @@ pub(crate) struct Inner {
     pub(crate) http1: Template,
     pub(crate) http1_insecure: Template,
     pub(crate) connector: Arc<TlsConnector>,
-    pub(crate) proxy: Option<Proxy>,
+    pub(crate) proxy: Option<Arc<Proxy>>,
     pub(crate) names: Names,
     pub(crate) direct_policy: Option<crate::address::DirectPolicy>,
     pub(crate) limits: Limits,
     pub(crate) body_budget: Option<BodyBudget>,
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
-    pub(crate) jar: Jar,
     pub(crate) hints: AcceptCh,
 }
 
@@ -77,6 +77,19 @@ impl Session {
         &self.inner.locale
     }
 
+    /// A session with its own empty cookie jar that shares everything else with this one: the
+    /// persona, connections, proxy, resolver, limits, body budget, limiter and client hint memory.
+    /// Cookies either one keeps, by `set-cookie` or [`import_cookies`](Self::import_cookies), are
+    /// never sent by the other, so independent callers can share warm connections without sharing
+    /// cookies.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            jar: Arc::default(),
+        }
+    }
+
     /// A `GET` navigation to `url`.
     pub fn get(&self, url: &str) -> RequestBuilder {
         self.request("GET", url)
@@ -95,13 +108,13 @@ impl Session {
     /// [`Error::Cookie`] if a cookie breaks the rules a `set-cookie` must pass, such as a domain
     /// that is not a host name; nothing is imported then.
     pub fn import_cookies(&self, cookies: impl IntoIterator<Item = Cookie>) -> Result<(), Error> {
-        self.inner.jar.import(cookies)
+        self.jar.import(cookies)
     }
 
     /// Every unexpired cookie in the jar, session cookies included.
     #[must_use]
     pub fn export_cookies(&self) -> Vec<Cookie> {
-        self.inner.jar.export()
+        self.jar.export()
     }
 }
 
@@ -137,10 +150,15 @@ impl Inner {
             mut fields,
             hints_late,
             max_body,
+            proxy,
             progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
-        let line = self.line(&origin, &hop.url).await?;
+        let route = Route {
+            origin,
+            proxy: proxy.cloned(),
+        };
+        let line = self.line(&route, &hop.url).await?;
         progress.connection = Some(line.connection());
         let framed = self.hints.frame_fields(&hop.url, &self.persona, &fields);
         let late: Vec<Bytes> = framed.iter().map(|field| field.name.clone()).collect();
@@ -169,7 +187,7 @@ impl Inner {
             }
         };
         fields.push(Field::new("host", authority));
-        let template = self.http1_template(&hop.url, &origin)?;
+        let template = self.http1_template(&hop.url, &route.origin)?;
         let headers = send_late(http1::ordered(template, &self.template, fields), is_late);
         let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
         *sent = Some(Instant::now());

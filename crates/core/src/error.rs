@@ -79,6 +79,24 @@ pub enum Error {
         /// carry tokens or signed parameters.
         via: Option<String>,
     },
+    /// DNS answered that `host` does not exist or has no address: the URL names a host that
+    /// cannot be reached, so the request is not tried again.
+    #[error("{host} has no address in DNS")]
+    NoSuchHost {
+        /// The host looked up, as the URL names it.
+        host: String,
+    },
+    /// The resolver gave no answer for `host`: no name server replied, one failed, or the
+    /// system's resolver failed in a way that says nothing about the name. The host may exist,
+    /// so the request is tried again as a failed connection is.
+    #[error("could not resolve {host}: {source}")]
+    ResolverUnavailable {
+        /// The host looked up, as the URL names it.
+        host: String,
+        /// What the system's resolver reported.
+        #[source]
+        source: io::Error,
+    },
     /// Connecting failed.
     #[error("connection failed: {0}")]
     Io(#[from] io::Error),

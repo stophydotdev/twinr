@@ -167,7 +167,7 @@ impl Crawl {
             .session
             .get(url.as_str())
             .limiter(self.sites.limiter.clone())
-            .without_redirects();
+            .follow_redirects(false);
         let task = async move { Event::Page(request.send().await) };
         self.spawn(
             Work {

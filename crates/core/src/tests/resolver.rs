@@ -1,3 +1,4 @@
+use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
@@ -7,7 +8,7 @@ use super::chromium;
 use super::server::{Proxy, Reply, Server};
 use super::socks::socks_to;
 use crate::resolver::tests::counting;
-use crate::{PrivateAddresses, Session, SessionBuilder};
+use crate::{Error, PrivateAddresses, Session, SessionBuilder};
 
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -125,4 +126,39 @@ async fn socks5_resolves_through_the_cache_and_proxies_that_resolve_names_never_
         assert_eq!(page.text(), "tunneled");
     }
     assert_eq!(lookups.load(SeqCst), 1);
+}
+
+/// The DNS error a request to `https://{host}/` failed with, with one retry, when every lookup
+/// answers `answer`, and how many lookups it made.
+async fn looked_up(
+    host: &str,
+    answer: fn(usize) -> io::Result<Vec<IpAddr>>,
+) -> (Option<(&'static str, String)>, usize) {
+    let (resolver, lookups) = counting(Duration::ZERO, answer);
+    let session = Session::builder().persona(chromium()).resolver(&resolver);
+    let session = session.retries(1).build().unwrap();
+    let failed = match session.get(&format!("https://{host}/")).send().await {
+        Err(Error::NoSuchHost { host }) => Some(("NoSuchHost", host)),
+        Err(Error::ResolverUnavailable { host, .. }) => Some(("ResolverUnavailable", host)),
+        _ => None,
+    };
+    (failed, lookups.load(SeqCst))
+}
+
+#[tokio::test]
+async fn a_name_without_an_address_fails_at_once_and_an_unanswered_lookup_is_tried_again() {
+    let missing = looked_up("missing.test", |_| {
+        let glibc = "failed to lookup address information: Name or service not known";
+        Err(io::Error::other(glibc))
+    });
+    let failed = |host: &str| Some(("NoSuchHost", host.to_owned()));
+    assert_eq!(missing.await, (failed("missing.test"), 1));
+    let empty = looked_up("empty.test", |_| Ok(Vec::new()));
+    assert_eq!(empty.await, (failed("empty.test"), 1));
+    let down = looked_up("down.test", |_| {
+        let glibc = "failed to lookup address information: Temporary failure in name resolution";
+        Err(io::Error::other(glibc))
+    });
+    let unavailable = Some(("ResolverUnavailable", "down.test".to_owned()));
+    assert_eq!(down.await, (unavailable, 2));
 }

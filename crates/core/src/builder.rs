@@ -9,7 +9,6 @@ use twinr_tls::{Gap, Roots};
 use crate::address::PrivateAddresses;
 use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
-use crate::cookies::Jar;
 use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
 use crate::http1;
@@ -122,8 +121,9 @@ impl SessionBuilder {
         self
     }
 
-    /// Sends every connection through a proxy: `http://[user:password@]host:port` with
-    /// `CONNECT`, or SOCKS5 as `socks5://` or `socks5h://[user:password@]host:port` (port 1080
+    /// Sends every connection through a proxy, unless a request picks its own with
+    /// [`RequestBuilder::proxy`](crate::RequestBuilder::proxy): `http://[user:password@]host:port`
+    /// with `CONNECT`, or SOCKS5 as `socks5://` or `socks5h://[user:password@]host:port` (port 1080
     /// when left out). A URL twinr cannot use fails [`build`](Self::build).
     ///
     /// Over HTTP the user and password go out as `Proxy-Authorization: Basic` on every
@@ -218,7 +218,7 @@ impl SessionBuilder {
                 http1,
                 http1_insecure,
                 connector,
-                proxy: self.proxy?,
+                proxy: self.proxy?.map(Arc::new),
                 names: Names {
                     resolver: self.resolver.unwrap_or_else(Resolver::process),
                     pins: self.pins,
@@ -229,9 +229,9 @@ impl SessionBuilder {
                 body_budget: self.body_budget,
                 limiter: self.limiter,
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
-                jar: Jar::default(),
                 hints,
             }),
+            jar: Arc::default(),
         })
     }
 

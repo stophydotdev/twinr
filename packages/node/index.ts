@@ -20,6 +20,8 @@ export {
   ProxyRefusedError,
   ProxyFailedError,
   PrivateAddressError,
+  NoSuchHostError,
+  ResolverUnavailableError,
   IoError,
   ConnectTimeoutError,
   TimeoutError,

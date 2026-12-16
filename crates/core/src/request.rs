@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -9,6 +10,7 @@ use url::Url;
 use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Hop, Sending, follow};
+use crate::proxy::Proxy;
 use crate::response::Response;
 use crate::session::{Inner, Session};
 
@@ -37,6 +39,7 @@ pub struct RequestBuilder {
     body: Bytes,
     limiter: Option<(Limiter, String)>,
     follows_redirects: bool,
+    proxy: Option<Result<Option<Arc<Proxy>>, Error>>,
     timeout: Option<Duration>,
     header_timeout: Option<Duration>,
     max_body: Option<usize>,
@@ -62,6 +65,7 @@ impl fmt::Debug for RequestBuilder {
             .field("body_bytes", &self.body.len())
             .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
             .field("follows_redirects", &self.follows_redirects)
+            .field("proxy", &self.proxy)
             .field("timeout", &self.timeout)
             .field("header_timeout", &self.header_timeout)
             .field("max_body", &self.max_body)
@@ -79,6 +83,7 @@ impl RequestBuilder {
             body: Bytes::new(),
             limiter: None,
             follows_redirects: true,
+            proxy: None,
             timeout: None,
             header_timeout: None,
             max_body: None,
@@ -92,10 +97,28 @@ impl RequestBuilder {
         self
     }
 
-    /// Answers a redirect with the redirect itself, so a crawl can check where it leads first.
-    #[cfg(feature = "crawl")]
-    pub(crate) const fn without_redirects(mut self) -> Self {
-        self.follows_redirects = false;
+    /// Whether a redirect is followed, as it is by default. With `false`, a `3xx` with a
+    /// `location` is the response, its `set-cookie` and `accept-ch` kept, and nothing is sent to
+    /// where it leads, so the caller can check the target before following it.
+    pub const fn follow_redirects(mut self, follow: bool) -> Self {
+        self.follows_redirects = follow;
+        self
+    }
+
+    /// Sends this request through `url` in place of the session's proxy, in any form
+    /// [`SessionBuilder::proxy`](crate::SessionBuilder::proxy) takes and with the same
+    /// [`PrivateAddresses`](crate::PrivateAddresses) checks. Its connections are reused only by
+    /// requests to the same origin through the same proxy with the same credentials, never by
+    /// direct ones or another proxy's. A URL twinr cannot use fails [`send`](Self::send) with
+    /// [`Error::InvalidProxy`].
+    pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
+        self.proxy = Some(Proxy::parse(url.as_ref()).map(|proxy| Some(Arc::new(proxy))));
+        self
+    }
+
+    /// Sends this request straight to the origin, not through the session's proxy.
+    pub fn no_proxy(mut self) -> Self {
+        self.proxy = Some(Ok(None));
         self
     }
 
@@ -169,7 +192,8 @@ impl RequestBuilder {
     /// [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
     /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
-    /// persona, all before anything is dialed; [`Error::TooManyRedirects`], [`Error::Decode`] for
+    /// persona, [`Error::InvalidProxy`] for a proxy URL twinr cannot use, [`Error::Conflict`] for a
+    /// proxy on a session with a direct policy, all before anything is dialed; [`Error::TooManyRedirects`], [`Error::Decode`] for
     /// a body that does not decode, [`Error::BodyTooLarge`], [`Error::Timeout`],
     /// [`Error::HeaderTimeout`], [`Error::BodyBudgetExceeded`] when the shared budget is full,
     /// [`Error::Overloaded`] when the session's limiter has no slot in time, and any connection
@@ -182,9 +206,19 @@ impl RequestBuilder {
             url: self.url?,
             body: self.body,
         };
+        let proxy = match self.proxy {
+            Some(chosen) => chosen?,
+            None => inner.proxy.clone(),
+        };
+        if proxy.is_some() && inner.direct_policy.is_some() {
+            let reason = "a direct policy requires direct public connections";
+            return Err(Error::Conflict(reason.to_owned()));
+        }
         let timeout = self.timeout.unwrap_or(inner.limits.timeout);
         let deadline = Instant::now().checked_add(timeout);
         let sending = Sending {
+            jar: &self.session.jar,
+            proxy: proxy.as_ref(),
             limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
             follows_redirects: self.follows_redirects,
             header_timeout: self.header_timeout,

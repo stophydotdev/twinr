@@ -2,6 +2,7 @@ mod addresses;
 mod cancellation;
 mod connections;
 mod deadlines;
+mod forks;
 mod golden;
 mod headers;
 mod hints;
@@ -13,6 +14,7 @@ pub(crate) mod profiles;
 mod resolver;
 mod retries;
 mod roots;
+mod routes;
 pub(crate) mod server;
 mod socks;
 

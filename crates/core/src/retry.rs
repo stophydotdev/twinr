@@ -123,7 +123,10 @@ impl Retries {
     ) -> Result<(), Error> {
         let undialed = matches!(
             error,
-            Error::Io(_) | Error::ConnectTimeout { .. } | Error::ProxyFailed(_)
+            Error::Io(_)
+                | Error::ResolverUnavailable { .. }
+                | Error::ConnectTimeout { .. }
+                | Error::ProxyFailed(_)
         );
         let refused = matches!(error, Error::H2(twinr_h2::Error::Refused));
         let lost = matches!(

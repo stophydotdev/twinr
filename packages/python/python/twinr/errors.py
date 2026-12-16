@@ -79,6 +79,20 @@ class ProxyFailed(Error):
     """The proxy closed or broke the `CONNECT` or SOCKS5 exchange before a tunnel opened."""
 
 
+class NoSuchHost(Error):
+    """DNS answered that `host` does not exist or has no address; the request is not tried
+    again."""
+
+    host: str
+
+
+class ResolverUnavailable(Error):
+    """The resolver gave no answer for `host`: no name server replied, or one failed. The host
+    may exist, so the request is tried again as a failed connection is."""
+
+    host: str
+
+
 class Io(Error):
     """Connecting failed."""
 

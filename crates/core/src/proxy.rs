@@ -12,13 +12,13 @@ use crate::resolver::Names;
 
 const MAX_HEAD: usize = 16 * 1024;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Proxy {
     address: Origin,
     kind: Kind,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Kind {
     Http { preemptive_basic: Option<String> },
     Socks5(socks::Socks5),
