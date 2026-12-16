@@ -4,7 +4,7 @@ use crate::spec::Extension;
 use crate::testing::{alps_at, chromium_156, gaps, hello, replaced, without};
 use crate::{
     Alpn, AlpsCodepoint, CertCompression, CipherSuite, Error, ExtensionOrder, ExtensionType, Gap,
-    Invalid, Roots, SignatureScheme, TlsConnector, TlsSpec, TlsVersion,
+    Invalid, Roots, TlsConnector, TlsSpec, TlsVersion,
 };
 
 const SUPPORTED_GROUPS: &str = r#"["0x11ec", "0x001d", "0x0017", "0x0018"]"#;
@@ -130,7 +130,7 @@ fn boringssl_sends_its_default_suites_when_the_spec_has_none_below_tls13() {
 #[test]
 fn settings_boringssl_cannot_send_are_gaps() {
     let spec = replaced(&[
-        (r#""0x0035"]"#, r#""0x0035", "0xc008"]"#),
+        (r#""0x0035"]"#, r#""0x0035", "0xc007"]"#),
         (r#"{ "type": "extended_master_secret" },"#, ""),
         (r#"["psk_dhe_ke"]"#, r#"["psk_ke", "psk_dhe_ke"]"#),
         (r#""0x0018"]"#, r#""0x0018", "0x0042"]"#),
@@ -138,7 +138,7 @@ fn settings_boringssl_cannot_send_are_gaps() {
     assert_eq!(
         named(&gaps(&spec)),
         [
-            "unknown cipher suite 0xc008",
+            "unknown cipher suite 0xc007",
             "unknown group 0x0042",
             "sends other psk_key_exchange_modes",
             "cannot leave out extended_master_secret (0x0017)",
@@ -228,10 +228,6 @@ fn contradictory_specs_are_invalid() {
             Invalid::DuplicateCertCompression(CertCompression::Brotli),
         ),
         (
-            replaced(&[(r#""0x0601"]"#, r#""0x0601", "0x0403"]"#)]),
-            Invalid::DuplicateSignatureScheme(SignatureScheme(0x0403)),
-        ),
-        (
             replaced(&[(r#"["h2", "http/1.1"]"#, r#"["http/1.1"]"#)]),
             Invalid::ApplicationSettingsNotOffered(Alpn::H2),
         ),
@@ -286,6 +282,32 @@ fn signature_algorithms_can_leave_out_their_grease_scheme() {
         !serde_json::to_string(&chromium_156())
             .unwrap()
             .contains(r#""grease":true}"#)
+    );
+}
+
+#[test]
+fn safaris_ecdhe_3des_suites_and_repeated_scheme_go_out_as_listed() {
+    let safari_like = replaced(&[
+        (r#""0x0035"]"#, r#""0x0035", "0xc008", "0xc012", "0x000a"]"#),
+        (r#""0x0805", "0x0501""#, r#""0x0805", "0x0805", "0x0501""#),
+        (
+            r#""type": "signature_algorithms","#,
+            r#""type": "signature_algorithms", "grease": false,"#,
+        ),
+    ]);
+    let connector = TlsConnector::new(&safari_like, &Roots::System).unwrap();
+    let sent = hello(&connector, PROBE_HOST);
+    let suites = sent
+        .cipher_suites
+        .iter()
+        .filter(|suite| !is_grease(**suite));
+    let tail: Vec<u16> = suites.copied().skip(15).collect();
+    assert_eq!(tail, [0xc008, 0xc012, 0x000a]);
+    let schemes = sent.extension(13).unwrap();
+    let repeated = [0x08, 0x05, 0x08, 0x05, 0x05, 0x01];
+    assert!(
+        schemes.windows(6).any(|at| at == repeated),
+        "{schemes:02x?}"
     );
 }
 

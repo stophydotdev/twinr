@@ -10,11 +10,12 @@ use std::process::Command;
 use crate::Problems;
 
 /// The patches boring-sys applies after its own, in order.
-const PATCHES: [&str; 4] = [
+const PATCHES: [&str; 5] = [
     "legacy-chrome-client-hello.patch",
     "firefox-client-hello-api.patch",
     "firefox-client-hello-extensions.patch",
     "firefox-delegated-credentials.patch",
+    "safari-client-hello.patch",
 ];
 
 pub(crate) fn check() -> Result<(), Problems> {
