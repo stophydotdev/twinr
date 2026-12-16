@@ -52,6 +52,11 @@ pub struct HeaderTemplates {
     /// Each has a `null` slot in the navigation template.
     #[serde(default)]
     pub post: Vec<(FieldName, String)>,
+    /// The template of a form submitted with `POST`, for a browser that orders it otherwise than
+    /// [`navigation`](Self::navigation), as Safari leads with `accept`, `content-type` and
+    /// `origin`. Empty when the browser sends both in one order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub navigation_post: Vec<(FieldName, Option<String>)>,
     /// Every header a navigation over HTTP/1.1 by TLS may send, in order, named and cased as the
     /// browser sends it, with its default value; `Host` is a `null` slot the session fills. Empty
     /// for a persona captured before twinr recorded HTTP/1.1, which then cannot speak it.
@@ -61,6 +66,14 @@ pub struct HeaderTemplates {
     /// browser sends no client hints and no `sec-fetch-*`, and offers fewer content codings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http1_insecure: Vec<(String, Option<String>)>,
+    /// [`http1`](Self::http1) for a form submitted with `POST`, for a browser that orders it
+    /// otherwise. Empty when `POST` follows `http1`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http1_post: Vec<(String, Option<String>)>,
+    /// [`http1_insecure`](Self::http1_insecure) for a form submitted with `POST`, for a browser
+    /// that orders it otherwise. Empty when `POST` follows `http1_insecure`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http1_insecure_post: Vec<(String, Option<String>)>,
 }
 
 impl Persona {
@@ -99,8 +112,19 @@ impl Persona {
         let navigation = self.headers.navigation.iter();
         let navigation = navigation.map(|(name, value)| (name.as_str(), value.as_deref()));
         self.check_template("navigation", navigation.collect(), true)?;
+        if !self.headers.navigation_post.is_empty() {
+            let post = self.headers.navigation_post.iter();
+            let post = post.map(|(name, value)| (name.as_str(), value.as_deref()));
+            self.check_template("navigation_post", post.collect(), true)?;
+        }
         self.check_http1("http1", &self.headers.http1, true)?;
-        self.check_http1("http1_insecure", &self.headers.http1_insecure, false)
+        self.check_http1("http1_insecure", &self.headers.http1_insecure, false)?;
+        self.check_http1("http1_post", &self.headers.http1_post, true)?;
+        self.check_http1(
+            "http1_insecure_post",
+            &self.headers.http1_insecure_post,
+            false,
+        )
     }
 
     /// Checks an HTTP/1.1 template, `secure` when it is sent client hints; an empty one is a
@@ -174,103 +198,4 @@ fn fits_http1((name, value): &(&str, Option<&str>)) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::persona::Persona;
-    use crate::tests::chromium;
-    use crate::{Browser, Error, Os};
-
-    #[test]
-    fn the_chromium_persona_loads_and_round_trips() {
-        let persona = chromium();
-        assert_eq!(persona.name, "chrome-156-linux");
-        let json = serde_json::to_string(&persona).unwrap();
-        assert_eq!(Persona::from_json(&json).unwrap(), persona);
-        let misspelled = json.replacen("\"timezone\"", "\"time_zone\"", 1);
-        let failed = Persona::from_json(&misspelled);
-        assert!(matches!(failed, Err(Error::PersonaJson(_))), "{failed:?}");
-    }
-
-    #[test]
-    fn contradictory_personas_fail_to_load() {
-        let json = serde_json::to_string(&chromium()).unwrap();
-        for (slot, edited) in [
-            ("\"locale\":\"en-US\"", "\"locale\":\"de-DE\""),
-            ("[\"origin\",null]", "[\"cookie\",null]"),
-            (
-                "\"accept-language\",\"en-US",
-                "\"accept-language\",\"en-US;q=0",
-            ),
-            ("[\"sec-ch-ua-arch\",null]", "[\"sec-ch-ua-arch\",\"x86\"]"),
-            ("[\"cookie\",null]", "[\"cookie\",\"a=1\"]"),
-            ("[\"origin\",null]", "[\"authorization\",\"Basic eA==\"]"),
-            (
-                "[\"origin\",null]",
-                "[\"proxy-authorization\",\"Basic eA==\"]",
-            ),
-        ] {
-            let persona = json.replacen(slot, edited, 1);
-            assert_ne!(persona, json);
-            let failed = Persona::from_json(&persona);
-            assert!(
-                matches!(failed, Err(Error::InvalidPersona(_))),
-                "{edited}: {failed:?}"
-            );
-        }
-    }
-
-    type Edit = (&'static str, fn(&mut Persona));
-
-    fn slot(name: &str, value: Option<&str>) -> (String, Option<String>) {
-        (name.to_owned(), value.map(str::to_owned))
-    }
-
-    #[test]
-    fn contradictory_http1_templates_fail_to_load() {
-        let chrome = crate::catalog::persona(Browser::Chrome, Os::Linux, Some(159)).unwrap();
-        assert!(!chrome.headers.http1.is_empty() && !chrome.headers.http1_insecure.is_empty());
-        let edits: [Edit; 6] = [
-            ("lists host twice", |persona| {
-                persona.headers.http1.push(slot("host", None));
-            }),
-            ("no Host slot", |persona| {
-                persona
-                    .headers
-                    .http1_insecure
-                    .retain(|(name, _)| name != "Host");
-            }),
-            ("cannot send", |persona| {
-                persona.headers.http1.push(slot("X-A", Some("1\r\nX-B: 2")));
-            }),
-            ("cannot send", |persona| {
-                persona.headers.http1.push(slot("X A", None));
-            }),
-            ("sends cookie", |persona| {
-                let mut slots = persona.headers.http1.iter_mut();
-                *slots.find(|(name, _)| name == "Cookie").unwrap() = slot("Cookie", Some("a=1"));
-            }),
-            ("sec-ch-ua-arch has no null slot", |persona| {
-                persona
-                    .headers
-                    .http1
-                    .retain(|(name, _)| name != "sec-ch-ua-arch");
-            }),
-        ];
-        for (reason, edit) in edits {
-            let mut persona = chrome.clone();
-            edit(&mut persona);
-            let json = serde_json::to_string(&persona).unwrap();
-            let failed = Persona::from_json(&json);
-            let refused = |why: &String| why.contains(reason);
-            assert!(
-                matches!(&failed, Err(Error::InvalidPersona(why)) if refused(why)),
-                "{reason}: {failed:?}"
-            );
-        }
-        let mut insecure = chrome;
-        insecure
-            .headers
-            .http1_insecure
-            .retain(|(name, _)| !name.starts_with("sec-ch-ua"));
-        Persona::from_json(&serde_json::to_string(&insecure).unwrap()).unwrap();
-    }
-}
+mod tests;

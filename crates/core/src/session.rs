@@ -44,8 +44,13 @@ pub(crate) struct Inner {
     pub(crate) persona: Persona,
     pub(crate) locale: Locale,
     pub(crate) template: Template,
+    /// The persona's `navigation_post` template, empty when `POST` follows `template`.
+    pub(crate) post_template: Template,
     pub(crate) http1: Template,
     pub(crate) http1_insecure: Template,
+    /// The persona's `POST` templates over HTTP/1.1, each empty when `POST` follows the other.
+    pub(crate) http1_post: Template,
+    pub(crate) http1_insecure_post: Template,
     pub(crate) connector: Arc<TlsConnector>,
     pub(crate) proxy: Option<Arc<Proxy>>,
     pub(crate) names: Names,
@@ -169,10 +174,11 @@ impl Inner {
         let (authority, path) = pseudo_headers(&hop.url);
         let is_late =
             |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
+        let navigation = self.navigation_template(&hop.method);
         let (conn, lease) = match line {
             Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
-                let headers = send_late(http1::ordered(&self.template, &[], fields), is_late);
+                let headers = send_late(http1::ordered(navigation, &[], fields), is_late);
                 let hints = hint_names(&headers);
                 let request = Request {
                     headers,
@@ -187,8 +193,8 @@ impl Inner {
             }
         };
         fields.push(Field::new("host", authority));
-        let template = self.http1_template(&hop.url, &route.origin)?;
-        let headers = send_late(http1::ordered(template, &self.template, fields), is_late);
+        let template = self.http1_template(&hop.method, &hop.url, &route.origin)?;
+        let headers = send_late(http1::ordered(template, navigation, fields), is_late);
         let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
         *sent = Some(Instant::now());
         let park = Box::new(move |parked| lease.put(parked));
@@ -203,13 +209,28 @@ impl Inner {
         Ok(Exchanged { response, hints })
     }
 
-    /// The HTTP/1.1 template for `url`: the plain `http` one unless the origin is potentially
-    /// trustworthy.
-    fn http1_template(&self, url: &Url, origin: &Origin) -> Result<&Template, Error> {
-        let template = if is_trustworthy(url) {
-            &self.http1
+    /// The HTTP/2 template a navigation by `method` follows: the persona's `POST` one when it has
+    /// one, else its navigation template.
+    fn navigation_template(&self, method: &str) -> &Template {
+        if method == "POST" && !self.post_template.is_empty() {
+            &self.post_template
         } else {
-            &self.http1_insecure
+            &self.template
+        }
+    }
+
+    /// The HTTP/1.1 template for a navigation by `method` to `url`: the plain `http` one unless
+    /// the origin is potentially trustworthy, and its `POST` one when the persona has one.
+    fn http1_template(&self, method: &str, url: &Url, origin: &Origin) -> Result<&Template, Error> {
+        let (get, post) = if is_trustworthy(url) {
+            (&self.http1, &self.http1_post)
+        } else {
+            (&self.http1_insecure, &self.http1_insecure_post)
+        };
+        let template = if method == "POST" && !post.is_empty() {
+            post
+        } else {
+            get
         };
         if template.is_empty() {
             let (origin, persona) = (origin.authority(), self.persona.name.clone());

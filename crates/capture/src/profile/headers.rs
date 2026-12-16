@@ -87,8 +87,11 @@ pub(super) fn templates(
         navigation,
         client_hints,
         post: base.post.clone(),
+        navigation_post: base.navigation_post.clone(),
         http1: Vec::new(),
         http1_insecure: Vec::new(),
+        http1_post: Vec::new(),
+        http1_insecure_post: Vec::new(),
     })
 }
 
@@ -145,8 +148,11 @@ pub(super) fn placeholders(
 ) {
     let templates = [
         &mut headers.navigation,
+        &mut headers.navigation_post,
         &mut headers.http1,
         &mut headers.http1_insecure,
+        &mut headers.http1_post,
+        &mut headers.http1_insecure_post,
     ];
     let fields = templates
         .into_iter()

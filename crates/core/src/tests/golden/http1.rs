@@ -10,6 +10,7 @@ use twinr_h2::Field;
 use twinr_tls::Roots;
 
 use crate::http1::{encode, ordered, template};
+use crate::session::Template;
 use crate::tests::profiles::{directory, http1_profiles, profile};
 use crate::tests::server::Proxy;
 use crate::{Browser, PrivateAddresses, Session};
@@ -43,7 +44,7 @@ fn requests(capture: &str) -> (Http1Request, Http1Request) {
 
 fn added(request: &Http1Request, secure: bool) -> Vec<Field> {
     let value = |name: &str| match name {
-        "sec-fetch-site" if !secure => Some("same-origin"),
+        "sec-fetch-site" if !secure => request.header(name).or(Some("same-origin")),
         _ => request.header(name),
     };
     let added = ADDED
@@ -72,6 +73,26 @@ fn user_submitted(form: &Http1Request, navigation: &Http1Request, secure: bool) 
     head
 }
 
+/// The HTTP/1.1 and HTTP/2 templates a persona sends a navigation and a form with.
+struct Templates<'a> {
+    get: &'a Template,
+    form: &'a Template,
+    navigation: &'a Template,
+    form_navigation: &'a Template,
+}
+
+/// The head, and the body of a form, twinr sends for `request` with `templates`.
+fn sent(request: &Http1Request, templates: &Templates<'_>, secure: bool) -> String {
+    let (template, navigation) = if request.method() == "POST" {
+        (templates.form, templates.form_navigation)
+    } else {
+        (templates.get, templates.navigation)
+    };
+    let fields = ordered(template, navigation, added(request, secure));
+    let head = encode(request.method(), request.target(), &fields, &request.body.0).unwrap();
+    String::from_utf8(head).unwrap()
+}
+
 #[test]
 fn every_profiles_http1_navigations_and_forms_match_its_capture_byte_for_byte() {
     for profile in http1_profiles() {
@@ -80,28 +101,47 @@ fn every_profiles_http1_navigations_and_forms_match_its_capture_byte_for_byte() 
 }
 
 fn navigations_and_forms_match((browser, major): (Browser, u32)) {
-    let chrome = profile(browser, major);
+    let persona = profile(browser, major);
     let (http1, plain) = captures((browser, major));
-    let navigation = template(
-        &chrome
-            .headers
-            .navigation
-            .iter()
-            .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
-            .collect::<Vec<_>>(),
-    );
-    for (capture, slots, secure) in [
-        (&http1, &chrome.headers.http1, true),
-        (&plain, &chrome.headers.http1_insecure, false),
+    let headers = &persona.headers;
+    let owned = |slots: &[(twinr_h2::FieldName, Option<String>)]| {
+        let slots = slots.iter();
+        template(
+            &slots
+                .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let navigation = owned(&headers.navigation);
+    let post_navigation = owned(&headers.navigation_post);
+    let form_navigation = if post_navigation.is_empty() {
+        &navigation
+    } else {
+        &post_navigation
+    };
+    for (capture, slots, post, secure) in [
+        (&http1, &headers.http1, &headers.http1_post, true),
+        (
+            &plain,
+            &headers.http1_insecure,
+            &headers.http1_insecure_post,
+            false,
+        ),
     ] {
-        let template = template(slots);
-        let (get, form) = requests(capture);
-        let sent = |request: &Http1Request| {
-            let fields = ordered(&template, &navigation, added(request, secure));
-            let target = request.target();
-            let head = encode(request.method(), target, &fields, &request.body.0).unwrap();
-            String::from_utf8(head).unwrap()
+        let get_template = template(slots);
+        let post_template = template(post);
+        let templates = Templates {
+            get: &get_template,
+            form: if post_template.is_empty() {
+                &get_template
+            } else {
+                &post_template
+            },
+            navigation: &navigation,
+            form_navigation,
         };
+        let (get, form) = requests(capture);
+        let sent = |request: &Http1Request| sent(request, &templates, secure);
         let headed = get.head.replace("HeadlessChrome/", "Chrome/");
         assert_eq!(sent(&get), headed, "{browser} {major}, secure: {secure}");
         let submitted = user_submitted(&form, &get, secure);

@@ -1,5 +1,6 @@
 use super::Headers;
 use super::headers::{headed, is_client_hint};
+use crate::http1::Http1Request;
 use crate::{Capture, Error};
 
 type Slots = Vec<(String, Option<String>)>;
@@ -33,6 +34,9 @@ pub(super) fn templates(
 /// browser cased them; and the HTTP/2 `navigation` template places the rest of its slots, such as
 /// the client hints a server asks for, which plain `http` never sends. `Host` is a slot the
 /// session fills.
+///
+/// A form ordered apart from the navigation, as Safari's is, gets a template of its own, so it
+/// lends this one only the case its headers are named in, wherever it was sent.
 fn template(
     captures: &[Capture],
     secure: bool,
@@ -57,16 +61,42 @@ fn template(
         let value = (!name.eq_ignore_ascii_case("host")).then_some(value);
         template.push((name.to_owned(), value));
     }
-    if let Some(form) = requests.iter().find(|request| request.method() == "POST") {
+    let form = requests.iter().find(|request| request.method() == "POST");
+    if let Some(form) = form.filter(|form| agrees(&template, form)) {
         let names: Vec<&str> = form.fields().map(|(name, _)| name).collect();
         place(&mut template, &names, |_| true);
     }
-    let names: Vec<&str> = navigation.iter().map(|(name, _)| name.as_str()).collect();
+    let same_kind = captures
+        .iter()
+        .filter(|capture| capture.tls.is_some() == secure && capture.error.is_none());
+    let mut forms = same_kind
+        .filter_map(|capture| capture.http1.as_ref())
+        .flatten();
+    let cased_by = forms.find(|request| request.method() == "POST");
+    let cased = |name: &str| {
+        let mut sent = cased_by.into_iter().flat_map(Http1Request::fields);
+        let sent = sent.find(|(header, _)| header.eq_ignore_ascii_case(name));
+        sent.map_or_else(|| name.to_owned(), |(header, _)| header.to_owned())
+    };
+    let names: Vec<String> = navigation.iter().map(|(name, _)| cased(name)).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
     place(&mut template, &names, |name| {
-        let slot = navigation.contains(&(name.to_owned(), None));
-        slot && (secure || !is_client_hint(name))
+        let lowered = name.to_ascii_lowercase();
+        let slot = navigation.contains(&(lowered.clone(), None));
+        slot && (secure || !is_client_hint(&lowered))
     });
     Ok(Some((template, index)))
+}
+
+/// Whether `form` sends the headers it shares with `template` in the template's order.
+fn agrees(template: &Slots, form: &Http1Request) -> bool {
+    let at = |name: &str| {
+        template
+            .iter()
+            .position(|(slot, _)| slot.eq_ignore_ascii_case(name))
+    };
+    let shared: Vec<usize> = form.fields().filter_map(|(name, _)| at(name)).collect();
+    shared.is_sorted()
 }
 
 /// Adds a null slot for each of `names` the template lacks and `wanted` takes, after the nearest
