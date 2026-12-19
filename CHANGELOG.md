@@ -15,6 +15,7 @@ The repository takes the shape of one main crate with its profiles beside it, an
 
 ### Changed
 
+- BoringSSL builds with the `cc` crate from its `gen/sources.cmake` lists, without CMake: a cold release build of `boring-sys` takes 91 s, from 154 s. A BoringSSL written once with `BORING_BSSL_INSTALL_DIR` is reused with `BORING_BSSL_PATH`. Windows keeps BoringSSL's assembly: NASM assembles it when installed, and otherwise the fork links committed objects NASM made from the pinned source.
 - The crates live in folders named after them: `crates/twinr` (was `crates/core`), `crates/twinr-h2`, `crates/twinr-tls` and `crates/twinr-capture`. The profiles moved into `crates/twinr/profiles`, and `build.rs` reads them from there.
 - `firefox/162.json` is the base `cargo xtask profiles firefox` derives every Firefox profile from, in place of the hand-made 153; 160 to 162 come out of their captures identically from either.
 - The `twinr` crate's build script hands the Node and Python packages the browsers and operating systems it bundles, as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`, so `packages/shared` is gone.

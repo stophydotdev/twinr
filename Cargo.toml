@@ -4,9 +4,9 @@ exclude = ["bench"]
 resolver = "3"
 
 [workspace.dependencies]
-boring = { git = "https://github.com/stophydotdev/twinr", rev = "86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99", version = "5.6.2" }
-boring-sys = { git = "https://github.com/stophydotdev/twinr", rev = "86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99", version = "5.6.2" }
-tokio-boring = { git = "https://github.com/stophydotdev/twinr", rev = "86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99", version = "5.6.2" }
+boring = { git = "https://github.com/stophydotdev/twinr", rev = "4b673b88b725ebd94005f61dd6b2b08506feee05", version = "5.6.2" }
+boring-sys = { git = "https://github.com/stophydotdev/twinr", rev = "4b673b88b725ebd94005f61dd6b2b08506feee05", version = "5.6.2" }
+tokio-boring = { git = "https://github.com/stophydotdev/twinr", rev = "4b673b88b725ebd94005f61dd6b2b08506feee05", version = "5.6.2" }
 
 [workspace.package]
 version = "0.2.0"

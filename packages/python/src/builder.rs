@@ -24,6 +24,21 @@ pub(crate) fn addresses(addresses: &[String]) -> Option<Vec<IpAddr>> {
         .collect()
 }
 
+/// `request` asking in `locale` and held in `lane` where given, in place of the session's.
+pub(crate) fn settled(
+    mut request: twinr::RequestBuilder,
+    locale: Option<String>,
+    lane: Option<String>,
+) -> twinr::RequestBuilder {
+    if let Some(tag) = locale {
+        request = request.locale(tag);
+    }
+    if let Some(lane) = lane {
+        request = request.lane(lane);
+    }
+    request
+}
+
 /// `builder` holding its requests to `limiter` in `lane` (`""` when left out), or `None` when a
 /// lane was given without a limiter.
 pub(crate) fn limited(

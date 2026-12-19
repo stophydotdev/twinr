@@ -1,5 +1,6 @@
 //! Real Safari's link navigation and form submission, both captured with a cookie, replayed
-//! through twinr's Safari persona and compared byte for byte: header order, values and HPACK.
+//! through a [`Tab`](crate::Tab) of twinr's Safari persona and compared byte for byte: header
+//! order, values and HPACK.
 
 use std::fs;
 
@@ -37,15 +38,11 @@ fn session(capturing: &Capturing) -> Session {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn safaris_link_navigation_and_form_post_match_real_safari() {
+async fn a_tabs_link_click_and_form_post_match_real_safari() {
     let capturing = Capturing::start();
     let link = golden("link");
     let followed = capturing
-        .capture(&session(&capturing), |session, url| {
-            session
-                .get(&format!("{url}link"))
-                .header("referer", url.to_owned())
-        })
+        .tab_capture(&session(&capturing), "", |tab| Box::pin(tab.follow("link")))
         .await;
     matches(
         &followed,
@@ -56,11 +53,8 @@ async fn safaris_link_navigation_and_form_post_match_real_safari() {
 
     let form = golden("form");
     let submitted = capturing
-        .capture(&session(&capturing), |session, url| {
-            let request = session.request("POST", &format!("{url}submit"));
-            let request = request.header("referer", format!("{url}link"));
-            let request = request.header("content-type", "application/x-www-form-urlencoded");
-            request.body("q=1")
+        .tab_capture(&session(&capturing), "link", |tab| {
+            Box::pin(tab.submit("submit", &[("q", "1")]))
         })
         .await;
     matches(
