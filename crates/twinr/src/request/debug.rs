@@ -1,0 +1,34 @@
+use std::fmt;
+
+use super::RequestBuilder;
+
+impl fmt::Debug for RequestBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let url = self.url.as_ref().map(|url| {
+            let mut shown = url.clone();
+            shown.set_username("").ok();
+            shown.set_password(None).ok();
+            shown.to_string()
+        });
+        let headers = self
+            .headers
+            .iter()
+            .chain(&self.overrides)
+            .map(|field| String::from_utf8_lossy(&field.name));
+        f.debug_struct("RequestBuilder")
+            .field("session", &self.session)
+            .field("method", &self.method)
+            .field("url", &url)
+            .field("headers", &headers.collect::<Vec<_>>())
+            .field("body_bytes", &self.body.len())
+            .field("limiter_lane", &self.limiter.as_ref().map(|(_, lane)| lane))
+            .field("settings", &self.settings)
+            .field("follows_redirects", &self.follows_redirects)
+            .field("proxy", &self.proxy)
+            .field("timeout", &self.timeout)
+            .field("header_timeout", &self.header_timeout)
+            .field("max_body", &self.max_body)
+            .field("on_head", &self.on_head.is_some())
+            .finish()
+    }
+}

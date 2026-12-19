@@ -17,6 +17,7 @@ use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::resolver::{Names, Pinned, Resolver};
 use crate::session::{Inner, Session};
+use crate::settings::Settings;
 use agent::Agent;
 pub(crate) use limits::Limits;
 use tls::connector;
@@ -32,7 +33,7 @@ pub struct SessionBuilder {
     agent: Agent,
     roots: Roots,
     proxy: Result<Option<Proxy>, Error>,
-    locale: Option<String>,
+    settings: Settings,
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
     private_addresses: PrivateAddresses,
@@ -41,7 +42,7 @@ pub struct SessionBuilder {
     direct_policy: Option<crate::address::DirectPolicy>,
     limits: Limits,
     body_budget: Option<BodyBudget>,
-    limiter: Option<(Limiter, String)>,
+    limiter: Option<Limiter>,
     hint_memory: Option<HintMemory>,
 }
 
@@ -66,7 +67,7 @@ impl SessionBuilder {
             agent: Agent::default(),
             roots: Roots::Chrome,
             proxy: Ok(None),
-            locale: None,
+            settings: Settings::default(),
             accept_language: None,
             accepted_gaps: Vec::new(),
             private_addresses: PrivateAddresses::Block,
@@ -151,7 +152,7 @@ impl SessionBuilder {
     /// follows it in the persona's shape: `en-US,en;q=0.9` becomes `de-DE,de;q=0.9`.
     #[must_use]
     pub fn locale(mut self, tag: impl Into<String>) -> Self {
-        self.locale = Some(tag.into());
+        self.settings.locale = Some(tag.into());
         self
     }
 
@@ -222,7 +223,9 @@ impl SessionBuilder {
                 direct_policy: self.direct_policy,
                 limits,
                 body_budget: self.body_budget,
-                limiter: self.limiter,
+                limiter: self
+                    .limiter
+                    .map(|limiter| (limiter, self.settings.lane.unwrap_or_default())),
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 hints,
             }),
@@ -251,7 +254,7 @@ impl SessionBuilder {
 
     /// The session's locale and the `accept-language` it sends, if the persona sends one.
     fn language(&self, persona: &Persona) -> Result<(Locale, Option<String>), Error> {
-        let locale = match &self.locale {
+        let locale = match &self.settings.locale {
             Some(tag) => Locale::new(tag.clone())?,
             None => persona.locale.clone(),
         };
