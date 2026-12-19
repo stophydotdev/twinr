@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Hop, Sending, follow};
 use crate::proxy::Proxy;
+use crate::redirect::ReferrerPolicy;
 use crate::response::Response;
 use crate::session::Session;
 use crate::settings::Settings;
@@ -28,6 +29,7 @@ pub struct RequestBuilder {
     limiter: Option<(Limiter, String)>,
     settings: Settings,
     follows_redirects: bool,
+    referrer_policy: Option<ReferrerPolicy>,
     proxy: Option<Result<Option<Arc<Proxy>>, Error>>,
     timeout: Option<Duration>,
     header_timeout: Option<Duration>,
@@ -47,6 +49,7 @@ impl RequestBuilder {
             limiter: None,
             settings: Settings::default(),
             follows_redirects: true,
+            referrer_policy: None,
             proxy: None,
             timeout: None,
             header_timeout: None,
@@ -79,6 +82,13 @@ impl RequestBuilder {
         self
     }
 
+    /// Trims this request's `referer` by `policy`, the `referrer-policy` of the page it leaves,
+    /// in place of Chrome's default, `strict-origin-when-cross-origin`.
+    pub(crate) const fn referrer_policy(mut self, policy: Option<ReferrerPolicy>) -> Self {
+        self.referrer_policy = policy;
+        self
+    }
+
     /// Whether a redirect is followed, as it is by default. With `false`, a `3xx` with a
     /// `location` is the response, its `set-cookie` and `accept-ch` kept, and nothing is sent to
     /// where it leads, so the caller can check the target before following it.
@@ -101,36 +111,6 @@ impl RequestBuilder {
     /// Sends this request straight to the origin, not through the session's proxy.
     pub fn no_proxy(mut self) -> Self {
         self.proxy = Some(Ok(None));
-        self
-    }
-
-    /// How long this request may take, in place of the session's
-    /// [`timeout`](crate::SessionBuilder::timeout): from [`send`](Self::send) to the decoded
-    /// body, every redirect, retry, wait for the session's limiter and backoff included. A slower
-    /// request fails with [`Error::Timeout`]. Only this request is cut short: an HTTP/2 stream
-    /// still open is reset with `CANCEL`, as Chrome cancels one, and its connection stays pooled;
-    /// an HTTP/1.1 connection mid-response is closed.
-    pub const fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// How long each try may wait for its response head, none by default: from leaving the
-    /// session's limiter, the dial included, until the status and headers arrive; the body is
-    /// not covered. A try that waits longer fails the request with [`Error::HeaderTimeout`],
-    /// which is never retried, and is cut short as [`timeout`](Self::timeout) describes. When
-    /// the request's `timeout` ends first, it fails with [`Error::Timeout`] instead.
-    pub const fn header_timeout(mut self, timeout: Duration) -> Self {
-        self.header_timeout = Some(timeout);
-        self
-    }
-
-    /// The most bytes this request's final body may take, as it arrives and after each content
-    /// coding, in place of the session's [`max_body_size`](crate::SessionBuilder::max_body_size).
-    /// A larger body fails with [`Error::BodyTooLarge`] carrying this limit, and is cut short as
-    /// [`timeout`](Self::timeout) describes.
-    pub const fn max_body_size(mut self, bytes: usize) -> Self {
-        self.max_body = Some(bytes);
         self
     }
 
@@ -233,6 +213,7 @@ impl RequestBuilder {
                 .or(laned.as_ref())
                 .or(inner.limiter.as_ref()),
             follows_redirects: self.follows_redirects,
+            referrer_policy: self.referrer_policy,
             header_timeout: self.header_timeout,
             max_body: self.max_body.unwrap_or(inner.limits.max_body),
             on_head: self.on_head.as_deref(),
@@ -246,3 +227,4 @@ impl RequestBuilder {
 
 mod debug;
 mod headers;
+mod limits;
