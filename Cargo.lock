@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "boring"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99#86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99"
+source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
 dependencies = [
  "bitflags",
  "boring-sys",
@@ -146,10 +146,10 @@ dependencies = [
 [[package]]
 name = "boring-sys"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99#86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99"
+source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
 dependencies = [
  "bindgen",
- "cmake",
+ "cc",
  "flate2",
  "fs_extra",
  "fslock",
@@ -191,6 +191,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex 2.0.1",
 ]
 
@@ -218,15 +220,6 @@ dependencies = [
  "glob",
  "libc",
  "libloading 0.8.9",
-]
-
-[[package]]
-name = "cmake"
-version = "0.1.58"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
-dependencies = [
- "cc",
 ]
 
 [[package]]
@@ -559,6 +552,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "getrandom"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -739,6 +743,16 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom 0.4.4",
+ "libc",
+]
 
 [[package]]
 name = "lazy_static"
@@ -1115,6 +1129,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "r-efi"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
 name = "rcgen"
 version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1164,7 +1184,7 @@ checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
 dependencies = [
  "cc",
  "cfg-if",
- "getrandom",
+ "getrandom 0.2.17",
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
@@ -1496,7 +1516,7 @@ dependencies = [
 [[package]]
 name = "tokio-boring"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99#86ab6b86b1349e122a5a48d3e18d1ee38d2c1d99"
+source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
 dependencies = [
  "antidote",
  "boring",
