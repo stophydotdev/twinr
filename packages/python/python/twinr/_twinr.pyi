@@ -120,6 +120,11 @@ class Session:
     `user_agent_hints` (its `sec-ch-ua*` headers) are checked against that persona. A mobile
     browser, Edge, Opera, HeadlessChrome and any other user agent no persona sends raise
     `twinr.errors.UserAgent`, or `twinr.errors.NoProfile` for a major twinr does not bundle.
+
+    A session belongs to the process that made it. In a process forked from that one, as
+    gunicorn's `--preload` and multiprocessing's `fork` start method make, its requests raise
+    `RuntimeError` at once; make a new session after the fork, which runs on the child's own
+    runtime and DNS cache.
     """
 
     @overload

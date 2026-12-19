@@ -9,9 +9,14 @@ use twinr::{Browser, Os, PrivateAddresses, RequestBuilder, Roots, SessionBuilder
 use crate::errors;
 use crate::limiter::Limiter;
 use crate::memory::HintMemory;
+use crate::process::Owner;
 
-/// A session as both Python classes hold it: `None` once closed.
-pub(crate) struct Held(Mutex<Option<twinr::Session>>);
+/// A session as both Python classes hold it: `None` once closed, and usable only by its
+/// [`Owner`], the process that built it.
+pub(crate) struct Held {
+    session: Mutex<Option<twinr::Session>>,
+    owner: Owner,
+}
 
 impl Held {
     pub(crate) fn build(
@@ -19,7 +24,7 @@ impl Held {
         os: Option<&str>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
-        let mut builder = twinr::Session::builder();
+        let mut builder = twinr::Session::builder().resolver(&crate::process::resolver()?);
         if let Some(browser) = browser {
             builder = builder.browser(named(browser, Browser::ALL, Browser::key, "browser")?);
         }
@@ -44,7 +49,10 @@ impl Held {
         let builder = crate::builder::limited(builder, limiter, lane)
             .ok_or_else(|| PyValueError::new_err("lane needs a limiter"))?;
         let session = builder.build().map_err(|error| errors::to_py(&error))?;
-        Ok(Self(Mutex::new(Some(session))))
+        Ok(Self {
+            session: Mutex::new(Some(session)),
+            owner: Owner::current(),
+        })
     }
 
     #[expect(
@@ -93,19 +101,35 @@ impl Held {
         py.import("json")?.call_method1("loads", (text,))
     }
 
+    #[expect(
+        clippy::mem_forget,
+        reason = "a forked child's copy of a session points at sockets and tasks its parent still owns; dropping it would deregister them from the parent's runtime"
+    )]
     pub(crate) fn close(&self) {
-        drop(self.lock().take());
+        let closed = self.lock().take();
+        if self.owner.is_current() {
+            drop(closed);
+        } else {
+            std::mem::forget(closed);
+        }
     }
 
     fn session(&self) -> PyResult<twinr::Session> {
+        self.owner.check()?;
         let held = self.lock().clone();
         held.ok_or_else(|| PyRuntimeError::new_err("the session is closed"))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<twinr::Session>> {
-        self.0
+        self.session
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
