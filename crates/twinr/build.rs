@@ -172,8 +172,12 @@ fn variant(key: &str) -> String {
     if key == "macos" {
         return "MacOs".to_owned();
     }
-    let mut chars = key.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_ascii_uppercase().to_string() + chars.as_str()
-    })
+    key.split('-')
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_ascii_uppercase().to_string() + chars.as_str()
+            })
+        })
+        .collect()
 }

@@ -38,6 +38,14 @@ The captures show where each one differs from Chrome 159:
 
 Brave sends Chrome's user agent, so `SessionBuilder::user_agent` picks Chrome unless a `sec-ch-ua` hint names Brave. Brave also randomizes the q-values of `accept-language` per profile and site, so its HTTP/1.1 golden test masks that one header. leyline-http's captures of the same releases agree on JA4 and the Akamai fingerprint. Its Brave captures show `sec-ch-ua` blanked on tls.peet.ws, so they can't vouch for Brave's Windows or macOS client hints, and Brave, like Edge and Opera, runs on Linux only until those are captured.
 
+## Safari on iOS
+
+`safari-ios/27.json` is checked against a third-party capture, not byte-captured: there is no Mac here to run the iOS simulator or record a phone. leyline-http's capture of Safari 27.0 on a real iPhone (iPhone16,2), `safari-ios-27.0-iphone16,2-device.json`, shows the JA4, ordered extensions and ciphers, Akamai HTTP/2 fingerprint and header order of byte-captured `safari/27.json` on macOS, so `python3 xtask/third_party_profile.py <leyline captures>` derives the iOS profile from the macOS one, taking only the iPhone's user agent and version, and writes the capture's fields to `third-party.ios.json`. A test sends a session of it to `twinr-capture` and checks those fields. The templates the iPhone capture doesn't show, HTTP/1.1 and form posts, are left out. `Browser::SafariIos` with `Os::Ios`; `SessionBuilder::user_agent` picks it from the iPhone's user agent.
+
+## Chrome on Android
+
+Not bundled yet. Chromium 159 (snapshot r1739876, 159.0.8154.0) on an Android 16 emulator sends desktop Chrome 159's TLS and HTTP/2 bytes: the same JA4 (`t13d1517h2_8daaf6152771_cb7bf5808d99`), sorted JA3 and Akamai fingerprint, and the same header order, with `Mobile Safari/537.36` and `(Linux; Android 10; K)` in the user agent, `sec-ch-ua-mobile: ?1` and `sec-ch-ua-platform: "Android"`. Those captures came from a navigation another app opens (`sec-fetch-site: cross-site`, no `sec-fetch-user`), not one typed into the address bar, which a profile's golden test needs. `xtask/android_capture.sh` types it, on a device where Chromium runs at full speed.
+
 ## Firefox
 
 `firefox/` holds Firefox 160 through 162 on Linux, the newest three releases, one file per major, each made by `cargo xtask profiles firefox 160..=162` from the last point release of that major in Mozilla's archive at [ftp.mozilla.org](https://ftp.mozilla.org/pub/firefox/releases/). `firefox/162.json` is the base the others derive from: its HPACK policy, dependency rule and header slots come from Firefox's `Http2Compression.cpp` and `Http2Session.cpp`, checked against every field the captures sent. It took over from the hand-made 153 base in 0.2.0, once `twinr-capture profile` made 160, 161 and 162 from their captures identically from either base. `cargo xtask profiles firefox` still captures any Firefox from 115 on.

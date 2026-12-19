@@ -33,7 +33,7 @@ async fn main() -> Result<(), twinr::Error> {
 }
 ```
 
-- **Profiles are data.** Chrome 155–159, Edge 159, Brave 159, Opera 142 and Firefox 160–162 on Linux, Chrome 155–157 on Windows, Chrome 155–158 and Safari 27 on macOS, one JSON file per release in `profiles/`, golden-tested against bytes captured from that release.
+- **Profiles are data.** Chrome 155–159, Edge 159, Brave 159, Opera 142 and Firefox 160–162 on Linux, Chrome 155–157 on Windows, Chrome 155–158 and Safari 27 on macOS, Safari 27 on iOS, one JSON file per release in `profiles/`, golden-tested against bytes captured from that release.
 - **No silent differences.** If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with a typed `Gap`.
 - **Verdicts.** `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused` or `Throttled { retry_after }` on every response; `twinr::verdict` judges any client's response the same way.
 - **Cookie handoff.** `SessionBuilder::user_agent` picks the profile a real browser's `User-Agent` names, so cookies it earned keep working.

@@ -82,8 +82,11 @@ mod tests {
 
     #[test]
     fn no_version_picks_the_newest_on_that_os_and_a_missing_one_names_its_range() {
-        for &os in Os::ALL {
-            let newest = Browser::Chrome.versions_for(os).max().unwrap();
+        let chrome_systems = Os::ALL.iter().filter_map(|&os| {
+            let newest = Browser::Chrome.versions_for(os).max()?;
+            Some((os, newest))
+        });
+        for (os, newest) in chrome_systems {
             let picked = persona(Browser::Chrome, os, None).unwrap();
             assert_eq!(picked.name, format!("chrome-{newest}-{os}"));
         }
