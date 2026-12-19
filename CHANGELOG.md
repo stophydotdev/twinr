@@ -22,6 +22,7 @@ The repository takes the shape of one main crate with its profiles beside it, an
 
 ### Added
 
+- Safari 27 on iOS, checked against a third-party capture of a real iPhone: `Browser::SafariIos`, `Os::Ios`, and `"safari-ios"` and `"ios"` in the packages. `SessionBuilder::user_agent` takes a bundled mobile browser's user agent; an unbundled one is still `Unmatched::Mobile`.
 - Edge 159, Brave 159 and Opera 142 on Linux, byte-captured from the real browsers with `twinr-capture`: `Browser::Edge`, `Browser::Brave`, `Browser::Opera`, and `"edge"`, `"brave"`, `"opera"` in the Node and Python packages. `cargo xtask capture` and `land` download and record them.
 - Profiles checked against a third-party capture are labelled: `profiles/<browser>/third-party.<os>.json`, separate from the byte captures.
 - `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
