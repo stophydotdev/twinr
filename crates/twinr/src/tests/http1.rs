@@ -233,3 +233,25 @@ async fn a_redirect_body_is_read_so_its_connection_carries_the_next_hop() {
         (vec![Some(false), Some(true)], 1)
     );
 }
+
+#[tokio::test]
+async fn a_chunked_redirect_body_of_exactly_16_kib_is_drained_and_a_longer_one_is_not() {
+    let chunked = |length| Reply {
+        body: vec![b'r'; length],
+        ..Reply::status(301)
+            .with("location", "/next")
+            .with("transfer-encoding", "chunked")
+    };
+    let server = Server::start_with(Quirk::Http1, move |seen| match seen.path.as_str() {
+        "/exact" => chunked(16 * 1024),
+        "/over" => chunked(16 * 1024 + 1),
+        _ => Reply::ok("next"),
+    })
+    .await;
+    let session = server.session();
+    for (path, connections) in [("/exact", 1), ("/over", 2)] {
+        let page = session.get(&server.url(path)).send().await.unwrap();
+        assert_eq!(page.text().as_ref(), "next");
+        assert_eq!(server.connections(), connections, "{path}");
+    }
+}

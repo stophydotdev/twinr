@@ -78,7 +78,9 @@ impl Proxy {
     }
 
     /// Opens a tunnel to `target` after checking it against `names`' private-address policy,
-    /// which runs while the proxy is dialed and passes before any byte goes to the proxy. Over
+    /// which runs while the proxy is dialed: a forbidden target may see a TCP connection to the
+    /// proxy opened and closed, but no byte about the target, no `CONNECT` or SOCKS greeting,
+    /// ever reaches the proxy. Over
     /// HTTP it sends `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
     pub(crate) async fn connect(
         &self,
@@ -96,7 +98,7 @@ impl Proxy {
     }
 
     /// Connects to the proxy while `names` checks `target`, which fails first when it fails: the
-    /// connection is dropped unused.
+    /// connection is dropped before a byte is written to it.
     async fn dial_checked(&self, target: &Origin, names: &Names) -> Result<TcpStream, Error> {
         let dialing = async { Ok::<_, Error>(self.dial(names).await) };
         let ((), dialed) = tokio::try_join!(names.check_tunnel(target), dialing)?;

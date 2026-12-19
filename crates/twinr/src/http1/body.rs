@@ -66,26 +66,27 @@ impl Body {
         if longer || !self.keep_alive {
             return;
         }
-        let mut read = 0;
-        while read <= limit
-            && let Some(Ok(bytes)) = self.chunk().await
+        let mut left = limit;
+        while let Ok(Some(bytes)) = self.next(left).await
+            && !bytes.is_empty()
         {
-            read += bytes.len();
+            left -= bytes.len();
         }
     }
 
     /// The next bytes of the body, `None` at its end.
     pub(crate) async fn chunk(&mut self) -> Option<Result<Bytes, Http1Error>> {
-        let next = self.next().await;
+        let next = self.next(usize::MAX).await;
         if next.is_err() {
             self.conn = None;
         }
         next.transpose()
     }
 
-    async fn next(&mut self) -> Result<Option<Bytes>, Http1Error> {
+    /// The next bytes of the body, at most `max` of them, `None` at its end.
+    async fn next(&mut self, max: usize) -> Result<Option<Bytes>, Http1Error> {
         while let Some((conn, _)) = self.conn.as_mut() {
-            match self.decoder.step(&mut conn.unread, self.closed)? {
+            match self.decoder.step(&mut conn.unread, self.closed, max)? {
                 Step::Data(bytes) => return Ok(Some(bytes)),
                 Step::Done => self.finish(),
                 Step::More => self.closed = conn.read_more().await.map_err(Http1Error::Io)? == 0,
@@ -143,11 +144,17 @@ impl Decoder {
         }
     }
 
-    /// The next step with what `unread` holds; `closed` once the server closed the connection.
-    pub(super) fn step(&mut self, unread: &mut BytesMut, closed: bool) -> Result<Step, Http1Error> {
+    /// The next step with what `unread` holds, data of at most `max` bytes; `closed` once the
+    /// server closed the connection.
+    pub(super) fn step(
+        &mut self,
+        unread: &mut BytesMut,
+        closed: bool,
+        max: usize,
+    ) -> Result<Step, Http1Error> {
         let mut progress = Progress::Again;
         while matches!(progress, Progress::Again) {
-            progress = self.advance(unread, closed)?;
+            progress = self.advance(unread, closed, max)?;
         }
         match progress {
             Progress::Step(step) => Ok(step),
@@ -159,11 +166,17 @@ impl Decoder {
         }
     }
 
-    fn advance(&mut self, unread: &mut BytesMut, closed: bool) -> Result<Progress, Http1Error> {
+    fn advance(
+        &mut self,
+        unread: &mut BytesMut,
+        closed: bool,
+        max: usize,
+    ) -> Result<Progress, Http1Error> {
         Ok(match self {
             Self::Done => Progress::Step(Step::Done),
             Self::Close if !unread.is_empty() => {
-                Progress::Step(Step::Data(unread.split().freeze()))
+                let taken = unread.len().min(max);
+                Progress::Step(Step::Data(unread.split_to(taken).freeze()))
             }
             Self::Close if closed => {
                 *self = Self::Done;
@@ -171,18 +184,19 @@ impl Decoder {
             }
             Self::Close => Progress::Stuck,
             Self::Length(_) | Self::Data(_) if unread.is_empty() => Progress::Stuck,
-            Self::Length(_) | Self::Data(_) => self.take(unread),
+            Self::Length(_) | Self::Data(_) => self.take(unread, max),
             Self::DataEnd => self.data_end(unread)?,
             Self::Size | Self::Trailers { .. } => self.line(unread)?,
         })
     }
 
-    /// Takes what `unread` holds of a `content-length` body or a chunk.
-    fn take(&mut self, unread: &mut BytesMut) -> Progress {
+    /// Takes what `unread` holds of a `content-length` body or a chunk, at most `max` bytes.
+    fn take(&mut self, unread: &mut BytesMut, max: usize) -> Progress {
         let (Self::Length(left) | Self::Data(left)) = self else {
             return Progress::Stuck;
         };
-        let taken = usize::try_from(*left).map_or(unread.len(), |left| left.min(unread.len()));
+        let held = unread.len().min(max);
+        let taken = usize::try_from(*left).map_or(held, |left| left.min(held));
         *left -= u64::try_from(taken).unwrap_or(*left);
         let ended = *left == 0;
         if ended && matches!(self, Self::Data(_)) {

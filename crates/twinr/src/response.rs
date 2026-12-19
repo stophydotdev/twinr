@@ -19,6 +19,9 @@ const MAX_BODY_ON_ASYNC_WORKER: usize = 64 * 1024;
 /// How much of a redirect's body is read, and for how long, to keep its connection: Chrome's
 /// `HttpResponseBodyDrainer` limits.
 const MAX_DRAIN: usize = 16 * 1024;
+/// The most a body's buffer is sized ahead of what arrived, from its `content-length`: the peer
+/// chooses that number, so past this the buffer grows only as bytes arrive.
+const MAX_PRESIZE: usize = 1 << 20;
 const DRAIN_WAIT: Duration = Duration::from_secs(5);
 
 /// The response a navigation ended on, after every redirect.
@@ -191,10 +194,32 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
             continue;
         }
         if let Some(earlier) = first.take() {
-            all.reserve(known.unwrap_or_default().max(earlier.len() + chunk.len()));
+            all.reserve(presize(known, earlier.len() + chunk.len()));
             all.extend_from_slice(&earlier);
         }
         all.extend_from_slice(&chunk);
     }
     Ok(first.unwrap_or_else(|| all.freeze()))
+}
+
+/// The buffer a body that came in pieces starts with once `held` bytes arrived: its declared
+/// length when it has one, but never more than [`MAX_PRESIZE`] past what is held.
+fn presize(known: Option<usize>, held: usize) -> usize {
+    known
+        .unwrap_or_default()
+        .min(held.saturating_add(MAX_PRESIZE))
+        .max(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PRESIZE, presize};
+
+    #[test]
+    fn a_declared_length_sizes_the_buffer_at_most_a_mebibyte_ahead() {
+        assert_eq!(presize(Some(4 << 30), 2), 2 + MAX_PRESIZE);
+        assert_eq!(presize(Some(500), 2), 500);
+        assert_eq!(presize(None, 2), 2);
+        assert_eq!(presize(Some(1), 2), 2);
+    }
 }

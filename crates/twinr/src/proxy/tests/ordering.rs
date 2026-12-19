@@ -22,8 +22,18 @@ async fn answer(host: String) -> io::Result<Vec<IpAddr>> {
     Ok(vec![IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))])
 }
 
+/// Everything the next two connections to `listener` send before they close.
+async fn hear_two(listener: TcpListener) -> Vec<u8> {
+    let mut heard = Vec::new();
+    for _ in 0..2 {
+        let (mut client, _) = listener.accept().await.unwrap();
+        client.read_to_end(&mut heard).await.unwrap();
+    }
+    heard
+}
+
 #[tokio::test]
-async fn the_proxy_is_dialed_by_the_resolver_while_the_target_is_checked_and_hears_nothing() {
+async fn the_proxy_is_dialed_while_a_forbidden_target_is_checked_and_hears_no_byte_about_it() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let looked_up = Arc::new(Mutex::new(Vec::new()));
@@ -37,22 +47,28 @@ async fn the_proxy_is_dialed_by_the_resolver_while_the_target_is_checked_and_hea
         pins: HashMap::new(),
         private: PrivateAddresses::Block,
     };
-    let heard = tokio::spawn(async move {
-        let (mut client, _) = listener.accept().await.unwrap();
-        let mut heard = Vec::new();
-        client.read_to_end(&mut heard).await.unwrap();
-        heard
-    });
-    for scheme in ["http", "socks5h"] {
+    let heard = tokio::spawn(hear_two(listener));
+    for (scheme, inside) in [
+        ("http", "inside-http.test"),
+        ("socks5h", "inside-socks.test"),
+    ] {
         let proxy = Proxy::parse(&format!("{scheme}://proxy.test:{port}")).unwrap();
-        let tunnel = proxy.connect(&target("inside.test"), None, &names).await;
+        let tunnel = proxy.connect(&target(inside), None, &names).await;
         assert!(
-            matches!(&tunnel, Err(Error::PrivateAddress { host, .. }) if host == "inside.test"),
+            matches!(&tunnel, Err(Error::PrivateAddress { host, .. }) if host == inside),
             "{tunnel:?}"
         );
     }
-    assert_eq!(heard.await.unwrap(), b"");
+    let heard = tokio::time::timeout(Duration::from_secs(5), heard).await;
+    assert_eq!(
+        heard.unwrap().unwrap(),
+        b"",
+        "a byte about the target reached the proxy"
+    );
     let mut looked_up = looked_up.lock().unwrap().clone();
     looked_up.sort();
-    assert_eq!(looked_up, ["inside.test", "proxy.test"]);
+    assert_eq!(
+        looked_up,
+        ["inside-http.test", "inside-socks.test", "proxy.test"]
+    );
 }
