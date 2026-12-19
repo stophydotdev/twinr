@@ -88,6 +88,7 @@ test("a shared limiter learns from one session's throttle and holds back another
   const second = session({ limiter, lane: "api", timeout: 1 });
   await assert.rejects(second.get(`${server.url}/`), (error) => error instanceof OverloadedError && error.site === "localhost" && error.lane === "api");
   assert.equal((await session({ limiter, lane: "other" }).get(`${server.url}/`)).status, 200);
+  assert.equal((await second.get(`${server.url}/`, { lane: "other" })).status, 200);
   assert.throws(() => session({ lane: "api" }), /lane needs a limiter/);
 });
 

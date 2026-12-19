@@ -40,17 +40,22 @@ impl Session {
         })
     }
 
-    #[pyo3(signature = (url, *, headers = None))]
+    #[pyo3(signature = (url, *, headers = None, locale = None, lane = None))]
     fn get<'py>(
         &self,
         py: Python<'py>,
         url: &str,
         headers: Option<&Bound<'py, PyMapping>>,
+        locale: Option<String>,
+        lane: Option<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn(py, self.held.request("GET", url, headers, None)?)
+        self.spawn(
+            py,
+            crate::builder::settled(self.held.request("GET", url, headers, None)?, locale, lane),
+        )
     }
 
-    #[pyo3(signature = (method, url, *, headers = None, body = None))]
+    #[pyo3(signature = (method, url, *, headers = None, body = None, locale = None, lane = None))]
     fn request<'py>(
         &self,
         py: Python<'py>,
@@ -58,8 +63,13 @@ impl Session {
         url: &str,
         headers: Option<&Bound<'py, PyMapping>>,
         body: Option<&Bound<'py, PyAny>>,
+        locale: Option<String>,
+        lane: Option<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn(py, self.held.request(method, url, headers, body)?)
+        self.spawn(
+            py,
+            crate::builder::settled(self.held.request(method, url, headers, body)?, locale, lane),
+        )
     }
 
     fn import_cookies(&self, cookies: &Bound<'_, PyAny>) -> PyResult<()> {
