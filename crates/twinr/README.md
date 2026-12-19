@@ -41,6 +41,12 @@ async fn main() -> Result<(), twinr::Error> {
 - **Links next to other TLS stacks.** twinr's BoringSSL is built with every symbol prefixed, so one binary can also link `boring` or `wreq`.
 - **Bounded.** Body limits on the wire and decoded, timeouts, a capped pool, strict HTTP/1.1 parsing, and private addresses refused on every redirect hop.
 
+Some parts twinr keeps instead of a common crate, because the crate would change what twinr does:
+
+- **Cookie jar.** `cookie_store` has no `Priority` attribute and no Chrome eviction (per-site and per-jar limits, emptied in priority rounds), which `import_cookies` and `export_cookies` keep.
+- **HTTP/1.1 response parser.** `httparse` accepts a head with bare `LF` line endings, which twinr refuses along with obs-folds, bare `CR`, `NUL` and heads past Chrome's 256 KiB.
+- **Resolver.** Chrome on Linux asks `getaddrinfo`, which reports no TTL, and keeps each answer 60 seconds; twinr does the same. `hickory-resolver` would resolve without the system's `nsswitch`, and through an `http://` or `socks5h://` proxy the proxy resolves the name anyway, so the local answer only feeds the private-address check.
+
 | Feature | Default | Adds |
 |---|---|---|
 | `crawl` | off | `twinr::crawl`: scopes, `robots.txt`, sitemaps and checkpoints |
