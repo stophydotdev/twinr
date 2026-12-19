@@ -23,6 +23,7 @@ The repository takes the shape of one main crate with its profiles beside it, an
 ### Added
 
 - `RequestBuilder::locale` and `RequestBuilder::lane`: one request asks in another language, or is held in another lane of the session's limiter, without a session per (locale, exit). The session's are the defaults. The Node and Python `get` and `request` take `locale` and `lane` too.
+- `Session::tab`: a `Tab` keeps the page it has open, so `follow` and `submit` send a link click or form post from it as Chrome does: `referer` under the page's `referrer-policy`, then `origin`, `sec-fetch-site` and `SameSite` cookies from it. Relative links resolve against the page. Golden-tested against real Safari's captured link click and form post.
 - `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
 
 ## [0.1.2]

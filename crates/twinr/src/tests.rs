@@ -18,6 +18,7 @@ mod routes;
 pub(crate) mod server;
 mod settings;
 mod socks;
+mod tabs;
 
 use std::io::Read;
 
