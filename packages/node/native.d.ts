@@ -57,6 +57,12 @@ export declare class NativeResponse {
    * its byte order mark, its `content-type` charset or its `<meta charset>`, else UTF-8.
    */
   get charset(): string
+  /**
+   * `body` decoded as text in [`charset`](Self::charset), as Chrome decodes it, for an
+   * encoding JavaScript's `TextDecoder` refuses. `replacement`, which labels such as
+   * `ISO-2022-KR` and `HZ-GB-2312` map to, turns a non-empty body into one U+FFFD.
+   */
+  decode(body: Uint8Array): string
   /** The URL that answered: the request's, or the last redirect's. */
   get url(): string
   /** Whether the response is a wall, a throttle or an empty shell. */
