@@ -106,7 +106,6 @@ impl Response {
         crate::charset::encoding(self.header("content-type"), &self.body).name()
     }
 
-
     pub(crate) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
         self.headers
             .iter()
