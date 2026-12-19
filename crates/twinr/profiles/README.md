@@ -22,7 +22,29 @@ Each version runs only on the operating systems it was captured on:
 
 `Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
 
-The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, below, fill them as each release is captured.
+The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, made as [CAPTURING.md](CAPTURING.md) describes, fill them as each release is captured.
+
+## Edge, Brave and Opera
+
+`edge/159.json`, `brave/159.json` and `opera/142.json` are byte-captured on Linux by `cargo xtask capture edge 159 <dir> --headful` (and `brave 159`, `opera 142`) under Xvfb, then `cargo xtask land`. The releases are the newest Linux builds from each browser's own channel: Microsoft Edge 159.0.4402.72 from packages.microsoft.com, Brave 1.101.67 (Chromium 159) from Brave's GitHub releases, and Opera 142.0.6098.45 (Chromium 159) from get.geo.opera.com. Their headers derive from Chrome's base profile, `chrome/156.json`; `os.json` holds Chromium's Linux values, which each capture confirms.
+
+The captures show where each one differs from Chrome 159:
+
+| Browser | TLS | HTTP/2 | Headers |
+|---|---|---|---|
+| Edge 159 | no `trust_anchors` | as Chrome | `Edg/159.0.0.0` in the user agent, `"Microsoft Edge"` in `sec-ch-ua` |
+| Brave 159 | no `trust_anchors` | as Chrome | Chrome's user agent, `"Brave"` in `sec-ch-ua`, `sec-gpc: 1`, `image/jxl` in `accept`, `159.0.0.0` as its full version |
+| Opera 142 | as Chrome | as Chrome | `OPR/142.0.0.0` in the user agent, `"Opera";v="142"` in `sec-ch-ua` |
+
+Brave sends Chrome's user agent, so `SessionBuilder::user_agent` picks Chrome unless a `sec-ch-ua` hint names Brave. Brave also randomizes the q-values of `accept-language` per profile and site, so its HTTP/1.1 golden test masks that one header. leyline-http's captures of the same releases agree on JA4 and the Akamai fingerprint. Its Brave captures show `sec-ch-ua` blanked on tls.peet.ws, so they can't vouch for Brave's Windows or macOS client hints, and Brave, like Edge and Opera, runs on Linux only until those are captured.
+
+## Safari on iOS
+
+`safari-ios/27.json` is checked against a third-party capture, not byte-captured: there is no Mac here to run the iOS simulator or record a phone. leyline-http's capture of Safari 27.0 on a real iPhone (iPhone16,2), `safari-ios-27.0-iphone16,2-device.json`, shows the JA4, ordered extensions and ciphers, Akamai HTTP/2 fingerprint and header order of byte-captured `safari/27.json` on macOS, so `python3 xtask/third_party_profile.py <leyline captures>` derives the iOS profile from the macOS one, taking only the iPhone's user agent and version, and writes the capture's fields to `third-party.ios.json`. A test sends a session of it to `twinr-capture` and checks those fields. The templates the iPhone capture doesn't show, HTTP/1.1 and form posts, are left out. `Browser::SafariIos` with `Os::Ios`; `SessionBuilder::user_agent` picks it from the iPhone's user agent.
+
+## Chrome on Android
+
+Not bundled yet. Chromium 159 (snapshot r1739876, 159.0.8154.0) on an Android 16 emulator sends desktop Chrome 159's TLS and HTTP/2 bytes: the same JA4 (`t13d1517h2_8daaf6152771_cb7bf5808d99`), sorted JA3 and Akamai fingerprint, and the same header order, with `Mobile Safari/537.36` and `(Linux; Android 10; K)` in the user agent, `sec-ch-ua-mobile: ?1` and `sec-ch-ua-platform: "Android"`. Those captures came from a navigation another app opens (`sec-fetch-site: cross-site`, no `sec-fetch-user`), not one typed into the address bar, which a profile's golden test needs. `xtask/android_capture.sh` types it, on a device where Chromium runs at full speed.
 
 ## Edge, Brave and Opera
 
@@ -56,26 +78,7 @@ Firefox sends no client hints, so the profiles hold none and a session sends no 
 
 Firefox runs on Windows and macOS through the same `capture` workflow, with `browser: firefox`; until it has run there, Firefox has Linux values only.
 
-## Capturing a release
+## More
 
-The [`capture`](../../../.github/workflows/capture.yml) workflow captures Chrome for Testing or Firefox itself on `ubuntu-latest`, `windows-latest` and `macos-latest` (Apple silicon). Run it from the Actions tab, or:
-
-```sh
-gh workflow run capture.yml -f majors=159,160
-gh workflow run capture.yml -f browser=firefox -f majors=161,162
-```
-
-On each runner `cargo xtask capture [firefox] <major> <directory>` downloads that major's build (for Chrome, the last Chrome for Testing build; for Firefox, the build `cargo xtask profiles firefox` picks), starts `twinr-capture --client-hints` and points the browser at it headless. The server answers with `Accept-CH` and `Critical-CH` naming every high-entropy hint, so Chrome repeats the navigation with its platform version, architecture and bitness. It then captures again headful (under Xvfb on Linux) to compare. A landing job collects the captures and runs `cargo xtask land [firefox] <major> <directory>`, which writes:
-
-- `<browser>/<major>.json` and `<major>.capture.json` from the Linux captures, as `cargo xtask profiles` does;
-- `<browser>/<major>.<os>.json` and `<major>.<os>.capture.json` for Windows and macOS, with `twinr-capture os-values`. It reads every placeholder in the Linux profile from that OS's captures, then makes a profile from them and refuses the OS unless the result equals the Linux profile, so the release differs there only in those values. A golden test then sends each OS persona through twinr and compares it with that OS's capture byte for byte, HPACK included.
-
-It prints whether headful sent the same as headless on each OS, runs the golden tests and opens a pull request with the files. A pull request opened with the workflow's token starts no other workflow: close and reopen it to run CI. The repository must allow GitHub Actions to create pull requests (Settings, Actions, General).
-
-[`release-watch`](../../../.github/workflows/release-watch.yml) runs daily. When Chrome for Testing's stable major has no profile and no open capture pull request, it runs `capture` for it, and opens an issue if that fails.
-
-## The patched BoringSSL
-
-Every profile sends its browser's `ClientHello` with no accepted gaps. Two things older releases did are gone from BoringSSL 5.6.1, so twinr builds it with [one small patch](../../twinr-tls/boringssl/legacy-chrome-client-hello.patch) that brings them back as per-connection switches the profile turns on: the `padding` extension that fills a short `ClientHello` to 512 bytes (Chrome 100 to 123), and `signature_algorithms` without a leading GREASE value (Chrome 100 to 151). Chrome 119 to 123 also send an ECH GREASE payload of random length, so they pad only on the connections where it leaves the `ClientHello` short, and their JA4 counts one extension more on those, for the browser as for twinr. No bundled profile turns either switch on since 0.2.0; the patch stays so `cargo xtask profiles` can still capture those releases.
-
-Firefox's `ClientHello` needs more that BoringSSL lacks, which [three more patches](../../twinr-tls/boringssl/) add: a fixed extension order, NSS's FFDHE groups in `supported_groups` (offered, never negotiated: with no DHE suite offered, only a `HelloRetryRequest` could pick one), `delegated_credentials` with the credential a server sends checked as RFC 9345 asks, `record_size_limit`, and NSS's ECH GREASE, a payload of fixed length under either AEAD. Certificates compressed with zstd decompress too.
+- [CAPTURING.md](CAPTURING.md): how a release is captured on Linux, Windows and macOS, and the daily release watch.
+- [BORINGSSL.md](BORINGSSL.md): the BoringSSL patches the profiles need, and why twinr keeps its own HTTP/2 and BoringSSL.
