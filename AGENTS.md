@@ -16,7 +16,7 @@ Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#
 
 Each top-level folder is lowercase, one word, and exists only once it holds code.
 
-- `crates/<name>/` one crate each. `twinr`: sessions, verdicts, `crawl`, with `profiles/` and `examples/`. `twinr-tls`: BoringSSL driven by a `TlsSpec`. `twinr-h2`: HTTP/2 driven by an `H2Spec`. `twinr-capture`: records real browsers' golden bytes.
+- `crates/<name>/` one crate each. `twinr`: sessions, verdicts, `crawl`, with `profiles/` and `examples/`. `twinr-tls`: BoringSSL driven by a `TlsSpec`. `twinr-h2`: HTTP/2 driven by an `H2Spec`. `twinr-capture`: records browsers' golden bytes.
 - `fuzz/` cargo-fuzz targets for the parsers a hostile server feeds, with seed corpora in `fuzz/seeds/`.
 - `xtask/` the gates and the dev commands (`advisories`, `boringssl`, `profiles`, `capture`, `land`, `fuzz`, `kani`); `xtask/src/main.rs` says what each does.
 - `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests. Node includes Python's `src/builder.rs`; both read `DEP_TWINR_BROWSERS`/`SYSTEMS` from `twinr`'s build script.
@@ -45,5 +45,5 @@ Tool configs live in `Cargo.toml` and `.cargo/`.
 
 - Title: `type(scope): what changed`, lowercase. Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `ci`. Scope is the folder (`core`, not `crates`), or `repo` for root files.
 - Body sections: What, Why, How, Proof (command and output, or a screenshot). End with `Built by <model> (<model id>) in <harness>`.
-- One problem per PR, under 1,500 changed lines. `Cargo.lock` and `LICENSE` don't count.
+- One problem per PR, under 1,500 changed lines. `Cargo.lock`, `LICENSE` and deleted files don't count.
 - Squash-merge with the PR title.
