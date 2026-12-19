@@ -22,6 +22,7 @@ The repository takes the shape of one main crate with its profiles beside it, an
 
 ### Added
 
+- `RequestBuilder::locale` and `RequestBuilder::lane`: one request asks in another language, or is held in another lane of the session's limiter, without a session per (locale, exit). The session's are the defaults. The Node and Python `get` and `request` take `locale` and `lane` too.
 - `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
 
 ## [0.1.2]

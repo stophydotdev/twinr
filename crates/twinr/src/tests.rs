@@ -16,6 +16,7 @@ mod retries;
 mod roots;
 mod routes;
 pub(crate) mod server;
+mod settings;
 mod socks;
 
 use std::io::Read;

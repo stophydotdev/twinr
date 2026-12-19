@@ -69,6 +69,7 @@ mod resolver;
 mod response;
 mod retry;
 mod session;
+mod settings;
 mod site;
 mod verdict;
 
