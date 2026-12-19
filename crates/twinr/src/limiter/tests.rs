@@ -3,6 +3,7 @@ use std::time::Duration;
 use tokio::time::{Instant, sleep};
 use url::Url;
 
+use super::gate::{Admit, Gate, Ticket};
 use super::{Limiter, Outcome, Slot};
 use crate::tests::server::{Reply, Server};
 use crate::verdict::{Vendor, Verdict};
@@ -165,4 +166,42 @@ async fn a_throttle_whose_body_fails_still_pauses_the_site_for_its_retry_after()
     assert_eq!((seen.limit, seen.in_flight), (16, 0));
     let paused = seen.paused_until.unwrap() - Instant::now();
     assert!(paused > Duration::from_secs(59), "{paused:?}");
+}
+
+fn admitted(gate: &mut Gate, now: Instant) -> Option<Ticket> {
+    match gate.admit(now) {
+        Admit::Go(ticket) => Some(ticket),
+        Admit::Paused(_) | Admit::Full => None,
+    }
+}
+
+#[test]
+fn a_probe_without_samples_ends_after_fifteen_seconds() {
+    let start = Instant::now();
+    let mut gate = Gate::new(20, 100, start);
+    for (at, admits) in [(0, 3), (14, 3), (15, 20)] {
+        let now = start + Duration::from_secs(at);
+        let tickets: Vec<Ticket> = (0..admits)
+            .map_while(|_| admitted(&mut gate, now))
+            .collect();
+        assert_eq!(tickets.len(), admits, "at {at} s");
+        assert!(admitted(&mut gate, now).is_none(), "at {at} s");
+        for ticket in tickets {
+            gate.release(ticket, Outcome::BackOff { pause: None }, now);
+        }
+        gate.limit = 20;
+    }
+    assert_eq!(gate.baseline, None);
+}
+
+#[test]
+fn a_probe_cut_short_keeps_the_samples_it_has() {
+    let start = Instant::now();
+    let mut gate = Gate::new(20, 100, start);
+    for _ in 0..2 {
+        let ticket = admitted(&mut gate, start).unwrap();
+        gate.release(ticket, Outcome::Sample(Duration::from_millis(100)), start);
+    }
+    assert!(admitted(&mut gate, start + Duration::from_secs(15)).is_some());
+    assert_eq!(gate.baseline, Some(Duration::from_millis(100)));
 }

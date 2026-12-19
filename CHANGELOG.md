@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- The `Limiter`'s baseline probe ends after 15 seconds even when walls or timeouts gave it fewer than 10 latency samples, keeping a baseline from those it has, instead of holding the site at 3 requests in flight for good.
+
 ## [0.2.0]
 
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.
