@@ -5,7 +5,9 @@ follows BoringSSL's, is left out of the stage: the crates depending on it take t
 crates.io, and `cargo publish --workspace` publishes only what is new.
 """
 
+import io
 import json
+import tarfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -111,6 +113,32 @@ def on_crates_io(name, version):
     return any(json.loads(line)["vers"] == version for line in lines if line)
 
 
+def published_files(name, version):
+    """The files in crates.io's `name` `version` crate, by path inside the crate."""
+    url = f"https://static.crates.io/crates/{name}/{name}-{version}.crate"
+    request = urllib.request.Request(url, headers={"User-Agent": "twinr-release"})
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        crate = tarfile.open(fileobj=io.BytesIO(answer.read()), mode="r:gz")
+    return {
+        member.name.split("/", 1)[1]: crate.extractfile(member).read()
+        for member in crate.getmembers() if member.isfile()
+    }
+
+
+def published_from_stage(folder, name, version):
+    """Whether crates.io's `name` `version` was packaged from the fork as staged in `folder`.
+
+    Its `Cargo.toml.orig` is the manifest it was staged with, and every other file it holds is
+    byte for byte a staged file; Cargo writes `Cargo.toml` and `Cargo.lock` itself.
+    """
+    staged = STAGE / folder
+    files = published_files(name, version)
+    files["Cargo.toml"] = files.pop("Cargo.toml.orig")
+    files.pop("Cargo.lock", None)
+    files.pop(".cargo_vcs_info.json", None)
+    return all((staged / path).is_file() and (staged / path).read_bytes() == data for path, data in files.items())
+
+
 def staged_version(folder, workspace_version):
     package = tomllib.loads((STAGE / folder / "Cargo.toml").read_text())["package"]
     version = package["version"]
@@ -131,6 +159,11 @@ def main():
     for folder in FORKS + LIBRARIES:
         name, crate_version = staged_version(folder, version)
         on_index = on_crates_io(name, crate_version)
+        if on_index and folder in FORKS and not published_from_stage(folder, name, crate_version):
+            raise SystemExit(
+                f"crates.io has {name} {crate_version} from other sources than the pinned rev: "
+                "bump the fork's version on the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
+            )
         (published if on_index else new).append(folder)
         print(f"{name} {crate_version}: {'on crates.io, not published again' if on_index else 'new'}", flush=True)
     if not new:
