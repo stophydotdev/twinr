@@ -119,7 +119,7 @@ async def test_failures_raise_the_variant_with_its_fields(server: Server) -> Non
         await session(server).get("ftp://localhost/")
     with pytest.raises(errors.NoProfile) as missing:
         twinr.Session(browser="chrome", os="linux", version=99)
-    assert (missing.value.os, missing.value.version, missing.value.oldest) == ("linux", 99, 100)
+    assert (missing.value.os, missing.value.version, missing.value.oldest) == ("linux", 99, 155)
     with pytest.raises(errors.Conflict):
         blocking(server).get(server.url + "/", headers={"user-agent": "curl/8"})
 

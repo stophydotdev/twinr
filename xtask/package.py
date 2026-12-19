@@ -18,9 +18,9 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = ROOT / "target" / "registry-release"
 FORKS = ("boring-sys", "boring", "tokio-boring")
-LIBRARIES = ("h2", "tls", "core")
+LIBRARIES = ("twinr-h2", "twinr-tls", "twinr")
 # Third-party pages the verdict tests are scored on; they stay in the repository, never in a crate.
-CORPUS = ROOT / "crates" / "core" / "fixtures" / "pages"
+CORPUS = ROOT / "crates" / "twinr" / "fixtures" / "pages"
 
 
 def without_corpus(folder, names):
@@ -81,15 +81,11 @@ def stage_libraries():
         shutil.copyfile(ROOT / "LICENSE", directory / "LICENSE")
         path = directory / "Cargo.toml"
         text = replace_once(path.read_text(), "publish = false", 'publish = ["crates-io"]')
-        if name == "core":
-            text, dropped = re.subn(r'^twinr-capture = \{ path = "\.\./capture", version = "[^"]+" \}$', "", text, flags=re.M)
+        if name == "twinr":
+            text, dropped = re.subn(r'^twinr-capture = \{ path = "\.\./twinr-capture", version = "[^"]+" \}$', "", text, flags=re.M)
             if dropped != 1:
                 raise ValueError("expected exactly one twinr-capture dev-dependency")
         path.write_text(text)
-    core = STAGE / "core"
-    shutil.copytree(ROOT / "profiles", core / "profiles", ignore=shutil.ignore_patterns("*.capture.json", "*.md"))
-    build = core / "build.rs"
-    build.write_text(replace_once(build.read_text(), 'join("../../profiles")', 'join("profiles")'))
 
 
 def index_path(name):

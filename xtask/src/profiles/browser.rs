@@ -25,14 +25,14 @@ impl Browser {
 
     /// The folder of its profiles.
     pub(crate) fn profiles(self) -> String {
-        format!("profiles/{}", self.name())
+        format!("crates/twinr/profiles/{}", self.name())
     }
 
     /// The profile every other one of the browser derives from, made by hand.
     pub(crate) const fn base(self) -> &'static str {
         match self {
-            Self::Chrome => "profiles/chrome/156.json",
-            Self::Firefox => "profiles/firefox/153.json",
+            Self::Chrome => "crates/twinr/profiles/chrome/156.json",
+            Self::Firefox => "crates/twinr/profiles/firefox/162.json",
         }
     }
 

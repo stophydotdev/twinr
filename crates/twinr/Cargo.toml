@@ -1,0 +1,62 @@
+[package]
+name = "twinr"
+description = "An HTTP client for scraping whose TLS, HTTP/2 and HTTP/1.1 bytes match a real browser's, with a verdict on every response."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/twinr"
+readme = "README.md"
+links = "twinr"
+keywords = ["http-client", "web-scraping", "browser", "tls-fingerprint", "ja4"]
+categories = ["web-programming::http-client", "network-programming"]
+exclude = ["fixtures/pages/", "profiles/**/*.capture*.json", "profiles/README.md"]
+publish = false
+
+[package.metadata.docs.rs]
+features = ["crawl"]
+
+[dependencies]
+aho-corasick = "1.1.5"
+brotli-decompressor = "6.4.2"
+bytes = "1.12.2"
+cookie = { version = "0.18.3", default-features = false }
+data-encoding = "2.11.1"
+encoding_rs = { version = "0.8.44", optional = true }
+flate2 = "1.1.11"
+httpdate = "1.0.3"
+percent-encoding = "2.3.2"
+psl = "2.1.275"
+ruzstd = { version = "0.9.1", default-features = false, features = ["hash", "std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["io-util", "net", "rt", "sync", "time"] }
+twinr-h2 = { path = "../twinr-h2", version = "0.2.0" }
+twinr-tls = { path = "../twinr-tls", version = "0.2.0" }
+url = "2.5.9"
+
+[features]
+crawl = ["dep:encoding_rs"]
+fuzzing = []
+
+[build-dependencies]
+serde_json = "1.0.157"
+
+[dev-dependencies]
+boring.workspace = true
+brotli = "9.1.5"
+h2 = "0.4.21"
+http = "1.6.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
+tokio-boring.workspace = true
+twinr-capture = { path = "../twinr-capture", version = "0.2.0" }
+
+[[example]]
+name = "crawl"
+required-features = ["crawl"]
+
+[lints]
+workspace = true

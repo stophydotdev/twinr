@@ -124,7 +124,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ -z "$(git status --porcelain profiles)" ]; then
+          if [ -z "$(git status --porcelain crates/twinr/profiles)" ]; then
             echo "The captures match the profiles already committed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -134,7 +134,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$branch"
-          git add profiles
+          git add crates/twinr/profiles
           git commit -qm "$title"
           git push -q origin "$branch"
           {
