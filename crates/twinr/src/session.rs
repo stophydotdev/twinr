@@ -7,7 +7,7 @@ use twinr_h2::{Field, Request};
 use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
-use crate::budget::{BodyBudget, Reservation};
+use crate::budget::{BodyBudget, Charged, Reservation};
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
@@ -153,6 +153,7 @@ impl Inner {
             hints_late,
             max_body,
             proxy,
+            charged,
             progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
@@ -182,7 +183,8 @@ impl Inner {
                     body: hop.body.clone(),
                     ..Request::new(hop.method.clone(), "https", authority, path)
                 };
-                let response = line.send(request, max_body, sent).await?;
+                let charge = charged.map(Charged::h2);
+                let response = line.send(request, (max_body, charge), sent).await?;
                 return Ok(Exchanged {
                     response: response.into(),
                     hints,

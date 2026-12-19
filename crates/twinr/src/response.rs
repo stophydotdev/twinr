@@ -7,7 +7,7 @@ use bytes::{Bytes, BytesMut};
 use twinr_h2::Field;
 use url::Url;
 
-use crate::budget::Reservation;
+use crate::budget::{Charged, Reservation};
 use crate::decode::decode;
 use crate::error::Error;
 use crate::http1;
@@ -38,22 +38,19 @@ impl Response {
         url: Url,
         answer: Answer,
         limit: usize,
-        mut reservation: Option<Reservation>,
+        charged: Option<Charged>,
     ) -> Result<(Self, usize), Error> {
-        let declared = answer.declared_len().filter(|len| *len <= limit);
         let Answer {
             status,
             headers,
             mut body,
         } = answer;
-        if let (Some(charge), Some(len)) = (reservation.as_mut(), declared) {
-            charge.grow_to(len)?;
-        }
+        let (read, reservation) = read_body(&mut body, limit, charged.as_ref()).await?;
         let mut response = Self {
             url,
             status,
             headers,
-            body: read_body(&mut body, limit, reservation.as_mut()).await?,
+            body: read,
             verdict: Verdict::Ok,
             attempts: Vec::new(),
         };
@@ -132,45 +129,40 @@ impl From<twinr_h2::Response> for Answer {
     }
 }
 
-impl Answer {
-    fn declared_len(&self) -> Option<usize> {
-        let field = self
-            .headers
-            .iter()
-            .find(|field| field.name == "content-length")?;
-        std::str::from_utf8(&field.value).ok()?.trim().parse().ok()
-    }
-}
-
-/// Reads `body`, growing `charge` to cover what arrived: each HTTP/1.1 chunk as it is read,
-/// an HTTP/2 body once it is whole.
+/// Reads `body` and the reservation charged for it: an HTTP/2 body's grew by each payload as
+/// the connection received it; an HTTP/1.1 body's is grown here by what its framing says is
+/// coming, then by each chunk past that, so a `HEAD`, 204 or 304 is charged nothing.
 async fn read_body(
     body: &mut Body,
     limit: usize,
-    mut charge: Option<&mut Reservation>,
-) -> Result<Bytes, Error> {
-    let mut hold = |bytes: usize| match charge.as_deref_mut() {
-        Some(charge) if bytes > charge.held() => charge.grow_to(bytes),
-        _ => Ok(()),
-    };
+    charged: Option<&Charged>,
+) -> Result<(Bytes, Option<Reservation>), Error> {
     let body = match body {
         Body::H2(body) => {
             let read = body.read_all().await;
+            let (reservation, refused) = charged.map_or_else(Default::default, Charged::take);
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
             if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
                 return Err(Error::BodyTooLarge { limit });
             }
-            let read = read.map_err(Error::H2)?;
-            hold(read.len())?;
-            return Ok(read);
+            return Ok((read.map_err(Error::H2)?, reservation));
         }
         Body::H1(body) => body,
     };
-    if body
+    let mut reservation = charged.and_then(|charged| charged.take().0);
+    let mut hold = |bytes: usize| match reservation.as_mut() {
+        Some(charge) if bytes > charge.held() => charge.grow_to(bytes),
+        _ => Ok(()),
+    };
+    let left = body
         .length_left()
-        .is_some_and(|left| left > u64::try_from(limit).unwrap_or(u64::MAX))
-    {
+        .map(|left| usize::try_from(left).unwrap_or(usize::MAX));
+    if left.is_some_and(|left| left > limit) {
         return Err(Error::BodyTooLarge { limit });
     }
+    hold(left.unwrap_or_default())?;
     let mut all = BytesMut::new();
     while let Some(chunk) = body.chunk().await {
         let chunk = chunk.map_err(Error::H1)?;
@@ -180,5 +172,5 @@ async fn read_body(
         hold(all.len() + chunk.len())?;
         all.extend_from_slice(&chunk);
     }
-    Ok(all.freeze())
+    Ok((all.freeze(), reservation))
 }

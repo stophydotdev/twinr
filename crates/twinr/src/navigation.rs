@@ -6,6 +6,7 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::{Origin, Url};
 
+use crate::budget::Charged;
 use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
@@ -38,6 +39,7 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) hints_late: bool,
     pub(crate) max_body: usize,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
+    pub(crate) charged: Option<&'a Charged>,
     pub(crate) progress: &'a mut Progress,
 }
 
@@ -69,12 +71,13 @@ pub(crate) async fn follow(
     loop {
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
-        let reservation = inner.reserve_body();
+        let charged = inner.reserve_body().map(Charged::new);
         let outgoing = Outgoing {
             fields: navigation.fields(inner, sending.jar, &hop),
             hints_late: !navigation.restarted.is_empty(),
             max_body: sending.max_body,
             proxy: sending.proxy,
+            charged: charged.as_ref(),
             progress: &mut progress,
         };
         let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
@@ -84,7 +87,7 @@ pub(crate) async fn follow(
                 return Err(Error::PrivateAddress { host, via });
             }
             Err(error) => {
-                drop(reservation);
+                drop(charged);
                 drop(slot);
                 retries.after_error(&hop, &progress, error).await?;
                 continue;
@@ -112,7 +115,7 @@ pub(crate) async fn follow(
         let response = exchanged.response;
         let Some(next) = next else {
             let (page, encoded_len) =
-                Response::read(hop.url.clone(), response, sending.max_body, reservation).await?;
+                Response::read(hop.url.clone(), response, sending.max_body, charged).await?;
             progress.encoded_body_len = Some(encoded_len);
             slot.finished(page.verdict);
             drop(slot);

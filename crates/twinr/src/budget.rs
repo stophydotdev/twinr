@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
 
@@ -9,9 +9,11 @@ use crate::Error;
 /// Attach it to one or more sessions with [`crate::SessionBuilder::body_budget`].
 ///
 /// A body is charged as it arrives, never its [`crate::RequestBuilder::max_body_size`] up
-/// front: its `content-length` once the head declares one, else each HTTP/1.1 chunk as it is
-/// read, or an HTTP/2 body once it is whole. A body that does not fit fails with
-/// [`Error::BodyBudgetExceeded`] and gives back what it held. After decoding, the decoded length
+/// front: an HTTP/2 body by each DATA payload as the connection receives it, an HTTP/1.1 body
+/// by the length its framing declares and then by each chunk past it, so a `HEAD`, 204 or 304
+/// is charged nothing. A body that does not fit fails with [`Error::BodyBudgetExceeded`] and
+/// gives back what it held; a request cancelled midway gives it back once its stream ends.
+/// After decoding, the decoded length
 /// counts, until the last handle to the bytes (including a slice) is dropped. This counts
 /// payload bytes, not allocation capacity, temporary decoder buffers or caller copies.
 #[derive(Clone, Debug)]
@@ -102,6 +104,46 @@ impl Reservation {
 impl Drop for Reservation {
     fn drop(&mut self) {
         self.budget.shared.available.fetch_add(self.bytes, Relaxed);
+    }
+}
+
+/// A request's reservation where both the request and its HTTP/2 connection reach it: the
+/// connection grows it by each DATA payload as it arrives, and whichever of them lets go last
+/// gives it back, so a stream reset or a request cancelled midway returns what it held.
+#[derive(Clone)]
+pub(crate) struct Charged(Arc<Mutex<(Option<Reservation>, Option<Error>)>>);
+
+impl Charged {
+    pub(crate) fn new(reservation: Reservation) -> Self {
+        Self(Arc::new(Mutex::new((Some(reservation), None))))
+    }
+
+    /// The connection's side: grows the reservation by each payload, and keeps the refusal for
+    /// [`take`](Self::take) when the budget cannot hold one.
+    pub(crate) fn h2(&self) -> twinr_h2::Charge {
+        let shared = self.clone();
+        twinr_h2::Charge(Box::new(move |bytes| shared.charge(bytes)))
+    }
+
+    fn charge(&self, bytes: usize) -> bool {
+        let mut charged = self.lock();
+        let (reservation, refused) = &mut *charged;
+        let Some(reservation) = reservation.as_mut() else {
+            return true;
+        };
+        let grown = reservation.grow_to(reservation.held().saturating_add(bytes));
+        grown.map_err(|error| *refused = Some(error)).is_ok()
+    }
+
+    /// The reservation, and why the budget refused a payload if it did; afterwards the
+    /// connection charges nothing more.
+    pub(crate) fn take(&self) -> (Option<Reservation>, Option<Error>) {
+        let mut charged = self.lock();
+        (charged.0.take(), charged.1.take())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, (Option<Reservation>, Option<Error>)> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

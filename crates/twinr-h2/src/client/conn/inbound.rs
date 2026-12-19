@@ -1,6 +1,7 @@
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
+use super::super::Charge;
 use super::super::body::{BodyEvent, Events, Whole};
 use super::super::slot;
 use super::stream::{StreamError, malformed};
@@ -62,6 +63,7 @@ struct Buffer {
     whole: Bytes,
     pieces: BytesMut,
     limit: usize,
+    charge: Option<Charge>,
     done: slot::Sender<Result<Whole, Error>>,
 }
 
@@ -81,7 +83,11 @@ impl Buffer {
 impl Inbound {
     /// A sink for the body, buffered up to `buffer` bytes when set, and the receiving end the
     /// response's [`Body`](super::super::Body) reads.
-    pub(super) fn new(buffer: Option<usize>, remaining: Option<u64>) -> (Self, Events) {
+    pub(super) fn new(
+        buffer: Option<usize>,
+        remaining: Option<u64>,
+        charge: Option<Charge>,
+    ) -> (Self, Events) {
         let (sink, events) = match buffer {
             None => {
                 let (events, listener) = mpsc::unbounded_channel();
@@ -98,6 +104,7 @@ impl Inbound {
                     whole: Bytes::new(),
                     pieces: BytesMut::new(),
                     limit,
+                    charge,
                     done,
                 });
                 (Sink::Buffered(collected), Events::Buffered(listener))
@@ -136,7 +143,10 @@ impl Inbound {
             Sink::Buffered(buffer) => buffer,
         };
         let held = buffer.whole.len() + buffer.pieces.len();
-        if chunk.len() > buffer.limit.saturating_sub(held) {
+        let charged = |charge: &mut Charge| (charge.0)(chunk.len());
+        if chunk.len() > buffer.limit.saturating_sub(held)
+            || !buffer.charge.as_mut().is_none_or(charged)
+        {
             return Err((ErrorCode::CANCEL, Error::BodyTooLarge(buffer.limit)));
         }
         if held == 0 {
@@ -209,8 +219,27 @@ mod tests {
     }
 
     #[test]
+    fn each_payload_is_charged_as_it_arrives_and_a_refusal_resets_the_stream() {
+        let charged = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&charged);
+        let charge = super::Charge(Box::new(move |bytes| {
+            seen.lock().unwrap().push(bytes);
+            bytes < 10
+        }));
+        let (mut inbound, _events) = Inbound::new(Some(1 << 20), None, Some(charge));
+        inbound.push(Bytes::from_static(b"abc")).unwrap();
+        inbound.push(Bytes::from_static(b"de")).unwrap();
+        let refused = inbound.push(Bytes::from(vec![0; 10]));
+        assert!(matches!(
+            refused,
+            Err((ErrorCode::CANCEL, Error::BodyTooLarge(_)))
+        ));
+        assert_eq!(*charged.lock().unwrap(), [3, 2, 10]);
+    }
+
+    #[test]
     fn a_large_body_in_one_frame_is_handed_over_without_a_copy() {
-        let (mut inbound, events) = Inbound::new(Some(1 << 20), None);
+        let (mut inbound, events) = Inbound::new(Some(1 << 20), None, None);
         let frame = Bytes::from(vec![1; COPY_BELOW]);
         inbound.count(frame.len(), true).unwrap();
         inbound.push(frame.clone()).unwrap();
@@ -228,7 +257,7 @@ mod tests {
             let mut read = BytesMut::with_capacity(16 * 1024);
             let capacity = read.capacity();
             read.extend_from_slice(&PAYLOAD);
-            let (mut inbound, events) = Inbound::new(Some(1 << 20), None);
+            let (mut inbound, events) = Inbound::new(Some(1 << 20), None, None);
             inbound.push(read.split().freeze()).unwrap();
             held.push(finish(inbound, events));
             pinned += capacity * usize::from(!read.try_reclaim(capacity));
@@ -239,7 +268,7 @@ mod tests {
 
     #[test]
     fn frames_are_joined_in_order_into_one_buffer() {
-        let (mut inbound, events) = Inbound::new(Some(1 << 20), Some(9));
+        let (mut inbound, events) = Inbound::new(Some(1 << 20), Some(9), None);
         for frame in ["abc", "", "de", "fghi"] {
             inbound.count(frame.len(), frame == "fghi").unwrap();
             inbound.push(Bytes::from(frame)).unwrap();
@@ -249,7 +278,7 @@ mod tests {
 
     #[test]
     fn the_limit_admits_its_last_byte_and_refuses_the_next() {
-        let (mut inbound, events) = Inbound::new(Some(4), None);
+        let (mut inbound, events) = Inbound::new(Some(4), None, None);
         inbound.push(Bytes::from("ab")).unwrap();
         inbound.push(Bytes::from("cd")).unwrap();
         let (code, error) = inbound.push(Bytes::from("e")).unwrap_err();
@@ -260,7 +289,7 @@ mod tests {
 
     #[test]
     fn a_declared_length_reserves_at_most_a_mebibyte() {
-        let (mut inbound, _events) = Inbound::new(Some(usize::MAX), Some(u64::MAX));
+        let (mut inbound, _events) = Inbound::new(Some(usize::MAX), Some(u64::MAX), None);
         for frame in ["ab", "cd"] {
             inbound.count(frame.len(), false).unwrap();
             inbound.push(Bytes::from(frame)).unwrap();

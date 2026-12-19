@@ -43,6 +43,12 @@ fn stalling(path: &str, signal: &Notify) -> Reply {
     Reply::ok("")
 }
 
+async fn until(done: impl Fn() -> bool) {
+    while !done() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_stalled_read_holds_only_what_arrived_so_another_is_admitted() {
     let arrived = Arc::new(Notify::new());
@@ -56,7 +62,10 @@ async fn a_stalled_read_holds_only_what_arrived_so_another_is_admitted() {
     timeout(Duration::from_secs(5), arrived.notified())
         .await
         .unwrap();
-    assert_eq!(budget.available(), 100);
+    let charged = || budget.available() == 100 - "partial".len();
+    timeout(Duration::from_secs(5), until(charged))
+        .await
+        .unwrap();
     let read = second
         .get(&server.url("/"))
         .max_body_size(1 << 20)
@@ -65,7 +74,10 @@ async fn a_stalled_read_holds_only_what_arrived_so_another_is_admitted() {
     assert!(read.unwrap().body.is_empty());
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
-    assert_eq!(budget.available(), 100);
+    let released = || budget.available() == 100;
+    timeout(Duration::from_secs(5), until(released))
+        .await
+        .unwrap();
 }
 
 fn sized(seen: &Seen) -> Reply {
@@ -194,4 +206,32 @@ fn exact_fit_and_refusal_do_not_wrap_at_usize_max() {
     budget.nothing().grow_to(0).unwrap();
     drop(held);
     assert_eq!(budget.available(), usize::MAX);
+}
+
+fn bodiless(seen: &Seen) -> Reply {
+    let status = if seen.path == "/not-modified" {
+        304
+    } else {
+        200
+    };
+    Reply::status(status).with("content-length", "300")
+}
+
+async fn charged_nothing(quirk: Quirk) {
+    let server = Server::start_with(quirk, bodiless).await;
+    let budget = BodyBudget::new(256);
+    let session = server.chrome().body_budget(&budget).build().unwrap();
+    let head = session.request("HEAD", &server.url("/")).send().await;
+    let not_modified = session.get(&server.url("/not-modified")).send().await;
+    for answer in [head, not_modified] {
+        let empty = answer.as_ref().is_ok_and(|page| page.body.is_empty());
+        assert!(empty, "{answer:?}");
+    }
+    assert_eq!(budget.available(), 256);
+}
+
+#[tokio::test]
+async fn a_head_or_304_announcing_a_length_is_charged_nothing() {
+    charged_nothing(Quirk::None).await;
+    charged_nothing(Quirk::Http1).await;
 }
