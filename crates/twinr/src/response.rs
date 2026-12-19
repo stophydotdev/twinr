@@ -91,11 +91,21 @@ impl Response {
         named.find_map(|field| std::str::from_utf8(&field.value).ok())
     }
 
-    /// The body as text, with invalid UTF-8 replaced.
+    /// The body as text, decoded as Chrome decodes a page: by its byte order mark, then the
+    /// `charset` of `content-type`, then a `<meta charset>` in its first 1,024 bytes, else as
+    /// UTF-8. Bytes the encoding cannot map become U+FFFD.
     #[must_use]
     pub fn text(&self) -> Cow<'_, str> {
-        String::from_utf8_lossy(&self.body)
+        crate::charset::decode(self.header("content-type"), &self.body)
     }
+
+    /// The WHATWG name of the encoding [`text`](Self::text) decodes the body with, such as
+    /// `UTF-8` or `Shift_JIS`.
+    #[must_use]
+    pub fn charset(&self) -> &'static str {
+        crate::charset::encoding(self.header("content-type"), &self.body).name()
+    }
+
 
     pub(crate) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
         self.headers

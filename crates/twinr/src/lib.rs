@@ -47,6 +47,7 @@ mod address;
 mod budget;
 mod builder;
 mod catalog;
+mod charset;
 mod cookies;
 #[cfg(feature = "crawl")]
 pub mod crawl;

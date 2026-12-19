@@ -205,9 +205,12 @@ export class Response {
     return (this.#body ??= this.#native.takeBody());
   }
 
-  /** The body as UTF-8, with invalid bytes replaced. */
+  /**
+   * The body as text in its encoding, as Chrome decodes a page: its byte order mark, its
+   * `content-type` charset or its `<meta charset>`, else UTF-8. Invalid bytes are replaced.
+   */
   text(): string {
-    return this.body.toString("utf8");
+    return new TextDecoder(this.#native.charset).decode(this.body);
   }
 
   json(): unknown {
