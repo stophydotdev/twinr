@@ -4,6 +4,21 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- `Resend::StaleConnection`: a `GET`, `HEAD` or `OPTIONS` whose pooled connection fails before any response byte, or whose stream it refuses, goes out once more on another connection, as Chrome sends it, without spending a retry.
+
+### Changed
+
+- Fewer round trips: a followed redirect's body of up to 16 KiB is read, within 5 s and the deadline, so an HTTP/1.1 connection carries the next hop and an HTTP/2 stream ends without a reset; a proxy's name is resolved through the session's resolver and its 60 s cache, each address but the last given 2 s; the private-address check runs while the proxy is dialed and still passes before any byte reaches it.
+- Dialed sockets send TCP keepalives every 45 s, Chrome's interval.
+- Less work per response: wall markers are searched in the first 16 KiB of a page that is not refused, the only part its rules read; a one-chunk HTTP/1.1 body is kept without a copy; a jar of 180 cookies or fewer skips the per-site purge; a full pool evicts its least recently used connection without sorting every route.
+
+### Fixed
+
+- A DNS lookup cancelled with its request no longer stays in the resolver's cache unanswered, holding a place and pushing out answered hosts.
+- An HTTP/1.1 response head over 256 KiB is refused when its end arrives in the same read, and a whole chunk size line over 4 KiB is refused; trailers are no longer searched from their start on every read.
+
 ### Security
 
 - Through an `http://` proxy, `CONNECT` names the address that passed the private-address check, not the host, so the proxy cannot resolve the name again to a private address. TLS's server name and `Host` still name the host. A host the session trusts, under `PrivateAddresses::Allow` or a pin under `AllowPinned`, is still named as the URL names it.

@@ -6,7 +6,7 @@ use tokio::task::JoinSet;
 
 use super::server::{Proxy, Quirk, Reply, Seen, Server, Then};
 use super::{PAGE, gzip};
-use crate::{Cookie, Error, Http1Error, Priority, Verdict};
+use crate::{Cookie, Error, Http1Error, Priority, Resend, Verdict};
 
 #[tokio::test]
 async fn an_http1_origin_reuses_its_connections_and_opens_at_most_six() {
@@ -176,5 +176,82 @@ async fn hints_and_secure_cookies_go_only_to_a_trustworthy_origin() {
         ),
     ] {
         assert_eq!((secure.header(name), plain.header(name)), sent, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_pooled_connection_lost_before_the_response_is_sent_again_once_for_free() {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&count);
+    let server = Server::start_with(Quirk::Http1, move |_| match counted.fetch_add(1, SeqCst) {
+        1 | 3 | 4 => Reply::ok("").then(Then::Refuse),
+        _ => Reply::ok("ok"),
+    })
+    .await;
+    let session = server.chrome().retries(0).build().unwrap();
+    session.get(&server.url("/")).send().await.unwrap();
+    let page = session.get(&server.url("/")).send().await.unwrap();
+    let tries: Vec<_> = page
+        .attempts
+        .iter()
+        .map(|tried| (tried.connection_reused, tried.resent.clone()))
+        .collect();
+    assert_eq!(
+        tries,
+        [
+            (Some(true), Some(Resend::StaleConnection)),
+            (Some(false), None)
+        ]
+    );
+    let fresh_lost = session.get(&server.url("/")).send().await;
+    assert!(
+        matches!(fresh_lost, Err(Error::H1(Http1Error::Lost(_)))),
+        "{fresh_lost:?}"
+    );
+    assert_eq!((count.load(SeqCst), server.connections()), (5, 3));
+}
+
+#[tokio::test]
+async fn a_redirect_body_is_read_so_its_connection_carries_the_next_hop() {
+    let server = Server::start_with(Quirk::Http1, |seen| match seen.path.as_str() {
+        "/" => Reply {
+            body: vec![b'r'; 2048],
+            ..Reply::status(301).with("location", "/next")
+        },
+        _ => Reply::ok("next"),
+    })
+    .await;
+    let page = server.session().get(&server.url("/")).send().await.unwrap();
+    assert_eq!(page.text().as_ref(), "next");
+    let reused: Vec<_> = page
+        .attempts
+        .iter()
+        .map(|tried| tried.connection_reused)
+        .collect();
+    assert_eq!(
+        (reused, server.connections()),
+        (vec![Some(false), Some(true)], 1)
+    );
+}
+
+#[tokio::test]
+async fn a_chunked_redirect_body_of_exactly_16_kib_is_drained_and_a_longer_one_is_not() {
+    let chunked = |length| Reply {
+        body: vec![b'r'; length],
+        ..Reply::status(301)
+            .with("location", "/next")
+            .with("transfer-encoding", "chunked")
+    };
+    let server = Server::start_with(Quirk::Http1, move |seen| match seen.path.as_str() {
+        "/exact" => chunked(16 * 1024),
+        "/over" => chunked(16 * 1024 + 1),
+        _ => Reply::ok("next"),
+    })
+    .await;
+    let session = server.session();
+    for (path, connections) in [("/exact", 1), ("/over", 2)] {
+        let page = session.get(&server.url(path)).send().await.unwrap();
+        assert_eq!(page.text().as_ref(), "next");
+        assert_eq!(server.connections(), connections, "{path}");
     }
 }

@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use crate::address::{PrivateAddresses, is_public, refused};
 use crate::error::Error;
 use crate::pool::Origin;
+use asking::Asking;
 
 /// How long an answer is kept: Chromium's `kCacheEntryTTLSeconds`, what Chrome keeps an answer
 /// from the system resolver for, since `getaddrinfo` reports no TTL.
@@ -129,15 +130,20 @@ impl Resolver {
             Entry::Pinned(addresses) => return Ok(with_port(&addresses, port)),
             Entry::Cached(flight) => flight,
         };
+        let asking = Asking {
+            resolver: self,
+            host,
+            flight,
+        };
         let lookup = || async {
             let found = (self.shared.lookup)(host.to_owned(), port).await?;
             let found: Arc<[IpAddr]> = found.into();
             Ok::<_, io::Error>((found, Instant::now()))
         };
-        match flight.answer.get_or_try_init(lookup).await {
+        match asking.flight.answer.get_or_try_init(lookup).await {
             Ok((addresses, _)) => Ok(with_port(addresses, port)),
             Err(error) => {
-                self.forget(host, &flight);
+                self.forget(host, &asking.flight);
                 Err(error)
             }
         }
@@ -235,8 +241,8 @@ impl Names {
         PrivateAddresses::public_only(&origin.host, resolved)
     }
 
-    /// Checks `origin` before a proxy tunnels to it: unless the session [trusts](Self::trusts)
-    /// it, every address must be public, and the one `CONNECT` names is returned, IPv4 first.
+    /// Unless the session [trusts](Self::trusts) `origin`, every address must be public; returns
+    /// the one a proxy's `CONNECT` names, IPv4 first.
     pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<Option<SocketAddr>, Error> {
         if self.trusts(origin) {
             return Ok(None);
@@ -321,5 +327,6 @@ fn with_port(addresses: &[IpAddr], port: u16) -> Vec<SocketAddr> {
     addresses.map(|&ip| SocketAddr::new(ip, port)).collect()
 }
 
+mod asking;
 #[cfg(test)]
 pub(crate) mod tests;
