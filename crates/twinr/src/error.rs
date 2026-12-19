@@ -2,6 +2,7 @@ use std::io;
 
 /// Why a persona failed to load, a session failed to build, or a request failed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The persona file is not persona JSON.
     #[error("persona JSON: {0}")]

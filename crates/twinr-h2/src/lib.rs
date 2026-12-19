@@ -71,6 +71,7 @@ impl fmt::Debug for Field {
 
 /// Why a request or a connection failed.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The transport failed; the connection is gone.
     Io(Arc<io::Error>),

@@ -45,9 +45,12 @@ pub enum ErrorCode {
 ///
 /// napi-rs rejects a promise only with its own `Error`, whose `code` is a napi status, so the
 /// reason holds a JSON object: `code` names the `twinr::Error` variant, `message` is its text,
-/// and the variant's fields follow in camelCase.
+/// and the variant's fields follow in camelCase. A variant newer than [`ErrorCode`] rejects with
+/// its message alone, which `index.js` raises as a plain `Error`.
 pub(crate) fn to_js(error: &twinr::Error) -> napi::Error {
-    let (code, fields) = describe(error);
+    let Some((code, fields)) = describe(error) else {
+        return napi::Error::new(Status::GenericFailure, error.to_string());
+    };
     let mut detail = json!({ "code": format!("{code:?}"), "message": error.to_string() });
     if let (Value::Object(detail), Value::Object(fields)) = (&mut detail, fields) {
         detail.extend(fields);
@@ -55,11 +58,11 @@ pub(crate) fn to_js(error: &twinr::Error) -> napi::Error {
     napi::Error::new(Status::GenericFailure, detail.to_string())
 }
 
-fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
+fn describe(error: &twinr::Error) -> Option<(ErrorCode, Value)> {
     use ErrorCode as C;
     use twinr::Error as E;
     let none = Value::Null;
-    match error {
+    Some(match error {
         E::PersonaJson(_) => (C::PersonaJson, none),
         E::InvalidPersona(_) => (C::InvalidPersona, none),
         E::NoBrowser => (C::NoBrowser, none),
@@ -108,10 +111,15 @@ fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
         E::InvalidHeader(_) => (C::InvalidHeader, none),
         E::Cookie(_) => (C::Cookie, none),
         E::Checkpoint(_) => (C::Checkpoint, none),
-    }
+        _ => return None,
+    })
 }
 
 /// The fields of a `UserAgentError`: `reason` and what that reason names.
+#[expect(
+    clippy::match_same_arms,
+    reason = "the wildcard arm is for reasons twinr adds later, and clippy::wildcard_enum_match_arm keeps the known ones out of it"
+)]
 fn unmatched(why: &twinr::Unmatched) -> Value {
     use twinr::Unmatched as U;
     let mut fields = json!({ "reason": why.key() });
@@ -120,6 +128,7 @@ fn unmatched(why: &twinr::Unmatched) -> Value {
         U::UnknownOs { base } => json!({ "base": base.key() }),
         U::Differs { persona, expected } => json!({ "persona": persona, "expected": expected }),
         U::UnknownBrowser | U::Mobile | U::Hints(_) => Value::Null,
+        _ => Value::Null,
     };
     if let (Value::Object(fields), Value::Object(named)) = (&mut fields, named) {
         fields.extend(named);
