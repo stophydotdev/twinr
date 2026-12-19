@@ -41,6 +41,7 @@ include = [
     "/build/*",
     "/src",
     "/patches",
+    "/prebuilt/**/*.obj",
 ]
 
 [package.metadata.docs.rs]
