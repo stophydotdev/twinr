@@ -5,6 +5,8 @@ mod profiles;
 mod safari;
 mod tls;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::thread;
 
@@ -16,7 +18,7 @@ use twinr_h2::hpack::huffman_len;
 use twinr_tls::Roots;
 
 use super::chromium_session;
-use crate::{Cookie, Persona, Priority, RequestBuilder, Session};
+use crate::{Cookie, Error, Persona, Priority, RequestBuilder, Response, Session, Tab, Url};
 
 const GOLDEN: &str = include_str!("../../profiles/chrome/156.capture.json");
 
@@ -58,6 +60,23 @@ impl Capturing {
         });
         let page = request(session, &self.url).send().await.unwrap();
         assert_eq!(page.status, 200);
+        capturing.join().unwrap().unwrap()
+    }
+
+    /// The connection a tab of `session` with `page` open opens for `navigate`.
+    async fn tab_capture(
+        &self,
+        session: &Session,
+        page: &str,
+        navigate: impl FnOnce(&Tab) -> Pin<Box<dyn Future<Output = Result<Response, Error>> + '_>>,
+    ) -> Capture {
+        let capturing = thread::spawn({
+            let server = Arc::clone(&self.server);
+            move || server.capture_next()
+        });
+        let tab = session.tab();
+        tab.set_page(Some(Url::parse(&self.url).unwrap().join(page).unwrap()));
+        assert_eq!(navigate(&tab).await.unwrap().status, 200);
         capturing.join().unwrap().unwrap()
     }
 }

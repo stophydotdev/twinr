@@ -134,10 +134,16 @@ class Session:
         **options: Unpack[SessionOptions],
     ) -> None: ...
     def get(
-        self, url: str, *, headers: Mapping[str, str | bytes] | None = None
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str | bytes] | None = None,
+        locale: str | None = None,
+        lane: str | None = None,
     ) -> asyncio.Future[Response]:
         """A `GET` navigation to `url`. The future fails with a `twinr.errors.Error`;
-        cancelling it stops the request."""
+        cancelling it stops the request. `locale` and `lane` replace the session's for this
+        request."""
     def request(
         self,
         method: str,
@@ -145,6 +151,8 @@ class Session:
         *,
         headers: Mapping[str, str | bytes] | None = None,
         body: str | bytes | None = None,
+        locale: str | None = None,
+        lane: str | None = None,
     ) -> asyncio.Future[Response]:
         """A navigation to `url` with `method`, such as `POST` for a form."""
     def import_cookies(self, cookies: Sequence[Cookie]) -> None:
@@ -177,7 +185,14 @@ class BlockingSession:
         user_agent_hints: Mapping[str, str] | None = None,
         **options: Unpack[SessionOptions],
     ) -> None: ...
-    def get(self, url: str, *, headers: Mapping[str, str | bytes] | None = None) -> Response:
+    def get(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str | bytes] | None = None,
+        locale: str | None = None,
+        lane: str | None = None,
+    ) -> Response:
         """A `GET` navigation to `url`; raises a `twinr.errors.Error` when it fails."""
     def request(
         self,
@@ -186,6 +201,8 @@ class BlockingSession:
         *,
         headers: Mapping[str, str | bytes] | None = None,
         body: str | bytes | None = None,
+        locale: str | None = None,
+        lane: str | None = None,
     ) -> Response:
         """A navigation to `url` with `method`, such as `POST` for a form."""
     def import_cookies(self, cookies: Sequence[Cookie]) -> None:

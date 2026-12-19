@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: profiles
+          sparse-checkout: crates/twinr/profiles
       - id: stable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,8 +29,8 @@ jobs:
           version=$(curl -sSfL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json | jq -r .channels.Stable.version)
           major=${version%%.*}
           open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName --jq '.[].headRefName' | grep -c "^capture/chrome-$major-" || true)
-          if [ -f "profiles/chrome/$major.json" ]; then
-            echo "Stable Chrome for Testing is $version; profiles/chrome/$major.json exists." >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "crates/twinr/profiles/chrome/$major.json" ]; then
+            echo "Stable Chrome for Testing is $version; crates/twinr/profiles/chrome/$major.json exists." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$open" -gt 0 ]; then
             echo "Stable Chrome for Testing is $version; a capture pull request for $major is open." >> "$GITHUB_STEP_SUMMARY"
           else

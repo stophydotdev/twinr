@@ -124,6 +124,10 @@ export type HeadersInit = ReadonlyArray<readonly [string, string]> | Readonly<Re
 /** What a request sends besides its method and URL. */
 export interface RequestInit {
   headers?: HeadersInit;
+  /** The locale its `accept-language` asks in, such as `de-DE`; the session's when left out. */
+  locale?: string;
+  /** The lane of the session's limiter that holds it; the session's when left out. */
+  lane?: string;
   /** Sent with `content-length`; a `POST` or `PUT` without one sends `content-length: 0`. */
   body?: string | Uint8Array;
 }
@@ -302,14 +306,20 @@ export class Session {
   }
 
   /** A `GET` navigation; resolves after every redirect, rejects with a {@link TwinrError}. */
-  get(url: string, init?: Pick<RequestInit, "headers">): Promise<Response> {
-    const sent = init === undefined ? undefined : { headers: pairs(init.headers) };
+  get(url: string, init?: Pick<RequestInit, "headers" | "locale" | "lane">): Promise<Response> {
+    const sent = init === undefined ? undefined : { headers: pairs(init.headers), locale: init.locale, lane: init.lane };
     return this.#send(url, sent);
   }
 
   /** A navigation with `method`, such as `POST` for a form. */
   request(method: string, url: string, init?: RequestInit): Promise<Response> {
-    const sent = { method, headers: pairs(init?.headers), body: init?.body as Native.RequestInit["body"] };
+    const sent = {
+      method,
+      headers: pairs(init?.headers),
+      body: init?.body as Native.RequestInit["body"],
+      locale: init?.locale,
+      lane: init?.lane,
+    };
     return this.#send(url, sent);
   }
 }

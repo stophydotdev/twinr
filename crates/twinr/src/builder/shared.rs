@@ -21,7 +21,8 @@ impl SessionBuilder {
     /// Holds requests to `limiter`'s per-site limit for `lane`.
     #[must_use]
     pub fn limiter(mut self, limiter: &Limiter, lane: impl Into<String>) -> Self {
-        self.limiter = Some((limiter.clone(), lane.into()));
+        self.limiter = Some(limiter.clone());
+        self.settings.lane = Some(lane.into());
         self
     }
 
