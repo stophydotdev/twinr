@@ -1,20 +1,13 @@
 name: release
 
 # A `v*` tag, which only the maintainer pushes, releases the Rust crates; `packages.yml` releases
-# the npm and PyPI packages from the same tag. A pull request that touches the release path, or a
-# manual run, does everything but publish: the versions agree, `xtask/package.py` stages and
-# verifies all six crates, and the release notes come out of CHANGELOG.md. A pull request whose
-# version is on crates.io already has nothing to stage, so it only checks that the versions agree.
+# the npm and PyPI packages from the same tag. A manual run does everything but publish: the
+# versions agree, `xtask/package.py` stages and verifies all six crates, and the release notes
+# come out of CHANGELOG.md.
 
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths:
-      - "Cargo.toml"
-      - "xtask/package.py"
-      - "packages/node/package.json"
-      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -33,7 +26,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.read.outputs.version }}
-      published: ${{ steps.published.outputs.published }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,22 +43,9 @@ jobs:
             test "$TAG" = "v$version" || { echo "tag $TAG does not match version $version"; exit 1; }
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - id: published
-        name: Whether crates.io has this version of twinr already
-        if: github.event_name == 'pull_request'
-        env:
-          VERSION: ${{ steps.read.outputs.version }}
-        run: |
-          status=$(curl -s -o /dev/null -w '%{http_code}' -A "twinr-release-ci" "https://crates.io/api/v1/crates/twinr/$VERSION")
-          case "$status" in
-            200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
-            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "crates.io answered $status"; exit 1 ;;
-          esac
 
   crates:
     needs: versions
-    if: github.event_name != 'pull_request' || needs.versions.outputs.published == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

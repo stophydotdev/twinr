@@ -1,0 +1,134 @@
+name: weekly
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-deny,cargo-machete
+      - run: cargo deny check
+      - run: cargo-machete .
+      - name: Check the BoringSSL revision and the dependency tree
+        shell: bash
+        run: cargo xtask advisories | tee report.md
+      - name: Open or update the advisory issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s report.md ] || exit 0
+          title="Security advisories affect the build"
+          number=$(gh issue list --state open --label advisory-watch --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file report.md
+          else
+            gh label create advisory-watch --description "Found by the weekly advisory watch" 2>/dev/null || true
+            gh issue create --title "$title" --label advisory-watch --body-file report.md
+          fi
+      - name: Install gitleaks
+        run: |
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Scan the full history
+        run: ./gitleaks git --redact --no-banner .
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly-2026-12-10 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+      - run: cargo install --locked cargo-fuzz@0.13.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - run: cargo xtask fuzz 600
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts
+
+  kani:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo install --locked kani-verifier@0.68.0 && cargo kani setup
+      - run: cargo xtask kani
+
+  os:
+    name: os ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            bench/clients/coexist
+      - if: runner.os == 'Windows'
+        name: BoringSSL's Windows assembly needs NASM
+        run: choco install nasm --no-progress -y && echo "C:\Program Files\NASM" >> "$GITHUB_PATH"
+      - run: cargo test --locked --package twinr --lib --no-run
+      - name: A default session verifies real sites and refuses bad certificates with no roots at BoringSSL's paths
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-roots"
+          SSL_CERT_FILE="$RUNNER_TEMP/no-roots/cert.pem" SSL_CERT_DIR="$RUNNER_TEMP/no-roots" \
+            cargo test --locked --package twinr --lib tests::roots -- --ignored
+      - run: cargo build --release --locked
+        working-directory: bench/clients/coexist
+      - name: Both BoringSSLs are in the binary, twinr's prefixed
+        if: runner.os != 'Windows'
+        working-directory: bench/clients/coexist
+        run: |
+          nm target/release/coexist > symbols.txt
+          grep -E ' [tT] _?TWINR_SSL_new$' symbols.txt
+          grep -E ' [tT] _?SSL_new$' symbols.txt
+      - run: target/release/coexist
+        working-directory: bench/clients/coexist

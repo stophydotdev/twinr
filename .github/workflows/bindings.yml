@@ -3,12 +3,6 @@ name: bindings
 on:
   pull_request:
     paths:
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - crates/twinr/**
-      - crates/twinr-tls/**
-      - crates/twinr-h2/**
       - packages/**
       - .github/workflows/bindings.yml
   push:
