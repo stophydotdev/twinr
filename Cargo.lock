@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "boring"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
+source = "git+https://github.com/stophydotdev/twinr?rev=4b673b88b725ebd94005f61dd6b2b08506feee05#4b673b88b725ebd94005f61dd6b2b08506feee05"
 dependencies = [
  "bitflags",
  "boring-sys",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "boring-sys"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
+source = "git+https://github.com/stophydotdev/twinr?rev=4b673b88b725ebd94005f61dd6b2b08506feee05#4b673b88b725ebd94005f61dd6b2b08506feee05"
 dependencies = [
  "bindgen",
  "cc",
@@ -552,17 +552,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "getrandom"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
-dependencies = [
- "cfg-if",
- "libc",
- "r-efi",
-]
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -746,11 +735,10 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jobserver"
-version = "0.1.36"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+checksum = "48d1dbcbbeb6a7fec7e059840aa538bd62aaccf972c7346c4d9d2059312853d0"
 dependencies = [
- "getrandom 0.4.4",
  "libc",
 ]
 
@@ -1129,12 +1117,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "r-efi"
-version = "7.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
-
-[[package]]
 name = "rcgen"
 version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1184,7 +1166,7 @@ checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
 dependencies = [
  "cc",
  "cfg-if",
- "getrandom 0.2.17",
+ "getrandom",
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
@@ -1516,7 +1498,7 @@ dependencies = [
 [[package]]
 name = "tokio-boring"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
+source = "git+https://github.com/stophydotdev/twinr?rev=4b673b88b725ebd94005f61dd6b2b08506feee05#4b673b88b725ebd94005f61dd6b2b08506feee05"
 dependencies = [
  "antidote",
  "boring",

@@ -80,7 +80,7 @@ dependencies = [
 [[package]]
 name = "boring"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
+source = "git+https://github.com/stophydotdev/twinr?rev=4b673b88b725ebd94005f61dd6b2b08506feee05#4b673b88b725ebd94005f61dd6b2b08506feee05"
 dependencies = [
  "bitflags",
  "boring-sys",
@@ -92,7 +92,7 @@ dependencies = [
 [[package]]
 name = "boring-sys"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
+source = "git+https://github.com/stophydotdev/twinr?rev=4b673b88b725ebd94005f61dd6b2b08506feee05#4b673b88b725ebd94005f61dd6b2b08506feee05"
 dependencies = [
  "bindgen",
  "cc",
@@ -907,7 +907,7 @@ dependencies = [
 [[package]]
 name = "tokio-boring"
 version = "5.6.2"
-source = "git+https://github.com/stophydotdev/twinr?rev=2b834f97a03b511cf83ad7cb410eaf98fada13fc#2b834f97a03b511cf83ad7cb410eaf98fada13fc"
+source = "git+https://github.com/stophydotdev/twinr?rev=4b673b88b725ebd94005f61dd6b2b08506feee05#4b673b88b725ebd94005f61dd6b2b08506feee05"
 dependencies = [
  "antidote",
  "boring",
