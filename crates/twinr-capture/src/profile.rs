@@ -172,6 +172,11 @@ impl Profile {
 /// The product token before the version in the base's user agent, such as `Chrome/` or
 /// `Firefox/`, which the captured user agent carries its version after.
 fn product_token(base: &Base) -> Result<String, Error> {
+    match base.browser.as_str() {
+        "edge" => return Ok("Edg/".to_owned()),
+        "opera" => return Ok("OPR/".to_owned()),
+        _ => {}
+    }
     let agent = base
         .headers
         .navigation

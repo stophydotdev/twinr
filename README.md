@@ -30,7 +30,7 @@ Prebuilt for Linux (x64 and arm64, glibc and musl) and macOS (x64 and arm64), an
 
 ## Features
 
-- **Byte-for-byte browsers.** The newest releases as data: Chrome 155–159, Firefox 160–162 and Safari 27, each checked in CI against bytes captured from the real browser.
+- **Byte-for-byte browsers.** The newest releases as data: Chrome 155–159, Edge 159, Brave 159, Opera 142, Firefox 160–162 and Safari 27, each checked in CI against bytes captured from the real browser.
 - **A verdict on every response.** `Ok`, `Walled { vendor, signal }`, `Throttled`, `Refused` or `Hollow`, for Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva, AWS WAF and 10 more. A 200 with a challenge page is `Walled`, not content.
 - **One connection, like Chrome.** Parallel requests to an origin share one HTTP/2 connection.
 - **Cookie handoff.** Build a session from a real browser's `User-Agent` and import its cookies, so a clearance it earned keeps working.
@@ -140,7 +140,7 @@ twinr runs no JavaScript. Walls that score a page with a JavaScript sensor need 
 
 ## FAQ
 
-**Which browsers and systems?** Chrome 155–159 and Firefox 160–162 on Linux, Chrome 155–157 on Windows, Chrome 155–158 and Safari 27 on macOS. `Browser::versions_for(os)` lists them; any other version fails with `NoProfile`.
+**Which browsers and systems?** Chrome 155–159, Edge 159, Brave 159, Opera 142 and Firefox 160–162 on Linux, Chrome 155–157 on Windows, Chrome 155–158 and Safari 27 on macOS. `Browser::versions_for(os)` lists them; any other version fails with `NoProfile`.
 
 **How do I know it matches?** CI compares every profile with the real browser's captured bytes, and `bench/` checks live fingerprints on tls.peet.ws. A setting BoringSSL can't send fails the build as a typed `Gap`.
 

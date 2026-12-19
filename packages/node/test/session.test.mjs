@@ -181,14 +181,14 @@ describe("errors", () => {
   });
 
   test("a user agent no persona sends throws UserAgentError with its reason", () => {
-    const edge = `${chromeAgent(NEWEST_CHROME)} Edg/${NEWEST_CHROME}.0.0.0`;
+    const yandex = `${chromeAgent(NEWEST_CHROME)} YaBrowser/25.0.0.0`;
     assert.throws(
-      () => new Session({ userAgent: edge }),
+      () => new Session({ userAgent: yandex }),
       (error) => {
         assert.ok(error instanceof UserAgentError);
         assert.equal(error.code, "UserAgent");
         assert.equal(error.reason, "derived");
-        assert.equal(error.product, "Edg");
+        assert.equal(error.product, "YaBrowser");
         assert.equal(error.base, "chrome");
         return true;
       },

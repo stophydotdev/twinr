@@ -1,0 +1,29 @@
+Third-party notices
+
+twinr's profiles are checked against data from other projects. Nothing below is linked into
+twinr's code.
+
+leyline-http
+https://github.com/manaforged/leyline-http
+Copyright (c) 2026 Manaforge Technologies, LLC
+License: MIT
+
+Chrome on Windows and macOS is checked against leyline-http's tls.peet.ws captures, from
+crates/leyline/profiles/captures/: crates/twinr/profiles/chrome/third-party.windows.json and
+third-party.macos.json hold the fields read from them, each naming its capture. Its Edge, Brave
+and Opera captures cross-checked the JA4 and Akamai fingerprints of twinr's own captures.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+and associated documentation files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

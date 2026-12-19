@@ -47,10 +47,10 @@ fn a_user_agent_with_another_identity_or_hints_without_one_conflict() {
         panic!("{unread:?}");
     };
     assert!(why.contains("sec-ch-ua"), "{why}");
-    let edge = format!("{CHROME_159} Edg/159.0.0.0");
-    let refused = Session::builder().user_agent(edge).build().unwrap_err();
+    let yandex = format!("{CHROME_159} YaBrowser/25.0.0.0");
+    let refused = Session::builder().user_agent(yandex).build().unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "no persona for that user agent: Edg is built on chrome, which twinr would impersonate instead"
+        "no persona for that user agent: YaBrowser is built on chrome, which twinr would impersonate instead"
     );
 }

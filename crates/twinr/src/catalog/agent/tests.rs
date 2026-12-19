@@ -9,11 +9,11 @@ use crate::{Browser, Error, Os};
 const SEEN: [(Os, &str); 2] = [
     (
         Os::Windows,
-        include_str!("../../tests/os_captures/windows.json"),
+        include_str!("../../../profiles/chrome/third-party.windows.json"),
     ),
     (
         Os::MacOs,
-        include_str!("../../tests/os_captures/macos.json"),
+        include_str!("../../../profiles/chrome/third-party.macos.json"),
     ),
 ];
 
@@ -49,7 +49,12 @@ fn every_bundled_persona_is_picked_by_its_own_user_agent_and_hints() {
     for (browser, os, major) in bundled() {
         let expected = super::super::persona(browser, os, Some(major)).unwrap();
         let agent = expected.navigation_header("user-agent").unwrap();
-        assert_eq!(persona(agent, &[]).unwrap(), expected, "{}", expected.name);
+        let alone = persona(agent, &[]).unwrap();
+        if browser == Browser::Brave {
+            assert_eq!(alone.name, expected.name.replace("brave", "chrome"));
+        } else {
+            assert_eq!(alone, expected, "{}", expected.name);
+        }
         let sent = ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"]
             .map(|name| (name, expected.navigation_header(name).unwrap_or_default()));
         let hinted: Vec<(&str, &str)> = sent.into_iter().filter(|(_, v)| !v.is_empty()).collect();
@@ -84,7 +89,11 @@ fn real_browsers_user_agents_pick_the_persona_captured_from_them() {
             assert_eq!(refused(agent, &[]), headless, "{name}");
         }
         let headful = agent.replace("HeadlessChrome/", "Chrome/");
-        assert_eq!(persona(&headful, &[]).unwrap().name, name);
+        let brands = capture
+            .header("sec-ch-ua")
+            .map(|brands| [("sec-ch-ua", brands)]);
+        let hints: Vec<Hints> = brands.iter().map(|pairs| headers(pairs)).collect();
+        assert_eq!(persona(&headful, &hints).unwrap().name, name);
     }
 }
 

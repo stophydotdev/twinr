@@ -7,9 +7,17 @@ use super::profiles::{captured, directory, golden_os};
 use crate::catalog::persona;
 use crate::{Browser, Os};
 
+/// What leyline-http's tls.peet.ws captures of Chrome on each OS show: a third-party capture,
+/// checked field by field rather than byte for byte.
 const CAPTURES: [(Os, &str); 2] = [
-    (Os::Windows, include_str!("os_captures/windows.json")),
-    (Os::MacOs, include_str!("os_captures/macos.json")),
+    (
+        Os::Windows,
+        include_str!("../../profiles/chrome/third-party.windows.json"),
+    ),
+    (
+        Os::MacOs,
+        include_str!("../../profiles/chrome/third-party.macos.json"),
+    ),
 ];
 
 #[derive(Deserialize)]
@@ -70,7 +78,8 @@ fn every_os_file_has_a_capture_and_every_capture_a_file() {
 }
 
 #[test]
-fn each_os_capture_matches_the_linux_profile_of_its_version_and_the_persona_on_that_os() {
+fn each_third_party_os_capture_matches_the_linux_profile_of_its_version_and_the_persona_on_that_os()
+{
     for (major, os, seen) in seen() {
         let key = format!("chrome {major} on {os}");
         let linux = captured(Browser::Chrome, major.into())

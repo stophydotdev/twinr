@@ -123,9 +123,10 @@ fn browse(
     expected: usize,
 ) -> Result<(), String> {
     let user_data = run.profile.join(url.replace([':', '/'], "-"));
-    let mut launched = match run.browser {
-        Browser::Chrome => chrome(run, &user_data),
-        Browser::Firefox => firefox(run, &user_data)?,
+    let mut launched = if run.browser.is_chromium() {
+        chrome(run, &user_data)
+    } else {
+        firefox(run, &user_data)?
     };
     let mut browser = launched
         .arg(url)

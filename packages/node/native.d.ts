@@ -105,7 +105,7 @@ export declare class NativeSession {
 export type Session = NativeSession
 
 /** A browser twinr bundles profiles for. */
-export type Browser = 'chrome' | 'firefox' | 'safari'
+export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safari'
 
 /**
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
