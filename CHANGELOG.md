@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- Verdicts: Amazon's "Click the button below to continue shopping" page and Reddit's "Prove your humanity" challenge are walls, and x.com's "JavaScript is not available" shell is hollow; each was `ok`.
+
 ## [0.2.0]
 
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.

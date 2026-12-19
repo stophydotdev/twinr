@@ -3,11 +3,14 @@ use std::cell::OnceCell;
 use super::Vendor;
 use super::html::{Visible, without_byte_order_mark};
 use super::markers::{Found, WALLS, Wall};
+use super::table::GATE_TEXT_BYTES;
 use super::text::{contains_phrase_ci, find_ci, has_edge_id, has_reference_number, starts_with_ci};
 use twinr_h2::Field;
 
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 const SMALL_PAGE_BYTES: usize = 16 * 1024;
+/// What a page that only asks for JavaScript says in place of its content.
+const NO_SCRIPT_SHELLS: [&[u8]; 1] = [b"javascript is not available"];
 
 pub(super) struct Rule {
     pub(super) vendor: Vendor,
@@ -140,6 +143,18 @@ impl<'r> Page<'r> {
             || Visible::nothing_in(self.scanned_body()),
             Visible::shows_nothing,
         )
+    }
+
+    /// Whether the page shows nothing but a request to turn JavaScript on: one of
+    /// [`NO_SCRIPT_SHELLS`] in its first 16 KiB and at most [`GATE_TEXT_BYTES`] of text, as x.com
+    /// answers before its script renders anything.
+    pub(super) fn only_asks_for_javascript(&self) -> bool {
+        let body = self.scanned_body();
+        let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
+        let asks = NO_SCRIPT_SHELLS
+            .iter()
+            .any(|phrase| find_ci(early, phrase).is_some());
+        asks && self.visible().text <= GATE_TEXT_BYTES
     }
 
     fn scanned_body(&self) -> &'r [u8] {
