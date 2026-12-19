@@ -84,6 +84,7 @@ impl SessionBuilder {
                 timeout: Duration::from_secs(120),
                 max_connections: 256,
                 idle_timeout: Duration::from_secs(300),
+                body_idle_timeout: Duration::from_secs(30),
                 retries: 2,
             },
         }

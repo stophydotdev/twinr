@@ -6,12 +6,13 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::{Origin, Url};
 
+use crate::budget::Reservation;
 use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::proxy::Proxy;
 use crate::redirect::{self, ReferrerPolicy};
-use crate::response::Response;
+use crate::response::{Answer, Response};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
 use crate::site::Relation;
@@ -52,6 +53,7 @@ pub(crate) struct Sending<'a> {
     pub(crate) referrer_policy: Option<ReferrerPolicy>,
     pub(crate) header_timeout: Option<Duration>,
     pub(crate) max_body: usize,
+    pub(crate) body_idle: Duration,
     pub(crate) on_head: Option<&'a (dyn Fn() + Send + Sync)>,
 }
 
@@ -117,8 +119,7 @@ pub(crate) async fn follow(
         }
         let response = exchanged.response;
         let Some(next) = next else {
-            let (page, encoded_len) =
-                Response::read(hop.url.clone(), response, sending.max_body, reservation).await?;
+            let (page, encoded_len) = sending.read(&hop, response, reservation).await?;
             progress.encoded_body_len = Some(encoded_len);
             slot.finished(page.verdict);
             drop(slot);
@@ -138,6 +139,19 @@ pub(crate) async fn follow(
         first.get_or_insert(hop);
         hop = next;
         navigation.refer(&mut hop);
+    }
+}
+
+impl Sending<'_> {
+    /// The final response to `hop`, its body read within the request's size and idle limits.
+    async fn read(
+        &self,
+        hop: &Hop,
+        answer: Answer,
+        reservation: Option<Reservation>,
+    ) -> Result<(Response, usize), Error> {
+        let limits = (self.max_body, self.body_idle);
+        Response::read(hop.url.clone(), answer, limits, reservation).await
     }
 }
 

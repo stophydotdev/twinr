@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- A response body that stops arriving fails with `Error::BodyIdleTimeout` once no byte of it has come for `SessionBuilder::body_idle_timeout`, 30 seconds by default, or a request's own `RequestBuilder::body_idle_timeout`, instead of holding the request until its total timeout. `BodyIdleTimeoutError` in Node and `errors.BodyIdleTimeout` in Python. `twinr_h2::Body::arrived` counts a buffered body's bytes before it is whole.
+
 ## [0.2.0]
 
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.

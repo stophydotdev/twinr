@@ -6,6 +6,7 @@ import {
   BodyTooLargeError,
   CookieError,
   HeaderTimeoutError,
+  BodyIdleTimeoutError,
   Limiter,
   OverloadedError,
   Session,
@@ -60,6 +61,7 @@ test("timeout, body size and redirect limits fail with their errors", async () =
 test("the header timeout and body budget errors are twinr errors of their own", () => {
   for (const [Class, name] of [
     [HeaderTimeoutError, "HeaderTimeoutError"],
+    [BodyIdleTimeoutError, "BodyIdleTimeoutError"],
     [BodyBudgetExceededError, "BodyBudgetExceededError"],
   ]) {
     assert.ok(Class.prototype instanceof TwinrError);

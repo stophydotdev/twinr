@@ -63,6 +63,7 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::ConnectTimeout { origin } => ("ConnectTimeout", fields!(py; origin = origin)),
         Error::Timeout => ("Timeout", vec![]),
         Error::HeaderTimeout => ("HeaderTimeout", vec![]),
+        Error::BodyIdleTimeout(_) => ("BodyIdleTimeout", vec![]),
         Error::BodyBudgetExceeded {
             limit,
             requested,

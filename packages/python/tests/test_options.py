@@ -34,6 +34,8 @@ def test_the_header_timeout_and_body_budget_errors_are_errors_of_their_own() -> 
     assert issubclass(errors.HeaderTimeout, errors.Error)
     assert issubclass(errors.HeaderTimeout, TimeoutError)
     assert not issubclass(errors.HeaderTimeout, errors.Timeout)
+    assert issubclass(errors.BodyIdleTimeout, errors.Error)
+    assert issubclass(errors.BodyIdleTimeout, TimeoutError)
     assert issubclass(errors.BodyBudgetExceeded, errors.Error)
     assert set(errors.BodyBudgetExceeded.__annotations__) == {"limit", "requested", "available"}
 

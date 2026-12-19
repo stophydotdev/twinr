@@ -35,6 +35,7 @@ export type AnyTwinrError =
   | ConnectTimeoutError
   | TimeoutError
   | HeaderTimeoutError
+  | BodyIdleTimeoutError
   | BodyBudgetExceededError
   | OverloadedError
   | BodyTooLargeError
@@ -162,6 +163,10 @@ export class TimeoutError extends TwinrError {
 export class HeaderTimeoutError extends TwinrError {
   declare readonly code: "HeaderTimeout";
 }
+/** A response body went longer than its idle timeout without a byte arriving. */
+export class BodyIdleTimeoutError extends TwinrError {
+  declare readonly code: "BodyIdleTimeout";
+}
 export class BodyBudgetExceededError extends TwinrError {
   declare readonly code: "BodyBudgetExceeded";
   declare readonly limit: number;
@@ -245,6 +250,7 @@ export const errorClasses = {
   ConnectTimeout: ConnectTimeoutError,
   Timeout: TimeoutError,
   HeaderTimeout: HeaderTimeoutError,
+  BodyIdleTimeout: BodyIdleTimeoutError,
   BodyBudgetExceeded: BodyBudgetExceededError,
   Overloaded: OverloadedError,
   BodyTooLarge: BodyTooLargeError,

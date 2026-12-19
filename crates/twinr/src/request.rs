@@ -34,6 +34,7 @@ pub struct RequestBuilder {
     timeout: Option<Duration>,
     header_timeout: Option<Duration>,
     max_body: Option<usize>,
+    body_idle_timeout: Option<Duration>,
     on_head: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -54,6 +55,7 @@ impl RequestBuilder {
             timeout: None,
             header_timeout: None,
             max_body: None,
+            body_idle_timeout: None,
             on_head: None,
         }
     }
@@ -216,6 +218,7 @@ impl RequestBuilder {
             referrer_policy: self.referrer_policy,
             header_timeout: self.header_timeout,
             max_body: self.max_body.unwrap_or(inner.limits.max_body),
+            body_idle: (self.body_idle_timeout).unwrap_or(inner.limits.body_idle_timeout),
             on_head: self.on_head.as_deref(),
         };
         let following = Box::pin(follow(inner, first, sending, deadline));

@@ -7,6 +7,7 @@ mod golden;
 mod headers;
 mod hints;
 mod http1;
+mod idle;
 mod live;
 mod navigation;
 mod os_captures;

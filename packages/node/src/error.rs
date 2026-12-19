@@ -28,6 +28,7 @@ pub enum ErrorCode {
     ConnectTimeout,
     Timeout,
     HeaderTimeout,
+    BodyIdleTimeout,
     BodyBudgetExceeded,
     Overloaded,
     BodyTooLarge,
@@ -90,6 +91,7 @@ fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
         E::ConnectTimeout { origin } => (C::ConnectTimeout, json!({ "origin": origin })),
         E::Timeout => (C::Timeout, none),
         E::HeaderTimeout => (C::HeaderTimeout, none),
+        E::BodyIdleTimeout(_) => (C::BodyIdleTimeout, none),
         E::BodyBudgetExceeded {
             limit,
             requested,

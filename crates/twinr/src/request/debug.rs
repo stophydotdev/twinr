@@ -28,6 +28,7 @@ impl fmt::Debug for RequestBuilder {
             .field("proxy", &self.proxy)
             .field("timeout", &self.timeout)
             .field("header_timeout", &self.header_timeout)
+            .field("body_idle_timeout", &self.body_idle_timeout)
             .field("max_body", &self.max_body)
             .field("on_head", &self.on_head.is_some())
             .finish()

@@ -100,6 +100,17 @@ impl Body {
         Ok(all.freeze())
     }
 
+    /// How many bytes of a buffered body have arrived so far, before it is handed over whole;
+    /// always 0 for a streamed body, whose chunks [`chunk`](Self::chunk) hands over as they come.
+    /// A caller waiting on [`read_all`](Self::read_all) can tell a slow body from a stalled one.
+    #[must_use]
+    pub fn arrived(&self) -> usize {
+        match &self.events {
+            Some(Events::Buffered(whole)) => whole.arrived(),
+            Some(Events::Streaming(_)) | None => 0,
+        }
+    }
+
     /// The trailers, once the body has ended with some.
     #[must_use]
     pub fn trailers(&self) -> Option<&[Field]> {

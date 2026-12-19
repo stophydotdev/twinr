@@ -26,6 +26,7 @@ export {
   ConnectTimeoutError,
   TimeoutError,
   HeaderTimeoutError,
+  BodyIdleTimeoutError,
   BodyBudgetExceededError,
   OverloadedError,
   BodyTooLargeError,

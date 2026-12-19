@@ -114,6 +114,10 @@ pub enum Error {
     /// [`header_timeout`](crate::RequestBuilder::header_timeout).
     #[error("no response head before the header timeout")]
     HeaderTimeout,
+    /// A response body went longer than its
+    /// [`body_idle_timeout`](crate::RequestBuilder::body_idle_timeout) without a byte arriving.
+    #[error("no byte of the body arrived for {0:?}")]
+    BodyIdleTimeout(std::time::Duration),
     /// The session's [`Limiter`](crate::Limiter) had no free slot for the site before the
     /// request's timeout, or the site's `Retry-After` outlasts it.
     #[error("no request slot freed for {site} in lane {lane:?} before the timeout")]

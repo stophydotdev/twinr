@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bytes::{Bytes, BytesMut};
 use twinr_h2::Field;
@@ -37,7 +37,7 @@ impl Response {
     pub(crate) async fn read(
         url: Url,
         answer: Answer,
-        limit: usize,
+        (limit, idle): (usize, Duration),
         reservation: Option<Reservation>,
     ) -> Result<(Self, usize), Error> {
         let Answer {
@@ -49,7 +49,7 @@ impl Response {
             url,
             status,
             headers,
-            body: read_body(&mut body, limit).await?,
+            body: read_body(&mut body, limit, idle).await?,
             verdict: Verdict::Ok,
             attempts: Vec::new(),
         };
@@ -128,10 +128,11 @@ impl From<twinr_h2::Response> for Answer {
     }
 }
 
-async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
+/// Reads `body` to its end, failing once `idle` passes without a byte of it arriving.
+async fn read_body(body: &mut Body, limit: usize, idle: Duration) -> Result<Bytes, Error> {
     let body = match body {
         Body::H2(body) => {
-            let read = body.read_all().await;
+            let read = h2_body(body, idle).await?;
             if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
                 return Err(Error::BodyTooLarge { limit });
             }
@@ -146,7 +147,7 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
         return Err(Error::BodyTooLarge { limit });
     }
     let mut all = BytesMut::new();
-    while let Some(chunk) = body.chunk().await {
+    while let Some(chunk) = next_within(idle, body.chunk()).await? {
         let chunk = chunk.map_err(Error::H1)?;
         if chunk.len() > limit.saturating_sub(all.len()) {
             return Err(Error::BodyTooLarge { limit });
@@ -154,4 +155,26 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
         all.extend_from_slice(&chunk);
     }
     Ok(all.freeze())
+}
+
+/// A buffered HTTP/2 body whole, waiting again whenever bytes of it arrived during the last
+/// `idle`.
+async fn h2_body(
+    body: &mut twinr_h2::Body,
+    idle: Duration,
+) -> Result<Result<Bytes, twinr_h2::Error>, Error> {
+    loop {
+        let before = body.arrived();
+        if let Ok(read) = tokio::time::timeout(idle, body.read_all()).await {
+            return Ok(read);
+        }
+        if body.arrived() == before {
+            return Err(Error::BodyIdleTimeout(idle));
+        }
+    }
+}
+
+async fn next_within<T>(idle: Duration, next: impl Future<Output = T>) -> Result<T, Error> {
+    let waited = tokio::time::timeout(idle, next).await;
+    waited.map_err(|_| Error::BodyIdleTimeout(idle))
 }

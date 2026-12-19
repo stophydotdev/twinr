@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
@@ -17,6 +17,7 @@ const KEPT: usize = 64;
 /// connection reuses slots instead of allocating two per request.
 pub(super) struct Slot<T> {
     receiver_gone: AtomicBool,
+    arrived: AtomicUsize,
     state: Mutex<State<T>>,
 }
 
@@ -98,6 +99,7 @@ pub(super) fn channel<T: Kept>() -> (Sender<T>, Receiver<T>) {
     let slot = kept.unwrap_or_else(|| {
         Arc::new(Slot {
             receiver_gone: AtomicBool::new(false),
+            arrived: AtomicUsize::new(0),
             state: Mutex::new(State::default()),
         })
     });
@@ -125,6 +127,13 @@ impl<T: Kept> Sender<T> {
         Ok(())
     }
 
+    /// Counts `bytes` more of what the value is made of, before it is sent.
+    pub(super) fn arrived(&self, bytes: usize) {
+        if let Some(slot) = &self.0 {
+            slot.arrived.fetch_add(bytes, Ordering::Relaxed);
+        }
+    }
+
     /// Whether the receiver is gone, so nothing sent would be read.
     pub(super) fn is_closed(&self) -> bool {
         let slot = self.0.as_ref();
@@ -148,6 +157,12 @@ impl<T: Kept> Drop for Sender<T> {
 }
 
 impl<T: Kept> Receiver<T> {
+    /// The bytes the sender counted so far.
+    pub(super) fn arrived(&self) -> usize {
+        let slot = self.0.as_ref();
+        slot.map_or(0, |slot| slot.arrived.load(Ordering::Relaxed))
+    }
+
     /// The value if it was sent, without waiting.
     #[cfg(test)]
     pub(super) fn try_recv(&mut self) -> Result<T, Closed> {
@@ -206,6 +221,7 @@ fn give_back<T: Kept>(mut slot: Arc<Slot<T>>) {
         return;
     };
     *only.receiver_gone.get_mut() = false;
+    *only.arrived.get_mut() = 0;
     *only.state.get_mut().unwrap_or_else(PoisonError::into_inner) = State::default();
     T::with_free(|free| {
         if free.len() < KEPT {
