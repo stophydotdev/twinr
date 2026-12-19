@@ -19,7 +19,6 @@ include = [
     "/*.md",
     "/*.toml",
     "/LICENSE-MIT",
-    "/cmake/*.cmake",
     "/deps/boringssl/**/*.[chS]",
     "/deps/boringssl/**/*.inc",
     "/deps/boringssl/**/*.asm",
@@ -89,7 +88,7 @@ relax-cert-validation = []
 
 [build-dependencies]
 bindgen = { workspace = true }
-cmake = { workspace = true }
+cc = { workspace = true }
 fs_extra = { workspace = true }
 fslock = { workspace = true }
 flate2 = "1.1"

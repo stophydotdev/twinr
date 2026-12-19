@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use crate::config::Config;
 
+mod compile;
 mod config;
 mod fetch;
 
@@ -48,35 +49,48 @@ impl bindgen::callbacks::ParseCallbacks for PrefixLinkNames {
     }
 }
 
-fn should_use_cmake_cross_compilation(config: &Config) -> bool {
-    if config.host == config.target {
-        return false;
-    }
-    match config.target_os.as_str() {
-        "macos" | "ios" | "tvos" => {
-            // Cross-compiling for Apple platforms on macOS is supported using the normal Xcode
-            // tools, along with the settings from `cmake_params_apple`.
-            !config.host.ends_with("-darwin")
-        }
-        _ => true,
-    }
-}
+/// Returns an absolute path to the BoringSSL source.
+fn get_boringssl_source_path(config: &Config) -> &Path {
+    static SOURCE_PATH: OnceLock<PathBuf> = OnceLock::new();
 
-// Android NDK >= 19.
-const CMAKE_PARAMS_ANDROID_NDK: &[(&str, &[(&str, &str)])] = &[
-    ("aarch64", &[("ANDROID_ABI", "arm64-v8a")]),
-    ("arm", &[("ANDROID_ABI", "armeabi-v7a")]),
-    ("x86", &[("ANDROID_ABI", "x86")]),
-    ("x86_64", &[("ANDROID_ABI", "x86_64")]),
-];
-
-fn cmake_params_android(config: &Config) -> &'static [(&'static str, &'static str)] {
-    for (android_arch, params) in CMAKE_PARAMS_ANDROID_NDK {
-        if *android_arch == config.target_arch {
-            return params;
+    SOURCE_PATH.get_or_init(|| {
+        if let Some(src_path) = &config.env.source_path {
+            if !src_path.exists() {
+                println!(
+                    "cargo:warning=boringssl source path doesn't exist: {}",
+                    src_path.display()
+                );
+            }
+            return src_path.into();
         }
-    }
-    &[]
+
+        let submodule_dir = "boringssl";
+
+        let src_path = config.out_dir.join(submodule_dir);
+
+        let submodule_path = config.manifest_dir.join("deps").join(submodule_dir);
+
+        let submodule_path = if submodule_path.join("CMakeLists.txt").exists() {
+            submodule_path
+        } else {
+            fetch::pinned_source(config).expect("fetching the pinned BoringSSL source")
+        };
+
+        let _ = fs::remove_dir_all(&src_path);
+        fs_extra::dir::copy(submodule_path, &config.out_dir, &Default::default())
+            .inspect_err(|_| {
+                let _ = fs::remove_dir_all(&config.out_dir);
+            })
+            .expect("copying failed. Try running `cargo clean`");
+
+        // NOTE: .git can be both file and dir, depening on whether it was copied from a submodule
+        // or created by the patches code.
+        let src_git_path = src_path.join(".git");
+        let _ = fs::remove_file(&src_git_path);
+        let _ = fs::remove_dir_all(&src_git_path);
+
+        src_path
+    })
 }
 
 const CMAKE_PARAMS_APPLE: &[(&str, &[(&str, &str)])] = &[
@@ -167,261 +181,6 @@ fn get_apple_sdk_name(config: &Config) -> &'static str {
         "cannot find SDK for {} in CMAKE_PARAMS_APPLE",
         config.target
     );
-}
-
-/// Returns an absolute path to the BoringSSL source.
-fn get_boringssl_source_path(config: &Config) -> &Path {
-    static SOURCE_PATH: OnceLock<PathBuf> = OnceLock::new();
-
-    SOURCE_PATH.get_or_init(|| {
-        if let Some(src_path) = &config.env.source_path {
-            if !src_path.exists() {
-                println!(
-                    "cargo:warning=boringssl source path doesn't exist: {}",
-                    src_path.display()
-                );
-            }
-            return src_path.into();
-        }
-
-        let submodule_dir = "boringssl";
-
-        let src_path = config.out_dir.join(submodule_dir);
-
-        let submodule_path = config.manifest_dir.join("deps").join(submodule_dir);
-
-        let submodule_path = if submodule_path.join("CMakeLists.txt").exists() {
-            submodule_path
-        } else {
-            fetch::pinned_source(config).expect("fetching the pinned BoringSSL source")
-        };
-
-        let _ = fs::remove_dir_all(&src_path);
-        fs_extra::dir::copy(submodule_path, &config.out_dir, &Default::default())
-            .inspect_err(|_| {
-                let _ = fs::remove_dir_all(&config.out_dir);
-            })
-            .expect("copying failed. Try running `cargo clean`");
-
-        // NOTE: .git can be both file and dir, depening on whether it was copied from a submodule
-        // or created by the patches code.
-        let src_git_path = src_path.join(".git");
-        let _ = fs::remove_file(&src_git_path);
-        let _ = fs::remove_dir_all(&src_git_path);
-
-        src_path
-    })
-}
-
-/// Returns the platform-specific output path for lib.
-///
-/// MSVC generator on Windows place static libs in a target sub-folder,
-/// so adjust library location based on platform and build target.
-/// See issue: <https://github.com/alexcrichton/cmake-rs/issues/18>
-fn msvc_lib_subdir(config: &Config) -> Option<&'static str> {
-    if config.target.ends_with("-msvc") {
-        // Code under this branch should match the logic in cmake-rs
-        let debug_env_var = config
-            .env
-            .debug
-            .as_ref()
-            .expect("DEBUG variable not defined in env");
-
-        let deb_info = match debug_env_var.to_str() {
-            Some("false") => false,
-            Some("true") => true,
-            _ => panic!("Unknown DEBUG={debug_env_var:?} env var."),
-        };
-
-        let opt_env_var = config
-            .env
-            .opt_level
-            .as_ref()
-            .expect("OPT_LEVEL variable not defined in env");
-
-        let subdir = match opt_env_var.to_str() {
-            Some("0") => "Debug",
-            Some("1" | "2" | "3") => {
-                if deb_info {
-                    "RelWithDebInfo"
-                } else {
-                    "Release"
-                }
-            }
-            Some("s" | "z") => "MinSizeRel",
-            _ => panic!("Unknown OPT_LEVEL={opt_env_var:?} env var."),
-        };
-
-        Some(subdir)
-    } else {
-        None
-    }
-}
-
-/// Returns a new `cmake::Config` for building BoringSSL.
-///
-/// It will add platform-specific parameters if needed.
-fn get_boringssl_cmake_config(config: &Config) -> cmake::Config {
-    let src_path = get_boringssl_source_path(config);
-    let mut boringssl_cmake = cmake::Config::new(src_path);
-
-    if config.env.cmake_toolchain_file.is_some() {
-        return boringssl_cmake;
-    }
-
-    if config.target_os == "windows" {
-        // Explicitly use the non-debug CRT.
-        // This is required now because newest BoringSSL requires CMake 3.22 which
-        // uses the new logic with CMAKE_MSVC_RUNTIME_LIBRARY introduced in CMake 3.15.
-        // https://github.com/rust-lang/cmake-rs/pull/30#issuecomment-2969758499
-        if config.target_features.iter().any(|f| f == "crt-static") {
-            boringssl_cmake.define("CMAKE_MSVC_RUNTIME_LIBRARY", "MultiThreaded");
-        } else {
-            boringssl_cmake.define("CMAKE_MSVC_RUNTIME_LIBRARY", "MultiThreadedDLL");
-        }
-    }
-
-    if config.host == config.target {
-        return boringssl_cmake;
-    }
-
-    if should_use_cmake_cross_compilation(config) {
-        boringssl_cmake
-            .define("CMAKE_CROSSCOMPILING", "true")
-            .define("CMAKE_C_COMPILER_TARGET", &config.target)
-            .define("CMAKE_CXX_COMPILER_TARGET", &config.target)
-            .define("CMAKE_ASM_COMPILER_TARGET", &config.target);
-    }
-
-    if !config.features.fips {
-        if let Some(cc) = &config.env.cc {
-            boringssl_cmake.define("CMAKE_C_COMPILER", cc);
-        }
-        if let Some(cxx) = &config.env.cxx {
-            boringssl_cmake.define("CMAKE_CXX_COMPILER", cxx);
-        }
-    }
-
-    if let Some(sysroot) = &config.env.sysroot {
-        boringssl_cmake.define("CMAKE_SYSROOT", sysroot);
-    }
-
-    if let Some(toolchain) = &config.env.compiler_external_toolchain {
-        boringssl_cmake
-            .define("CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN", toolchain)
-            .define("CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN", toolchain)
-            .define("CMAKE_ASM_COMPILER_EXTERNAL_TOOLCHAIN", toolchain);
-    }
-
-    // Add platform-specific parameters for cross-compilation.
-    match &*config.target_os {
-        "android" => {
-            // We need ANDROID_NDK_HOME to be set properly.
-            let android_ndk_home = config
-                .env
-                .android_ndk_home
-                .as_ref()
-                .expect("Please set ANDROID_NDK_HOME for Android build");
-            for (name, value) in cmake_params_android(config) {
-                eprintln!("android arch={} add {}={}", config.target_arch, name, value);
-                boringssl_cmake.define(name, value);
-            }
-            let toolchain_file = android_ndk_home.join("build/cmake/android.toolchain.cmake");
-            let toolchain_file = toolchain_file.to_str().unwrap();
-            eprintln!("android toolchain={toolchain_file}");
-            boringssl_cmake.define("CMAKE_TOOLCHAIN_FILE", toolchain_file);
-
-            // 21 is the minimum level tested. You can give higher value.
-            boringssl_cmake.define("CMAKE_SYSTEM_VERSION", "21");
-            boringssl_cmake.define("CMAKE_ANDROID_STL_TYPE", "c++_shared");
-        }
-
-        "macos" => {
-            for (name, value) in cmake_params_apple(config) {
-                eprintln!("macos arch={} add {}={}", config.target_arch, name, value);
-                boringssl_cmake.define(name, value);
-            }
-        }
-
-        "ios" => {
-            for (name, value) in cmake_params_apple(config) {
-                eprintln!("ios arch={} add {}={}", config.target_arch, name, value);
-                boringssl_cmake.define(name, value);
-            }
-
-            // Bitcode is always on.
-            let bitcode_cflag = "-fembed-bitcode";
-
-            // Hack for Xcode 10.1.
-            let target_cflag = if config.target_arch == "x86_64" {
-                "-target x86_64-apple-ios-simulator"
-            } else {
-                ""
-            };
-
-            let cflag = format!("{bitcode_cflag} {target_cflag}");
-            boringssl_cmake.define("CMAKE_ASM_FLAGS", &cflag);
-            boringssl_cmake.cflag(&cflag);
-        }
-
-        "tvos" => {
-            // Unlike the `ios` arm above, no bitcode flag: bitcode was deprecated in
-            // Xcode 14 and the tvOS targets postdate it, so the SDK never wants it.
-            for (name, value) in cmake_params_apple(config) {
-                eprintln!("tvos arch={} add {}={}", config.target_arch, name, value);
-                boringssl_cmake.define(name, value);
-            }
-        }
-
-        "windows" if config.host.contains("windows") => {
-            // BoringSSL's CMakeLists.txt isn't set up for cross-compiling using Visual Studio.
-            // Disable assembly support so that it at least builds.
-            boringssl_cmake.define("OPENSSL_NO_ASM", "YES");
-        }
-
-        "linux" => match &*config.target_arch {
-            "x86" => {
-                boringssl_cmake.define(
-                    "CMAKE_TOOLCHAIN_FILE",
-                    // `src_path` can be a path relative to the manifest dir, but
-                    // cmake hates that.
-                    config
-                        .manifest_dir
-                        .join(src_path)
-                        .join("util/32-bit-toolchain.cmake")
-                        .as_os_str(),
-                );
-            }
-            "aarch64" => {
-                boringssl_cmake.define(
-                    "CMAKE_TOOLCHAIN_FILE",
-                    config
-                        .manifest_dir
-                        .join("cmake/aarch64-linux.cmake")
-                        .as_os_str(),
-                );
-            }
-            "arm" => {
-                boringssl_cmake.define(
-                    "CMAKE_TOOLCHAIN_FILE",
-                    config
-                        .manifest_dir
-                        .join("cmake/armv7-linux.cmake")
-                        .as_os_str(),
-                );
-            }
-            _ => {
-                println!(
-                    "cargo:warning=no toolchain file configured by boring-sys for {}",
-                    config.target
-                );
-            }
-        },
-
-        _ => {}
-    }
-
-    boringssl_cmake
 }
 
 fn pick_best_android_ndk_toolchain(toolchains_dir: &Path) -> io::Result<OsString> {
@@ -723,33 +482,11 @@ fn build_boringssl_or_get_prebuilt(config: &Config) -> &Path {
             return path.into();
         }
 
-        let mut cfg = get_boringssl_cmake_config(config);
-        cfg.define("BORINGSSL_PREFIX", SYMBOL_PREFIX);
-
-        let num_jobs = std::env::var("NUM_JOBS").ok().or_else(|| {
-            std::thread::available_parallelism()
-                .ok()
-                .map(|t| t.to_string())
-        });
-        if let Some(num_jobs) = num_jobs {
-            cfg.env("CMAKE_BUILD_PARALLEL_LEVEL", num_jobs);
-        }
-
         if config.features.fips {
-            cfg.define("CMAKE_C_COMPILER", "clang")
-                .define("CMAKE_CXX_COMPILER", "clang++")
-                .define("CMAKE_ASM_COMPILER", "clang")
-                .define("FIPS", "1");
+            panic!("boring-sys builds BoringSSL with the cc crate, and its FIPS build needs CMake");
         }
-
-        cfg.build_target("ssl").build();
-        let path = cfg.build_target("crypto").build();
-        let build_dir = path.join("build");
-        if build_dir.exists() {
-            build_dir
-        } else {
-            path
-        }
+        compile::build(config, get_boringssl_source_path(config), SYMBOL_PREFIX)
+            .expect("compiling BoringSSL")
     })
 }
 
@@ -836,7 +573,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 fn emit_link_directives(config: &Config) {
     let bssl_dir = build_boringssl_or_get_prebuilt(config);
-    let msvc_lib_subdir = msvc_lib_subdir(config);
 
     let subdirs =
         if config.is_bazel || (config.features.is_fips_like() && config.env.path.is_some()) {
@@ -847,10 +583,6 @@ fn emit_link_directives(config: &Config) {
 
     for subdir in subdirs {
         let dir = bssl_dir.join(subdir);
-        let dir = msvc_lib_subdir
-            .map(|s| dir.join(s))
-            .filter(|d| d.exists())
-            .unwrap_or(dir);
         println!("cargo:rustc-link-search=native={}", dir.display());
     }
 
