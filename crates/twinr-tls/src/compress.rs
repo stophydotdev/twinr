@@ -28,9 +28,14 @@ impl CertificateCompressor for Zlib {
     const CAN_DECOMPRESS: bool = true;
 
     fn decompress<W: Write>(&self, input: &[u8], output: &mut W) -> io::Result<()> {
-        let inflated =
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(input, MAX_INFLATED_BYTES)
-                .map_err(|error| io::Error::other(error.to_string()))?;
+        let limit = u64::try_from(MAX_INFLATED_BYTES).map_err(io::Error::other)?;
+        let mut inflated = Vec::new();
+        flate2::read::ZlibDecoder::new(input)
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut inflated)?;
+        if inflated.len() > MAX_INFLATED_BYTES {
+            return Err(io::Error::other("a certificate that inflates past 1 MiB"));
+        }
         output.write_all(&inflated)
     }
 }
@@ -50,3 +55,6 @@ pub(crate) fn zstd(input: &[u8], length: usize) -> Option<Vec<u8>> {
     decoder.take(limit).read_to_end(&mut inflated).ok()?;
     (inflated.len() == length).then_some(inflated)
 }
+
+#[cfg(test)]
+mod tests;
