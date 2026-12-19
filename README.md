@@ -26,7 +26,7 @@ npm install @stophy/twinr       # Node.js 20+, ESM and CommonJS, typed
 pip install twinr               # Python 3.10+, asyncio and blocking, typed
 ```
 
-Prebuilt for Linux (x64 and arm64, glibc and musl) and macOS (x64 and arm64), and for Windows x64 on npm. Building from source needs `cmake`, `git` and a C++ compiler.
+Prebuilt for Linux (x64 and arm64, glibc and musl) and macOS (x64 and arm64), and for Windows x64 on npm. Building from source needs a C++ compiler and libclang, for bindgen; no CMake. `BORING_BSSL_PATH` points a build at a BoringSSL that an earlier build wrote with `BORING_BSSL_INSTALL_DIR`, so the C++ compiles once per machine.
 
 ## Features
 

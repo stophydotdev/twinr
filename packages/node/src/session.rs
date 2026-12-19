@@ -77,6 +77,10 @@ pub struct RequestInit {
     pub headers: Option<Vec<(String, String)>>,
     /// The body, sent with `content-length`.
     pub body: Option<Either<String, Buffer>>,
+    /// The locale its `accept-language` asks in, such as `de-DE`; the session's when left out.
+    pub locale: Option<String>,
+    /// The lane of the session's limiter that holds it; the session's when left out.
+    pub lane: Option<String>,
 }
 
 /// One browser identity for life, with its own connections and cookie jar.
@@ -247,8 +251,11 @@ impl Session {
             method,
             headers,
             body,
+            locale,
+            lane,
         } = init.unwrap_or_default();
-        let mut request = self.inner.request(method.as_deref().unwrap_or("GET"), url);
+        let request = self.inner.request(method.as_deref().unwrap_or("GET"), url);
+        let mut request = crate::builder::settled(request, locale, lane);
         for (name, value) in headers.into_iter().flatten() {
             request = request.header(&name, value);
         }

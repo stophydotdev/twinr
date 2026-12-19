@@ -45,4 +45,4 @@ async fn main() -> Result<(), twinr::Error> {
 |---|---|---|
 | `crawl` | off | `twinr::crawl`: scopes, `robots.txt`, sitemaps and checkpoints |
 
-Building needs `cmake`, `git` and a C++ compiler for BoringSSL. [`examples/`](https://github.com/stophydotdev/twinr/tree/main/crates/twinr/examples) has a GET with its verdict, a sticky proxy session, a fork with imported cookies and a crawl. The [repository](https://github.com/stophydotdev/twinr) has the Node.js and Python packages and the benchmarks. MIT licensed.
+Building needs a C++ compiler and libclang for BoringSSL, no CMake; set `BORING_BSSL_PATH` to reuse one built with `BORING_BSSL_INSTALL_DIR`. [`examples/`](https://github.com/stophydotdev/twinr/tree/main/crates/twinr/examples) has a GET with its verdict, a sticky proxy session, a fork with imported cookies and a crawl. The [repository](https://github.com/stophydotdev/twinr) has the Node.js and Python packages and the benchmarks. MIT licensed.
