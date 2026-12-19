@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Changed
+
+- `BodyBudget` charges a body as it arrives instead of reserving `max_body_size` before each request: its `content-length` once the head declares one, else each HTTP/1.1 chunk as it is read, or an HTTP/2 body once it is whole, then its decoded length. A budget no longer caps concurrent reads at `limit / max_body_size`; a body that does not fit fails with `Error::BodyBudgetExceeded` after its head instead of before sending, and `requested` is the bytes it needed.
+
 ## [0.2.0]
 
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.

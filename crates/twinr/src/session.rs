@@ -134,11 +134,8 @@ impl fmt::Debug for Session {
 }
 
 impl Inner {
-    pub(crate) fn reserve_body(&self, max_body: usize) -> Result<Option<Reservation>, Error> {
-        self.body_budget
-            .as_ref()
-            .map(|budget| budget.reserve(max_body))
-            .transpose()
+    pub(crate) fn reserve_body(&self) -> Option<Reservation> {
+        self.body_budget.as_ref().map(BodyBudget::nothing)
     }
 
     /// Sends `hop` with the outgoing fields after the template's, and returns the response head

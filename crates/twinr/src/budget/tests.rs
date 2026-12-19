@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use tokio::sync::Notify;
@@ -45,44 +44,83 @@ fn stalling(path: &str, signal: &Notify) -> Reply {
 }
 
 #[tokio::test]
-async fn another_session_is_refused_on_first_poll_until_cancellation() {
+async fn a_stalled_read_holds_only_what_arrived_so_another_is_admitted() {
     let arrived = Arc::new(Notify::new());
     let signal = Arc::clone(&arrived);
     let server = Server::start(move |seen| stalling(&seen.path, &signal)).await;
     let budget = BodyBudget::new(100);
     let first = server.chrome().body_budget(&budget).build().unwrap();
-    let second = server
-        .chrome()
-        .body_budget(&budget)
-        .max_body_size(21)
-        .build()
-        .unwrap();
+    let second = server.chrome().body_budget(&budget).build().unwrap();
     let request = first.get(&server.url("/stall")).max_body_size(80);
     let task = tokio::spawn(request.send());
     timeout(Duration::from_secs(5), arrived.notified())
         .await
         .unwrap();
-    let url = server.url("/");
-    let mut refused = Box::pin(second.get(&url).send());
-    let result = refused
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()));
-    assert!(matches!(
-        result,
-        Poll::Ready(Err(Error::BodyBudgetExceeded {
-            limit: 100,
-            requested: 21,
-            available: 20,
-        }))
-    ));
-    assert_eq!(server.seen().len(), 1);
-    assert_eq!(budget.available(), 20);
+    assert_eq!(budget.available(), 100);
+    let read = second
+        .get(&server.url("/"))
+        .max_body_size(1 << 20)
+        .send()
+        .await;
+    assert!(read.unwrap().body.is_empty());
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     assert_eq!(budget.available(), 100);
-    let empty = second.get(&url).send().await.unwrap();
-    assert!(empty.body.is_empty());
-    assert_eq!(budget.available(), 100);
+}
+
+fn sized(seen: &Seen) -> Reply {
+    match seen.path.as_str() {
+        "/small" => Reply::ok(vec![b's'; 60]),
+        "/chunked" => Reply::ok(vec![b'c'; 300]).with("transfer-encoding", "chunked"),
+        _ => Reply::ok(vec![b'b'; 300]),
+    }
+}
+
+async fn charged_then_refused(quirk: Quirk, refused_paths: &[&str]) {
+    let server = Server::start_with(quirk, sized).await;
+    let budget = BodyBudget::new(256);
+    let session = server.chrome().body_budget(&budget).max_body_size(1 << 30);
+    let session = session.build().unwrap();
+    let small = session.get(&server.url("/small")).send().await.unwrap();
+    assert_eq!(budget.available(), 196);
+    for path in refused_paths {
+        let refused = session.get(&server.url(path)).send().await;
+        let full = matches!(
+            refused,
+            Err(Error::BodyBudgetExceeded {
+                limit: 256,
+                available: 196,
+                ..
+            })
+        );
+        assert!(full, "{path}: {refused:?}");
+        assert_eq!(budget.available(), 196);
+    }
+    drop(small);
+    assert_eq!(budget.available(), 256);
+}
+
+#[tokio::test]
+async fn a_body_is_charged_its_length_and_one_that_does_not_fit_gives_back_what_it_held() {
+    charged_then_refused(Quirk::None, &["/big"]).await;
+    charged_then_refused(Quirk::Http1, &["/big", "/chunked"]).await;
+}
+
+#[tokio::test]
+async fn a_decoded_body_is_charged_its_decoded_length() {
+    let server =
+        Server::start(|_| Reply::ok(gzip(&[0; 300])).with("content-encoding", "gzip")).await;
+    let budget = BodyBudget::new(256);
+    let session = server.chrome().body_budget(&budget).max_body_size(1024);
+    let refused = session.build().unwrap().get(&server.url("/")).send().await;
+    assert!(
+        matches!(
+            refused,
+            Err(Error::BodyBudgetExceeded { requested: 300, .. })
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(budget.available(), 256);
 }
 
 #[tokio::test]
@@ -149,36 +187,11 @@ fn a_timed_out_decode_returns_capacity_before_a_worker_is_free() {
 fn exact_fit_and_refusal_do_not_wrap_at_usize_max() {
     let budget = BodyBudget::new(usize::MAX);
     let shared = budget.clone();
-    let held = shared.reserve(usize::MAX).unwrap();
+    let mut held = shared.nothing();
+    held.grow_to(usize::MAX).unwrap();
     assert_eq!(budget.available(), 0);
-    assert!(budget.reserve(1).is_err());
-    drop(budget.reserve(0).unwrap());
+    assert!(budget.nothing().grow_to(1).is_err());
+    budget.nothing().grow_to(0).unwrap();
     drop(held);
     assert_eq!(budget.available(), usize::MAX);
-}
-
-async fn read(session: crate::Session, url: String) -> Result<usize, Error> {
-    session.get(&url).send().await.map(|page| page.body.len())
-}
-
-#[tokio::test]
-async fn a_caller_retrying_a_full_budget_in_a_loop_does_not_starve_the_admitted_request() {
-    let server = Server::start(|_| Reply::ok(vec![b'p'; 8192])).await;
-    let budget = BodyBudget::new(1 << 20);
-    let session = server.chrome().body_budget(&budget).max_body_size(1 << 20);
-    let session = session.build().unwrap();
-    let url = server.url("/");
-    let admitted = tokio::spawn(read(session.clone(), url.clone()));
-    tokio::task::yield_now().await;
-    let mut refused = 0;
-    while !admitted.is_finished() && refused < 100_000 {
-        match session.get(&url).send().await {
-            Err(Error::BodyBudgetExceeded { .. }) => refused += 1,
-            Ok(_) => break,
-            Err(other) => panic!("{other:?}"),
-        }
-    }
-    assert!(admitted.is_finished(), "starved behind {refused} refusals");
-    let read = timeout(Duration::from_secs(10), admitted).await;
-    assert_eq!(read.unwrap().unwrap().unwrap(), 8192);
 }

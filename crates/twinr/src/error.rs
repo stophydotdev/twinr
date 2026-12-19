@@ -123,14 +123,15 @@ pub enum Error {
         /// The lane the session was given.
         lane: String,
     },
-    /// The shared response body budget cannot admit another attempt.
+    /// The shared response body budget cannot hold this response's body.
     #[error("body budget exhausted: requested {requested} bytes, {available} of {limit} available")]
     BodyBudgetExceeded {
         /// Total budget in bytes.
         limit: usize,
-        /// The attempt's body cap in bytes.
+        /// The bytes the body needed held when it was refused: its declared length, what had
+        /// arrived, or its decoded length.
         requested: usize,
-        /// Bytes available when admission failed.
+        /// Bytes available when it was refused.
         available: usize,
     },
     /// A response body, as it arrived or after a content coding, grew past its limit: the

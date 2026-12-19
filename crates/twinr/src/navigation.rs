@@ -69,13 +69,7 @@ pub(crate) async fn follow(
     loop {
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
-        let reservation = match inner.reserve_body(sending.max_body) {
-            Ok(reservation) => reservation,
-            Err(full) => {
-                tokio::task::coop::consume_budget().await;
-                return Err(full);
-            }
-        };
+        let reservation = inner.reserve_body();
         let outgoing = Outgoing {
             fields: navigation.fields(inner, sending.jar, &hop),
             hints_late: !navigation.restarted.is_empty(),

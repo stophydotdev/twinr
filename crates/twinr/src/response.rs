@@ -38,18 +38,22 @@ impl Response {
         url: Url,
         answer: Answer,
         limit: usize,
-        reservation: Option<Reservation>,
+        mut reservation: Option<Reservation>,
     ) -> Result<(Self, usize), Error> {
+        let declared = answer.declared_len().filter(|len| *len <= limit);
         let Answer {
             status,
             headers,
             mut body,
         } = answer;
+        if let (Some(charge), Some(len)) = (reservation.as_mut(), declared) {
+            charge.grow_to(len)?;
+        }
         let mut response = Self {
             url,
             status,
             headers,
-            body: read_body(&mut body, limit).await?,
+            body: read_body(&mut body, limit, reservation.as_mut()).await?,
             verdict: Verdict::Ok,
             attempts: Vec::new(),
         };
@@ -62,7 +66,7 @@ impl Response {
         let finish = move || {
             let decoded = decode(std::mem::take(&mut response.body), &codings, limit)?;
             response.body = match reservation {
-                Some(charge) => charge.retain(decoded),
+                Some(charge) => charge.retain(decoded)?,
                 None => decoded,
             };
             let now = SystemTime::now();
@@ -128,14 +132,36 @@ impl From<twinr_h2::Response> for Answer {
     }
 }
 
-async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
+impl Answer {
+    fn declared_len(&self) -> Option<usize> {
+        let field = self
+            .headers
+            .iter()
+            .find(|field| field.name == "content-length")?;
+        std::str::from_utf8(&field.value).ok()?.trim().parse().ok()
+    }
+}
+
+/// Reads `body`, growing `charge` to cover what arrived: each HTTP/1.1 chunk as it is read,
+/// an HTTP/2 body once it is whole.
+async fn read_body(
+    body: &mut Body,
+    limit: usize,
+    mut charge: Option<&mut Reservation>,
+) -> Result<Bytes, Error> {
+    let mut hold = |bytes: usize| match charge.as_deref_mut() {
+        Some(charge) if bytes > charge.held() => charge.grow_to(bytes),
+        _ => Ok(()),
+    };
     let body = match body {
         Body::H2(body) => {
             let read = body.read_all().await;
             if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
                 return Err(Error::BodyTooLarge { limit });
             }
-            return read.map_err(Error::H2);
+            let read = read.map_err(Error::H2)?;
+            hold(read.len())?;
+            return Ok(read);
         }
         Body::H1(body) => body,
     };
@@ -151,6 +177,7 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
         if chunk.len() > limit.saturating_sub(all.len()) {
             return Err(Error::BodyTooLarge { limit });
         }
+        hold(all.len() + chunk.len())?;
         all.extend_from_slice(&chunk);
     }
     Ok(all.freeze())
