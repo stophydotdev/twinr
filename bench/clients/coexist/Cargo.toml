@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
-twinr = { path = "../../../crates/core" }
+twinr = { path = "../../../crates/twinr" }
 wreq = { git = "https://github.com/0x676e67/wreq", rev = "cd76bcdf1307153de289d34e072528bdf0510a3b", default-features = false, features = ["chromium-roots", "cookies", "stream", "tokio-rt"] }
 
 # wreq at this rev builds against btls's main branch through its own [patch], which doesn't reach

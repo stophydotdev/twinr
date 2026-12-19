@@ -1,5 +1,5 @@
-//! Writes `python/twinr/_catalog.py`: the `Browser` and `Os` literal types, from the same
-//! `profiles/` the core crate bundles, so a type checker rejects a browser or OS twinr lacks.
+//! Writes `python/twinr/_catalog.py`: the `Browser` and `Os` literal types, from the profiles
+//! the core crate bundles, so a type checker rejects a browser or OS twinr lacks.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -7,12 +7,17 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-include!("../shared/catalog.rs");
+fn catalog() -> Result<(BTreeSet<String>, BTreeSet<String>), Box<dyn Error>> {
+    let names = |key: &str| -> Result<BTreeSet<String>, std::env::VarError> {
+        Ok(std::env::var(key)?.split(',').map(str::to_owned).collect())
+    };
+    Ok((names("DEP_TWINR_BROWSERS")?, names("DEP_TWINR_SYSTEMS")?))
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let (browsers, systems) = catalog()?;
     let mut module = String::from(
-        "\"\"\"The browsers and operating systems twinr bundles, written by build.rs from profiles/.\"\"\"\n\n",
+        "\"\"\"The browsers and operating systems twinr bundles, written by build.rs.\"\"\"\n\n",
     );
     module.push_str("from typing import Literal\n\n");
     writeln!(module, "Browser = Literal[{}]", quoted(&browsers))?;

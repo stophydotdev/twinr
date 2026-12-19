@@ -30,7 +30,7 @@ Prebuilt for Linux (x64 and arm64, glibc and musl) and macOS (x64 and arm64), an
 
 ## Features
 
-- **Byte-for-byte browsers.** 108 Chrome and Firefox releases as data, Chrome 100–159 and Firefox 115–162, each checked in CI against bytes captured from the real browser.
+- **Byte-for-byte browsers.** The newest releases as data: Chrome 155–159, Firefox 160–162 and Safari 27, each checked in CI against bytes captured from the real browser.
 - **A verdict on every response.** `Ok`, `Walled { vendor, signal }`, `Throttled`, `Refused` or `Hollow`, for Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva, AWS WAF and 10 more. A 200 with a challenge page is `Walled`, not content.
 - **One connection, like Chrome.** Parallel requests to an origin share one HTTP/2 connection.
 - **Cookie handoff.** Build a session from a real browser's `User-Agent` and import its cookies, so a clearance it earned keeps working.
@@ -140,19 +140,36 @@ twinr runs no JavaScript. Walls that score a page with a JavaScript sensor need 
 
 ## FAQ
 
-**Which browsers and systems?** Chrome 100–159 and Firefox 115–162 on Linux, Chrome 145–157 on Windows and 145–158 on macOS. `Browser::versions_for(os)` lists them; any other version fails with `NoProfile`.
+**Which browsers and systems?** Chrome 155–159 and Firefox 160–162 on Linux, Chrome 155–157 on Windows, Chrome 155–158 and Safari 27 on macOS. `Browser::versions_for(os)` lists them; any other version fails with `NoProfile`.
 
 **How do I know it matches?** CI compares every profile with the real browser's captured bytes, and `bench/` checks live fingerprints on tls.peet.ws. A setting BoringSSL can't send fails the build as a typed `Gap`.
 
-**Does it do HTTP/3?** Not in sessions yet; `twinr-h3` holds the QUIC and HTTP/3 work.
+**Does it do HTTP/3?** No. twinr is built for scraping through proxies, and Chrome doesn't use QUIC through a `CONNECT` proxy.
 
 ## Documentation
 
-- [Node.js package](packages/node/README.md) · [Python package](packages/python/README.md) · [Rust crate](crates/core/README.md) and [docs.rs](https://docs.rs/twinr)
-- [Profiles](profiles/README.md): where each browser version comes from
-- [Benchmarks](bench/results.md) and their [method](bench/method.md) · [Qualification](QUALIFICATION.md)
-- [llms.txt](docs/llms.txt): the API on one page, for coding agents
+- [Node.js package](packages/node/README.md) · [Python package](packages/python/README.md) · [Rust crate](crates/twinr/README.md), its [examples](crates/twinr/examples) and [docs.rs](https://docs.rs/twinr)
+- [Profiles](crates/twinr/profiles/README.md): where each browser version comes from
+- [Benchmarks](bench/results.md) and their [method](bench/method.md) · [Qualification](#qualification)
+- [llms.txt](llms.txt): the API on one page, for coding agents
 - [Changelog](CHANGELOG.md)
+
+## Qualification
+
+What is known about twinr, and how. **Golden**: bytes compared with a real browser's capture, for that browser, version and OS only. **Tested**: a deterministic test in `cargo xtask ci`, no network. **Measured**: one machine, with its method.
+
+| Kind | Area | Fails when |
+|---|---|---|
+| Golden | Every profile (`every_profile_sends_what_its_browser_sent_but_its_known_gaps`) | ClientHello, HTTP/2 preface, SETTINGS, `WINDOW_UPDATE`, PRIORITY or header order differ from `<major>.capture.json` |
+| Golden | Windows and macOS (`os_capture`) | A persona differs from that OS's capture, or from the Linux profile beyond its OS values |
+| Golden | Extension order, header slots, HTTP/2 wire | Chrome's per-connection shuffle is lost, an added header leaves Chrome's slot, or a connection's frames differ |
+| Tested | Hostile HTTP/2 peers and floods (`twinr-h2 hostile`) | A request has no typed outcome by its deadline, unsent output reaches 2 MiB, or a flood is not ended with `ENHANCE_YOUR_CALM` |
+| Tested | Faults, cancellation, stream lifecycle, connections, interop | A request gets the wrong typed outcome or another response's bytes, a stream or connection outlives its owner, or the `h2` crate's server fails a request |
+| Measured | [`bench/results.md`](bench/results.md) ([method](bench/method.md)) | 81,458 req/s at 21.4 µs CPU per request with 64 in flight; 44.4 KiB per idle session; live JA4, Akamai HTTP/2 and header order match Chrome 159 |
+
+Limits these tests hold: a field block of at most 1,024 CONTINUATION frames and 1 MiB; reading stops while 1 MiB of output is unsent; 1,000 frames that move no request forward per 10 seconds; 1,024 frames per poll of the driver.
+
+Not claimed: detection rates against production bot defences, soak runs longer than a benchmark, loom models, and HTTP/3.
 
 ## Contributing
 

@@ -5,10 +5,10 @@ Rust HTTP client for scraping whose TLS, HTTP/2 and headers match a real browser
 ## Gates
 
 - `cargo xtask ci` runs every gate CI runs. Done means it exits 0.
-- `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `crates/tls/src/ffi*`.
+- `cargo xtask repo` runs the fast ones: file size, plain comments and unsafe code outside `crates/twinr-tls/src/ffi*`.
 - `cargo xtask fuzz [seconds]` and `cargo xtask kani` run the fuzz targets and the `#[cfg(kani)]` proofs; CI runs both.
 - Enable the hook once per clone: `git config core.hooksPath .githooks`.
-- `boring-sys` on branch `vendor/boring-5.6.1` patches BoringSSL; `cargo xtask boringssl` checks it applies `crates/tls/boringssl/`'s patches. To change one, push it there (see `twinr.series`) and bump `rev`.
+- `boring-sys` on branch `vendor/boring-5.6.1` patches BoringSSL; `cargo xtask boringssl` checks it applies `crates/twinr-tls/boringssl/`'s patches. To change one, push it there (see `twinr.series`) and bump `rev`.
 
 Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#[expect(clippy::name, reason = "...")]` on that item. The reason states the constraint.
 
@@ -16,13 +16,13 @@ Every lint is `deny`; nothing warns. When a lint is wrong for one item, write `#
 
 Each top-level folder is lowercase, one word, and exists only once it holds code.
 
-- `crates/` the Rust crates. Folder `core` is the `twinr` crate (personas, sessions, verdicts); `tls`, `h2`, `h3` and `capture` are `twinr-<folder>`: the BoringSSL connector driven by a `TlsSpec`, HTTP/2 driven by an `H2Spec`, QUIC and HTTP/3, and the server CI points real browsers at to record golden bytes.
+- `crates/<name>/` one crate each. `twinr`: sessions, verdicts, `crawl`, with `profiles/` and `examples/`. `twinr-tls`: BoringSSL driven by a `TlsSpec`. `twinr-h2`: HTTP/2 driven by an `H2Spec`. `twinr-capture`: records real browsers' golden bytes.
 - `fuzz/` cargo-fuzz targets for the parsers a hostile server feeds, with seed corpora in `fuzz/seeds/`.
 - `xtask/` the gates and the dev commands (`advisories`, `boringssl`, `profiles`, `capture`, `land`, `fuzz`, `kani`); `xtask/src/main.rs` says what each does.
-- `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests.
+- `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests. Node includes Python's `src/builder.rs`; both read `DEP_TWINR_BROWSERS`/`SYSTEMS` from `twinr`'s build script.
 - `packages/python/` the `twinr` Python package: PyO3 over the core, built with maturin; `pytest` and `mypy` run there.
 - `.github/` CI, the security workflow (gitleaks, advisory watch), templates and the contributing, security and trademark policies.
-- `profiles/` browser profiles made by `twinr-capture profile`: `chrome/<major>.json` with OS values as placeholders, `chrome/os.json` holding those valid for every version, `chrome/<major>.<os>.json` those of an OS only that version was captured on, `chrome/<major>.capture.json` and `<major>.<os>.capture.json`, the real browser's bytes golden tests compare against, and `chrome/159.accept-ch.json` and `159.critical-ch.json`, its hinted requests.
+- `crates/twinr/profiles/` the newest releases, made by `twinr-capture profile`: `<browser>/<major>.json` with OS values as placeholders, `os.json` the values every version shares, `<major>.<os>.json` an OS only that version has, `*.capture.json` the real browser's bytes golden tests compare against. `chrome/156.json` and `firefox/162.json` are the bases the rest derive from.
 
 Tool configs live in `Cargo.toml` and `.cargo/`.
 
@@ -36,7 +36,7 @@ Tool configs live in `Cargo.toml` and `.cargo/`.
 
 ## Code
 
-- Unsafe code lives only in `crates/tls/src/ffi*`, each item under `#[expect(unsafe_code, reason = "...")]` stating the C contract it relies on.
+- Unsafe code lives only in `crates/twinr-tls/src/ffi*`, each item under `#[expect(unsafe_code, reason = "...")]` stating the C contract it relies on.
 - Names carry the meaning. `///` docs on public items are the only comments; a constraint we cannot change goes in the docs of the item it binds.
 - Each file stays under 3,000 tokens. Split a growing file into siblings named for each job.
 - Tests cover behaviour that matters, next to the code in `#[cfg(test)] mod tests`.

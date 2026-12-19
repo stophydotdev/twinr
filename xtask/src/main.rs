@@ -1,14 +1,14 @@
 //! Repository gates: `cargo xtask ci` runs every gate, `cargo xtask repo` runs the fast ones.
 //! `cargo xtask advisories` checks the BoringSSL revision and dependency tree against current advisories
 //! and prints a report only when it finds something. `cargo xtask boringssl` checks the BoringSSL
-//! patch boring-sys builds with is `crates/tls/boringssl`'s; `ci` runs it. `cargo xtask fuzz [seconds]` runs every fuzz
+//! patch boring-sys builds with is `crates/twinr-tls/boringssl`'s; `ci` runs it. `cargo xtask fuzz [seconds]` runs every fuzz
 //! target, 30 seconds each by default, and `cargo xtask kani` checks every Kani proof; both need the
 //! tools the fuzz job in CI installs. `cargo xtask profiles [firefox] 100..=159` captures Chrome or
 //! Firefox releases into browser profiles, a dev tool that downloads each build and needs `curl`,
 //! `unzip` or `tar`, and `df`. `cargo xtask capture` records one release on this machine's OS, and
 //! `cargo xtask land` turns the Linux, Windows and macOS captures of a release into its profile
 //! files; `.github/workflows/capture.yml` runs both. `cargo xtask roots [commit]` writes the
-//! Chrome Root Store at a Chromium commit, the recorded one by default, into `crates/tls/roots/`.
+//! Chrome Root Store at a Chromium commit, the recorded one by default, into `crates/twinr-tls/roots/`.
 
 mod advisories;
 mod boringssl;

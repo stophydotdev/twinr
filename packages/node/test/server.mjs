@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const NEWEST_CHROME = Math.max(
-  ...readdirSync(new URL("../../../profiles/chrome", import.meta.url))
+  ...readdirSync(new URL("../../../crates/twinr/profiles/chrome", import.meta.url))
     .map((file) => Number.parseInt(file, 10))
     .filter(Number.isFinite),
 );

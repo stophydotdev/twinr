@@ -1,4 +1,4 @@
-"""The browsers and operating systems twinr bundles, written by build.rs from profiles/."""
+"""The browsers and operating systems twinr bundles, written by build.rs."""
 
 from typing import Literal
 

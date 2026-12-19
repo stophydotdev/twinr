@@ -164,9 +164,9 @@ describe("errors", () => {
         assert.equal(error.browser, "chrome");
         assert.equal(error.os, "linux");
         assert.equal(error.version, 99);
-        assert.equal(error.oldest, 100);
+        assert.equal(error.oldest, 155);
         assert.equal(error.newest, NEWEST_CHROME);
-        assert.equal(error.message, `no chrome 99 on linux; twinr has chrome on linux 100 to ${NEWEST_CHROME}`);
+        assert.equal(error.message, `no chrome 99 on linux; twinr has chrome on linux 155 to ${NEWEST_CHROME}`);
         return true;
       },
     );
