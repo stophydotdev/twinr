@@ -83,8 +83,6 @@ fn every_profile_has_a_golden_capture() {
             "156.capture-2.json",
             "159.accept-ch.json",
             "159.critical-ch.json",
-            "third-party.macos.json",
-            "third-party.windows.json",
         ];
         let safari = ["27.link.capture.json", "27.form.capture.json"];
         let third_party = super::golden::third_party::files(browser);
