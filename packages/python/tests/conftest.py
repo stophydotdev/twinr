@@ -43,6 +43,8 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         HINTED.append(path)
         hints = b"sec-ch-ua-arch, sec-ch-ua-bitness"
         headers = [*headers, (b"accept-ch", hints), (b"critical-ch", hints)]
+    elif path == "/shift-jis":
+        headers, content = [(b"content-type", b"text/html; charset=shift_jis")], "日本語".encode("shift_jis")
     elif path == "/throttled":
         status, headers = 429, [*headers, (b"retry-after", b"7")]
     elif path == "/walled":
