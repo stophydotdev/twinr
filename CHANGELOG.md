@@ -4,6 +4,26 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+## [0.2.0]
+
+The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.
+
+### Removed
+
+- Chrome 100 to 154 and Firefox 115 to 159. twinr bundles Chrome 155 to 159 on Linux, 155 to 157 on Windows and 155 to 158 on macOS, Firefox 160 to 162 on Linux, and Safari 27 on macOS. Asking for an older version fails with `Error::NoProfile`, naming the range there. `cargo xtask profiles` still captures any older release.
+- `twinr-h3`, and `QuicTls`, `TlsSpec::is_quic`, `Extension::QuicTransportParameters`, `Alpn::H3`, `Invalid::WrongTransport` and `Invalid::AlpnTransport` from `twinr-tls`. Nothing in a session used them, and Chrome doesn't use QUIC through a `CONNECT` proxy.
+
+### Changed
+
+- The crates live in folders named after them: `crates/twinr` (was `crates/core`), `crates/twinr-h2`, `crates/twinr-tls` and `crates/twinr-capture`. The profiles moved into `crates/twinr/profiles`, and `build.rs` reads them from there.
+- `firefox/162.json` is the base `cargo xtask profiles firefox` derives every Firefox profile from, in place of the hand-made 153; 160 to 162 come out of their captures identically from either.
+- The `twinr` crate's build script hands the Node and Python packages the browsers and operating systems it bundles, as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`, so `packages/shared` is gone.
+- `llms.txt` moved to the repository root, and `QUALIFICATION.md` is the README's Qualification section.
+
+### Added
+
+- `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
+
 ## [0.1.2]
 
 ### Added
@@ -78,6 +98,8 @@ The first release.
 - `twinr` for Python 3.10+, asyncio and `twinr.blocking`, typed, prebuilt for Linux and macOS.
 - One error class per `twinr::Error` variant in each.
 
-[Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/stophydotdev/twinr/compare/v0.1.2...v0.2.0
+[0.1.2]: https://github.com/stophydotdev/twinr/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/stophydotdev/twinr/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/stophydotdev/twinr/releases/tag/v0.1.0

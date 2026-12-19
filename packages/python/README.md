@@ -132,6 +132,6 @@ From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/
 ## Documentation
 
 - [Repository](https://github.com/stophydotdev/twinr): profiles, verdicts, benchmarks
-- [llms.txt](https://github.com/stophydotdev/twinr/blob/main/docs/llms.txt) for coding agents
+- [llms.txt](https://github.com/stophydotdev/twinr/blob/main/llms.txt) for coding agents
 
 MIT licensed. Use twinr to collect public data, test, research and automate your own accounts, within each site's terms and the law where you run it.

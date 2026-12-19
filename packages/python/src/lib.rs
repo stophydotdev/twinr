@@ -3,7 +3,6 @@
 //! its event loop through a [`waker::Waker`], so runtime threads never take the GIL.
 
 mod blocking;
-#[path = "../../shared/builder.rs"]
 mod builder;
 mod errors;
 mod limiter;

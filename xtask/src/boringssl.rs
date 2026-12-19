@@ -1,5 +1,5 @@
 //! `cargo xtask boringssl` checks that the boring-sys twinr builds with, from the
-//! `vendor/boring-5.6.1` branch, applies exactly the patches in `crates/tls/boringssl/`, in order, so
+//! `vendor/boring-5.6.1` branch, applies exactly the patches in `crates/twinr-tls/boringssl/`, in order, so
 //! the patches reviewed here are the ones compiled. The branch keeps each as `twinr-<name>` in
 //! `boring-sys/patches/` and lists them in `patches/twinr.series`.
 
@@ -36,14 +36,14 @@ pub(crate) fn check() -> Result<(), Problems> {
         .collect();
     if listed != expected {
         return Err(vec![format!(
-            "boring-sys applies {listed:?}, but crates/tls/boringssl lists {expected:?}: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
+            "boring-sys applies {listed:?}, but crates/twinr-tls/boringssl lists {expected:?}: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
         )]);
     }
     let mut problems = Vec::new();
     for (patch, built) in PATCHES.iter().zip(&expected) {
-        if read(root.join("crates/tls/boringssl").join(patch))? != read(fork.join(built))? {
+        if read(root.join("crates/twinr-tls/boringssl").join(patch))? != read(fork.join(built))? {
             problems.push(format!(
-                "crates/tls/boringssl/{patch} differs from the {built} boring-sys builds with: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
+                "crates/twinr-tls/boringssl/{patch} differs from the {built} boring-sys builds with: update the vendor/boring-5.6.1 branch and the rev in Cargo.toml"
             ));
         }
     }

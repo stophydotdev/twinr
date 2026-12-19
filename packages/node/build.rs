@@ -5,9 +5,14 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-include!("../shared/catalog.rs");
+fn catalog() -> Result<(BTreeSet<String>, BTreeSet<String>), Box<dyn Error>> {
+    let names = |key: &str| -> Result<BTreeSet<String>, std::env::VarError> {
+        Ok(std::env::var(key)?.split(',').map(str::to_owned).collect())
+    };
+    Ok((names("DEP_TWINR_BROWSERS")?, names("DEP_TWINR_SYSTEMS")?))
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     napi_build::setup();

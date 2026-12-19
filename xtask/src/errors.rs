@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 mod tests {
-    const RUST: &str = include_str!("../../crates/core/src/error.rs");
+    const RUST: &str = include_str!("../../crates/twinr/src/error.rs");
     const NODE_ESM: &str = include_str!("../../packages/node/index.mjs");
     const PYTHON: &str = include_str!("../../packages/python/python/twinr/errors.py");
 

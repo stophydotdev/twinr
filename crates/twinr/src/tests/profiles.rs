@@ -1,0 +1,92 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use twinr_capture::Capture;
+use twinr_tls::Roots;
+
+use crate::{Browser, Persona, PrivateAddresses, Session};
+
+/// Every bundled profile: each browser and major.
+pub(crate) fn every_profile() -> impl Iterator<Item = (Browser, u32)> {
+    let browsers = Browser::ALL.iter().copied();
+    browsers.flat_map(|browser| {
+        browser
+            .versions()
+            .map(move |major| (browser, u32::from(major)))
+    })
+}
+
+pub(crate) fn directory(browser: Browser) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("profiles/{browser}"))
+}
+
+pub(crate) fn http1_profiles() -> impl Iterator<Item = (Browser, u32)> {
+    every_profile().filter(|(browser, major)| !profile(*browser, *major).headers.http1.is_empty())
+}
+
+pub(crate) fn profile(browser: Browser, major: u32) -> Persona {
+    let read = |name: &str| fs::read_to_string(directory(browser).join(name)).unwrap();
+    let profile = read(&format!("{major}.json"));
+    Persona::from_profile(&profile, &read("os.json"), &golden_os(browser)).unwrap()
+}
+
+/// The operating system a browser's `<major>.capture.json` was taken on: the one its `os.json`
+/// holds, Linux for Chrome and Firefox and macOS for Safari.
+pub(crate) fn golden_os(browser: Browser) -> String {
+    let os_values = fs::read_to_string(directory(browser).join("os.json")).unwrap();
+    let named: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&os_values).unwrap();
+    let [os] = named.keys().collect::<Vec<_>>()[..] else {
+        panic!("{browser}'s os.json holds one operating system: {os_values}")
+    };
+    os.clone()
+}
+
+pub(crate) fn session(browser: Browser, major: u32, roots: Roots) -> Session {
+    Session::builder()
+        .persona(profile(browser, major))
+        .roots(roots)
+        .private_addresses(PrivateAddresses::Allow)
+        .build()
+        .unwrap_or_else(|error| panic!("{browser} {major}: {error}"))
+}
+
+pub(crate) fn captured(browser: Browser, major: u32) -> Capture {
+    let path = directory(browser).join(format!("{major}.capture.json"));
+    Capture::from_json(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn every_profile_has_a_golden_capture() {
+    for &browser in Browser::ALL {
+        let mut files: Vec<String> = fs::read_dir(directory(browser))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        let bundled = every_profile().filter(|(of, _)| *of == browser);
+        let majors: Vec<u32> = bundled.map(|(_, major)| major).collect();
+        let http1 = http1_profiles().filter(|(of, _)| *of == browser);
+        let chrome = [
+            "156.capture-2.json",
+            "159.accept-ch.json",
+            "159.critical-ch.json",
+        ];
+        let safari = ["27.link.capture.json", "27.form.capture.json"];
+        let extras = chrome.into_iter().filter(|_| browser == Browser::Chrome);
+        let extras = extras.chain(safari.into_iter().filter(|_| browser == Browser::Safari));
+        let os_captures = super::os_captures::ours(browser).into_iter();
+        let mut expected: Vec<String> = majors
+            .iter()
+            .flat_map(|major| [format!("{major}.json"), format!("{major}.capture.json")])
+            .chain(http1.flat_map(|(_, major)| {
+                ["http1", "plain"].map(|kind| format!("{major}.{kind}.capture.json"))
+            }))
+            .chain(extras.chain(["os.json"]).map(str::to_owned))
+            .chain(super::os_captures::os_files(browser))
+            .chain(os_captures.map(|(major, os)| format!("{major}.{os}.capture.json")))
+            .collect();
+        expected.sort();
+        assert_eq!(files, expected, "{browser}");
+    }
+}
