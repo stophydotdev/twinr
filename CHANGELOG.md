@@ -6,8 +6,8 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Fixed
 
-- An HTTP/2 peer whose `SETTINGS_MAX_CONCURRENT_STREAMS` is 0 no longer leaves requests queued on its connection until their deadline: the connection refuses them and stops taking new ones, so the pool dials another and the request is sent again there.
-- The HPACK encoder's dynamic table stays at most 64 KiB, whatever `SETTINGS_HEADER_TABLE_SIZE` the peer allows.
+- An HTTP/2 peer whose `SETTINGS_MAX_CONCURRENT_STREAMS` is 0, as the last value in its SETTINGS frame, no longer leaves requests queued on its connection until their deadline: the connection refuses them and stops taking new ones, so the pool dials another and the request is sent again there.
+- The HPACK encoder keeps at most 64 KiB of its dynamic table, whatever `SETTINGS_HEADER_TABLE_SIZE` the peer allows, while still announcing the size the browser would: only entries older than that are forgotten, and none is referenced after.
 
 ## [0.2.0]
 

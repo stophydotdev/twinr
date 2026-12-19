@@ -6,9 +6,11 @@ use crate::{Field, HpackPolicy, IndexLimit, Indexing, NameReference, RuleScope};
 /// The bytes RFC 7541 counts for each table entry beyond its name and value.
 const ENTRY_OVERHEAD: usize = 32;
 
-/// The largest dynamic table the encoder keeps, whatever the peer allows: a peer's
-/// `SETTINGS_HEADER_TABLE_SIZE` may name up to 4 GiB, and the table holds what we sent.
-const MAX_TABLE_SIZE: u32 = 64 * 1024;
+/// The most the encoder's own dynamic table holds, whatever size it announced: a peer's
+/// `SETTINGS_HEADER_TABLE_SIZE` may name up to 4 GiB. The announced size still goes on the wire
+/// as the browser sends it; only the oldest entries past this are forgotten here, which the
+/// encoder then never references, while the peer's table keeps every newer one at the same index.
+const MAX_TABLE_SIZE: usize = 64 * 1024;
 
 /// Below this table size Firefox indexes no field.
 const SMALLEST_INDEXING_TABLE: usize = 128;
@@ -17,9 +19,11 @@ const SMALLEST_INDEXING_TABLE: usize = 128;
 /// so blocks must reach the wire in the order they were encoded.
 #[derive(Debug)]
 pub(crate) struct Encoder {
-    table: DynamicTable,
+    pub(super) table: DynamicTable,
     policy: HpackPolicy,
     owed_update: Option<(usize, usize)>,
+    /// The table size the peer was last told, which decides what is worth indexing.
+    announced: usize,
 }
 
 impl Encoder {
@@ -28,17 +32,18 @@ impl Encoder {
             table: DynamicTable::new(),
             policy,
             owed_update: None,
+            announced: DEFAULT_TABLE_SIZE,
         };
         encoder.set_peer_table_size(u32::try_from(DEFAULT_TABLE_SIZE).unwrap_or(u32::MAX));
         encoder
     }
 
     pub(crate) fn set_peer_table_size(&mut self, peer_size: u32) {
-        let allowed = peer_size.min(MAX_TABLE_SIZE);
-        let capped = (self.policy.max_table_size).map_or(allowed, |max| max.min(allowed));
+        let capped = (self.policy.max_table_size).map_or(peer_size, |max| max.min(peer_size));
         let capacity = usize::try_from(capped).unwrap_or(usize::MAX);
-        if capacity != self.table.capacity {
-            self.table.set_capacity(capacity);
+        if capacity != self.announced {
+            self.announced = capacity;
+            self.table.set_capacity(capacity.min(MAX_TABLE_SIZE));
             let smallest = self
                 .owed_update
                 .map_or(capacity, |(smallest, _)| smallest.min(capacity));
@@ -83,7 +88,7 @@ impl Encoder {
             return encode_int(index, 7, 0x80, dst);
         }
         let size = name.len() + value.len() + ENTRY_OVERHEAD;
-        let capacity = self.table.capacity;
+        let capacity = self.announced;
         if indexing == Indexing::Incremental
             && self.policy.index_limit == IndexLimit::HalfTable
             && (size > capacity / 2 || capacity < SMALLEST_INDEXING_TABLE)

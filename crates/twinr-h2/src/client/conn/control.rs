@@ -12,9 +12,15 @@ fn window_fits(window: i64, reason: &'static str) -> Result<(), Error> {
 }
 
 impl Conn {
+    /// Applies every setting of one SETTINGS frame, then, when the peer's final word is that it
+    /// allows no streams at all, refuses the queued requests and stops taking new ones: they
+    /// would never run here.
     pub(super) fn on_settings(&mut self, settings: &[Setting]) -> Result<(), Error> {
         for &setting in settings {
             self.apply_setting(setting)?;
+        }
+        if self.peer_max_concurrent == 0 {
+            self.stop_accepting();
         }
         Frame::SettingsAck.encode(&mut self.out);
         Ok(())
@@ -25,21 +31,12 @@ impl Conn {
         match setting.id() {
             SettingId::HEADER_TABLE_SIZE => self.encoder.set_peer_table_size(value),
             SettingId::ENABLE_PUSH if value == 1 => return Err(protocol("server enabled push")),
-            SettingId::MAX_CONCURRENT_STREAMS => self.set_peer_max_concurrent(value),
+            SettingId::MAX_CONCURRENT_STREAMS => self.peer_max_concurrent = value,
             SettingId::INITIAL_WINDOW_SIZE => return self.set_peer_initial_window(value),
             SettingId::MAX_FRAME_SIZE => self.peer_max_frame_size = value,
             _ => {}
         }
         Ok(())
-    }
-
-    /// A peer that allows no streams at all will never run a queued request, so the connection
-    /// refuses them and stops taking new ones.
-    fn set_peer_max_concurrent(&mut self, value: u32) {
-        self.peer_max_concurrent = value;
-        if value == 0 {
-            self.stop_accepting();
-        }
     }
 
     fn set_peer_initial_window(&mut self, value: u32) -> Result<(), Error> {

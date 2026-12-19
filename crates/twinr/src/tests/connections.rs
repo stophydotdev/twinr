@@ -252,3 +252,11 @@ async fn a_session_dials_at_most_max_connections_origins_at_once() {
     }
     assert_eq!(accepted.load(SeqCst), 4);
 }
+
+#[tokio::test]
+async fn a_connection_allowing_no_streams_is_left_for_a_new_one() {
+    let server = Server::start_with(Quirk::ZeroStreamsFirst, |_| Reply::ok("second")).await;
+    let page = bounded(server.session().get(&server.url("/")).send()).await;
+    assert_eq!(page.unwrap().text(), "second");
+    assert_eq!(server.connections(), 2);
+}
