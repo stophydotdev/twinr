@@ -23,8 +23,6 @@ fn captures((browser, major): (Browser, u32)) -> (String, String) {
     (read("http1"), read("plain"))
 }
 
-/// What the session adds to a navigation, lowercased as it names them: the form's fields, and
-/// `sec-fetch-site`, which only a secure context sends.
 const ADDED: [&str; 8] = [
     "host",
     "content-length",
@@ -53,9 +51,6 @@ fn added(request: &Http1Request, secure: bool) -> Vec<Field> {
     added.collect()
 }
 
-/// The capture's form, as twinr sends it: a user's submission, with the `Sec-Fetch-User: ?1` a
-/// script's lacks, which only a secure context sends, after the header the navigation sent it
-/// after.
 fn user_submitted(form: &Http1Request, navigation: &Http1Request, secure: bool) -> String {
     let mut head = form.head.replace("HeadlessChrome/", "Chrome/");
     let user = "Sec-Fetch-User: ?1\r\n";
@@ -73,7 +68,6 @@ fn user_submitted(form: &Http1Request, navigation: &Http1Request, secure: bool) 
     head
 }
 
-/// The HTTP/1.1 and HTTP/2 templates a persona sends a navigation and a form with.
 struct Templates<'a> {
     get: &'a Template,
     form: &'a Template,
@@ -81,7 +75,6 @@ struct Templates<'a> {
     form_navigation: &'a Template,
 }
 
-/// The head, and the body of a form, twinr sends for `request` with `templates`.
 fn sent(request: &Http1Request, templates: &Templates<'_>, secure: bool) -> String {
     let (template, navigation) = if request.method() == "POST" {
         (templates.form, templates.form_navigation)
@@ -150,8 +143,6 @@ fn navigations_and_forms_match((browser, major): (Browser, u32)) {
     }
 }
 
-/// `head` with Brave's `accept-language` q-values masked: Brave draws them anew for each profile
-/// and site, so its HTTP/2 and HTTP/1.1 captures, from separate launches, disagree there.
 fn unfarbled(browser: Browser, head: &str) -> String {
     if browser != Browser::Brave {
         return head.to_owned();
@@ -166,8 +157,6 @@ fn unfarbled(browser: Browser, head: &str) -> String {
     lines.collect::<Vec<_>>().join("\r\n")
 }
 
-/// A session sends the capture's navigation and then its form on the same connection, by TLS and
-/// by plain `http` to the host the capture used, which a proxy maps to a local capture server.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_profiles_session_over_http1_sends_the_capture_byte_for_byte() {
     for profile in http1_profiles() {

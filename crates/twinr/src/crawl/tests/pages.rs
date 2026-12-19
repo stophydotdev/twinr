@@ -200,7 +200,6 @@ async fn a_slow_origin_does_not_hold_back_a_fast_one() {
     assert!(matches!(pages.last(), Some(Err(crate::Error::Timeout))));
 }
 
-/// Every sitemap is an index of two more, so the tree never ends.
 fn endless_sitemaps(seen: &Seen) -> Reply {
     let origin = format!("http://{}", seen.header("host"));
     let index = seen

@@ -21,9 +21,6 @@ const QUIET: [io::ErrorKind; 3] = [
     io::ErrorKind::UnexpectedEof,
 ];
 
-/// The page `GET /` answers with: it sets a cookie and submits a form at once, so the browser
-/// shows its form submission, with `cookie`, `origin`, `referer` and `content-type`, on the same
-/// connection.
 const FORM: &[u8] = b"<!doctype html><title>twinr capture</title><form method=post action=/form><input name=q value=twinr></form><script>document.forms[0].submit()</script>\n";
 
 /// One HTTP/1.1 request as the client sent it.
@@ -69,9 +66,6 @@ impl Http1Request {
     }
 }
 
-/// Reads requests and answers each until the client sends its form, closes, goes quiet, or
-/// sends [`MAX_REQUESTS`]. `GET /` gets the [`FORM`] page, the form the captured page, and
-/// anything else, such as `/favicon.ico`, a 404.
 pub(crate) fn exchange(
     stream: &mut (impl Read + Write),
     requests: &mut Vec<Http1Request>,
@@ -147,7 +141,6 @@ fn next_request(
     Ok(Some(request))
 }
 
-/// Reads more into `unread`; `false` when the client closed or went quiet.
 fn fill(stream: &mut impl Read, unread: &mut Vec<u8>) -> Result<bool, Error> {
     let mut chunk = [0; 4096];
     match stream.read(&mut chunk) {

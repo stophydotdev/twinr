@@ -1,7 +1,3 @@
-//! The client side of SOCKS5 (RFC 1928) with username and password authentication (RFC 1929).
-//! Every read takes an exact length the protocol fixes, so a hostile proxy can make twinr read
-//! at most 262 bytes before the tunnel opens, and the session's connect timeout bounds the time.
-
 use std::net::{IpAddr, SocketAddr};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -25,15 +21,10 @@ const IPV6: u8 = 4;
 /// supported, as an IPv4-only proxy answers an IPv6 address.
 const UNREACHABLE: [u16; 5] = [3, HOST_UNREACHABLE, 5, 6, 8];
 const HOST_UNREACHABLE: u16 = 4;
-/// What [`Error::ProxyRefused`] carries when the proxy turns down the username and password, or
-/// asks for them when none were given, as an HTTP proxy answers `407`.
 pub(crate) const REFUSED_CREDENTIALS: u16 = 407;
 
-/// How to reach a target through a SOCKS5 proxy.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Socks5 {
-    /// Whether the proxy resolves the target's name (`socks5h://`), or twinr does and sends it
-    /// an address (`socks5://`).
     remote_dns: bool,
     credentials: Option<(Vec<u8>, Vec<u8>)>,
 }
@@ -64,9 +55,6 @@ impl Socks5 {
         self.credentials.is_some()
     }
 
-    /// Opens a tunnel to `target`. With remote DNS the host goes to the proxy by name, after the
-    /// same local check an HTTP `CONNECT` gets; otherwise twinr resolves it, keeps the addresses
-    /// `private` allows and asks the proxy for each in turn until one connects.
     pub(super) async fn connect(
         &self,
         proxy: &Proxy,
@@ -132,8 +120,6 @@ fn worth_another_address(tried: &Result<TcpStream, Error>) -> bool {
     matches!(tried, Err(Error::ProxyRefused(code)) if UNREACHABLE.contains(code))
 }
 
-/// A `CONNECT` request naming `target` as the URL does: an IP literal as an address, a name as
-/// a name for the proxy to resolve.
 fn destination_by_name(target: &Origin) -> Result<Vec<u8>, Error> {
     if let Ok(ip) = target.host.parse::<IpAddr>() {
         return Ok(destination_by_address(SocketAddr::new(ip, target.port)));
@@ -181,7 +167,6 @@ async fn authenticate(stream: &mut TcpStream, user: &[u8], password: &[u8]) -> R
     }
 }
 
-/// Reads past the address the proxy bound, which twinr has no use for.
 async fn skip_bound_address(stream: &mut TcpStream, kind: u8) -> Result<(), Error> {
     let length = match kind {
         IPV4 => 4,

@@ -7,8 +7,6 @@ use super::profiles::{captured, directory, golden_os};
 use crate::catalog::persona;
 use crate::{Browser, Os};
 
-/// What leyline-http's tls.peet.ws captures of Chrome on each OS show: a third-party capture,
-/// checked field by field rather than byte for byte.
 const CAPTURES: [(Os, &str); 2] = [
     (
         Os::Windows,
@@ -39,8 +37,6 @@ fn seen() -> Vec<(u16, Os, Seen)> {
     per_os.flatten().collect()
 }
 
-/// Each `<major>.<os>.capture.json` in `profiles/<browser>`: the golden capture of the browser on
-/// that OS its OS values were read from.
 pub(crate) fn ours(browser: Browser) -> Vec<(u16, Os)> {
     let names = fs::read_dir(directory(browser)).unwrap().map(|entry| {
         let name = entry.unwrap().file_name();

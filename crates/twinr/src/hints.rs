@@ -14,20 +14,12 @@ const STREAM_ID: u32 = 0x7fff_ffff;
 const CLIENT_HINT: &[u8] = b"sec-ch-ua";
 const FETCH_METADATA: &[u8] = b"sec-fetch-";
 
-/// How many origins each kind of ask is kept for. Past it the origin that asked first is
-/// forgotten, and gets the hints any origin gets until it asks again.
 const MAX_ORIGINS: usize = 1_000;
 
-/// The client hints each origin asked for: by `accept-ch`, kept for the session, and by the
-/// `ACCEPT_CH` frame in the ALPS settings of its connection, kept until the next one opens.
-///
 /// A response's `accept-ch` replaces what its origin asked for before, an empty one clears it, and
 /// a response without one leaves it, as Chromium's `ParseAndPersistAcceptCHForNavigation` persists
 /// hints from every response of a navigation, redirects included. Chrome 159 never persists an
 /// `ACCEPT_CH` frame: a later connection without one sends none of its hints.
-///
-/// With a [`HintMemory`], an origin this session has not heard from sends what the memory kept
-/// for it, and every `accept-ch` this session keeps goes into the memory too.
 #[derive(Debug, Default)]
 pub(crate) struct AcceptCh {
     asked: Mutex<Asked>,
@@ -41,7 +33,6 @@ struct Asked {
 }
 
 impl AcceptCh {
-    /// Keeps asks for `persona`, a persona's name, in `memory` as well as in the session.
     pub(crate) fn shared(memory: &HintMemory, persona: &str) -> Self {
         Self {
             asked: Mutex::default(),
@@ -49,8 +40,7 @@ impl AcceptCh {
         }
     }
 
-    /// Keeps the hints a response from `url` asks for by `accept-ch`; only a potentially
-    /// trustworthy origin may ask, as Chrome ignores the header elsewhere.
+    /// Only a potentially trustworthy origin may ask, as Chrome ignores `accept-ch` elsewhere.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field]) {
         if !is_trustworthy(url) {
             return;
@@ -66,7 +56,6 @@ impl AcceptCh {
             .insert(key(url).into_owned(), hints, MAX_ORIGINS);
     }
 
-    /// What `url`'s origin asked for by `accept-ch`: in this session, or else in the memory.
     fn accepted(&self, url: &Url) -> Vec<String> {
         let origin = key(url);
         let kept = self.lock().header.get(&origin).to_vec();
@@ -76,9 +65,6 @@ impl AcceptCh {
         }
     }
 
-    /// Keeps what the `ACCEPT_CH` frame in `settings`, the ALPS settings of a connection just
-    /// opened to `url`'s origin, asks of that origin. Settings that are not HTTP/2 frames, or an
-    /// `ACCEPT_CH` frame off stream 0 or cut short, ask for nothing.
     pub(crate) fn connected(&self, url: &Url, settings: Option<&[u8]>) {
         let hints = settings.and_then(|settings| frame_hints(settings, url));
         let mut asked = self.lock();
@@ -90,7 +76,6 @@ impl AcceptCh {
         }
     }
 
-    /// The hints `url`'s origin asked for by `accept-ch`, with the persona's values.
     pub(crate) fn fields(&self, url: &Url, persona: &Persona) -> Vec<Field> {
         if self.memory.is_some() {
             return valued(&self.accepted(url), persona, &[]);
@@ -98,13 +83,10 @@ impl AcceptCh {
         valued(self.lock().header.get(&key(url)), persona, &[])
     }
 
-    /// The hints the connection's `ACCEPT_CH` frame asks of `url`'s origin that `sent` lacks.
     pub(crate) fn frame_fields(&self, url: &Url, persona: &Persona, sent: &[Field]) -> Vec<Field> {
         valued(self.lock().frame.get(&key(url)), persona, sent)
     }
 
-    /// The hints `headers`, a response from `url`, names in `critical-ch` that its origin asks
-    /// for by `accept-ch` and `unsent` picks.
     pub(crate) fn missing_critical(
         &self,
         url: &Url,
@@ -147,8 +129,6 @@ pub(crate) fn send_late(headers: Vec<Field>, late: impl Fn(&Field) -> bool) -> V
     kept
 }
 
-/// `url`'s origin as [`url::Origin::ascii_serialization`] writes it. An `http` or `https` URL
-/// without credentials already starts with exactly that text, so it is borrowed from the URL.
 fn key(url: &Url) -> Cow<'_, str> {
     let plain = matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
@@ -185,8 +165,7 @@ fn hint_list<'a>(values: impl Iterator<Item = &'a [u8]>) -> Vec<String> {
     hints.filter(|hint| !hint.is_empty()).collect()
 }
 
-/// The hints the first `ACCEPT_CH` frame entry for `url`'s origin asks for, when `settings` are
-/// HTTP/2 frames. Each entry is a 16-bit length and an origin, then a 16-bit length and an
+/// Each `ACCEPT_CH` entry is a 16-bit length and an origin, then a 16-bit length and an
 /// `Accept-CH` value (draft-davidben-http-client-hint-reliability, section 4.2).
 fn frame_hints(mut settings: &[u8], url: &Url) -> Option<Vec<String>> {
     let mut found = None;

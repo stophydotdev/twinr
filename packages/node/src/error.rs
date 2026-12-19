@@ -41,8 +41,6 @@ pub enum ErrorCode {
     Checkpoint,
 }
 
-/// Carries a `twinr::Error` to `index.js`, which raises the typed error class for its `code`.
-///
 /// napi-rs rejects a promise only with its own `Error`, whose `code` is a napi status, so the
 /// reason holds a JSON object: `code` names the `twinr::Error` variant, `message` is its text,
 /// and the variant's fields follow in camelCase.
@@ -111,7 +109,6 @@ fn describe(error: &twinr::Error) -> (ErrorCode, Value) {
     }
 }
 
-/// The fields of a `UserAgentError`: `reason` and what that reason names.
 fn unmatched(why: &twinr::Unmatched) -> Value {
     use twinr::Unmatched as U;
     let mut fields = json!({ "reason": why.key() });

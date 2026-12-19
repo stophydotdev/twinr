@@ -26,8 +26,6 @@ fn entry(origin: &str, value: &str) -> Vec<u8> {
     entry
 }
 
-/// ALPS settings as Google's servers send them: an empty SETTINGS frame, then an `ACCEPT_CH`
-/// frame with one entry per origin.
 pub(crate) fn alps(entries: &[(&str, &str)]) -> Vec<u8> {
     let payload: Vec<u8> = entries
         .iter()

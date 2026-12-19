@@ -71,8 +71,6 @@ pub(super) fn contains_phrase_ci(haystack: &[u8], words: &[&str]) -> bool {
     })
 }
 
-/// Whether `body` shows `Reference #18.2d351ab8.1557333295.a4e16ab`. A bare `Reference #4821` is
-/// not Akamai's.
 pub(super) fn has_reference_number(body: &[u8]) -> bool {
     each_after(body, b"reference", |text| {
         text.trim_ascii_start()
@@ -81,9 +79,6 @@ pub(super) fn has_reference_number(body: &[u8]) -> bool {
     })
 }
 
-/// Whether `body` shows an Akamai edge id such as `18.2d351ab8.1557333295.a4e16ab`, its dots
-/// written as `.` or `&#46;`, however the page labels it: `Reference #`, `Reference Error:`,
-/// `Incident Number:` or nothing at all.
 pub(super) fn has_edge_id(body: &[u8]) -> bool {
     let mut dots = body
         .iter()

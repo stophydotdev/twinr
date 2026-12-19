@@ -23,8 +23,6 @@ async fn a_session_from_a_captured_browsers_user_agent_sends_what_that_browser_s
     }
 }
 
-/// A session from a browser's user agent and, where it sent one, its `sec-ch-ua`, which tells
-/// Brave from the Chrome whose user agent it sends.
 fn session_of(agent: &str, brands: Option<&str>, capturing: &Capturing) -> Session {
     let mut session = Session::builder().user_agent(agent);
     if let Some(brands) = brands {

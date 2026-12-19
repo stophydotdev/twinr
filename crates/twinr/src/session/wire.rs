@@ -9,8 +9,6 @@ use tokio::net::TcpStream;
 /// socket is read through a buffer this large to take several records per read.
 const READ_AHEAD: usize = 64 * 1024;
 
-/// A connection's TCP stream, read through a buffer that exists only while bytes wait in it: a
-/// busy connection takes many TLS records per socket read, an idle one holds nothing.
 #[derive(Debug)]
 pub(super) struct Wire {
     tcp: TcpStream,

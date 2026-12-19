@@ -14,20 +14,16 @@ use crate::error::Error;
 use crate::response::Response;
 use crate::verdict::Verdict;
 
-/// Pages with fewer visible words are never skipped as duplicates: a short page such as an
-/// empty search result says too little to tell apart.
 const MIN_DEDUP_WORDS: usize = 20;
 
 type Joined = Result<(Id, Event), JoinError>;
 
-/// What a finished request brings back.
 pub(super) enum Event {
     Robots(Rules),
     Page(Result<Response, Error>),
     Sitemap(Option<Bytes>),
 }
 
-/// What a request in flight is for, and the origin it went to.
 pub(super) struct Work {
     pub(super) origin: String,
     pub(super) kind: Kind,
@@ -52,8 +48,6 @@ impl Crawl {
         page
     }
 
-    /// The next request to finish, or `None` inside when `wake` came first; `None` when nothing
-    /// is in flight or due.
     async fn join(&mut self, wake: Option<Instant>) -> Option<Option<Joined>> {
         if self.tasks.is_empty() {
             tokio::time::sleep_until(wake?).await;
@@ -66,8 +60,6 @@ impl Crawl {
         Some(joined.ok().flatten())
     }
 
-    /// Sends what may go now: robots.txt files first, then pages, then sitemaps while fewer URLs
-    /// are queued than pages are left.
     fn dispatch(&mut self, now: Instant) {
         for origin in self.waiting_origins() {
             self.send_robots(origin, now);
@@ -80,7 +72,6 @@ impl Crawl {
         }
     }
 
-    /// The origins with URLs or sitemaps queued.
     fn waiting_origins(&self) -> Vec<String> {
         let queued = self.frontier.origins().map(str::to_owned);
         let sitemaps = self.sitemaps.iter().filter_map(|url| Url::parse(url).ok());
@@ -190,7 +181,6 @@ impl Crawl {
         self.running.insert(id, work);
     }
 
-    /// The soonest a `Crawl-delay` or `Retry-After` lets a waiting origin send, if later than now.
     fn wake(&self) -> Option<Instant> {
         let now = Instant::now();
         let origins = self.waiting_origins();
@@ -319,7 +309,6 @@ impl Crawl {
         }))
     }
 
-    /// Whether `text` is unlike every earlier page's, remembering it; short text always is.
     fn fresh(&mut self, text: &str) -> bool {
         if text.split(' ').count() < MIN_DEDUP_WORDS {
             return true;

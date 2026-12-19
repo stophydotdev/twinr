@@ -48,7 +48,6 @@ fn leaf(usage: bool) -> Delegation {
     }
 }
 
-/// A delegated credential for `key`, valid until `lasts` from now, signed by the leaf.
 fn credential(delegation: &Delegation, key: &PKey<Private>, lasts: Duration) -> Vec<u8> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

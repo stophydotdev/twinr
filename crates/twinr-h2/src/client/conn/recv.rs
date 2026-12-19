@@ -10,8 +10,6 @@ use crate::hpack::HpackError;
 
 const MAX_FIELD_BLOCK: usize = 1 << 20;
 
-/// The most CONTINUATION frames one field block may span, so empty ones cannot hold a block
-/// open forever.
 const MAX_CONTINUATIONS: usize = 1_024;
 
 pub(super) const fn protocol(reason: &'static str) -> Error {
@@ -22,9 +20,6 @@ pub(super) const fn protocol(reason: &'static str) -> Error {
 }
 
 impl Conn {
-    /// Handles whole frames from `buf` until it holds none or `frames_left` runs out, then hands
-    /// each streamed body what arrived for it as one chunk, so a flood of tiny DATA frames queues
-    /// one chunk per read rather than one per frame.
     pub(crate) fn on_bytes(
         &mut self,
         buf: &mut BytesMut,
@@ -216,8 +211,8 @@ impl Conn {
         self.on_fragment(start, promise.block, promise.end_headers)
     }
 
-    /// Buffers a field block fragment, or decodes the block once it is whole: in arrival
-    /// order, as the shared HPACK table requires, even for a stream we no longer track.
+    /// Decodes a field block in arrival order, as the shared HPACK table requires, even for a
+    /// stream we no longer track.
     fn on_fragment(
         &mut self,
         start: BlockStart,

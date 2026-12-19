@@ -25,7 +25,6 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
-/// The runtime every session's connections and requests run on, started on first use.
 fn runtime() -> PyResult<&'static Runtime> {
     if let Some(running) = RUNTIME.get() {
         return Ok(running);

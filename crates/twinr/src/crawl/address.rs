@@ -19,7 +19,6 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// Whether `url`, already normalized, is inside the scope of any of `seeds`.
     pub(crate) fn holds(&self, seeds: &[Url], url: &Url) -> bool {
         let Some(host) = url.host_str() else {
             return false;
@@ -39,11 +38,6 @@ fn site(host: &str) -> &str {
     registrable(host).unwrap_or(host)
 }
 
-/// `url` as the crawl keys it, or `None` unless it is `http` or `https` with a host. The
-/// fragment goes, a percent-escape of an unreserved character is decoded and every other
-/// escape's hex is uppercased, in the path and the query. Parsing already lowercased the scheme
-/// and host, dropped the scheme's default port and resolved dot segments. Query parameters keep
-/// their order: `?b=1&a=2` and `?a=2&b=1` may be different pages.
 pub(crate) fn normalize(mut url: Url) -> Option<Url> {
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return None;
@@ -57,8 +51,6 @@ pub(crate) fn normalize(mut url: Url) -> Option<Url> {
     Some(url)
 }
 
-/// `text` with percent-escapes of unreserved characters decoded and every other escape in
-/// uppercase hex.
 pub(crate) fn escapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut bytes = text.as_bytes().iter();

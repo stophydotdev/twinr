@@ -17,13 +17,8 @@ const READ_CHUNK: usize = 16 * 1024;
 const COMMAND_BUDGET: usize = 64;
 const READ_PAUSE: usize = 1 << 20;
 
-/// How long a closing connection may take to write what it still holds, its GOAWAY included,
-/// and shut down. Past it the transport is dropped, so a peer that stops reading cannot keep the
-/// driver alive.
 pub(super) const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 
-/// The most frames one poll handles before the driver yields to the runtime, so a peer
-/// sending frames faster than they are handled cannot starve other tasks on its thread.
 pub(super) const FRAMES_PER_POLL: usize = 1_024;
 
 /// Runs one connection; spawn it.
@@ -68,8 +63,6 @@ impl<T> Driver<T> {
 
 #[cfg(test)]
 impl<T> Driver<T> {
-    /// Bytes the connection holds, the streams it tracks and the frames its latest poll
-    /// handled, for tests that bound them.
     pub(super) fn held(&self) -> (usize, usize, usize) {
         let (bytes, streams) = self.conn.held();
         let frames = FRAMES_PER_POLL - self.frames_left;

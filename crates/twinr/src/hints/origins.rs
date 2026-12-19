@@ -1,9 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
-/// The most hints one ask keeps; Chrome defines fewer.
 pub(super) const MAX_HINTS: usize = 64;
 
-/// The hints each origin asked for, the first to ask first.
 #[derive(Debug, Default)]
 pub(super) struct Origins {
     hints: HashMap<String, Vec<String>>,
@@ -11,8 +9,6 @@ pub(super) struct Origins {
 }
 
 impl Origins {
-    /// Keeps `hints` for `origin`, the first `MAX_HINTS` of them, forgetting the origin that
-    /// asked first past `limit` origins; an empty ask forgets `origin`.
     pub(super) fn insert(&mut self, origin: String, mut hints: Vec<String>, limit: usize) {
         if hints.is_empty() {
             return self.remove(&origin);

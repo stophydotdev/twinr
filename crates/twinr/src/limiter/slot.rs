@@ -10,28 +10,19 @@ use super::{Key, Limiter, Outcome, Ticket, key};
 use crate::error::Error;
 use crate::verdict::{Verdict, classify};
 
-/// Statuses that mean the site, or the gateway in front of it, is overloaded: a 429 whose body
-/// never arrived, Cloudflare's 521, 522 and 524, and the gateway errors.
 const OVERLOADED: [u16; 7] = [429, 502, 503, 504, 521, 522, 524];
 
-/// One request's place at its site: held from before it is sent until its response is read or
-/// it fails, and reported to the limiter when dropped, so a request whose future is dropped
-/// gives its place back. Without a limiter it holds nothing.
 #[derive(Debug)]
 pub(crate) struct Slot {
     held: Option<(Limiter, Key, Ticket)>,
     deadline: Option<Instant>,
-    /// When the request went out on an established connection; set again for a resend.
     pub(crate) sent: Option<Instant>,
     answered: Option<(u16, Duration)>,
-    /// When the `Retry-After` of a throttle's head ends, so it counts even when the body never
-    /// arrives.
     asked_until: Option<Instant>,
     verdict: Option<Verdict>,
 }
 
 impl Slot {
-    /// Waits for a place for a request to `url`, until `deadline`.
     pub(crate) async fn take(
         bound: Option<&(Limiter, String)>,
         url: &Url,
@@ -55,7 +46,6 @@ impl Slot {
         })
     }
 
-    /// The response head arrived with `status` and `headers`.
     pub(crate) fn answered(&mut self, status: u16, headers: &[Field]) {
         let latency = self.sent.map_or(Duration::ZERO, |sent| sent.elapsed());
         self.answered = Some((status, latency));
@@ -70,7 +60,6 @@ impl Slot {
         };
     }
 
-    /// The response was read and classified.
     pub(crate) const fn finished(&mut self, verdict: Verdict) {
         self.verdict = Some(verdict);
     }

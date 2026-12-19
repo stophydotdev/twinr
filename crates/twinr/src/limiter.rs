@@ -21,7 +21,6 @@ pub(crate) use slot::Slot;
 
 const INITIAL_LIMIT: usize = 32;
 const DEFAULT_MAX: usize = 256;
-/// How long a (site, lane) may go without requests before the limiter forgets it.
 const FORGET_AFTER: Duration = Duration::from_secs(600);
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
 

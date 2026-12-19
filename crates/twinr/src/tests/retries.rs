@@ -50,15 +50,18 @@ async fn each_gateway_failure_is_tried_again_and_succeeds() {
 
 #[tokio::test]
 async fn a_refused_stream_is_sent_again_whatever_the_method() {
-    let refusing = first_then_ok(|| Reply::ok("").then(Then::Refuse)).await;
-    let posted = refusing.session().request("POST", &refusing.url("/"));
-    let page = posted.body("form").send().await.unwrap();
-    assert_eq!(page.text(), "second try");
-    let results = tried(&page);
-    assert!(
-        results[0].contains("not processed") && results[1] == "200",
-        "{results:?}"
-    );
+    for (method, body) in [("GET", ""), ("POST", "form")] {
+        let refusing = first_then_ok(|| Reply::ok("").then(Then::Refuse)).await;
+        let sent = refusing.session().request(method, &refusing.url("/"));
+        let page = sent.body(body).send().await.unwrap();
+        assert_eq!(page.text(), "second try", "{method}");
+        let results = tried(&page);
+        assert!(
+            results[0].contains("not processed") && results[1] == "200",
+            "{method}: {results:?}"
+        );
+        assert_eq!(refusing.connections(), 1, "{method}");
+    }
 }
 
 #[tokio::test]
@@ -100,23 +103,20 @@ async fn a_post_that_may_have_been_processed_is_not_sent_again() {
 }
 
 #[tokio::test]
-async fn a_gateway_asking_for_a_wait_past_the_timeout_is_returned_at_once() {
-    let (page, seen) =
-        get_after(|| Reply::status(502).with("retry-after", "18446744073709551615")).await;
-    assert_eq!((page.status, page.attempts.len(), seen), (502, 1, 1));
-}
-
-#[tokio::test]
-async fn blocks_and_throttles_return_on_the_first_try() {
-    let answers: [fn() -> Reply; 4] = [
-        || Reply::status(403),
-        || Reply::status(429),
-        || Reply::status(503).with("cf-mitigated", "challenge"),
-        || Reply::status(503).with("retry-after", "1"),
+async fn blocks_throttles_and_waits_past_the_timeout_return_on_the_first_try() {
+    let answers: [(fn() -> Reply, u16); 5] = [
+        (|| Reply::status(403), 403),
+        (|| Reply::status(429), 429),
+        (|| Reply::status(503).with("cf-mitigated", "challenge"), 503),
+        (|| Reply::status(503).with("retry-after", "1"), 503),
+        (
+            || Reply::status(502).with("retry-after", "18446744073709551615"),
+            502,
+        ),
     ];
-    for answer in answers {
+    for (answer, status) in answers {
         let (page, seen) = get_after(answer).await;
-        assert_eq!((page.attempts.len(), seen), (1, 1), "{}", page.status);
+        assert_eq!((page.status, page.attempts.len(), seen), (status, 1, 1));
     }
 }
 

@@ -72,8 +72,7 @@ impl Proxy {
         Ok(Self { address, kind })
     }
 
-    /// Opens a tunnel to `target` after checking it against `names`' private-address policy. Over HTTP it sends
-    /// `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
+    /// Over HTTP it sends `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
     pub(crate) async fn connect(
         &self,
         target: &Origin,
@@ -124,8 +123,6 @@ async fn http_connect(
     }
 }
 
-/// The CONNECT response's status, and whether the proxy sent more than the head: a refusal often
-/// carries a body, while an opened tunnel must start with nothing from the proxy.
 async fn read_status(stream: &mut TcpStream) -> Result<(u16, bool), Error> {
     let mut head = Vec::new();
     let mut chunk = [0_u8; 1024];

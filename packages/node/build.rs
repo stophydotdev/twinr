@@ -58,7 +58,6 @@ fn write_enum(
     writeln!(code, "        }}\n    }}\n}}\n")
 }
 
-/// The Rust name of `key`, as the core crate's build names it.
 fn variant(key: &str) -> String {
     if key == "macos" {
         return "MacOs".to_owned();

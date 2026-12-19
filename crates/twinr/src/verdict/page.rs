@@ -15,8 +15,6 @@ pub(super) struct Rule {
     pub(super) requires: &'static [Test],
 }
 
-/// `rule!(Vendor, "signal" => tests...)`: the [`Rule`] naming the vendor and signal when every
-/// test holds.
 macro_rules! rule {
     ($vendor:ident, $signal:literal => $($test:expr),+ $(,)?) => {
         Rule { vendor: $vendor, signal: $signal, requires: &[$($test),+] }
@@ -35,7 +33,6 @@ pub(super) enum Test {
     AnyPageMarker(&'static [&'static str]),
     BlockPagePhrase(&'static [&'static str]),
     BlockPageReference,
-    /// An Akamai edge id in the first 16 KiB of a block page: Akamai's denials are a few KiB.
     BlockPageEdgeId,
     BodyAtMost(usize),
     TextAtMost(usize),
@@ -69,7 +66,6 @@ impl<'r> Page<'r> {
         tests.all(|(test, strings)| self.holds(*test, *strings))
     }
 
-    /// Whether `test` holds; `strings` has the bit of each string the test searches for.
     fn holds(&self, test: Test, strings: u128) -> bool {
         match test {
             Test::Status(codes) => codes.contains(&self.status),
@@ -115,13 +111,11 @@ impl<'r> Page<'r> {
         }
     }
 
-    /// The values of the header `name`, matched without regard to case.
     pub(super) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'r [u8]> + 'a {
         let named = |field: &&'r Field| field.name.eq_ignore_ascii_case(name.as_bytes());
         self.headers.iter().filter(named).map(|field| &*field.value)
     }
 
-    /// The strings the wall rules search for that the read part of the body holds.
     fn found(&self) -> Found {
         *self
             .found
@@ -133,8 +127,6 @@ impl<'r> Page<'r> {
             .get_or_init(|| Visible::of(self.scanned_body()))
     }
 
-    /// Whether the page shows no text and no media; without a full scan done already, it reads
-    /// only up to the first of either.
     pub(super) fn shows_nothing(&self) -> bool {
         self.visible.get().map_or_else(
             || Visible::nothing_in(self.scanned_body()),
@@ -162,8 +154,6 @@ impl<'r> Page<'r> {
         self.status >= 400 || self.status == 202
     }
 
-    /// The strings found in the part of the body any page is searched in: all of a refused
-    /// page's, the first 16 KiB of an HTML page's, and none of any other.
     fn found_on_any_page(&self) -> u128 {
         if self.refused() {
             self.found().anywhere

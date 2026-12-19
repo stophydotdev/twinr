@@ -133,7 +133,6 @@ impl Session {
     }
 }
 
-/// What `twinr._aio` holds for each request, looked up once.
 struct Aio {
     get_running_loop: Py<PyAny>,
     pending: Py<PyAny>,

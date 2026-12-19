@@ -13,8 +13,6 @@ const QUOTA_LOW: usize = 30;
 const QUOTA_MEDIUM: usize = 50;
 const QUOTA_HIGH: usize = DOMAIN_MAX - DOMAIN_PURGE - QUOTA_LOW - QUOTA_MEDIUM;
 
-/// The order a crowded domain purges in, each round keeping a priority's quota of its newest
-/// cookies and, when it protects secure cookies, every secure cookie of that priority.
 const ROUNDS: [(Priority, usize, bool); 6] = [
     (Priority::Low, QUOTA_LOW, true),
     (Priority::Low, QUOTA_LOW, false),

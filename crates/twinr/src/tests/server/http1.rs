@@ -5,8 +5,6 @@ use tokio::net::{TcpListener, TcpStream};
 
 use super::{Reply, Seen, Shared, Then};
 
-/// Answers HTTP/1.1 requests on one connection, kept alive, until the client closes it or a
-/// reply refuses: a refused request is read and the connection closed without a response.
 pub(super) async fn serve(mut io: impl AsyncRead + AsyncWrite + Unpin, shared: Arc<Shared>) {
     let mut unread = Vec::new();
     while let Some(seen) = request(&mut io, &mut unread).await {
@@ -61,8 +59,6 @@ async fn fill(io: &mut (impl AsyncRead + Unpin), unread: &mut Vec<u8>) -> Option
     Some(())
 }
 
-/// The reply framed by `content-length`, or as one chunk when it sets
-/// `transfer-encoding: chunked`.
 fn response(reply: &Reply, method: &str) -> Vec<u8> {
     let fields = reply.headers.iter();
     let fields: Vec<String> = fields
@@ -92,9 +88,6 @@ fn response(reply: &Reply, method: &str) -> Vec<u8> {
     [head.into_bytes(), body].concat()
 }
 
-/// A proxy that tunnels every `CONNECT` to `127.0.0.1:port`, whatever host it names, so a session
-/// reaches a local server under a name that is not `localhost`. It keeps each `CONNECT` head and,
-/// given `credentials`, answers 407 to a head without them as `Basic` proxy authorization.
 pub(crate) struct Proxy {
     pub(crate) port: u16,
     heads: Arc<Mutex<Vec<String>>>,
@@ -109,17 +102,14 @@ impl Proxy {
         Self { port: proxy, heads }
     }
 
-    /// The proxy URL a session is given.
     pub(crate) fn url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Every `CONNECT` head received, in order.
     pub(crate) fn heads(&self) -> Vec<String> {
         self.heads.lock().unwrap().clone()
     }
 
-    /// The request line of every `CONNECT` received, in order.
     pub(crate) fn connects(&self) -> Vec<String> {
         let heads = self.heads();
         heads

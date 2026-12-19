@@ -14,8 +14,6 @@ fn kinds(tls: &TlsCapture) -> Vec<Codepoint> {
     kinds
 }
 
-/// `view` without what the spec lets vary per connection: the ECH GREASE config ID, its payload
-/// length unless the spec fixes it, and its AEAD when the spec picks one at random.
 fn stable(view: &ExtensionView, spec: &TlsSpec) -> ExtensionView {
     let mut view = view.clone();
     let shape = spec.extension(ExtensionType(0xfe0d));
@@ -45,7 +43,6 @@ fn stable(view: &ExtensionView, spec: &TlsSpec) -> ExtensionView {
     view
 }
 
-/// Compares our ClientHello with the browser's, in order where `spec` lists its extensions.
 pub(super) fn compare(ours: &TlsCapture, golden: &TlsCapture, spec: &TlsSpec) {
     if spec.extension_order == ExtensionOrder::Listed {
         assert_eq!(order(ours), order(golden), "extension order");

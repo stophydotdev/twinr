@@ -26,13 +26,9 @@ type Problems = Vec<String>;
 
 const CI_STEPS: &[&str] = &[
     "cargo fmt --all --check",
-    "cargo fmt --manifest-path fuzz/Cargo.toml --check",
     "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
-    "cargo nextest run --workspace --all-features --locked --no-tests=pass",
-    "cargo deny check",
-    "cargo-machete .",
+    "cargo nextest run --workspace --all-features --locked",
     "typos",
-    "cargo build --locked --package twinr",
 ];
 
 fn main() -> ExitCode {

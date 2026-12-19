@@ -25,27 +25,27 @@ fn continuation(stream: u32, block: Bytes, end_headers: bool) -> Frame {
     })
 }
 
-/// Opens a field block on stream 1 and sends `times` CONTINUATION frames that never end it.
-async fn endless_block(piece: Bytes, times: usize) {
+async fn endless_block(flood: &str, piece: Bytes, times: usize) {
     let (_client, peer, request) = requested(&chrome_like()).await;
     let (_reader, mut writer, held) = peer.split();
     let mut frames = repeated(&[fragment(1, Bytes::from_static(b"\x88"), true)], 1);
     frames.extend(repeated(&[continuation(1, piece, false)], times));
     writer.write_all(&frames).await.ok();
     let error = within(request).await.unwrap().unwrap_err();
-    assert!(is_calm(&error), "{error:?}");
+    assert!(is_calm(&error), "{flood}: {error:?}");
     let peak = held.peak_bytes.load(Relaxed);
-    assert!(peak < HELD_BOUND, "held {peak} bytes");
+    assert!(peak < HELD_BOUND, "{flood}: held {peak} bytes");
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_empty_continuation_flood_ends_the_connection() {
-    beside_healthy(endless_block(Bytes::new(), 10_000)).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_growing_continuation_flood_ends_the_connection_before_holding_more_than_a_mebibyte() {
-    beside_healthy(endless_block(Bytes::from(vec![0x40; 16_384]), 100)).await;
+async fn continuation_floods_end_the_connection_before_holding_more_than_a_mebibyte() {
+    let floods = [
+        ("empty", Bytes::new(), 10_000),
+        ("growing", Bytes::from(vec![0x40; 16_384]), 100),
+    ];
+    for (flood, piece, times) in floods {
+        beside_healthy(endless_block(flood, piece, times)).await;
+    }
 }
 
 #[tokio::test(start_paused = true)]

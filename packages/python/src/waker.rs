@@ -14,9 +14,6 @@ use crate::runtime;
 
 type Finished = (Py<PyAny>, Result<twinr::Response, twinr::Error>);
 
-/// Where runtime threads leave finished requests for one event loop. The first one into an
-/// empty queue writes a byte the loop's reader sees, so a burst of results costs one wakeup and
-/// no runtime thread ever waits for the GIL.
 struct Queue {
     finished: Mutex<Vec<Finished>>,
     signal: UnixStream,
@@ -43,7 +40,6 @@ pub(crate) struct Waker {
 }
 
 impl Waker {
-    /// Starts `request` on the runtime to resolve `future`, which cancelling then stops.
     pub(crate) fn start(&self, future: &Bound<'_, PyAny>, request: RequestBuilder) -> PyResult<()> {
         let (queue, pending) = (Arc::clone(&self.queue), future.clone().unbind());
         let task = runtime()?.spawn(async move {
@@ -70,7 +66,6 @@ impl Waker {
         self.wakeups.as_raw_fd()
     }
 
-    /// Resolves every future whose request finished since the last call.
     fn drain(&self, py: Python<'_>) -> PyResult<()> {
         let mut sink = [0_u8; 256];
         while read_more((&self.wakeups).read(&mut sink)) {}

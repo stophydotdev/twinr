@@ -10,7 +10,6 @@ use crate::errors;
 use crate::limiter::Limiter;
 use crate::memory::HintMemory;
 
-/// A session as both Python classes hold it: `None` once closed.
 pub(crate) struct Held(Mutex<Option<twinr::Session>>);
 
 impl Held {
@@ -70,7 +69,6 @@ impl Held {
         Ok(request)
     }
 
-    /// Adds `cookies`, a list of dicts in the `DevTools` `Network.Cookie` format, to the jar.
     pub(crate) fn import_cookies(&self, cookies: &Bound<'_, PyAny>) -> PyResult<()> {
         let session = self.session()?;
         let py = cookies.py();
@@ -85,7 +83,6 @@ impl Held {
         imported.map_err(|error| errors::to_py(&error))
     }
 
-    /// Every unexpired cookie in the jar, as dicts in the `DevTools` format.
     pub(crate) fn export_cookies<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let cookies = self.session()?.export_cookies();
         let text = serde_json::to_string(&cookies)
@@ -139,7 +136,6 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
     })
 }
 
-/// `builder` connecting to each host of `pins` at its addresses in place of asking DNS.
 fn pinned(mut builder: SessionBuilder, pins: &Bound<'_, PyMapping>) -> PyResult<SessionBuilder> {
     for item in pins.items()?.iter() {
         let (host, addresses): (String, Vec<String>) = item.extract()?;
@@ -153,7 +149,6 @@ fn pinned(mut builder: SessionBuilder, pins: &Bound<'_, PyMapping>) -> PyResult<
     Ok(builder)
 }
 
-/// `value` as JSON text: a `str` as it is, anything else through `json.dumps`.
 fn json(value: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(text) = value.cast::<PyString>() {
         return Ok(text.to_str()?.to_owned());
@@ -162,7 +157,6 @@ fn json(value: &Bound<'_, PyAny>) -> PyResult<String> {
     dumps.call1((value,))?.extract()
 }
 
-/// `builder` checking each `sec-ch-ua*` header in `headers` against its user agent's persona.
 fn hinted(mut builder: SessionBuilder, headers: &Bound<'_, PyMapping>) -> PyResult<SessionBuilder> {
     for item in headers.items()?.iter() {
         let (name, value): (String, String) = item.extract()?;
@@ -171,7 +165,6 @@ fn hinted(mut builder: SessionBuilder, headers: &Bound<'_, PyMapping>) -> PyResu
     Ok(builder)
 }
 
-/// `builder` sharing the `HintMemory` that `memory` holds.
 fn remembering(builder: SessionBuilder, memory: &Bound<'_, PyAny>) -> PyResult<SessionBuilder> {
     Ok(builder.hint_memory(&memory.cast::<HintMemory>()?.get().inner))
 }

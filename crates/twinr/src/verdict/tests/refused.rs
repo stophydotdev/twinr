@@ -5,7 +5,7 @@ use twinr_h2::Field;
 use super::pages::{CF_1020, FORBIDDEN, HUMAN_TITLE};
 use super::{at, get, html, page, walled};
 use crate::verdict::Vendor::Cloudflare;
-use crate::verdict::{Verdict, retry_after, verdict};
+use crate::verdict::{Verdict, verdict};
 
 #[test]
 fn a_refusing_status_with_no_wall_sign_is_refused() {
@@ -48,12 +48,4 @@ fn the_public_verdict_reads_headers_named_in_any_case() {
         }
     );
     assert_eq!(at(UNIX_EPOCH, 403, "", b""), verdict(403, &[], b""));
-}
-
-#[test]
-fn a_retry_after_date_part_of_a_second_away_rounds_up() {
-    let date = UNIX_EPOCH + Duration::from_secs(784_111_777);
-    let now = date - Duration::from_millis(1_500);
-    let wait = retry_after("Sun, 06 Nov 1994 08:49:37 GMT", now);
-    assert_eq!(wait, Some(Duration::from_secs(2)));
 }

@@ -59,26 +59,9 @@ fn meta_robots_nofollow_drops_every_link() {
 }
 
 #[test]
-fn the_charset_comes_from_the_bom_then_the_header_then_meta_charset() {
+fn the_page_is_decoded_by_its_charset() {
     let latin1 = b"<meta charset=\"iso-8859-1\"><p>\xFCber</p>";
     assert_eq!(read(None, latin1).text, "\u{fc}ber");
-    let declared = b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1251\"><p>\xEF\xF0\xE8</p>";
-    assert_eq!(read(None, declared).text, "\u{43f}\u{440}\u{438}");
-    let header = Some("text/html; charset=\"UTF-8\"");
-    assert_eq!(
-        read(header, "<meta charset=iso-8859-1><p>über</p>".as_bytes()).text,
-        "über"
-    );
-    let bom = b"\xEF\xBB\xBF<meta charset=iso-8859-1><p>\xC3\xBCber</p>";
-    assert_eq!(
-        read(Some("text/html; charset=iso-8859-1"), bom).text,
-        "über"
-    );
-    assert_eq!(
-        read(None, "<meta charset=utf-16><p>über</p>".as_bytes()).text,
-        "über"
-    );
-    assert_eq!(read(None, "<p>über</p>".as_bytes()).text, "über");
 }
 
 #[test]

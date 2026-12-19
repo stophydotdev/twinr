@@ -7,8 +7,6 @@ type Slots = Vec<(String, Option<String>)>;
 
 const NO_HTTP1: &str = "http/1.1: no navigation over TLS or over plain http, so the profile cannot speak HTTP/1.1 there";
 
-/// Fills both HTTP/1.1 templates of `headers` from `captures`, noting a missing one, and returns
-/// the index of the capture each came from.
 pub(super) fn templates(
     captures: &[Capture],
     headers: &mut Headers,
@@ -26,17 +24,9 @@ pub(super) fn templates(
     Ok((http1_golden, plain_golden))
 }
 
-/// The HTTP/1.1 navigation template of the captures over TLS when `secure`, or over plain `http`
-/// otherwise, and the index of the capture it came from; `None` when none navigated.
-///
-/// The navigation `GET /` gives the order, casing and values; the form submission on its
-/// connection adds the slots of what only a form sends, such as `Cookie` and `Origin`, as the
-/// browser cased them; and the HTTP/2 `navigation` template places the rest of its slots, such as
-/// the client hints a server asks for, which plain `http` never sends. `Host` is a slot the
-/// session fills.
-///
-/// A form ordered apart from the navigation, as Safari's is, gets a template of its own, so it
-/// lends this one only the case its headers are named in, wherever it was sent.
+/// Plain `http` never sends the client hints a server asks for. A form ordered apart from the
+/// navigation, as Safari's is, gets a template of its own, so it lends this one only the case its
+/// headers are named in, wherever it was sent.
 fn template(
     captures: &[Capture],
     secure: bool,
@@ -88,7 +78,6 @@ fn template(
     Ok(Some((template, index)))
 }
 
-/// Whether `form` sends the headers it shares with `template` in the template's order.
 fn agrees(template: &Slots, form: &Http1Request) -> bool {
     let at = |name: &str| {
         template
@@ -99,8 +88,6 @@ fn agrees(template: &Slots, form: &Http1Request) -> bool {
     shared.is_sorted()
 }
 
-/// Adds a null slot for each of `names` the template lacks and `wanted` takes, after the nearest
-/// name before it in `names` that the template has, or else before the nearest after it.
 fn place(template: &mut Slots, names: &[&str], wanted: impl Fn(&str) -> bool) {
     let at = |slots: &Slots, name: &str| {
         let mut slots = slots.iter();

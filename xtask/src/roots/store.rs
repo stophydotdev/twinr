@@ -1,19 +1,13 @@
-//! Reading Chromium's `root_store.textproto` and `root_store.certs`: which roots Chrome trusts
-//! for TLS at a version, and each one's certificate in DER.
-
 use std::collections::BTreeMap;
 
-/// A `trust_anchors` entry Chrome trusts for TLS at the version asked about.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Trusted {
     pub(super) sha256: String,
-    /// `sct_not_after_sec` of the constraint that admits the version: Chrome trusts the root
-    /// only for certificates logged before it. twinr reads no SCTs, so it cannot hold a
-    /// certificate to it.
+    /// Chrome trusts the root only for certificates logged before `sct_not_after_sec`; twinr reads
+    /// no SCTs, so it cannot hold a certificate to it.
     pub(super) logged_before: Option<u64>,
 }
 
-/// One `constraints` block: the root counts when every field present holds.
 #[derive(Default)]
 struct Constraint {
     sct_not_after_sec: Option<u64>,
@@ -28,7 +22,6 @@ impl Constraint {
     }
 }
 
-/// A `trust_anchors` block as it is read.
 struct Entry {
     sha256: Option<String>,
     constraints: Vec<Constraint>,
@@ -98,7 +91,6 @@ impl Entry {
     }
 }
 
-/// The dotted version `161.0.8219.0`, or `chrome/VERSION`'s `MAJOR=161` lines, as numbers.
 pub(super) fn version(text: &str) -> Option<Vec<u32>> {
     let parts: Vec<&str> = if text.contains('=') {
         let values = text.lines().filter_map(|line| line.split_once('='));
@@ -109,8 +101,6 @@ pub(super) fn version(text: &str) -> Option<Vec<u32>> {
     parts.iter().map(|part| part.parse().ok()).collect()
 }
 
-/// Every `trust_anchors` entry of `textproto` Chrome at `version` trusts for TLS, in file
-/// order. A field xtask cannot honour fails, so a new kind of constraint is never dropped.
 pub(super) fn trusted(textproto: &str, version: &[u32]) -> Result<Vec<Trusted>, String> {
     let mut trusted = Vec::new();
     let mut entry: Option<Entry> = None;
@@ -140,7 +130,6 @@ pub(super) fn trusted(textproto: &str, version: &[u32]) -> Result<Vec<Trusted>, 
     Ok(trusted)
 }
 
-/// Each certificate of `root_store.certs` in DER, keyed by the `# <sha256>` line before it.
 pub(super) fn certificates(pem: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut found = BTreeMap::new();
     let mut sha256 = None;
@@ -164,7 +153,6 @@ pub(super) fn certificates(pem: &str) -> Result<BTreeMap<String, Vec<u8>>, Strin
     Ok(found)
 }
 
-/// Standard base64, padded, with any whitespace skipped.
 pub(super) fn base64(text: &str) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
     let mut bits = 0_u32;

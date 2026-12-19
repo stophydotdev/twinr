@@ -4,8 +4,6 @@ use super::Unmatched;
 use crate::error::Error;
 use crate::persona::Persona;
 
-/// What a browser said about itself besides its user agent, as `sec-ch-ua*` headers or
-/// `navigator.userAgentData`. A field left out says nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Hints {
     brands: Option<Vec<(String, String)>>,
@@ -27,8 +25,6 @@ struct Brand {
 }
 
 impl Hints {
-    /// Reads `navigator.userAgentData` as JSON: its `toJSON()` or what `getHighEntropyValues`
-    /// resolves to. Fields besides `brands`, `mobile` and `platform` are ignored.
     pub(crate) fn from_user_agent_data(json: &str) -> Result<Self, Error> {
         let data: UserAgentData = serde_json::from_str(json).map_err(|error| {
             Error::UserAgent(Unmatched::Hints(format!("not userAgentData JSON: {error}")))
@@ -44,8 +40,6 @@ impl Hints {
         })
     }
 
-    /// Reads one header the browser sent; names other than `sec-ch-ua`, `sec-ch-ua-mobile` and
-    /// `sec-ch-ua-platform` say nothing about which persona it is.
     pub(crate) fn header(&mut self, name: &str, value: &str) -> Result<(), Error> {
         let unreadable = || {
             let reason = format!("{name}: {value:?} is not a structured header twinr reads");
@@ -68,9 +62,6 @@ impl Hints {
         matches!(self.mobile, Some(true))
     }
 
-    /// Checks these hints against what `persona`, of major version `major`, sends: the same
-    /// `sec-ch-ua-platform`, and the brand its `sec-ch-ua` names at `major`, at that major. Brands
-    /// the persona does not send, such as `Google Chrome` beside `Chromium`, are not compared.
     pub(crate) fn check(&self, persona: &Persona, major: u16) -> Result<(), Error> {
         let contradiction = |reason: String| Err(Error::UserAgent(Unmatched::Hints(reason)));
         let persona_name = &persona.name;
@@ -111,13 +102,11 @@ impl Hints {
     }
 }
 
-/// A structured-header string and nothing after it.
 fn string(value: &str) -> Option<String> {
     let (text, rest) = quoted(value.trim())?;
     rest.trim().is_empty().then_some(text)
 }
 
-/// A structured-header boolean: `?1` or `?0`.
 fn boolean(value: &str) -> Option<bool> {
     match value.trim() {
         "?1" => Some(true),
@@ -126,8 +115,8 @@ fn boolean(value: &str) -> Option<bool> {
     }
 }
 
-/// The brands and versions of a `sec-ch-ua` value, a structured-header list of strings each with
-/// a `v` parameter, such as `"Chromium";v="159", "Not/A)Brand";v="8"`.
+/// A `sec-ch-ua` value is a structured-header list of strings each with a `v` parameter, such
+/// as `"Chromium";v="159", "Not/A)Brand";v="8"`.
 fn brand_list(value: &str) -> Option<Vec<(String, String)>> {
     let mut brands = Vec::new();
     let mut rest = value.trim_start();
@@ -145,8 +134,6 @@ fn brand_list(value: &str) -> Option<Vec<(String, String)>> {
     Some(brands)
 }
 
-/// The value of the `v` parameter among the `;key="value"` parameters that open `text`, and what
-/// follows them.
 fn parameters(mut text: &str) -> Option<(Option<String>, &str)> {
     let mut version = None;
     while let Some(after) = text.strip_prefix(';') {
@@ -160,7 +147,6 @@ fn parameters(mut text: &str) -> Option<(Option<String>, &str)> {
     Some((version, text))
 }
 
-/// The structured-header string that opens `text`, unescaped, and what follows it.
 fn quoted(text: &str) -> Option<(String, &str)> {
     let mut chars = text.strip_prefix('"')?.char_indices();
     let mut value = String::new();

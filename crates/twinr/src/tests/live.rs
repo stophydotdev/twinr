@@ -52,7 +52,6 @@ async fn live_fingerprints_from_tls_peet_ws() {
     );
 }
 
-/// The header names of the first HEADERS frame tls.peet.ws saw, in order.
 fn header_order(report: &serde_json::Value) -> Vec<&str> {
     let frames = report["http2"]["sent_frames"]
         .as_array()
@@ -69,7 +68,6 @@ fn header_order(report: &serde_json::Value) -> Vec<&str> {
         .collect()
 }
 
-/// The profile `entry` names: `firefox-162`, or a bare major for Chrome.
 fn named(entry: &str) -> (Browser, u32) {
     let (browser, major) = entry
         .trim()

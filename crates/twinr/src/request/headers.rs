@@ -53,7 +53,6 @@ fn is_identity(name: &str) -> bool {
     IDENTITY.contains(&name) || name.starts_with("sec-ch-ua")
 }
 
-/// `headers` with each of `overrides` in place of a header of the same name.
 pub(super) fn overridden(
     mut headers: Vec<Field>,
     overrides: Vec<Field>,

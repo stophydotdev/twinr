@@ -222,8 +222,6 @@ pub fn peer_application_settings(ssl: &SslRef) -> Option<&[u8]> {
     Some(unsafe { slice::from_raw_parts(data, length) })
 }
 
-/// Serves `dc`, a delegated credential for the DER certificate `leaf` with key `key`, as the only
-/// credential of every connection `builder` makes.
 #[cfg(test)]
 #[expect(
     unsafe_code,

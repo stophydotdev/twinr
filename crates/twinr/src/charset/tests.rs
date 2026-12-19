@@ -25,6 +25,13 @@ fn without_one_a_meta_charset_in_the_first_kilobyte_decides() {
     let mut late = vec![b' '; 1024];
     late.extend_from_slice(b"<meta charset=windows-1251>\xcf");
     assert!(decode(None, &late).ends_with('\u{fffd}'));
+    let utf16 = "<meta charset=utf-16><p>über</p>";
+    assert_eq!(decode(None, utf16.as_bytes()), utf16);
+    let overridden = "<meta charset=iso-8859-1><p>über</p>";
+    assert_eq!(
+        decode(Some("text/html; charset=\"UTF-8\""), overridden.as_bytes()),
+        overridden
+    );
 }
 
 #[test]

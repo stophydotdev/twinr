@@ -1,7 +1,3 @@
-//! Real Safari's link navigation and form submission, both captured with a cookie, replayed
-//! through a [`Tab`](crate::Tab) of twinr's Safari persona and compared byte for byte: header
-//! order, values and HPACK.
-
 use std::fs;
 
 use twinr_capture::Capture;

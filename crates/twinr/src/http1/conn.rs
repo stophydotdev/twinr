@@ -10,16 +10,12 @@ use super::Http1Error;
 use super::body::{Body, Park};
 use super::parse::Head;
 
-/// How much room each socket read gets.
 const READ: usize = 16 * 1024;
 
-/// A socket HTTP/1.1 runs on: TLS, or plain TCP for an `http` URL.
 pub(crate) trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
 
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
 
-/// An HTTP/1.1 connection: its socket and the bytes read past what was taken from it. The task
-/// that sends a request drives it; no task of its own runs.
 pub(crate) struct Conn {
     io: Box<dyn Stream>,
     pub(super) unread: BytesMut,
@@ -42,9 +38,7 @@ impl Conn {
         }
     }
 
-    /// Whether an idle connection can carry another request: the server has neither closed it
-    /// nor sent bytes no request asked for. Checked without waiting, as Chrome checks a pooled
-    /// socket with `IsConnectedAndIdle`.
+    /// Checked without waiting, as Chrome checks a pooled socket with `IsConnectedAndIdle`.
     pub(crate) fn is_reusable(&mut self) -> bool {
         if !self.unread.is_empty() {
             return false;
@@ -62,15 +56,6 @@ impl Conn {
         self.io.read_buf(&mut self.unread).await
     }
 
-    /// Sends `request`, a whole request in one buffer, and reads the head of its response, past
-    /// any 1xx. The body is read from what this returns; once it ends, the connection goes to
-    /// `park` if it may carry another request.
-    ///
-    /// # Errors
-    ///
-    /// [`Http1Error::Lost`] when the connection fails or closes before any byte of the response,
-    /// [`Http1Error::Io`] when it fails after, [`Http1Error::Malformed`] for a head twinr refuses,
-    /// a `101` included, since twinr never asks to switch protocols.
     pub(crate) async fn exchange(
         mut self,
         park: Park,
@@ -91,7 +76,6 @@ impl Conn {
         Ok((head, body))
     }
 
-    /// Reads more of a response head of which `received` bytes came so far.
     async fn receive(&mut self, received: usize) -> Result<usize, Http1Error> {
         let failed = match self.read_more().await {
             Ok(0) => io::Error::new(io::ErrorKind::UnexpectedEof, "closed before the head"),
@@ -106,8 +90,6 @@ impl Conn {
     }
 }
 
-/// Passes over a 1xx response, which a final one follows, but refuses `101`: twinr never asks
-/// to switch protocols.
 fn informational(status: u16) -> Result<(), Http1Error> {
     let switching = status == 101;
     let refused = Http1Error::Malformed("101 switching protocols, never asked for");

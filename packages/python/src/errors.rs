@@ -2,8 +2,6 @@ use pyo3::prelude::*;
 use pyo3::{IntoPyObjectExt, intern};
 use twinr::Error;
 
-/// The `twinr.errors` exception for `error`: the class named for its variant, with the
-/// variant's fields as attributes.
 pub(crate) fn to_py(error: &Error) -> PyErr {
     Python::attach(|py| instance(py, error).unwrap_or_else(|failed| failed))
 }
@@ -20,7 +18,6 @@ fn instance(py: Python<'_>, error: &Error) -> PyResult<PyErr> {
 
 type Fields<'py> = Vec<(&'static str, Bound<'py, PyAny>)>;
 
-/// The attributes `name = value, ...` as [`Fields`], returning early when one fails to convert.
 macro_rules! fields {
     ($py:ident; $($name:ident = $value:expr),* $(,)?) => {
         vec![$((stringify!($name), $value.into_bound_py_any($py)?)),*]
@@ -88,7 +85,6 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
     })
 }
 
-/// The attributes of a `UserAgent` error: `reason`, and `None` for what that reason does not name.
 fn unmatched<'py>(py: Python<'py>, why: &twinr::Unmatched) -> PyResult<Fields<'py>> {
     use twinr::Unmatched as U;
     let (product, base, persona, expected) = match why {

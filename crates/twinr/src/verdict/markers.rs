@@ -8,19 +8,10 @@ use aho_corasick::{Anchored, dfa};
 use super::page::{Rule, Test};
 use super::{gates, table};
 
-/// How many stretches of a body are searched side by side.
 const LANES: usize = 4;
 
-/// The word [`Test::BlockPageReference`] searches for before it reads a reference number.
 const REFERENCE: &str = "reference";
 
-/// Every wall rule, each with the strings its tests search for, and an automaton that finds
-/// all of those strings in a single pass over a page. Each of its match states lists every string
-/// that ends there, so stepping it byte by byte finds overlapping strings too.
-///
-/// The DFA steps fastest but takes about 1.3 ms to build, so it is built on its own thread and
-/// the NFA, built in about a third of that, answers until it is ready. Both are built from the
-/// same strings with the same options, so they find the same strings.
 pub(super) struct Walls {
     strings: Vec<&'static str>,
     first: NFA,
@@ -28,24 +19,19 @@ pub(super) struct Walls {
     pub(super) rules: Vec<Wall>,
 }
 
-/// A wall rule and, for each of its tests, the bit of every string that test searches for.
 pub(super) struct Wall {
     pub(super) rule: &'static Rule,
     pub(super) searches: Vec<u128>,
 }
 
-/// The strings a page holds: those that end within its first 16 KiB, and those anywhere in the
-/// part of it that is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Found {
     pub(super) early: u128,
     pub(super) anywhere: u128,
 }
 
-/// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
 pub(super) static WALLS: LazyLock<Walls> = LazyLock::new(Walls::new);
 
-/// Set once a thread has been started to build the DFA of [`WALLS`].
 static BUILDING: Once = Once::new();
 
 impl Walls {
@@ -86,7 +72,6 @@ impl Walls {
         }
     }
 
-    /// Builds the DFA here unless it is built already.
     #[expect(
         clippy::expect_used,
         reason = "the same strings already built the NFA, and the tests build the DFA from them"
@@ -101,12 +86,6 @@ impl Walls {
         });
     }
 
-    /// The strings `body` holds, searched without regard to ASCII case, each wherever it
-    /// starts, overlapping or not.
-    ///
-    /// Each step of the automaton waits on the one before it, so the body is cut into
-    /// [`LANES`] stretches searched side by side. Each lane finds the strings that start in its
-    /// stretch, reading on past its end by the longest string less one byte.
     pub(super) fn find(&self, body: &[u8], early_end: usize) -> Found {
         if let Some(fast) = self.fast.get() {
             return find_with(fast, body, early_end);
@@ -116,7 +95,6 @@ impl Walls {
     }
 }
 
-/// The strings `body` holds, found by `automaton` as [`Walls::find`] says.
 fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found {
     let Ok(start) = automaton.start_state(Anchored::No) else {
         return Found::default();
@@ -154,7 +132,6 @@ fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found
     search.found
 }
 
-/// The bits of the strings that end in `automaton`'s match state `state`.
 fn ending(automaton: &impl Automaton, state: StateID) -> u128 {
     let strings = 0..automaton.match_len(state);
     let strings = strings.map(|index| automaton.match_pattern(state, index).as_u32());
@@ -163,8 +140,6 @@ fn ending(automaton: &impl Automaton, state: StateID) -> u128 {
     })
 }
 
-/// A search of one body and what it found so far. Each lane's automaton state stays with the
-/// caller, in a register, so the lanes' steps do not wait on memory.
 struct Search<'a, A> {
     automaton: &'a A,
     early_end: usize,
@@ -172,15 +147,12 @@ struct Search<'a, A> {
 }
 
 impl<A: Automaton> Search<'_, A> {
-    /// Moves one lane from `state` alone past `bytes`, the first of them at `from` in the body.
     fn alone(&mut self, mut state: StateID, from: usize, bytes: &[u8]) {
         for (at, &byte) in (from..).zip(bytes) {
             state = self.advance(state, byte, at);
         }
     }
 
-    /// The state after `state` reads `byte`, at `at` in the body, keeping the strings that end
-    /// there.
     #[inline]
     fn advance(&mut self, state: StateID, byte: u8, at: usize) -> StateID {
         let next = self.automaton.next_state(Anchored::No, state, byte);
@@ -214,7 +186,6 @@ fn mask(test: Test, bit: &mut impl FnMut(&'static str) -> u128) -> u128 {
         .fold(0, |mask, string| mask | bit(string))
 }
 
-/// The strings `test` searches the body for.
 pub(super) fn searched(test: Test) -> &'static [&'static str] {
     match test {
         Test::BlockPageMarker(strings)

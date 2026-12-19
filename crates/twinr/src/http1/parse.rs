@@ -16,27 +16,20 @@ const NOT_CHUNKED: &str = "a transfer-encoding other than chunked once";
 pub(crate) enum Framing {
     /// No body: a `HEAD` request, a 1xx, 204 or 304.
     Empty,
-    /// `content-length` bytes.
     Length(u64),
-    /// `transfer-encoding: chunked`.
     Chunked,
-    /// Everything until the server closes the connection.
     Close,
 }
 
-/// A response head with every line checked and its framing known, its fields still unsplit.
 #[derive(Debug)]
 pub(crate) struct Head {
     pub(crate) status: u16,
     pub(crate) framing: Framing,
-    /// Whether the connection may carry another request after this response.
     pub(crate) keep_alive: bool,
     lines: Bytes,
 }
 
 impl Head {
-    /// Takes the head at the start of `unread` once it is whole; `scanned` is how far an earlier
-    /// call looked for its end.
     pub(crate) fn take(
         unread: &mut BytesMut,
         scanned: &mut usize,
@@ -79,8 +72,6 @@ impl Head {
         })
     }
 
-    /// The header fields in the order received, names lowercased as HTTP/2 sends them, values
-    /// sharing the head's bytes.
     pub(crate) fn fields(&self) -> Vec<Field> {
         let fields = fields(&self.lines).filter_map(|(name, value)| {
             let name = name.ok()?.to_ascii_lowercase();
@@ -90,8 +81,6 @@ impl Head {
     }
 }
 
-/// The status code and whether the version is HTTP/1.1, from a status line such as
-/// `HTTP/1.1 200 OK`.
 fn status(line: &[u8]) -> Result<(u16, bool), Http1Error> {
     let not_status = Http1Error::Malformed("not an HTTP/1.x status line");
     if line.iter().any(|byte| b"\r\n\0".contains(byte)) {
@@ -117,9 +106,8 @@ fn status(line: &[u8]) -> Result<(u16, bool), Http1Error> {
     Ok((code, http11))
 }
 
-/// Each field line of `lines` as its name and trimmed value, or why the line is refused: an
-/// obs-fold, a bare CR or LF, a NUL, or a name that is not a token, whitespace before the colon
-/// included.
+/// A line is refused for an obs-fold, a bare CR or LF, a NUL, or a name that is not a token,
+/// whitespace before the colon included.
 pub(super) fn fields(lines: &[u8]) -> impl Iterator<Item = (Result<&[u8], Http1Error>, &[u8])> {
     let lines = lines
         .split(|&byte| byte == b'\n')
@@ -149,7 +137,6 @@ pub(super) fn fields(lines: &[u8]) -> impl Iterator<Item = (Result<&[u8], Http1E
     })
 }
 
-/// What the head's framing fields said.
 #[derive(Default)]
 struct Seen {
     length: Option<u64>,

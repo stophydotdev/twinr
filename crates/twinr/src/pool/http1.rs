@@ -11,8 +11,6 @@ use crate::http1::Conn;
 /// pools, the same in every version twinr bundles.
 pub(crate) const PER_ORIGIN: usize = 6;
 
-/// The HTTP/1.1 connections on one route: the idle ones, most recently used last, and how many
-/// are busy or being dialed.
 #[derive(Debug)]
 pub(super) struct Http1Conns {
     pub(super) idle: Vec<(Conn, Instant)>,
@@ -20,8 +18,6 @@ pub(super) struct Http1Conns {
     freed: watch::Sender<()>,
 }
 
-/// One of an origin's [`PER_ORIGIN`] places, held by a request whose HTTP/1.1 connection is busy
-/// or being dialed. It frees the place when dropped, or when [`Lease::put`] parks the connection.
 #[derive(Debug)]
 pub(crate) struct Lease {
     pool: Weak<Shared>,
@@ -70,13 +66,10 @@ impl Lease {
         }
     }
 
-    /// Parks `conn`, its response read, for the origin's next request.
     pub(crate) fn put(mut self, conn: Conn) {
         self.release(Some(conn));
     }
 
-    /// Makes `client` the origin's connection: the server chose HTTP/2 on a connection dialed
-    /// for HTTP/1.1, so later requests share it.
     pub(crate) fn open_h2(mut self, client: Client) {
         self.release(None);
         if let Some(shared) = self.pool.upgrade() {
@@ -117,8 +110,6 @@ impl Drop for Lease {
 }
 
 impl Dialing<'_> {
-    /// Makes the origin an HTTP/1.1 one, its first connection busy with the request that dialed
-    /// it: requests waiting on the dial then dial connections of their own.
     pub(crate) fn http1(self) -> Lease {
         let entry = Entry::Http1(Http1Conns::busy_one());
         self.pool.0.lock().entries.insert(self.route.clone(), entry);

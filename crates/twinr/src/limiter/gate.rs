@@ -4,28 +4,12 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-/// Requests let in while the baseline is measured: Envoy's adaptive concurrency filter pins
-/// concurrency this low to see the site's unloaded latency.
 const PROBE_LIMIT: usize = 3;
-/// Responses to requests let in during a probe that make one baseline.
 const PROBE_SAMPLES: u32 = 10;
-/// How long a baseline stays fresh before the next probe measures it again.
 pub(super) const PROBE_EVERY: Duration = Duration::from_secs(60);
-/// How far above the baseline a round's mean latency may be and still grow the limit.
 const TOLERANCE_PERCENT: u32 = 5;
-/// The longest a `Retry-After` pauses a gate, so a far-off date cannot overflow the clock.
 const MAX_PAUSE: Duration = Duration::from_secs(3_600);
 
-/// The adaptive limit of one (site, lane), driven by the times it is given so a simulation can
-/// run it on a paused clock.
-///
-/// Latency only grows the limit: once per baseline round trip, by one, when most requests of
-/// the round found every slot busy and their mean latency stayed within
-/// [`TOLERANCE_PERCENT`] of the baseline. A back-off signal halves it, at most once per baseline
-/// round trip and only for a request let in after the last halving, as TCP halves once per
-/// window. The baseline is the mean latency of [`PROBE_SAMPLES`] requests let in while at most
-/// [`PROBE_LIMIT`] were in flight, measured first and again every [`PROBE_EVERY`]; a mean of an
-/// unloaded window, unlike an all-time minimum, is not frozen by one cache hit.
 #[derive(Debug)]
 pub(super) struct Gate {
     pub(super) limit: usize,
@@ -57,7 +41,6 @@ struct Round {
     total: Duration,
 }
 
-/// What a request was let in under, handed back when it finishes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ticket {
     acquired: Instant,
@@ -72,7 +55,6 @@ pub(super) enum Admit {
     Full,
 }
 
-/// What a finished request says about the site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
     Sample(Duration),

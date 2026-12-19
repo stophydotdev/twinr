@@ -1,15 +1,9 @@
-//! `cargo xtask boringssl` checks that the boring-sys twinr builds with, from the
-//! `vendor/boring-5.6.1` branch, applies exactly the patches in `crates/twinr-tls/boringssl/`, in order, so
-//! the patches reviewed here are the ones compiled. The branch keeps each as `twinr-<name>` in
-//! `boring-sys/patches/` and lists them in `patches/twinr.series`.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Problems;
 
-/// The patches boring-sys applies after its own, in order.
 const PATCHES: [&str; 5] = [
     "legacy-chrome-client-hello.patch",
     "firefox-client-hello-api.patch",

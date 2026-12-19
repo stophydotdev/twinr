@@ -9,12 +9,8 @@ use super::Response;
 use super::body::Whole;
 use crate::Error;
 
-/// How many finished slots each thread keeps to hand out again.
 const KEPT: usize = 64;
 
-/// A one-shot channel from the connection to one request: its response head, or its buffered
-/// body. Whichever end lets go last gives the slot back to its thread's free list, so a busy
-/// connection reuses slots instead of allocating two per request.
 pub(super) struct Slot<T> {
     receiver_gone: AtomicBool,
     state: Mutex<State<T>>,
@@ -36,12 +32,9 @@ impl<T> Default for State<T> {
     }
 }
 
-/// A thread's finished slots of one kind.
 type Free<T> = Vec<Arc<Slot<T>>>;
 
-/// What a slot carries, each kind with its own free list on every thread.
 pub(super) trait Kept: Sized + Send + 'static {
-    /// Runs `use_free` on this thread's free list, unless the thread is shutting down.
     fn with_free<R>(use_free: impl FnOnce(&mut Free<Self>) -> R) -> Option<R>;
 }
 
@@ -75,11 +68,8 @@ impl Kept for Result<Whole, Error> {
     }
 }
 
-/// The connection's end: sends one value.
 pub(super) struct Sender<T: Kept>(Option<Arc<Slot<T>>>);
 
-/// The request's end: resolves to the value, or to [`Closed`] once the sender is dropped
-/// without sending.
 pub(super) struct Receiver<T: Kept>(Option<Arc<Slot<T>>>);
 
 impl<T: Kept> std::fmt::Debug for Receiver<T> {
@@ -88,11 +78,9 @@ impl<T: Kept> std::fmt::Debug for Receiver<T> {
     }
 }
 
-/// The sender was dropped without sending.
 #[derive(Debug)]
 pub(super) struct Closed;
 
-/// A slot from this thread's free list, or a new one.
 pub(super) fn channel<T: Kept>() -> (Sender<T>, Receiver<T>) {
     let kept = T::with_free(Vec::pop).flatten();
     let slot = kept.unwrap_or_else(|| {
@@ -105,7 +93,6 @@ pub(super) fn channel<T: Kept>() -> (Sender<T>, Receiver<T>) {
 }
 
 impl<T: Kept> Sender<T> {
-    /// Hands `value` to the receiver, or back when the receiver is gone.
     pub(super) fn send(mut self, value: T) -> Result<(), T> {
         let Some(slot) = self.0.take() else {
             return Err(value);
@@ -125,7 +112,6 @@ impl<T: Kept> Sender<T> {
         Ok(())
     }
 
-    /// Whether the receiver is gone, so nothing sent would be read.
     pub(super) fn is_closed(&self) -> bool {
         let slot = self.0.as_ref();
         slot.is_none_or(|slot| slot.receiver_gone.load(Ordering::Acquire))
@@ -148,7 +134,6 @@ impl<T: Kept> Drop for Sender<T> {
 }
 
 impl<T: Kept> Receiver<T> {
-    /// The value if it was sent, without waiting.
     #[cfg(test)]
     pub(super) fn try_recv(&mut self) -> Result<T, Closed> {
         let slot = self.0.take().ok_or(Closed)?;
@@ -199,8 +184,6 @@ impl<T: Kept> Drop for Receiver<T> {
     }
 }
 
-/// Lets go of one end's hold on `slot`. The end that lets go last empties the slot and keeps
-/// it on its thread's free list, unless the list is full.
 fn give_back<T: Kept>(mut slot: Arc<Slot<T>>) {
     let Some(only) = Arc::get_mut(&mut slot) else {
         return;

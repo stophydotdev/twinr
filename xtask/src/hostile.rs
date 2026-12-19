@@ -9,8 +9,6 @@ const NIGHTLY: &str = "+nightly-2026-12-10";
 const DEFAULT_SECONDS: u32 = 30;
 const PROVEN_PACKAGES: &[&str] = &["twinr-h2"];
 
-/// Runs every target in `fuzz/` for `seconds` each, debug assertions on, from its checked-in
-/// seeds plus whatever earlier runs added to `fuzz/corpus/`. A crash lands in `fuzz/artifacts/`.
 pub(crate) fn fuzz(seconds: Option<&str>) -> Result<(), Problems> {
     let seconds = seconds.map_or(Ok(DEFAULT_SECONDS), str::parse);
     let seconds = seconds.map_err(|_| vec!["usage: cargo xtask fuzz [seconds]".to_owned()])?;
@@ -56,7 +54,6 @@ pub(crate) fn fuzz(seconds: Option<&str>) -> Result<(), Problems> {
     report(&summary)
 }
 
-/// Checks every Kani harness: the `#[cfg(kani)]` proofs next to the code they bound.
 pub(crate) fn kani() -> Result<(), Problems> {
     for package in PROVEN_PACKAGES {
         let status = Command::new("cargo")

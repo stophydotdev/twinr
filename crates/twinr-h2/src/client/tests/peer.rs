@@ -21,8 +21,6 @@ pub(super) struct Peer {
     pub(super) held: Arc<Held>,
 }
 
-/// What the driver held after its latest poll, the most bytes it ever held, the frames it
-/// handled and the most it handled in one poll.
 #[derive(Default)]
 pub(super) struct Held {
     pub(super) peak_bytes: AtomicUsize,

@@ -1,7 +1,3 @@
-//! Walls that answer with a status a real page could have, each rule shown with the pages
-//! nearest to it that must stay [`Verdict::Ok`]. The walls are cut down from real ones in
-//! `crates/twinr/fixtures/pages`.
-
 use super::super::Vendor::{Akamai, AwsWaf, Other};
 use super::{html, walled};
 use crate::verdict::Verdict;

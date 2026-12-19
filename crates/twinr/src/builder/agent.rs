@@ -3,8 +3,6 @@ use crate::catalog::{self, Hints};
 use crate::error::Error;
 use crate::persona::Persona;
 
-/// A real browser's `User-Agent` and what it said besides: the `sec-ch-ua*` headers first, then
-/// each `navigator.userAgentData` given.
 #[derive(Debug)]
 pub(crate) struct Agent {
     pub(crate) user_agent: Option<String>,
@@ -21,7 +19,6 @@ impl Default for Agent {
 }
 
 impl Agent {
-    /// The persona that sends the user agent, or `None` when none was given.
     pub(crate) fn persona(&mut self) -> Result<Option<Persona>, Error> {
         let hints = std::mem::replace(&mut self.hints, Ok(Vec::new()))?;
         let hinted = hints.iter().any(|hints| *hints != Hints::default());

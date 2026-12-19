@@ -52,7 +52,6 @@ pub use robots::Robots;
 use run::{Event, Work};
 use sites::Sites;
 
-/// The lane a crawl's own limiter holds its requests in, when its session has no limiter.
 const LANE: &str = "crawl";
 
 impl Session {
@@ -264,7 +263,6 @@ impl Crawl {
         self.stats
     }
 
-    /// Queues `url` unless it was seen, is out of scope or too deep, counting why it was not.
     fn enqueue(&mut self, url: &Url, depth: usize) {
         match self.frontier.see(url) {
             Seen::New => {}

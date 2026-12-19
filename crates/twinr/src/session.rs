@@ -44,11 +44,9 @@ pub(crate) struct Inner {
     pub(crate) persona: Persona,
     pub(crate) locale: Locale,
     pub(crate) template: Template,
-    /// The persona's `navigation_post` template, empty when `POST` follows `template`.
     pub(crate) post_template: Template,
     pub(crate) http1: Template,
     pub(crate) http1_insecure: Template,
-    /// The persona's `POST` templates over HTTP/1.1, each empty when `POST` follows the other.
     pub(crate) http1_post: Template,
     pub(crate) http1_insecure_post: Template,
     pub(crate) connector: Arc<TlsConnector>,
@@ -141,10 +139,6 @@ impl Inner {
             .transpose()
     }
 
-    /// Sends `hop` with the outgoing fields after the template's, and returns the response head
-    /// with the names of the client hints sent. A hint the connection's `ACCEPT_CH` frame adds,
-    /// or every hint when they go out late, goes where [`send_late`] puts it. `sent` is when the
-    /// request went out on an established connection.
     pub(crate) async fn exchange(
         &self,
         hop: &Hop,
@@ -209,8 +203,6 @@ impl Inner {
         Ok(Exchanged { response, hints })
     }
 
-    /// The HTTP/2 template a navigation by `method` follows: the persona's `POST` one when it has
-    /// one, else its navigation template.
     fn navigation_template(&self, method: &str) -> &Template {
         if method == "POST" && !self.post_template.is_empty() {
             &self.post_template
@@ -219,8 +211,6 @@ impl Inner {
         }
     }
 
-    /// The HTTP/1.1 template for a navigation by `method` to `url`: the plain `http` one unless
-    /// the origin is potentially trustworthy, and its `POST` one when the persona has one.
     fn http1_template(&self, method: &str, url: &Url, origin: &Origin) -> Result<&Template, Error> {
         let (get, post) = if is_trustworthy(url) {
             (&self.http1, &self.http1_post)
@@ -240,7 +230,6 @@ impl Inner {
     }
 }
 
-/// A response head and the names of the client hints its request sent.
 pub(crate) struct Exchanged {
     pub(crate) response: Answer,
     pub(crate) hints: Vec<Bytes>,

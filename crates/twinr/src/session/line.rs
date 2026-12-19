@@ -15,7 +15,6 @@ use crate::http1::Conn;
 use crate::pool::{Checkout, Dialing, Lease, Route};
 use crate::retry::Protocol;
 
-/// A connection a request goes out on.
 pub(super) enum Line<'pool> {
     H2(H2<'pool>),
     Http1 {
@@ -42,28 +41,22 @@ impl Line<'_> {
     }
 }
 
-/// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
 pub(super) enum H2<'pool> {
     Open(Client),
     Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
 }
 
-/// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
 pub(super) enum Opening<'pool> {
     First(Dialing<'pool>),
     Http1(Lease),
 }
 
-/// A connection just dialed, by the protocol the server chose.
 enum Dialed {
     H2(Client, Box<Driver<TlsStream<Wire>>>),
     H1(Conn),
 }
 
 impl Inner {
-    /// A connection on `route`: the pool's, or one dialed now whose ALPS settings `url`'s
-    /// origin is asked about. An origin that chose HTTP/1.1 gets up to six; a request past them
-    /// waits for one to free.
     pub(super) async fn line(&self, route: &Route, url: &Url) -> Result<Line<'_>, Error> {
         let opening = loop {
             match self.pool.checkout(route) {
@@ -94,10 +87,7 @@ impl Inner {
         })
     }
 
-    /// Dials `route`'s origin, through its proxy if it has one: plain TCP for `http`, which speaks HTTP/1.1, and TLS for `https`, which
-    /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does. Every
-    /// path is checked against the session's [`PrivateAddresses`](crate::PrivateAddresses) here,
-    /// before the protocol is chosen, so none dials an address the policy refuses.
+    /// TLS speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does.
     async fn dial(&self, route: &Route, url: &Url) -> Result<Dialed, Error> {
         let origin = &route.origin;
         let tcp = if let Some(proxy) = &route.proxy {

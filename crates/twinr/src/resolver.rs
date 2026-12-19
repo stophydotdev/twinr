@@ -18,7 +18,6 @@ use crate::pool::Origin;
 /// from the system resolver for, since `getaddrinfo` reports no TTL.
 pub(crate) const TTL: Duration = Duration::from_secs(60);
 
-/// How many hosts a resolver keeps answers for; past it, expired answers go, then the oldest.
 pub(crate) const MAX_HOSTS: usize = 1_000;
 
 type Answer = io::Result<Vec<IpAddr>>;
@@ -53,7 +52,6 @@ enum Entry {
     Cached(Arc<Flight>),
 }
 
-/// One lookup, which every request for the host waits on while it runs.
 #[derive(Default)]
 struct Flight {
     answer: OnceCell<(Arc<[IpAddr]>, Instant)>,
@@ -123,7 +121,6 @@ impl Resolver {
         }
     }
 
-    /// Every address `host` has, for connecting to `port`.
     pub(crate) async fn addresses(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         let flight = match self.entry(host) {
             Entry::Pinned(addresses) => return Ok(with_port(&addresses, port)),
@@ -143,7 +140,6 @@ impl Resolver {
         }
     }
 
-    /// Drops `flight`, a lookup that failed, unless another took its place.
     fn forget(&self, host: &str, flight: &Arc<Flight>) {
         let mut hosts = self.lock();
         let same =
@@ -153,8 +149,6 @@ impl Resolver {
         }
     }
 
-    /// The pin or the fresh answer for `host`, or a flight to answer it, kept for the next
-    /// request.
     fn entry(&self, host: &str) -> Entry {
         let now = Instant::now();
         let mut hosts = self.lock();
@@ -181,14 +175,11 @@ impl Resolver {
     }
 }
 
-/// Asks the system's resolver, as `getaddrinfo`, for `host`'s addresses.
 async fn system(host: String, port: u16) -> Answer {
     let found = tokio::net::lookup_host((host.as_str(), port)).await?;
     Ok(found.map(|address| address.ip()).collect())
 }
 
-/// Drops every expired answer, then the oldest answers until one more host fits. Pins and
-/// lookups still running stay.
 fn make_room(hosts: &mut HashMap<String, Entry>, now: Instant) {
     hosts.retain(|_, entry| match entry {
         Entry::Pinned(_) => true,
@@ -207,8 +198,6 @@ fn make_room(hosts: &mut HashMap<String, Entry>, now: Instant) {
     }
 }
 
-/// How a session finds the addresses it dials: an IP literal as it is, then the session's own
-/// pins, then its resolver; every answer checked against its [`PrivateAddresses`].
 #[derive(Clone, Debug)]
 pub(crate) struct Names {
     pub(crate) resolver: Resolver,
@@ -216,8 +205,6 @@ pub(crate) struct Names {
     pub(crate) private: PrivateAddresses,
 }
 
-/// Where a session dials a host it pinned: these addresses, at the URL's port unless `port`
-/// overrides it.
 #[derive(Clone, Debug)]
 pub(crate) struct Pinned {
     pub(crate) addresses: Arc<[IpAddr]>,
@@ -225,8 +212,6 @@ pub(crate) struct Pinned {
 }
 
 impl Names {
-    /// The addresses a direct connection to `origin` may dial: every one it resolves to when the
-    /// session [trusts](Self::trusts) it, else only the public ones.
     pub(crate) async fn dialable(&self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
         let resolved = self.resolve(origin).await?;
         if self.trusts(origin) {
@@ -235,9 +220,6 @@ impl Names {
         PrivateAddresses::public_only(&origin.host, resolved)
     }
 
-    /// Checks `origin` before a proxy tunnels to it: unless the session
-    /// [trusts](Self::trusts) it, every address it resolves to here must be public, since the
-    /// proxy picks which one it dials.
     pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<(), Error> {
         if self.trusts(origin) {
             return Ok(());
@@ -250,9 +232,6 @@ impl Names {
         }
     }
 
-    /// Whether `origin` may be dialed at an address that is not public: under
-    /// [`PrivateAddresses::Allow`] always, under [`PrivateAddresses::AllowPinned`] when its host
-    /// is a name the session pinned, never an IP literal.
     fn trusts(&self, origin: &Origin) -> bool {
         match self.private {
             PrivateAddresses::Allow => true,
@@ -296,9 +275,6 @@ const NO_SUCH_HOST: [&str; 5] = [
 /// no address.
 const NO_SUCH_HOST_WINDOWS: [i32; 2] = [11_001, 11_004];
 
-/// [`Error::NoSuchHost`] when the system's resolver said `host` has no address, else
-/// [`Error::ResolverUnavailable`]: a failure it words otherwise blames the resolver, never the
-/// name.
 fn unresolved(host: &str, error: io::Error) -> Error {
     let host = host.to_owned();
     let windows = cfg!(windows)

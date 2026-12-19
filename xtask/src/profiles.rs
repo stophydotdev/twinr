@@ -45,7 +45,6 @@ pub(crate) fn run(args: &[String]) -> Result<(), Problems> {
     }
 }
 
-/// Captures a release on this machine into a directory, for `land` on another.
 pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
     let usage = || vec![USAGE.to_owned()];
     let (browser, args) = Browser::take(args);
@@ -61,8 +60,6 @@ pub(crate) fn capture(args: &[String]) -> Result<(), Problems> {
         .map_err(|problem| vec![format!("{} {major}: {problem}", browser.name())])
 }
 
-/// Writes the profile of a release from its Linux captures, then each other OS's values and
-/// golden capture from that OS's, and says whether each headful capture differs from headless.
 pub(crate) fn land(args: &[String]) -> Result<(), Problems> {
     let (browser, args) = Browser::take(args);
     let [major, root] = args else {

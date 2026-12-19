@@ -2,8 +2,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::Origins;
 
-/// How many (persona, origin) asks a memory keeps. Past it the one that asked first is
-/// forgotten.
 const MAX_ASKS: usize = 10_000;
 
 /// The client hints each origin asked for with `accept-ch`, shared by the sessions given it with
@@ -60,7 +58,6 @@ impl HintMemory {
     }
 }
 
-/// The key of `persona`'s ask from `origin`, which holds no newline.
 fn asker(persona: &str, origin: &str) -> String {
     format!("{persona}\n{origin}")
 }

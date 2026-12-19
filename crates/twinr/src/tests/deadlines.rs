@@ -25,7 +25,6 @@ async fn stalling(quirk: Quirk) -> Server {
     .await
 }
 
-/// Sends `request` and returns its error and how long it took to fail.
 async fn failed(request: RequestBuilder) -> (Error, Duration) {
     let started = Instant::now();
     let error = bounded(request.send()).await.unwrap_err();
@@ -155,7 +154,6 @@ async fn an_http1_header_timeout_closes_its_connection() {
     assert_eq!(server.connections(), 2);
 }
 
-/// A plain HTTP/1.1 server whose one answer announces 50 MB and sends 100 bytes, then waits.
 async fn lying_http1() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -198,7 +196,6 @@ async fn an_announced_length_over_the_cap_fails_at_the_head_on_both_protocols() 
     assert_eq!(server.connections(), 1);
 }
 
-/// A count of heads and the callback that adds one.
 fn heads() -> (Arc<AtomicUsize>, impl Fn() + Send + Sync + 'static) {
     let heads = Arc::new(AtomicUsize::new(0));
     let heard = Arc::clone(&heads);

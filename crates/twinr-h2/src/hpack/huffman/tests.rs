@@ -4,7 +4,6 @@ use super::super::HpackError;
 use super::super::huffman_decode_table::{BY_LENGTH, CANONICAL_ORDER};
 use super::{decode, encode};
 
-/// The bit-at-a-time decoder this module replaced, kept as the reference.
 fn reference(coded: &[u8]) -> Result<Bytes, HpackError> {
     let mut out = Vec::with_capacity(coded.len() + coded.len() / 2);
     let mut code: u32 = 0;

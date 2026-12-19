@@ -4,7 +4,6 @@ use url::Url;
 
 use super::{MAX_ROBOTS_BYTES, Rules};
 
-/// The example file of RFC 9309 section 5.1.
 const RFC_EXAMPLE: &str = "\
 User-Agent: *
 Disallow: *.gif$

@@ -104,9 +104,8 @@ impl Jar {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The `cookie` header for a navigation to `url`: longer paths first, then older cookies, as
-    /// Chrome's `CookieSorter` orders them across every domain. Each cookie sent counts as
-    /// accessed at `now`.
+    /// Longer paths first, then older cookies, as Chrome's `CookieSorter` orders them across every
+    /// domain.
     pub(crate) fn header(&self, url: &Url, context: Context, now: SystemTime) -> Option<String> {
         let mut cookies = self.lock();
         if cookies.is_empty() {
@@ -163,8 +162,7 @@ impl Jar {
     }
 }
 
-/// Puts `cookie` in place of its namesake, keeping the namesake's place and creation time as RFC
-/// 6265 asks, or deletes the namesake when `cookie` has expired; then collects garbage.
+/// A cookie keeps its namesake's place and creation time, as RFC 6265 asks.
 fn set(cookies: &mut Vec<Stored>, cookie: Cookie, now: SystemTime) {
     let key = (&cookie.name, &cookie.domain, &cookie.path);
     let namesake = cookies.iter().position(|stored| {

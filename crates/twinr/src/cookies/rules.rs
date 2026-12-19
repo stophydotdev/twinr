@@ -65,8 +65,6 @@ pub(super) fn overlays_secure(cookies: &[Stored], cookie: &Cookie) -> bool {
     })
 }
 
-/// The cookie `line` sets from a response from `url`, or `None` when the rules refuse it.
-///
 /// `Domain` decides the scope as Chromium's `GetCookieDomainWithString` does: none makes a
 /// host-only cookie; a host with no registrable domain, such as a public suffix or an IP address,
 /// may only name itself, which makes a host-only cookie; any other may name itself or a parent at
@@ -120,8 +118,8 @@ pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
     (!cookie.secure || is_trustworthy(url)).then_some(cookie)
 }
 
-/// `line` without the attributes whose value passes 1024 bytes, which Chrome ignores, and its
-/// `Priority`: the last one named, `Medium` when absent or unknown.
+/// Chrome ignores an attribute whose value passes 1024 bytes, and takes the last `Priority`
+/// named, `Medium` when absent or unknown.
 fn attributes(line: &str) -> (String, Priority) {
     let mut priority = Priority::Medium;
     let kept: Vec<&str> = line

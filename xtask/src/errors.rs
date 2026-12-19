@@ -1,8 +1,3 @@
-//! Checks the error classes the packages write by hand: one per `twinr::Error` variant. Each
-//! binding's `match` on `twinr::Error` fails to compile when a variant is added. Node makes its
-//! classes from the `ErrorCode` enum that match fills, and `npm test` type-checks its declarations
-//! against that enum, but `index.mjs` names each export by hand, as Python names each class.
-
 #[cfg(test)]
 mod tests {
     const RUST: &str = include_str!("../../crates/twinr/src/error.rs");
@@ -15,7 +10,6 @@ mod tests {
         body.lines().filter_map(variant).collect()
     }
 
-    /// The variant a line of the enum's body opens, such as `NoProfile` for `    NoProfile {`.
     fn variant(line: &str) -> Option<&str> {
         let rest = line.strip_prefix("    ")?;
         let name = rest

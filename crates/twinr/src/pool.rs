@@ -15,7 +15,6 @@ pub(crate) use http1::Lease;
 /// A scheme, host and port, as Chrome groups connections.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Origin {
-    /// Whether the scheme is `https`; `http` otherwise.
     pub(crate) tls: bool,
     pub(crate) host: String,
     pub(crate) port: u16,
@@ -48,10 +47,8 @@ impl Origin {
     }
 }
 
-/// An origin and the proxy a connection to it goes through, which together key the pool, as
-/// Chrome keys its connection groups by proxy chain. A connection is reused only to the same
-/// origin through the same proxy with the same credentials, since a proxy may pick the exit by
-/// the username.
+/// Keys the pool as Chrome keys its connection groups by proxy chain, credentials included, since
+/// a proxy may pick the exit by the username.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Route {
     pub(crate) origin: Origin,
@@ -108,9 +105,6 @@ impl Pool {
         }))
     }
 
-    /// Waits until fewer than the pool's `max` dials are in flight, and holds a place among them
-    /// until dropped, so a session reaching many origins at once opens at most that many sockets
-    /// at a time.
     pub(crate) async fn dial_slot(&self) -> Option<SemaphorePermit<'_>> {
         self.0.dials.acquire().await.ok()
     }
@@ -183,8 +177,6 @@ impl State {
         }
     }
 
-    /// Each idle connection by when it was last used: an HTTP/2 one per route, and every idle
-    /// HTTP/1.1 one.
     fn open(&self) -> impl Iterator<Item = (&Route, Instant)> {
         self.entries.iter().flat_map(|(route, entry)| {
             let used: Vec<Instant> = match entry {
@@ -196,8 +188,6 @@ impl State {
         })
     }
 
-    /// Closes the least recently used idle connections past `max`: an HTTP/2 origin's, or an
-    /// HTTP/1.1 origin's oldest idle one.
     fn evict(&mut self, max: usize) {
         let mut open: Vec<(Instant, Route)> = self
             .open()

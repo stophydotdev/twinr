@@ -4,7 +4,6 @@ use crate::http1;
 use crate::persona::Persona;
 use crate::session::Template;
 
-/// A persona's header templates, each with the session's `accept-language` in its slot.
 pub(super) struct Templates {
     pub(super) navigation: Template,
     pub(super) navigation_post: Template,
@@ -32,7 +31,6 @@ pub(super) fn templates(persona: &Persona, accept_language: Option<&str>) -> Tem
     }
 }
 
-/// A template with `accept_language` in place of its default.
 fn localized(slots: &[(String, Option<String>)], accept_language: Option<&str>) -> Template {
     let slots = slots.iter().map(|(name, value)| {
         let language = name.eq_ignore_ascii_case("accept-language");

@@ -1,13 +1,9 @@
-//! The `resolved` scenario: what the shared [`Resolver`] cache saves a new session whose host
-//! needs a DNS lookup.
-
 use std::time::Instant;
 
 use twinr::{Resolver, Roots};
 
 use crate::{BoxError, Target, builder};
 
-/// Milliseconds from building a session on `resolver` to its first full response.
 async fn first_response(target: &Target, resolver: &Resolver) -> Result<f64, BoxError> {
     let start = Instant::now();
     let session = builder(Roots::Pem(std::fs::read(&target.ca)?)).resolver(resolver);
@@ -18,7 +14,6 @@ async fn first_response(target: &Target, resolver: &Resolver) -> Result<f64, Box
     Ok(start.elapsed().as_secs_f64() * 1e3)
 }
 
-/// The median, the 90th percentile and new sessions per second of `samples`, in milliseconds.
 fn summary(mut samples: Vec<f64>) -> String {
     samples.sort_by(f64::total_cmp);
     let rank = |share: usize| {
@@ -37,8 +32,6 @@ fn summary(mut samples: Vec<f64>) -> String {
     )
 }
 
-/// `rounds` new sessions that each look the host up, as a resolver of their own does, and
-/// `rounds` sharing one resolver's cache, alternating, as one JSON line.
 pub(crate) async fn resolved(target: &Target, rounds: usize) -> Result<String, BoxError> {
     let shared = Resolver::new();
     first_response(target, &shared).await?;

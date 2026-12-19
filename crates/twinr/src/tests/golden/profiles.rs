@@ -9,8 +9,6 @@ use crate::tests::os_captures;
 use crate::tests::profiles::{byte_captured, captured, directory, profile, session};
 use crate::{Browser, Session};
 
-/// How many connections may go by before one draws the browser's ECH GREASE payload length; each
-/// misses with odds 3 in 4.
 const DRAWS: usize = 64;
 
 fn ech_length(tls: Option<&TlsCapture>) -> Option<usize> {
@@ -21,9 +19,6 @@ fn ech_length(tls: Option<&TlsCapture>) -> Option<usize> {
         .map(|view| view.length)
 }
 
-/// Our capture for `major`. A padded ClientHello's length, and so its padding, turns on the ECH
-/// GREASE payload length BoringSSL draws per connection, so a padding profile reconnects until it
-/// draws the browser's.
 async fn ours(
     capturing: &Capturing,
     (browser, major): (Browser, u32),

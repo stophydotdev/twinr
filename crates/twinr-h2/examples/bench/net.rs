@@ -13,7 +13,6 @@ pub(crate) const SMALL_BODY: usize = 64;
 const CHUNK: usize = 1 << 20;
 const MAX_BUFFERED: usize = 1 << 20;
 
-/// Headers shaped like a CDN-fronted page's, sent never-indexed so each response carries them.
 const SITE_HEADERS: [(&str, &str); 10] = [
     ("date", "Thu, 10 Dec 2026 23:30:00 GMT"),
     ("server", "cloudflare"),
@@ -146,7 +145,6 @@ impl Conn {
         Ok(Self::H2(send))
     }
 
-    /// Fetches `path` whole, as twinr's sessions do: the twinr-h2 driver buffers the body.
     pub(crate) async fn get(&self, target: &Target, path: &'static str) -> Result<usize, BoxError> {
         let client = match self {
             Self::Twinr(client) => client,
@@ -159,7 +157,6 @@ impl Conn {
         Ok(if response.status == 200 { len } else { 0 })
     }
 
-    /// Fetches `path` chunk by chunk, keeping none of it.
     pub(crate) async fn stream(
         &self,
         target: &Target,

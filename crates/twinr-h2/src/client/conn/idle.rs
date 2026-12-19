@@ -3,32 +3,12 @@ use tokio::time::{Duration, Instant};
 use crate::Error;
 use crate::frame::ErrorCode;
 
-/// The most frames that move no request forward a peer may send, net of those that do,
-/// within [`IDLE_WINDOW`].
-///
-/// A server facing Chrome sends a handful of SETTINGS and PINGs per connection, so a real one
-/// stays far below this; a PING, SETTINGS, `WINDOW_UPDATE` or empty DATA flood
-/// (CVE-2019-9512, 9515 and 9518) reaches it within a millisecond of CPU.
 pub(crate) const IDLE_FRAMES: u32 = 1_000;
 
-/// How long [`IDLE_FRAMES`] covers before the count starts again.
 pub(super) const IDLE_WINDOW: Duration = Duration::from_secs(10);
 
-/// How many idle frames pass between clock reads. A window that ended during a quiet spell is
-/// noticed within this many frames of the next burst, so no burst gets more than
-/// [`IDLE_FRAMES`] plus this many.
 const CLOCK_EVERY: u32 = 64;
 
-/// Charges one connection for the frames it receives, as the h2 crate, nginx and Envoy charge
-/// floods, and ends it with `ENHANCE_YOUR_CALM` once a peer spends more than
-/// [`IDLE_FRAMES`] in one [`IDLE_WINDOW`].
-///
-/// An idle frame costs one: PING, SETTINGS, `WINDOW_UPDATE`, PRIORITY, GOAWAY, an unknown
-/// frame, DATA with neither payload nor `END_STREAM`, an informational head, a field block
-/// fragment, a pushed stream, or any frame on a stream we no longer track. A frame that moves
-/// a request forward earns one back: a response head or trailers, body bytes, `END_STREAM`, a
-/// reset of a live stream, or a DATA frame we send, which is what the peer's `WINDOW_UPDATE`s
-/// pay for. The clock is read once per [`CLOCK_EVERY`] idle frames, not per frame.
 pub(super) struct IdleFrames {
     spent: u32,
     since: Instant,
@@ -44,13 +24,10 @@ impl IdleFrames {
         }
     }
 
-    /// Marks the frame being handled as one that moved a request forward.
     pub(super) fn progressed(&mut self) {
         self.progressed = true;
     }
 
-    /// Settles the frame just handled: earns one back if it moved a request forward, and
-    /// costs one otherwise.
     pub(super) fn charge(&mut self) -> Result<(), Error> {
         if std::mem::take(&mut self.progressed) {
             self.earn(1);

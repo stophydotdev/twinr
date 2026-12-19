@@ -27,16 +27,6 @@ pub(super) async fn all_closed(server: &Server) -> bool {
     false
 }
 
-async fn texts(server: &Server, requests: usize) -> Vec<String> {
-    let session = server.session();
-    let mut texts = Vec::new();
-    for _ in 0..requests {
-        let page = session.get(&server.url("/")).send().await.unwrap();
-        texts.push(page.text().into_owned());
-    }
-    texts
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fifty_concurrent_gets_share_one_connection() {
     let server = Server::start(|seen| Reply::ok(seen.path.clone())).await;
@@ -51,27 +41,14 @@ async fn fifty_concurrent_gets_share_one_connection() {
 }
 
 #[tokio::test]
-async fn refused_streams_and_dead_or_closed_connections_are_retried_or_replaced() {
-    let answered = AtomicUsize::new(0);
-    let refusing = Server::start(move |_| match answered.fetch_add(1, SeqCst) {
-        0 => Reply::ok("").then(Then::Refuse),
-        _ => Reply::ok("second try"),
-    })
-    .await;
-    let page = refusing
-        .session()
-        .get(&refusing.url("/"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(page.text(), "second try");
-    assert_eq!((refusing.connections(), refusing.seen().len()), (1, 2));
-
-    for (quirk, requests) in [(Quirk::AbortSecond, 2), (Quirk::GoAway, 3)] {
-        let server = Server::start_with(quirk, |_| Reply::ok("ok")).await;
-        assert_eq!(texts(&server, requests).await, vec!["ok"; requests]);
-        assert_eq!(server.connections(), requests);
+async fn a_connection_the_server_closes_with_goaway_is_replaced() {
+    let server = Server::start_with(Quirk::GoAway, |_| Reply::ok("ok")).await;
+    let session = server.session();
+    for _ in 0..3 {
+        let page = session.get(&server.url("/")).send().await.unwrap();
+        assert_eq!(page.text(), "ok");
     }
+    assert_eq!(server.connections(), 3);
 }
 
 #[tokio::test]

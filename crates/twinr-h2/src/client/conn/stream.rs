@@ -106,7 +106,6 @@ impl Stream {
         }
     }
 
-    /// Hands the body what arrived for it since the last call.
     pub(super) fn flush(&mut self) -> Result<(), StreamError> {
         match &mut self.remote {
             Remote::Streaming(inbound) => inbound.flush(),

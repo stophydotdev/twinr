@@ -12,24 +12,15 @@ const HIDDEN_TEXT: [&[u8]; 6] = [
     b"svg",
 ];
 
-/// What a crawl takes from an HTML page.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Document {
-    /// Each `<a href>` without `rel=nofollow`, resolved against the first `<base href>` or the
-    /// page's URL, in page order; none when the page's robots directives say `nofollow`.
     pub(crate) links: Vec<Url>,
-    /// The `<link rel=canonical>` target.
     pub(crate) canonical: Option<Url>,
-    /// Whether a `<meta name=robots>` said `nofollow` or `none`.
     pub(crate) nofollow: bool,
-    /// The visible text, words joined by single spaces.
     pub(crate) text: String,
 }
 
 impl Document {
-    /// Reads `body`, served from `url` with `content_type`, decoded by its byte order mark, then
-    /// the `charset` of `content_type`, then a `<meta charset>` or `<meta http-equiv>` in its
-    /// first 1,024 bytes, else as UTF-8.
     pub(crate) fn read(url: &Url, content_type: Option<&str>, body: &[u8]) -> Self {
         let text = crate::charset::decode(content_type, body);
         let mut scan = Scan::default();
@@ -59,8 +50,6 @@ impl Document {
     }
 }
 
-/// Whether a robots directive list, from `<meta name=robots>` or an `X-Robots-Tag` without a
-/// user agent before it, says `nofollow` or `none`.
 pub(crate) fn says_nofollow(directives: &str) -> bool {
     let mut each = directives.split(',').map(str::trim);
     each.any(|directive| {
@@ -97,8 +86,6 @@ impl Scan {
         }
     }
 
-    /// Reads the element `inner` opens and returns what follows it, past the closing tag of an
-    /// element whose text is not shown.
     fn element<'a>(&mut self, inner: &'a [u8]) -> &'a [u8] {
         let name = tag_name(inner);
         let (attrs, rest) = tag_end(inner.get(name.len()..).unwrap_or_default());
@@ -133,7 +120,6 @@ impl Scan {
     }
 }
 
-/// `text` with the XML entities and numeric character references decoded, and HTML's `&nbsp;`.
 pub(crate) fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

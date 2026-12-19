@@ -4,7 +4,6 @@ use twinr_h2::Field;
 use crate::error::Error;
 use crate::session::Template;
 
-/// A persona's HTTP/1.1 template with each value given as bytes, names as the browser cases them.
 pub(crate) fn template(slots: &[(String, Option<String>)]) -> Template {
     let slots = slots.iter().map(|(name, value)| {
         let value = value.clone().map(Bytes::from);
@@ -13,11 +12,9 @@ pub(crate) fn template(slots: &[(String, Option<String>)]) -> Template {
     slots.collect()
 }
 
-/// The fields a request sends, in `template`'s order and casing: each slot takes the `given`
-/// field its name matches without case, or else its default. A given field no slot names goes
-/// after them, unless `navigation` names it. Over HTTP/1.1 `navigation` is the HTTP/2 template:
-/// the browser sends a field only it names only over HTTP/2 or to a secure context, as Chrome
-/// drops `priority` over HTTP/1.1, and `sec-fetch-*` and client hints over plain `http`.
+/// A given field only `navigation`, the HTTP/2 template, names is dropped: the browser sends it
+/// only over HTTP/2 or to a secure context, as Chrome drops `priority` over HTTP/1.1, and
+/// `sec-fetch-*` and client hints over plain `http`.
 pub(crate) fn ordered(
     template: &[(Bytes, Option<Bytes>)],
     navigation: &[(Bytes, Option<Bytes>)],
@@ -41,12 +38,8 @@ pub(crate) fn ordered(
     fields
 }
 
-/// The request line, `fields` and `body`, written into one buffer to go out in one write.
-///
-/// # Errors
-///
-/// [`Error::InvalidHeader`] for a method or header name that is not a token, or a value holding
-/// CR, LF or NUL, which would let one request smuggle another.
+/// A method or header name that is not a token, or a value holding CR, LF or NUL, is refused: it
+/// would let one request smuggle another.
 pub(crate) fn encode(
     method: &str,
     target: &str,

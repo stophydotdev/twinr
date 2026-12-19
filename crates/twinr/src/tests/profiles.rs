@@ -6,7 +6,6 @@ use twinr_tls::Roots;
 
 use crate::{Browser, Persona, PrivateAddresses, Session};
 
-/// Every bundled profile: each browser and major.
 pub(crate) fn every_profile() -> impl Iterator<Item = (Browser, u32)> {
     let browsers = Browser::ALL.iter().copied();
     browsers.flat_map(|browser| {
@@ -16,8 +15,6 @@ pub(crate) fn every_profile() -> impl Iterator<Item = (Browser, u32)> {
     })
 }
 
-/// Every profile with a `<major>.capture.json`, the bytes of the real browser: all but those
-/// checked against a third-party capture.
 pub(crate) fn byte_captured() -> impl Iterator<Item = (Browser, u32)> {
     every_profile().filter(|(browser, major)| {
         directory(*browser)
@@ -40,8 +37,6 @@ pub(crate) fn profile(browser: Browser, major: u32) -> Persona {
     Persona::from_profile(&profile, &read("os.json"), &golden_os(browser)).unwrap()
 }
 
-/// The operating system a browser's `<major>.capture.json` was taken on: the one its `os.json`
-/// holds, Linux for Chrome and Firefox and macOS for Safari.
 pub(crate) fn golden_os(browser: Browser) -> String {
     let os_values = fs::read_to_string(directory(browser).join("os.json")).unwrap();
     let named: serde_json::Map<String, serde_json::Value> =

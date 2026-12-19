@@ -1,8 +1,3 @@
-//! Profiles checked against a third-party capture: leyline-http's tls.peet.ws JSON of a real
-//! browser, `profiles/<browser>/third-party.<os>.json`, which shows its JA4, Akamai HTTP/2
-//! fingerprint, user agent and header order but not its bytes. A session of each such profile
-//! is captured here and must show the same.
-
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -21,8 +16,6 @@ struct Seen {
     headers: String,
 }
 
-/// The `third-party.<os>.json` files a browser's folder must hold: one for each OS whose values
-/// no byte capture backs, Chrome's Windows and macOS among them.
 pub(crate) fn files(browser: Browser) -> Vec<String> {
     let captured: Vec<String> = fs::read_dir(directory(browser))
         .unwrap()
@@ -50,7 +43,6 @@ pub(crate) fn files(browser: Browser) -> Vec<String> {
         .collect()
 }
 
-/// Every bundled profile without a byte capture of its own.
 fn third_party() -> Vec<(Browser, u32)> {
     let byte: Vec<(Browser, u32)> = byte_captured().collect();
     let all = Browser::ALL.iter().flat_map(|&browser| {

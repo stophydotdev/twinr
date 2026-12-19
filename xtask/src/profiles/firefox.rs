@@ -1,5 +1,3 @@
-//! Downloads a Firefox release from ftp.mozilla.org, the archive Mozilla keeps of every build.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -47,8 +45,6 @@ fn host(version: &str) -> Result<Host, String> {
     Ok(host)
 }
 
-/// Downloads the newest build of Firefox `major` into `into`, an ESR build when the major had
-/// one, and has it trust the authority the capture server writes to the build's `ca`.
 pub(super) fn download(major: u32, into: &Path) -> Result<Build, String> {
     room_for_a_browser()?;
     let version = release(major)?;
@@ -75,8 +71,6 @@ pub(super) fn download(major: u32, into: &Path) -> Result<Build, String> {
     })
 }
 
-/// The newest release of `major` on ftp.mozilla.org: its newest ESR build if it had one, since
-/// that is the build people on that major run, else its last point release.
 fn release(major: u32) -> Result<String, String> {
     let listed = text(RELEASES)?;
     let listing = String::from_utf8_lossy(&listed);

@@ -9,15 +9,12 @@ use super::chromium;
 use super::server::{Reply, Server};
 use crate::{Error, PrivateAddresses, Session, SessionBuilder};
 
-/// What a SOCKS5 client asked for: the destination as it named it, and its login.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Asked {
     destination: String,
     login: Option<(String, String)>,
 }
 
-/// A SOCKS5 server that wants `login` when given one and tunnels every destination to
-/// `127.0.0.1:port`, recording what each client asked for.
 pub(super) async fn socks_to(
     port: u16,
     login: Option<(&str, &str)>,

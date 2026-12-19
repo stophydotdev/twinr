@@ -34,7 +34,6 @@ impl Visible {
         Self::until(body, |_| false)
     }
 
-    /// Whether `body` shows no text and no media, read only up to the first of either.
     pub(super) fn nothing_in(body: &[u8]) -> bool {
         Self::until(body, |page| !page.shows_nothing()).shows_nothing()
     }

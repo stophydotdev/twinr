@@ -169,8 +169,6 @@ impl Profile {
     }
 }
 
-/// The product token before the version in the base's user agent, such as `Chrome/` or
-/// `Firefox/`, which the captured user agent carries its version after.
 fn product_token(base: &Base) -> Result<String, Error> {
     match base.browser.as_str() {
         "edge" => return Ok("Edg/".to_owned()),
@@ -196,8 +194,6 @@ fn product_token(base: &Base) -> Result<String, Error> {
 
 type Navigations<'a> = (usize, &'a HeaderBlock, Option<&'a HeaderBlock>);
 
-/// The golden navigation, sent unasked, with its capture's index, and the navigation the browser
-/// repeated with high-entropy client hints, if it did.
 fn navigations(captures: &[Capture]) -> Result<Navigations<'_>, Error> {
     let navigations = captures.iter().enumerate().filter_map(|(index, capture)| {
         let request = capture.http2.as_ref()?.request()?;

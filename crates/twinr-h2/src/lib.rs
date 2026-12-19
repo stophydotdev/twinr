@@ -1,7 +1,5 @@
 //! HTTP/2 for twinr: frames, HPACK and a client connection whose every byte a persona controls.
 
-/// Gives a validated newtype the `TryFrom<$raw>` serde loads it through, by its `new`, and the
-/// `From` back to `$raw` it saves through, by `$into`.
 macro_rules! validated {
     ($name:ty, $raw:ty, $message:literal, |$value:ident| $into:expr) => {
         impl TryFrom<$raw> for $name {

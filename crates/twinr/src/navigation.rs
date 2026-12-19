@@ -31,8 +31,6 @@ struct Navigation {
     restarted: Vec<Origin>,
 }
 
-/// The fields a hop sends, whether its client hints go out late because `critical-ch`
-/// restarted the navigation, and the proxy it goes through.
 pub(crate) struct Outgoing<'a> {
     pub(crate) fields: Vec<Field>,
     pub(crate) hints_late: bool,
@@ -41,9 +39,6 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) progress: &'a mut Progress,
 }
 
-/// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
-/// the limiter that holds it, whether it follows redirects or answers with the redirect, how long
-/// each try waits for its response head, how large its body may be, and who hears each head.
 pub(crate) struct Sending<'a> {
     pub(crate) jar: &'a Jar,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
@@ -141,7 +136,6 @@ pub(crate) async fn follow(
     }
 }
 
-/// `exchange`, failed with [`Error::HeaderTimeout`] once `limit` passes without a response head.
 /// Dropping it resets an HTTP/2 stream with `CANCEL` and closes an HTTP/1.1 connection.
 async fn headed(
     limit: Option<Duration>,
@@ -230,8 +224,7 @@ impl Navigation {
         fields
     }
 
-    /// Recomputes `referer` for `hop` from the one the request set or the last hop sent, under the
-    /// current policy, as Chromium's `URLRequest` carries its referrer from hop to hop.
+    /// Carries the referrer from hop to hop as Chromium's `URLRequest` does.
     fn refer(&self, hop: &mut Hop) {
         let is_referer = |field: &Field| field.name == "referer";
         let Some(sent) = hop.headers.iter().find(|field| is_referer(field)) else {

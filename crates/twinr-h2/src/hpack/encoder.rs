@@ -9,8 +9,8 @@ const ENTRY_OVERHEAD: usize = 32;
 /// Below this table size Firefox indexes no field.
 const SMALLEST_INDEXING_TABLE: usize = 128;
 
-/// Encodes the field blocks of one connection. Its dynamic table mirrors the peer's decoder,
-/// so blocks must reach the wire in the order they were encoded.
+/// Its dynamic table mirrors the peer's decoder, so blocks must reach the wire in the order
+/// they were encoded.
 #[derive(Debug)]
 pub(crate) struct Encoder {
     table: DynamicTable,
@@ -44,7 +44,6 @@ impl Encoder {
         }
     }
 
-    /// Encodes one field block from `(name, value)` pairs, in order.
     pub(crate) fn encode<'a>(
         &mut self,
         fields: impl IntoIterator<Item = (&'a Bytes, &'a Bytes)>,
@@ -105,9 +104,6 @@ impl Encoder {
         }
     }
 
-    /// The index of an entry holding both `name` and `value`. The dynamic table is searched
-    /// first, which picks what a static-first search would: a field the static table holds whole
-    /// goes out by its static index and never enters the dynamic table.
     fn whole(&self, name: &[u8], value: &[u8]) -> Option<usize> {
         let dynamic = self.dynamic(|entry| entry.name == name && entry.value == value);
         dynamic.or_else(|| match static_table::find(name, value) {

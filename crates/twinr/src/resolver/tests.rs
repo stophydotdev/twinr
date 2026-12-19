@@ -8,7 +8,6 @@ use tokio::task::JoinSet;
 
 use super::{MAX_HOSTS, Resolver, TTL};
 
-/// A resolver whose lookups take `delay`, count themselves, and answer `answer(n)` for the `n`th.
 pub(crate) fn counting(
     delay: Duration,
     answer: fn(usize) -> io::Result<Vec<IpAddr>>,

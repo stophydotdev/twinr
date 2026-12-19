@@ -142,7 +142,7 @@ impl DynamicTable {
         self.evict_to(capacity);
     }
 
-    /// Adds a field as the newest entry; one larger than the whole table empties it instead.
+    /// An entry larger than the whole table empties it instead (RFC 7541 section 4.4).
     fn insert(&mut self, field: Field) {
         let size = field.size();
         let Some(room) = self.capacity.checked_sub(size) else {

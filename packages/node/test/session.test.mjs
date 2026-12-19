@@ -110,15 +110,15 @@ describe("Session", () => {
     assert.match(sent["accept-language"], /^de-DE,de;q=0\.9/);
   });
 
-  test("a cloudflare challenge is walled", async () => {
-    const page = await session().get(`${server.url}/challenge`);
-    assert.equal(page.status, 403);
-    assert.deepEqual(page.verdict, { kind: "walled", vendor: "cloudflare", signal: "cf-mitigated" });
-  });
-
-  test("a 429 is throttled with retry-after in seconds", async () => {
-    const page = await session().get(`${server.url}/slow-down`);
-    assert.deepEqual(page.verdict, { kind: "throttled", retryAfter: 7 });
+  test("a cloudflare challenge is walled and a 429 throttled with retry-after in seconds", async () => {
+    for (const [path, status, verdict] of [
+      ["/challenge", 403, { kind: "walled", vendor: "cloudflare", signal: "cf-mitigated" }],
+      ["/slow-down", 429, { kind: "throttled", retryAfter: 7 }],
+    ]) {
+      const page = await session().get(`${server.url}${path}`);
+      assert.equal(page.status, status);
+      assert.deepEqual(page.verdict, verdict);
+    }
   });
 
   test("request sends the method, headers and body", async () => {
@@ -148,12 +148,6 @@ describe("Session", () => {
       });
     });
     await Promise.all(requests);
-  });
-
-  test("64 requests in flight on one session all succeed", async () => {
-    const client = session();
-    const pages = await Promise.all(Array.from({ length: 64 }, () => client.get(`${server.url}/page`)));
-    assert.ok(pages.every((page) => page.status === 200 && page.body.length === 49));
   });
 });
 

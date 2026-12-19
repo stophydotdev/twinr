@@ -1,7 +1,3 @@
-//! Downloads Edge, Brave or Opera for Linux, Chromium-based browsers whose own release channels
-//! publish a `.deb` of every build: packages.microsoft.com, Brave's GitHub releases and
-//! get.geo.opera.com.
-
 use std::path::Path;
 use std::process::Command;
 
@@ -15,8 +11,7 @@ const BRAVE_RELEASES: &str =
     "https://api.github.com/repos/brave/brave-browser/releases?per_page=100";
 const OPERA_RELEASES: &str = "https://get.geo.opera.com/pub/opera/desktop/";
 
-/// Downloads the newest Linux build of `browser` `major` into `into`. Brave's major is its
-/// Chromium's, which its user agent reports; Edge's and Opera's are their own.
+/// Brave's major is its Chromium's, which its user agent reports; Edge's and Opera's are their own.
 pub(super) fn download(browser: Browser, major: u32, into: &Path) -> Result<Build, String> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err(format!(
@@ -69,7 +64,6 @@ pub(super) fn download(browser: Browser, major: u32, into: &Path) -> Result<Buil
     })
 }
 
-/// Every version in `page` between `before` and `after`.
 fn listing(url: &str, before: &str, after: &str) -> Result<Vec<String>, String> {
     let page = String::from_utf8_lossy(&text(url)?).into_owned();
     let versions = page.split(before).skip(1).filter_map(|rest| {
@@ -82,7 +76,6 @@ fn listing(url: &str, before: &str, after: &str) -> Result<Vec<String>, String> 
     Ok(versions.collect())
 }
 
-/// The highest of `versions` whose first number is `major`.
 fn newest(versions: &[String], major: u32) -> Result<String, String> {
     let of_major: Vec<String> = versions
         .iter()
@@ -106,7 +99,6 @@ fn numbers(version: &str) -> Vec<u32> {
         .collect()
 }
 
-/// The newest Brave release, not a nightly or beta, built on Chromium `major`.
 fn brave(major: u32) -> Result<String, String> {
     let page: serde_json::Value = serde_json::from_slice(&text(BRAVE_RELEASES)?)
         .map_err(|error| format!("Brave's releases: {error}"))?;

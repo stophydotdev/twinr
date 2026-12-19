@@ -6,8 +6,6 @@ use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::session::Inner;
 
-/// What a session gives each request and a request may set for itself: the locale its
-/// `accept-language` asks in and the lane of the session's limiter that holds it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Settings {
     pub(crate) locale: Option<String>,
@@ -15,8 +13,6 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// The `accept-language` this locale makes from the persona's, which a persona that sends
-    /// none never gets.
     pub(crate) fn accept_language(&self, inner: &Inner) -> Result<Option<Field>, Error> {
         let Some(tag) = &self.locale else {
             return Ok(None);
@@ -29,7 +25,6 @@ impl Settings {
         Ok(value.map(|value| Field::new("accept-language", Bytes::from(value))))
     }
 
-    /// The session's limiter bound to this lane.
     pub(crate) fn limiter(&self, inner: &Inner) -> Result<Option<(Limiter, String)>, Error> {
         match (&self.lane, &inner.limiter) {
             (None, _) => Ok(None),

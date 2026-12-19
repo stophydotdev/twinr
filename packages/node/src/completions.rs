@@ -24,7 +24,6 @@ type Wake = ThreadsafeFunction<(), (), CallbackArgs, Status, false, true>;
 struct Queue {
     ready: Vec<Completion>,
     wake: Option<Wake>,
-    /// Set when the JavaScript environment stops: later completions have nowhere to go.
     stopped: bool,
 }
 
@@ -61,7 +60,7 @@ impl Queue {
         Ok(())
     }
 
-    /// Drops what is queued and the wake, so nothing calls into a stopping environment.
+    /// Nothing may call into a stopping JavaScript environment.
     fn stop(&mut self) {
         self.stopped = true;
         self.ready.clear();
@@ -158,7 +157,6 @@ impl CompletionQueue {
     }
 }
 
-/// `work`, ended early with a cancellation once `stopped` says the JavaScript environment did.
 async fn unless_stopped<T>(
     mut stopped: watch::Receiver<()>,
     work: impl Future<Output = Result<T>>,

@@ -1,9 +1,5 @@
-//! The certificates behind the trust anchor IDs Chrome sends, from Chromium's
-//! `net/data/ssl/chrome_root_store` (`root_store.textproto` maps each ID to a certificate in
-//! `root_store.certs` or `additional.certs`). Chrome trusts each one as an anchor, so a server
-//! that honours `trust_anchors` may send a chain that stops below it: twinr trusts the same
-//! certificates for the IDs a spec sends, as intermediates only: they help build a path, but
-//! the path still has to reach a root twinr trusts, with every constraint checked.
+//! The certificates behind the trust anchor IDs Chrome sends. Chrome trusts each as an anchor,
+//! so a server that honours `trust_anchors` may send a chain that stops below it.
 
 use std::fmt::Write as _;
 use std::sync::{LazyLock, OnceLock};
@@ -14,8 +10,6 @@ use boring::x509::X509;
 use crate::codepoint::TrustAnchorId;
 use crate::ffi;
 
-/// Each trust anchor ID as its hex wire bytes, and its certificate in DER, which parses in half
-/// the time PEM does.
 const ANCHORS: &[(&str, &[u8])] = &[
     ("82df130201", include_bytes!("../anchors/82df130201.der")),
     ("82df130206", include_bytes!("../anchors/82df130206.der")),
@@ -74,7 +68,6 @@ const ANCHORS: &[(&str, &[u8])] = &[
     ("d679090f", include_bytes!("../anchors/d679090f.der")),
 ];
 
-/// Every certificate in [`ANCHORS`] with its ID, parsed once per process.
 static PARSED: LazyLock<Vec<(&str, X509)>> = LazyLock::new(|| {
     let parsed = ANCHORS.iter().map(|(id, der)| (*id, X509::from_der(der)));
     parsed
@@ -87,9 +80,6 @@ pub fn warm_anchors() {
     LazyLock::force(&PARSED);
 }
 
-/// Offers the certificate behind each of `ids` that twinr knows as an extra intermediate in
-/// every verification the connector runs. They are picked from [`PARSED`] at the first
-/// verification, so building a connector parses none.
 pub(crate) fn install(builder: &mut SslContextBuilder, ids: &[TrustAnchorId]) {
     let wanted: Vec<String> = (ids.iter())
         .map(|id| {
@@ -165,7 +155,6 @@ mod intermediates {
         X509::from_der(params.signed_by(key, issuer).unwrap().der()).unwrap()
     }
 
-    /// Whether `leaf` with `sent` verifies against `root` alone, `extra` offered as intermediates.
     fn verifies(root: &X509, leaf: &X509, sent: &[X509], extra: &[X509]) -> bool {
         let mut store = X509StoreBuilder::new().unwrap();
         store.add_cert(root.clone()).unwrap();

@@ -114,14 +114,12 @@ impl Response {
     }
 }
 
-/// A response head and its body still to read, over either protocol.
 pub(crate) struct Answer {
     pub(crate) status: u16,
     pub(crate) headers: Vec<Field>,
     pub(crate) body: Body,
 }
 
-/// A body still on its connection.
 pub(crate) enum Body {
     H2(twinr_h2::Body),
     H1(http1::Body),

@@ -137,9 +137,6 @@ fn cookie(name: &str, secure: bool) -> Cookie {
     }
 }
 
-/// Sends two navigations to `h1.test` over HTTP/1.1, by TLS when `trustworthy` and by plain
-/// `http` otherwise, to a server whose every answer asks for a client hint and sets a `Secure`
-/// cookie; returns what the second sent.
 async fn second_of_two(quirk: Quirk, trustworthy: bool) -> Seen {
     let reply = |_: &Seen| {
         let reply = Reply::ok("").with("accept-ch", "sec-ch-ua-arch");

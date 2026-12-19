@@ -11,8 +11,6 @@ use crate::navigation::Hop;
 use crate::response::Response;
 use crate::verdict::{self, Verdict};
 
-/// Statuses a gateway answers when the origin behind it failed: the next try may reach a
-/// healthy one.
 const GATEWAY: [u16; 6] = [502, 503, 504, 521, 522, 524];
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const JITTER_MILLIS: u64 = 100;
@@ -83,7 +81,6 @@ pub enum Resend {
     CriticalCh(Vec<String>),
 }
 
-/// The tries one [`send`](crate::RequestBuilder::send) has made and may still make.
 pub(crate) struct Retries {
     left: u32,
     backoffs: u32,
@@ -101,20 +98,16 @@ impl Retries {
         }
     }
 
-    /// Records a try that got `status`.
     pub(crate) fn answered(&mut self, url: &Url, progress: &Progress, status: u16) {
         self.record(url, progress, Ok(status));
     }
 
-    /// Marks the last try recorded as sent again for `why`, which spends no retry.
     pub(crate) fn resent(&mut self, why: Resend) {
         if let Some(attempt) = self.attempts.last_mut() {
             attempt.resent = Some(why);
         }
     }
 
-    /// Records a try at `hop` that failed with `error` and waits to send it again, or gives
-    /// `error` back when it is not safe to send again or no try is left.
     pub(crate) async fn after_error(
         &mut self,
         hop: &Hop,
@@ -149,9 +142,6 @@ impl Retries {
         Ok(())
     }
 
-    /// Records a try at `hop` that read `page`. Returns `page`, with every try listed, when it
-    /// is the answer; waits and returns `None` when a gateway failed and the method is safe to
-    /// send again.
     pub(crate) async fn after_page(
         &mut self,
         hop: &Hop,
@@ -195,7 +185,6 @@ impl Retries {
         }
     }
 
-    /// got's backoff: 1 s, then 2 s, doubling, each give or take 100 ms.
     fn backoff(&self) -> Duration {
         let doubled = FIRST_BACKOFF.saturating_mul(1 << self.backoffs.min(16));
         let jitter = RandomState::new().hash_one(self.left) % (2 * JITTER_MILLIS + 1);
@@ -221,8 +210,6 @@ impl Retries {
     }
 }
 
-/// Methods safe to repeat. `PUT` and `DELETE` are idempotent by the standard, but a server need
-/// not honour it, so they are not repeated.
 pub(crate) fn idempotent(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "OPTIONS")
 }

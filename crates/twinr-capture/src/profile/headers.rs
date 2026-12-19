@@ -182,7 +182,6 @@ pub(super) fn placeholders(
     }
 }
 
-/// `value` as a headed browser sends header `name`, given in any case.
 pub(super) fn headed(name: &str, value: &str) -> Result<String, Error> {
     let name = name.to_ascii_lowercase();
     if name == "user-agent" {

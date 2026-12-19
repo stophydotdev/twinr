@@ -7,15 +7,11 @@ use super::conn::Conn;
 use super::head::is_token;
 use super::parse::{Framing, MAX_HEAD, fields};
 
-/// The longest chunk size line, extensions included, that is read.
 const MAX_SIZE_LINE: usize = 4096;
 const CRLF: &[u8] = b"\r\n";
 
-/// Where a connection goes once its response is read and it may carry another request.
 pub(crate) type Park = Box<dyn FnOnce(Conn) + Send>;
 
-/// A response body still on its connection, read by the caller. Read to its end with the
-/// connection kept alive, the connection is parked; dropped before, it closes.
 pub(crate) struct Body {
     conn: Option<(Conn, Park)>,
     decoder: Decoder,
@@ -48,7 +44,6 @@ impl Body {
         body
     }
 
-    /// The bytes a `content-length` body still has to send, before any of it is read.
     pub(crate) const fn length_left(&self) -> Option<u64> {
         if let Decoder::Length(left) = self.decoder {
             Some(left)
@@ -57,7 +52,6 @@ impl Body {
         }
     }
 
-    /// The next bytes of the body, `None` at its end.
     pub(crate) async fn chunk(&mut self) -> Option<Result<Bytes, Http1Error>> {
         let next = self.next().await;
         if next.is_err() {
@@ -87,20 +81,13 @@ impl Body {
     }
 }
 
-/// Where a body stands between reads.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Decoder {
-    /// Bytes left of a `content-length` body.
     Length(u64),
-    /// Before a chunk size line.
     Size,
-    /// Bytes left of a chunk.
     Data(u64),
-    /// Before the CRLF that ends a chunk.
     DataEnd,
-    /// Inside the trailers, with how many bytes they took so far.
     Trailers(usize),
-    /// Until the server closes.
     Close,
     Done,
 }
@@ -122,7 +109,6 @@ impl Decoder {
         }
     }
 
-    /// The next step with what `unread` holds; `closed` once the server closed the connection.
     pub(super) fn step(&mut self, unread: &mut BytesMut, closed: bool) -> Result<Step, Http1Error> {
         let mut progress = Progress::Again;
         while matches!(progress, Progress::Again) {
@@ -156,7 +142,6 @@ impl Decoder {
         })
     }
 
-    /// Takes what `unread` holds of a `content-length` body or a chunk.
     fn take(&mut self, unread: &mut BytesMut) -> Progress {
         let (Self::Length(left) | Self::Data(left)) = self else {
             return Progress::Stuck;
@@ -202,15 +187,12 @@ impl Decoder {
     }
 }
 
-/// What one move of the decoder did.
 enum Progress {
     Step(Step),
     Again,
     Stuck,
 }
 
-/// The decoder after trailer line `line`, with `seen` trailer bytes before it: done at the empty
-/// line, refused for a line no header could be.
 fn trailer(seen: usize, line: &[u8]) -> Result<Decoder, Http1Error> {
     if line == CRLF {
         return Ok(Decoder::Done);
@@ -225,7 +207,6 @@ fn trailer(seen: usize, line: &[u8]) -> Result<Decoder, Http1Error> {
     }
 }
 
-/// The next line of `unread`, its CRLF included, once it is whole.
 fn line(unread: &mut BytesMut, size: bool) -> Result<Option<BytesMut>, Http1Error> {
     let Some(end) = unread.windows(CRLF.len()).position(|end| end == CRLF) else {
         let limit = if size { MAX_SIZE_LINE } else { MAX_HEAD };
@@ -239,7 +220,7 @@ fn line(unread: &mut BytesMut, size: bool) -> Result<Option<BytesMut>, Http1Erro
     Ok(Some(unread.split_to(end + CRLF.len())))
 }
 
-/// A chunk size line's size: hex digits, then nothing or RFC 9112 extensions, which are skipped.
+/// Hex digits, then nothing or RFC 9112 `chunk-ext`, which is skipped.
 fn chunk_size(line: &[u8]) -> Result<u64, Http1Error> {
     let line = line.strip_suffix(CRLF).unwrap_or(line);
     let digits = line
@@ -264,7 +245,6 @@ fn is_chunk_ext(mut rest: &[u8]) -> bool {
     rest.is_empty()
 }
 
-/// What follows the one extension at the start of `rest`, or `None` when none starts there.
 fn one_extension(rest: &[u8]) -> Option<&[u8]> {
     let after = without_whitespace(rest).strip_prefix(b";")?;
     let (name, after) = token(without_whitespace(after));
@@ -277,7 +257,6 @@ fn one_extension(rest: &[u8]) -> Option<&[u8]> {
     }
 }
 
-/// What follows a token or a quoted string at the start of `value`, or `None` when neither does.
 fn past_value(value: &[u8]) -> Option<&[u8]> {
     let Some(mut quoted) = value.strip_prefix(b"\"") else {
         let (name, after) = token(value);

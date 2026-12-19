@@ -21,7 +21,6 @@ enum Fault {
     Malformed,
 }
 
-/// splitmix64: a fixed seed gives the same faults in the same order on every run.
 struct Seeded(u64);
 
 impl Seeded {
@@ -56,7 +55,6 @@ async fn opened(peer: &mut Peer) -> u32 {
     }
 }
 
-/// Plays `fault` on the stream just opened. Returns the connection if it survives.
 async fn play(mut peer: Peer, stream: u32, fault: Fault, tag: &str) -> Option<Peer> {
     let head = |end| headers(stream, block(&[(":status", "200")]), end);
     match fault {

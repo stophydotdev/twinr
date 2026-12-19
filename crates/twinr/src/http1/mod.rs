@@ -1,6 +1,3 @@
-//! HTTP/1.1 on one connection at a time: the request head in the persona's order and casing, and
-//! a response parsed strictly enough that no framing ambiguity can smuggle a second response.
-
 mod body;
 mod conn;
 mod head;

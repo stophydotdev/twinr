@@ -1,5 +1,3 @@
-//! A list BoringSSL refuses stays at its default, for the self-check to report.
-
 use boring::ssl::{SslCipher, SslContextBuilder, SslOptions, SslSignatureAlgorithm};
 
 use crate::anchors;
@@ -24,12 +22,10 @@ const GROUP_NAMES: [(u16, &str); 8] = [
     (0xfe32, "P256Kyber768Draft00"),
 ];
 
-/// Whether `suite` is a TLS 1.3 suite, which BoringSSL orders per connection.
 pub(crate) const fn is_tls13(suite: CipherSuite) -> bool {
     suite.0 >> 8 == 0x13
 }
 
-/// Whether BoringSSL implements `group`.
 pub(crate) fn is_known_group(group: NamedGroup) -> bool {
     GROUP_NAMES.iter().any(|(id, _)| *id == group.0)
 }
@@ -198,7 +194,6 @@ fn validate(spec: &TlsSpec) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// What makes `extension` contradict itself or the ALPN protocols `alpn` offers, if anything.
 fn contradiction(extension: &Extension, alpn: &[Alpn]) -> Option<Invalid> {
     match extension {
         Extension::CompressCertificate { algorithms } => {

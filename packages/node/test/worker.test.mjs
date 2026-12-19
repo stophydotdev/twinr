@@ -6,20 +6,28 @@ import { Worker } from "node:worker_threads";
 import { Session } from "../index.mjs";
 import { h2Server } from "./server.mjs";
 
-test("a worker exits after its last request even when its sessions stay reachable", { timeout: 5000 }, async (t) => {
-  const server = await h2Server((_, response) => response.end("done"));
-  t.after(server.close);
-  const binding = new URL("../index.mjs", import.meta.url).href;
+const binding = JSON.stringify(new URL("../index.mjs", import.meta.url).href);
+
+const spawn = (t, server, body) => {
   const source = `
     import { parentPort, workerData } from "node:worker_threads";
-    import { Session } from ${JSON.stringify(binding)};
+    import { Session } from ${binding};
     globalThis.sessions = Array.from({ length: 2 }, () =>
       new Session({ browser: "chrome", os: "linux", ca: workerData.ca, allowPrivateAddresses: true }));
-    const pages = await Promise.all(sessions.map((session) => session.get(workerData.url)));
-    parentPort.postMessage(pages.map((page) => page.text()));
+    ${body}
   `;
   const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
   t.after(() => worker.terminate());
+  return worker;
+};
+
+test("a worker exits after its last request even when its sessions stay reachable", { timeout: 5000 }, async (t) => {
+  const server = await h2Server((_, response) => response.end("done"));
+  t.after(server.close);
+  const worker = spawn(t, server, `
+    const pages = await Promise.all(sessions.map((session) => session.get(workerData.url)));
+    parentPort.postMessage(pages.map((page) => page.text()));
+  `);
   const exit = once(worker, "exit");
   assert.deepEqual(await once(worker, "message"), [["done", "done"]]);
   assert.deepEqual(await exit, [0]);
@@ -33,16 +41,9 @@ test("terminating a worker with a request in flight leaves other sessions usable
     else response.end("done");
   });
   t.after(server.close);
-  const binding = new URL("../index.mjs", import.meta.url).href;
-  const source = `
-    import { workerData } from "node:worker_threads";
-    import { Session } from ${JSON.stringify(binding)};
-    const sessions = Array.from({ length: 2 }, () =>
-      new Session({ browser: "chrome", os: "linux", ca: workerData.ca, allowPrivateAddresses: true }));
+  const worker = spawn(t, server, `
     await Promise.all([sessions[0].get(workerData.url), sessions[1].get(workerData.url + "/pending")]);
-  `;
-  const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
-  t.after(() => worker.terminate());
+  `);
   const finish = await started;
   await worker.terminate();
   finish();
@@ -63,16 +64,9 @@ test("terminating a worker stops the requests it has in flight", { timeout: 5000
     if (++opened === 2) bothOpen();
   });
   t.after(server.close);
-  const binding = new URL("../index.mjs", import.meta.url).href;
-  const source = `
-    import { workerData } from "node:worker_threads";
-    import { Session } from ${JSON.stringify(binding)};
-    globalThis.sessions = Array.from({ length: 2 }, () =>
-      new Session({ browser: "chrome", os: "linux", ca: workerData.ca, allowPrivateAddresses: true }));
+  const worker = spawn(t, server, `
     await Promise.all(sessions.map((session) => session.get(workerData.url + "/hang")));
-  `;
-  const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: { url: server.url, ca: server.ca.toString() } });
-  t.after(() => worker.terminate());
+  `);
   await open;
   await worker.terminate();
   await stopped;

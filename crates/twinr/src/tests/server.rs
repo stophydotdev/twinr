@@ -53,9 +53,7 @@ pub(crate) struct Reply {
 pub(crate) enum Then {
     Answer,
     Refuse,
-    /// Sends the head and the body without ending it, then waits.
     Stall,
-    /// Waits before the head.
     StallHead,
 }
 
@@ -127,8 +125,6 @@ impl Server {
         Self::launch(quirk, None, handler).await
     }
 
-    /// A server whose ALPS settings, at the new codepoint, carry an `ACCEPT_CH` frame asking
-    /// for `hints` for its own origin.
     pub(crate) async fn start_alps(
         hints: &'static str,
         handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
@@ -203,7 +199,6 @@ impl Server {
         chromium_session(self.roots.clone()).build().unwrap()
     }
 
-    /// A Chrome 159 session, whose persona speaks HTTP/1.1.
     pub(crate) fn chrome(&self) -> SessionBuilder {
         let builder = Session::builder().browser(Browser::Chrome).os(Os::Linux);
         let builder = builder.version(159).roots(self.roots.clone());
@@ -214,7 +209,6 @@ impl Server {
         self.shared.seen.lock().unwrap().clone()
     }
 
-    /// The codes of the `RST_STREAM`s the client sent on streams the server stalled.
     pub(crate) fn resets(&self) -> Vec<h2::Reason> {
         self.shared.resets.lock().unwrap().clone()
     }

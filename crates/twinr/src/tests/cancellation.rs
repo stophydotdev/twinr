@@ -13,7 +13,6 @@ fn tagged(path: &str) -> Vec<u8> {
     format!("[{path}]").repeat(8_000).into_bytes()
 }
 
-/// splitmix64, so every run drops the same requests at the same planned points.
 struct Seeded(u64);
 
 impl Seeded {
@@ -37,8 +36,6 @@ async fn page_at(session: Session, url: String, path: String) -> (Result<Respons
     (session.get(&url).send().await, path)
 }
 
-/// Drops a request to `url` after `patience` by timeout, `select!` or task abort, as `how`
-/// picks. Returns whether the drop cut the request short.
 async fn dropped(session: &Session, url: &str, patience: Duration, how: u64) -> bool {
     match how {
         0 => timeout(patience, session.get(url).send()).await.is_err(),

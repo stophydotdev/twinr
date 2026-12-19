@@ -244,9 +244,6 @@ fn priority(
     })
 }
 
-/// The most settings one SETTINGS frame may carry. HTTP/2 defines seven and Chrome sends four; a
-/// frame of thousands makes the client apply each, so past this it is a flood, refused with
-/// `ENHANCE_YOUR_CALM` as nghttp2's default limit of 32 does (CVE-2020-11080).
 const MAX_SETTINGS_PER_FRAME: usize = 32;
 
 fn settings(ack: bool, payload: &[u8]) -> Result<Frame, FrameError> {

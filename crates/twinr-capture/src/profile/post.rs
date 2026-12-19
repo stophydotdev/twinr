@@ -4,7 +4,6 @@ use crate::{Capture, Error};
 
 type Slots = Vec<(String, Option<String>)>;
 
-/// What a form sends only sometimes or with a value of its own: slots the session fills.
 const VARYING: [&str; 6] = [
     "host",
     "content-type",
@@ -14,8 +13,6 @@ const VARYING: [&str; 6] = [
     "cookie",
 ];
 
-/// Fills the `POST` templates of `headers` from the form submissions in `captures`, each only when
-/// the browser orders it otherwise than the `GET` template beside it, as Safari does.
 pub(super) fn templates(captures: &[Capture], headers: &mut Headers) -> Result<(), Error> {
     let http2 = captures.iter().find_map(|capture| {
         let request = capture.http2.as_ref()?.request()?;
@@ -40,7 +37,6 @@ pub(super) fn templates(captures: &[Capture], headers: &mut Headers) -> Result<(
     Ok(())
 }
 
-/// The fields of the first form submitted over HTTP/1.1, by TLS when `secure`.
 fn http1(captures: &[Capture], secure: bool) -> Option<Vec<(String, String)>> {
     captures.iter().find_map(|capture| {
         let kind = capture.tls.is_some() == secure && capture.error.is_none();
@@ -55,9 +51,6 @@ fn http1(captures: &[Capture], secure: bool) -> Option<Vec<(String, String)>> {
     })
 }
 
-/// The template `form` sends, its varying headers as slots and the rest valued as `get` values
-/// them, or as sent when `get` lacks them; empty when `get` already orders every header `form`
-/// sends the same way.
 fn differing(form: Option<Vec<(String, String)>>, get: &Slots) -> Result<Slots, Error> {
     let Some(form) = form else {
         return Ok(Vec::new());

@@ -1,13 +1,9 @@
-//! The `hinted` scenario: what a [`HintMemory`] saves a new session on a site that answers with
-//! `critical-ch`.
-
 use std::time::Instant;
 
 use twinr::{HintMemory, Roots};
 
 use crate::{BoxError, Target, builder};
 
-/// Milliseconds from building a session to its first full response, and the requests it took.
 async fn first_response(
     target: &Target,
     memory: Option<&HintMemory>,
@@ -29,8 +25,6 @@ fn median(mut samples: Vec<f64>) -> f64 {
     samples.get(samples.len() / 2).copied().unwrap_or_default()
 }
 
-/// `rounds` new sessions without a memory and `rounds` sharing one, alternating, as one JSON line
-/// of median milliseconds and requests per first response.
 pub(crate) async fn hinted(target: &Target, rounds: usize) -> Result<String, BoxError> {
     let memory = HintMemory::new();
     first_response(target, Some(&memory)).await?;

@@ -58,7 +58,6 @@ impl RequestBuilder {
         }
     }
 
-    /// Holds this request to `limiter`'s limit for `lane` instead of the session's.
     #[cfg(feature = "crawl")]
     pub(crate) fn limiter(mut self, bound: (Limiter, String)) -> Self {
         self.limiter = Some(bound);

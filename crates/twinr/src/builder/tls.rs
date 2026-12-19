@@ -20,14 +20,10 @@ impl SessionBuilder {
     }
 }
 
-/// What a connector depends on: the spec, the roots, the gaps accepted, and the two variables
-/// [`Roots::System`] reads.
 type Key = (TlsSpec, Roots, Vec<Gap>, [Option<OsString>; 2]);
 
 static SHARED: Mutex<Vec<(Key, Weak<TlsConnector>)>> = Mutex::new(Vec::new());
 
-/// The connector every live session with the same [`Key`] shares: each holds a BoringSSL context
-/// of about 200 KiB that a connection only reads.
 pub(super) fn connector(
     spec: &TlsSpec,
     roots: &Roots,

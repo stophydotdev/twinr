@@ -35,7 +35,6 @@ pub enum PrivateAddresses {
 
 /// IPv4 ranges the IANA special-purpose registry marks not globally reachable, plus multicast and
 /// Azure's platform address, which answers only inside Azure as AWS's metadata address does.
-/// `192.0.0.0/24` is refused whole, its two global anycast addresses included.
 pub(crate) const NOT_PUBLIC_V4: [(Ipv4Addr, u32, &str); 16] = [
     (Ipv4Addr::UNSPECIFIED, 8, "this network, RFC 791"),
     (Ipv4Addr::new(10, 0, 0, 0), 8, "private-use, RFC 1918"),
@@ -72,8 +71,7 @@ pub(crate) const NOT_PUBLIC_V4: [(Ipv4Addr, u32, &str); 16] = [
 ];
 
 /// IPv6 ranges the IANA special-purpose registry marks not globally reachable, plus multicast and
-/// the deprecated site-local range. `2001::/23` is refused whole, Teredo and its few global anycast
-/// assignments included.
+/// the deprecated site-local range.
 pub(crate) const NOT_PUBLIC_V6: [(Ipv6Addr, u32, &str); 13] = [
     (Ipv6Addr::UNSPECIFIED, 128, "unspecified, RFC 4291"),
     (Ipv6Addr::LOCALHOST, 128, "loopback, RFC 4291"),
@@ -191,7 +189,6 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 }
 
 impl PrivateAddresses {
-    /// The public addresses of `resolved`, or [`Error::PrivateAddress`] when it has none.
     pub(crate) fn public_only(
         host: &str,
         resolved: Vec<SocketAddr>,

@@ -1,23 +1,16 @@
 use super::huffman_table::CODES;
 
-/// The bits one lookup reads from the front of a Huffman string.
 pub(super) const LOOKUP_BITS: u32 = 12;
 
-/// What the next [`LOOKUP_BITS`] bits of a Huffman string start with.
 #[derive(Clone, Copy)]
 pub(super) struct Lookup {
-    /// The first symbol, then the second when `both_len` is set.
     pub(super) symbols: [u8; 2],
-    /// The bits of the first symbol's code, or zero when that code is longer than a lookup.
     pub(super) first_len: u8,
-    /// The bits of both codes, or zero when the second does not fit in the lookup.
     pub(super) both_len: u8,
 }
 
 const SIZE: usize = 1 << LOOKUP_BITS;
 
-/// Every [`LOOKUP_BITS`]-bit prefix, decoded up to two symbols deep. RFC 7541's shortest code
-/// is 5 bits, so two symbols fit in 12 bits for the common letters, digits and punctuation.
 pub(super) static LOOKUPS: [Lookup; SIZE] = lookups();
 
 #[expect(
@@ -51,7 +44,6 @@ const fn lookups() -> [Lookup; SIZE] {
     table
 }
 
-/// The symbol whose code of at most [`LOOKUP_BITS`] bits starts `prefix`, if any.
 #[expect(
     clippy::as_conversions,
     clippy::indexing_slicing,

@@ -32,14 +32,12 @@ pub(super) fn capture_binary() -> PathBuf {
     target.join("debug").join(binary)
 }
 
-/// How the browser runs while it is captured.
 #[derive(Clone, Copy)]
 pub(super) enum Window {
     Headless,
     Headful,
 }
 
-/// The browser build a profile is recorded from.
 struct Run<'a> {
     browser: Browser,
     major: u32,
@@ -48,9 +46,7 @@ struct Run<'a> {
     profile: &'a Path,
 }
 
-/// Records the navigations of `browser` `major` into `run`: over HTTP/2, then over HTTP/1.1 by
-/// TLS and by plain `http` to a host other than `localhost`, which a browser would treat as a
-/// secure context.
+/// Plain `http` goes to a host other than `localhost`, which a browser treats as a secure context.
 pub(super) fn navigate(
     (browser, major): (Browser, u32),
     (build, window): (&Build, Window),
@@ -98,8 +94,6 @@ pub(super) fn navigate(
     Ok(())
 }
 
-/// Opens the capture server's page, which over HTTP/2 asks for client hints so Chrome navigates
-/// twice, and over HTTP/1.1 submits a form, once by TLS and once by plain `http`.
 fn visit(run: &Run<'_>, lines: &Receiver<String>, http1: bool) -> Result<(), String> {
     let banner = lines
         .recv_timeout(GRACE)
@@ -176,8 +170,6 @@ fn chrome(run: &Run<'_>, user_data: &Path) -> Command {
     command
 }
 
-/// Firefox with a fresh profile holding [`FIREFOX_PREFS`]. It trusts the capture server through
-/// the policy its download installed.
 fn firefox(run: &Run<'_>, user_data: &Path) -> Result<Command, String> {
     fs::create_dir_all(user_data).map_err(|error| format!("{}: {error}", user_data.display()))?;
     fs::write(user_data.join("user.js"), FIREFOX_PREFS)

@@ -1,5 +1,3 @@
-//! `ChaCha20` as QUIC header protection uses it, which `boring` does not expose.
-
 /// The `ChaCha20` header protection mask (RFC 9001 section 5.4.4): the first five bytes of
 /// `ChaCha20` under `key`, counter and nonce taken from `sample`.
 #[must_use]

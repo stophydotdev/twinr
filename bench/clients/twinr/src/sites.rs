@@ -1,8 +1,3 @@
-//! The two scenarios `bench/sites.py` runs through twinr's Rust API: `page` fetches a site's home
-//! page with a fresh session and no retries, `judge` applies [`twinr::verdict`] to what any client
-//! wrote, so every client is scored by the same rules. `BENCH_PROXY`, when set, is the proxy every
-//! page goes through.
-
 use std::fmt::Write as _;
 use std::time::Duration;
 
@@ -13,8 +8,6 @@ use crate::BoxError;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PROXY: &str = "BENCH_PROXY";
 
-/// Writes `<prefix>.head`, the status and final URL then one `name: value` line per header, and
-/// `<prefix>.body`, the decoded body.
 pub(crate) async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {
     let mut builder = Session::builder()
         .browser(Browser::Chrome)
@@ -37,7 +30,6 @@ pub(crate) async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// The verdict on the page `page` or another client wrote at `prefix`, as `<kind> [vendor signal]`.
 pub(crate) fn judge(prefix: &str) -> Result<String, BoxError> {
     let head = std::fs::read_to_string(format!("{prefix}.head"))?;
     let body = std::fs::read(format!("{prefix}.body"))?;

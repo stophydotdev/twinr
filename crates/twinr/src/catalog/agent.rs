@@ -67,7 +67,6 @@ impl Unmatched {
     }
 }
 
-/// One user agent a bundled persona sends.
 struct Known {
     agent: String,
     browser: Browser,
@@ -78,13 +77,11 @@ struct Known {
 }
 
 impl Known {
-    /// Whether its product token names its own browser, as `Chrome/` names Chrome and not Brave.
     fn named(&self) -> bool {
         self.product.eq_ignore_ascii_case(self.browser.key())
     }
 }
 
-/// The user agent of every bundled persona, read from the profiles' templates and OS values.
 fn known() -> &'static [Known] {
     static KNOWN: OnceLock<Vec<Known>> = OnceLock::new();
     KNOWN.get_or_init(|| {
@@ -108,8 +105,6 @@ fn known() -> &'static [Known] {
     })
 }
 
-/// The user agent `profile` sends on `os`, the name of its product token, the one carrying the
-/// profile's version, such as `Chrome`, and its platform, such as `X11; Linux x86_64`.
 fn sent(profile: &str, os_values: &str, os: Os) -> Option<(String, String, String)> {
     let profile: Value = serde_json::from_str(profile).ok()?;
     let systems: BTreeMap<String, BTreeMap<String, Option<String>>> =
@@ -129,8 +124,6 @@ fn sent(profile: &str, os_values: &str, os: Os) -> Option<(String, String, Strin
     Some((agent, product, platform))
 }
 
-/// A user agent split into its product tokens, such as `Chrome/159.0.0.0`, and its comments,
-/// the text in each pair of parentheses.
 struct Parsed<'a> {
     products: Vec<&'a str>,
     comments: Vec<&'a str>,
@@ -171,11 +164,8 @@ impl<'a> Parsed<'a> {
     }
 }
 
-/// The bundled persona that sends exactly `agent`, checked against every set of `hints`.
-///
-/// Brave sends Chrome's user agent, so a user agent can name several personas: the one whose
-/// product token it carries, Chrome, unless `hints` name brands, which then pick the other when
-/// its brands are among them.
+/// Brave sends Chrome's user agent, so a user agent can name several personas: Chrome, unless
+/// `hints` name brands, which then pick the other when its brands are among them.
 pub(crate) fn persona(agent: &str, hints: &[Hints]) -> Result<Persona, Error> {
     let parsed = Parsed::new(agent);
     let known = known();
@@ -201,8 +191,6 @@ pub(crate) fn persona(agent: &str, hints: &[Hints]) -> Result<Persona, Error> {
     Err(refused.unwrap_or_else(|| unmatched(&parsed, known)))
 }
 
-/// Why `parsed` matched no persona: [`Error::NoProfile`] for a browser and operating system
-/// twinr bundles at another major, [`Error::UserAgent`] otherwise.
 fn unmatched(parsed: &Parsed<'_>, known: &[Known]) -> Error {
     let carried = |k: &&Known| parsed.version(&k.product).is_some();
     let base = known.iter().filter(carried).find(|k| k.named());
@@ -249,8 +237,6 @@ fn unmatched(parsed: &Parsed<'_>, known: &[Known]) -> Error {
     }
 }
 
-/// [`Unmatched::Derived`] when a product token of `parsed` holds a bundled browser's, such as
-/// `HeadlessChrome`, else [`Unmatched::UnknownBrowser`].
 fn renamed(parsed: &Parsed<'_>, known: &[Known]) -> Unmatched {
     let named = known.iter().filter(|k| k.named());
     let derived = named.chain(known).find_map(|k| {

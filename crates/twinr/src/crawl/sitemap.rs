@@ -10,20 +10,14 @@ pub(crate) const MAX_SITEMAP_BYTES: usize = 50 * 1024 * 1024;
 const MAX_LOCS: usize = 50_000;
 const GZIP_MAGIC: &[u8] = b"\x1F\x8B";
 
-/// What a sitemap file lists.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Sitemap {
-    /// A `<urlset>`: the `<loc>` of each `<url>`.
     Urls(Vec<String>),
-    /// A `<sitemapindex>`: the `<loc>` of each `<sitemap>`.
     Index(Vec<String>),
 }
 
-/// Reads a sitemap, gunzipping it first when it starts with the gzip magic bytes, as a
-/// `.xml.gz` file comes without a `content-encoding`. `None` unless the root element is a
-/// `urlset` or `sitemapindex`, every element closes in order and it stays within
-/// [`MAX_SITEMAP_BYTES`]. Only a `<loc>` that is a child of a `<url>` or `<sitemap>` directly
-/// under the root counts, at most 50,000 of them.
+/// A `.xml.gz` sitemap comes without a `content-encoding`, so a body that starts with the gzip
+/// magic bytes is gunzipped. sitemaps.org bounds a sitemap at 50,000 URLs.
 pub(crate) fn parse(body: Bytes) -> Option<Sitemap> {
     let body = if body.starts_with(GZIP_MAGIC) {
         decode(body, "gzip", MAX_SITEMAP_BYTES).ok()?
@@ -97,7 +91,6 @@ impl<'a> Reader<'a> {
         Some(())
     }
 
-    /// Whether the innermost open element is a `<loc>` in an entry directly under the root.
     fn in_loc(&self) -> bool {
         let entry: &[u8] = if self.root == Some(b"urlset") {
             b"url"
@@ -116,7 +109,6 @@ enum Tag<'a> {
     Skip,
 }
 
-/// The tag `markup` starts with, by local name without a namespace prefix, and what follows it.
 fn next_tag(markup: &[u8]) -> Option<(Tag<'_>, &[u8])> {
     let inner = markup.get(1..)?;
     if let Some(comment) = inner.strip_prefix(b"!--") {

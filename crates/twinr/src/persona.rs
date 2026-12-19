@@ -127,8 +127,6 @@ impl Persona {
         )
     }
 
-    /// Checks an HTTP/1.1 template, `secure` when it is sent client hints; an empty one is a
-    /// persona that cannot speak HTTP/1.1 there.
     fn check_http1(
         &self,
         kind: &str,
@@ -151,8 +149,6 @@ impl Persona {
         self.check_template(kind, slots, secure)
     }
 
-    /// Checks one template: names matched without case, a client hint slot needed only where the
-    /// browser sends hints.
     fn check_template(
         &self,
         kind: &str,

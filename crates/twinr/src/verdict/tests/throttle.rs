@@ -10,6 +10,7 @@ const EXAMPLE_DATE: &str = "Sun, 06 Nov 1994 08:49:37 GMT";
 fn retry_after_is_delay_seconds_or_an_http_date() {
     let before = UNIX_EPOCH + Duration::from_secs(784_111_777 - 90);
     let after = UNIX_EPOCH + Duration::from_secs(784_111_777 + 5);
+    let part_of_a_second = UNIX_EPOCH + Duration::from_millis(784_111_777_000 - 1_500);
     for (value, now, wait) in [
         ("120", UNIX_EPOCH, 120),
         ("  7 ", UNIX_EPOCH, 7),
@@ -18,6 +19,7 @@ fn retry_after_is_delay_seconds_or_an_http_date() {
         ("Sunday, 06-Nov-94 08:49:37 GMT", before, 90),
         ("Sun Nov  6 08:49:37 1994", before, 90),
         (EXAMPLE_DATE, after, 0),
+        (EXAMPLE_DATE, part_of_a_second, 2),
     ] {
         let parsed = retry_after(value, now);
         assert_eq!(parsed, Some(Duration::from_secs(wait)), "{value}");

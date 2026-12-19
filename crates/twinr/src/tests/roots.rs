@@ -1,7 +1,5 @@
 use crate::{Browser, Error, Os, Response, Session, SessionBuilder};
 
-/// Tries a test makes before giving up on a badssl.com host: it resets some handshakes, and some
-/// connections from CI runners time out before TCP is up.
 const BADSSL_TRIES: usize = 8;
 
 fn chrome() -> SessionBuilder {
@@ -30,8 +28,6 @@ async fn live_the_default_roots_refuse_bad_certificates() {
     }
 }
 
-/// The first outcome of a GET to `url` that is neither a reset handshake nor a connection that
-/// never came up, or the last of [`BADSSL_TRIES`].
 async fn past_resets(session: &Session, url: &str) -> Result<Response, Error> {
     let mut result = session.get(url).send().await;
     for _ in 1..BADSSL_TRIES {

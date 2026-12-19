@@ -46,9 +46,6 @@ pub struct SessionBuilder {
     hint_memory: Option<HintMemory>,
 }
 
-/// Set once the first session built in this process has started parsing the trust anchors and the
-/// Chrome Root Store and building the verdict automaton on their own thread, while its first
-/// connection is dialed.
 static WARMED: Once = Once::new();
 
 fn warm() {
@@ -252,7 +249,6 @@ impl SessionBuilder {
         }
     }
 
-    /// The session's locale and the `accept-language` it sends, if the persona sends one.
     fn language(&self, persona: &Persona) -> Result<(Locale, Option<String>), Error> {
         let locale = match &self.settings.locale {
             Some(tag) => Locale::new(tag.clone())?,

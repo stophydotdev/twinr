@@ -128,8 +128,6 @@ async fn socks5_resolves_through_the_cache_and_proxies_that_resolve_names_never_
     assert_eq!(lookups.load(SeqCst), 1);
 }
 
-/// The DNS error a request to `https://{host}/` failed with, with one retry, when every lookup
-/// answers `answer`, and how many lookups it made.
 async fn looked_up(
     host: &str,
     answer: fn(usize) -> io::Result<Vec<IpAddr>>,

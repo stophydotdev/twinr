@@ -40,8 +40,8 @@ impl CertificateCompressor for Zlib {
     }
 }
 
-/// The certificate `input` holds compressed with zstd, if it inflates to exactly `length` bytes,
-/// at most 1 MiB, from a frame whose window is at most 1 MiB.
+/// The certificate `input` holds compressed with zstd, if it inflates to exactly `length` bytes
+/// (RFC 8879).
 pub(crate) fn zstd(input: &[u8], length: usize) -> Option<Vec<u8>> {
     if length > MAX_INFLATED_BYTES {
         return None;

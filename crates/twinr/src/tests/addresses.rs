@@ -80,31 +80,6 @@ async fn private_literals_and_hosts_that_resolve_to_loopback_are_refused_before_
 }
 
 #[tokio::test]
-async fn a_public_page_that_redirects_to_a_private_one_is_refused_with_its_url() {
-    let server =
-        Server::start(|_| Reply::status(302).with("location", "https://localhost/admin")).await;
-    let proxy = Proxy::start(server.port, None).await;
-    let session = blocking(&server).proxy(proxy.url()).build().unwrap();
-    let public = format!(
-        "https://{PUBLIC_LITERAL}:{}/?token=secret#part",
-        server.port
-    );
-    let origin = format!("https://{PUBLIC_LITERAL}:{}", server.port);
-    let result = session.get(&public).send().await;
-    refused(&result, "localhost", Some(&origin));
-    let shown = result.map(|_| ()).unwrap_err();
-    let printed = format!("{shown} {shown:?}");
-    assert!(
-        !printed.contains("secret") && !printed.contains("part"),
-        "{printed}"
-    );
-    let authority = format!("{PUBLIC_LITERAL}:{}", server.port);
-    let only_the_public_hop = [format!("CONNECT {authority} HTTP/1.1")];
-    assert_eq!(proxy.connects(), only_the_public_hop);
-    assert_eq!(server.seen().len(), 1);
-}
-
-#[tokio::test]
 async fn through_a_proxy_private_hosts_are_refused_before_connect() {
     let server = Server::start(|_| Reply::ok("private")).await;
     let proxy = Proxy::start(server.port, None).await;

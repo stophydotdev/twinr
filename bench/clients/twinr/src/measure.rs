@@ -5,7 +5,6 @@ use crate::BoxError;
 /// Linux counts process CPU time in `USER_HZ` ticks, 100 per second on x86-64 and arm64.
 const TICKS_PER_SECOND: f64 = 100.0;
 
-/// User and system CPU time of every thread in this process so far.
 pub(crate) fn cpu_seconds() -> Result<f64, BoxError> {
     let stat = std::fs::read_to_string("/proc/self/stat")?;
     let (_, after_name) = stat.rsplit_once(')').ok_or("unreadable stat")?;
@@ -14,7 +13,6 @@ pub(crate) fn cpu_seconds() -> Result<f64, BoxError> {
     Ok((ticks()? + ticks()?) / TICKS_PER_SECOND)
 }
 
-/// The resident set size of this process now.
 pub(crate) fn rss_kib() -> Result<u64, BoxError> {
     let status = std::fs::read_to_string("/proc/self/status")?;
     let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
@@ -22,7 +20,6 @@ pub(crate) fn rss_kib() -> Result<u64, BoxError> {
     Ok(kib.parse()?)
 }
 
-/// What a set of workers saw: the latency of every good response, and how many failed.
 #[derive(Default)]
 pub(crate) struct Tally {
     pub(crate) latencies: Vec<Duration>,
@@ -35,7 +32,6 @@ impl Tally {
         self.errors += other.errors;
     }
 
-    /// The JSON line `bench/run.py` reads for one measured phase.
     pub(crate) fn summary(mut self, elapsed: Duration, cpu: f64) -> String {
         self.latencies.sort_unstable();
         let millis = |share| percentile(&self.latencies, share).as_secs_f64() * 1e3;
@@ -50,7 +46,6 @@ impl Tally {
     }
 }
 
-/// The nearest-rank percentile of sorted samples.
 fn percentile(sorted: &[Duration], share: usize) -> Duration {
     let rank = (sorted.len() * share).div_ceil(100);
     sorted

@@ -81,8 +81,6 @@ fn status_lines_need_three_digits() {
     }
 }
 
-/// A proxy that, for each step, reads the bytes it expects and sends its answer, then echoes
-/// five bytes of the tunnel when `echo`, or else hangs up.
 async fn scripted(steps: Vec<(Vec<u8>, Vec<u8>)>, echo: bool) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

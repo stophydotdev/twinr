@@ -69,24 +69,16 @@ fn addresses_just_outside_each_range_are_public() {
 }
 
 #[test]
-fn ipv6_outside_global_unicast_is_refused() {
-    for text in [
-        "::2",
-        "1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-        "4000::",
-        "5eff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-        "5f01::",
-        "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-        "64:ff9b::1:0:0:0",
-        "::ffff:0:808:808",
-    ] {
-        assert!(!is_public(ip(text)), "{text}");
-    }
-}
-
-#[test]
-fn ipv6_that_embeds_ipv4_is_judged_by_it() {
+fn ipv6_outside_global_unicast_is_refused_and_embedded_ipv4_is_judged_by_it() {
     for (text, public) in [
+        ("::2", false),
+        ("1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+        ("4000::", false),
+        ("5eff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+        ("5f01::", false),
+        ("fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false),
+        ("64:ff9b::1:0:0:0", false),
+        ("::ffff:0:808:808", false),
         ("::ffff:8.8.8.8", true),
         ("::ffff:127.0.0.1", false),
         ("::ffff:169.254.169.254", false),

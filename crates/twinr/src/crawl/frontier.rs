@@ -3,33 +3,23 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// The most URLs a crawl queues at once; a URL found past it is dropped.
 pub(crate) const MAX_QUEUED: usize = 100_000;
-/// The most URLs a crawl remembers having seen; a URL found past it is dropped.
 const MAX_SEEN: usize = 1_000_000;
-/// The most sitemap files one crawl reads, indexes included.
 const MAX_SITEMAPS: usize = 1_000;
 
-/// Whether a URL found is new to the crawl.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Seen {
-    /// Not seen before, and now remembered.
     New,
-    /// Seen before.
     Before,
-    /// Not seen before, but the crawl holds as many URLs as it may.
     Full,
 }
 
-/// A URL waiting to be fetched, and how many links away from a seed or sitemap it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Queued {
     pub(crate) url: String,
     pub(crate) depth: usize,
 }
 
-/// The URLs still to fetch: one first-in first-out queue per origin, taken from in turn so one
-/// origin's long queue or slow answers never starve another.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Frontier {
     queues: HashMap<String, VecDeque<Queued>>,
@@ -37,13 +27,11 @@ pub(crate) struct Frontier {
     seen: HashSet<String>,
     #[serde(default)]
     sitemaps: usize,
-    /// How many URLs the queues hold, kept as they change so checking the cap costs nothing.
     #[serde(skip)]
     queued: usize,
 }
 
 impl Frontier {
-    /// Marks `url` seen unless the crawl is full. A URL is queued at most once in a crawl.
     pub(crate) fn see(&mut self, url: &Url) -> Seen {
         if self.seen.contains(url.as_str()) {
             Seen::Before
@@ -55,14 +43,12 @@ impl Frontier {
         }
     }
 
-    /// Marks the sitemap `url` seen, and whether it is new and within the crawl's sitemap count.
     pub(crate) fn see_sitemap(&mut self, url: &Url) -> bool {
         let fresh = self.sitemaps < MAX_SITEMAPS && self.see(url) == Seen::New;
         self.sitemaps += usize::from(fresh);
         fresh
     }
 
-    /// Queues `url`, last in its origin's queue.
     pub(crate) fn push(&mut self, url: &Url, depth: usize) {
         let origin = origin(url);
         let queue = self.queues.entry(origin.clone()).or_default();
@@ -74,7 +60,6 @@ impl Frontier {
         self.queued += 1;
     }
 
-    /// Puts `queued` back at the front of its origin's queue, as it was before it was taken.
     pub(crate) fn put_back(&mut self, queued: Queued) {
         let Some(url) = Url::parse(&queued.url).ok() else {
             return;
@@ -88,8 +73,6 @@ impl Frontier {
         self.queued += 1;
     }
 
-    /// The first URL of the next origin in turn that `ready` accepts. That origin's turn moves
-    /// to the back.
     pub(crate) fn next(&mut self, ready: impl Fn(&str) -> bool) -> Option<Queued> {
         let turn = self.turns.iter().position(|origin| ready(origin))?;
         let origin = self.turns.remove(turn)?;
@@ -104,23 +87,19 @@ impl Frontier {
         queued
     }
 
-    /// The origins with URLs queued, the next in turn first.
     pub(crate) fn origins(&self) -> impl Iterator<Item = &str> {
         self.turns.iter().map(String::as_str)
     }
 
-    /// How many URLs are queued.
     pub(crate) const fn len(&self) -> usize {
         self.queued
     }
 
-    /// Counts the queues again, as a frontier read from a checkpoint must.
     pub(crate) fn recount(&mut self) {
         self.queued = self.queues.values().map(VecDeque::len).sum();
     }
 }
 
-/// The origin `url` is fetched from, as `scheme://host:port`.
 pub(crate) fn origin(url: &Url) -> String {
     url.origin().ascii_serialization()
 }

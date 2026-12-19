@@ -1,10 +1,3 @@
-//! Real pages, labelled by hand: `crates/twinr/fixtures/pages/<label>--<site>.gz`, each the
-//! status line, the headers and the body a request to the site's URL got on 2026-12-14, gzipped.
-//! Header values that do not bear on a verdict are `1`, cookies keep only their name, and the
-//! machine's address is `203.0.113.7`. A body that would not fit the repository's file size is
-//! cut, and `x-corpus-length` holds its length: it is padded back with spaces, which add no
-//! text and no marker, so size limits read it as they read the page.
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -14,8 +7,6 @@ use twinr_h2::Field;
 
 use crate::verdict::{Verdict, classify};
 
-/// Walls no rule recognises yet: an Akamai denial sent as `application/blank`, and a 403 page
-/// behind Cloudflare whose only sign is its wording, which stay [`Verdict::Refused`].
 const KNOWN_MISSES: [&str; 2] = ["wall-akamai--ups-bare", "wall-other--stockx"];
 
 struct Capture {

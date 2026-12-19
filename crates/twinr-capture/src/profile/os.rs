@@ -88,8 +88,6 @@ fn captured<'a>(
     header(hinted, name).or_else(|| header(request, name))
 }
 
-/// What the profile's user agent puts between the platform token and its closing parenthesis,
-/// such as Firefox's `; rv:153.0`, which the captured token ends with too.
 fn after_platform(profile_json: &str) -> Result<String, Error> {
     let placeholder = format!("{{{USER_AGENT_PLATFORM}}}");
     let after = profile_json

@@ -7,16 +7,12 @@ use super::stream::{StreamError, malformed};
 use crate::frame::ErrorCode;
 use crate::{Error, Field};
 
-/// The most a buffered body reserves up front for the bytes its `content-length` says are still
-/// coming. The peer chooses that number, so past this the buffer grows only as bytes arrive.
 const MAX_PRESIZE: usize = 1 << 20;
 
 pub(super) const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
 
-/// Copy small single-frame bodies so they cannot keep the driver's read buffer alive.
 const COPY_BELOW: usize = 1024;
 
-/// Where a response body goes once its head arrived.
 pub(super) struct Inbound {
     sink: Sink,
     remaining: Option<u64>,
@@ -27,8 +23,6 @@ enum Sink {
     Buffered(Box<Buffer>),
 }
 
-/// A streamed body's channel, and what arrived for it since the connection last handed it over:
-/// the first chunk as it came, and every later one copied onto it.
 struct Held {
     events: mpsc::UnboundedSender<BodyEvent>,
     first: Option<Bytes>,
@@ -79,8 +73,6 @@ impl Buffer {
 }
 
 impl Inbound {
-    /// A sink for the body, buffered up to `buffer` bytes when set, and the receiving end the
-    /// response's [`Body`](super::super::Body) reads.
     pub(super) fn new(buffer: Option<usize>, remaining: Option<u64>) -> (Self, Events) {
         let (sink, events) = match buffer {
             None => {
@@ -156,7 +148,6 @@ impl Inbound {
         Ok(())
     }
 
-    /// Hands a streamed body what arrived for it since the last call.
     pub(super) fn flush(&mut self) -> Result<(), StreamError> {
         match &mut self.sink {
             Sink::Streaming(held) => held.flush(),

@@ -1,6 +1,3 @@
-//! What Chrome and Firefox downloads share: room on disk, curl, and fetching an archive of the
-//! first URL that answers and unpacking it.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,19 +8,14 @@ const MIN_FREE_BYTES: u64 = 600 << 20;
 const SPACE_CHECKS: usize = 24;
 const SPACE_WAIT: Duration = Duration::from_secs(5);
 
-/// A browser build unpacked on this machine.
 pub(super) struct Build {
     pub(super) binary: PathBuf,
-    /// The build as `--version` prints it, for systems where the browser prints nothing.
+    /// For systems where the browser's `--version` prints nothing.
     pub(super) label: String,
-    /// Where the capture server writes the authority the build trusts, for a browser with no
-    /// switch to ignore certificate errors.
+    /// For a browser with no switch to ignore certificate errors.
     pub(super) ca: Option<PathBuf>,
 }
 
-/// Makes `into`, downloads the first of `candidates` curl fetches to `into/<archive>`, unpacks
-/// it with `unpack` and deletes the archive. Returns the build of the URL fetched, or `None`
-/// when curl fetched none.
 pub(super) fn fetch_unpacked<T>(
     into: &Path,
     archive: &str,
@@ -43,14 +35,12 @@ pub(super) fn fetch_unpacked<T>(
     unpacked.map(|()| Some(build))
 }
 
-/// The error an unpacker that only says whether it worked gives.
 pub(super) fn unpacking(worked: bool) -> Result<(), String> {
     worked
         .then_some(())
         .ok_or_else(|| "unpacking the archive failed".to_owned())
 }
 
-/// Extracts `archive` into `into` with the `tar` at `program`.
 pub(super) fn untar(program: impl AsRef<std::ffi::OsStr>, archive: &Path, into: &Path) -> bool {
     succeeds(
         Command::new(program)
@@ -61,7 +51,6 @@ pub(super) fn untar(program: impl AsRef<std::ffi::OsStr>, archive: &Path, into: 
     )
 }
 
-/// The body curl fetches from `url`.
 pub(super) fn text(url: &str) -> Result<Vec<u8>, String> {
     let fetched = Command::new("curl")
         .args(["-sSfL", url])

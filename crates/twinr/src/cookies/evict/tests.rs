@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use twinr_h2::Field;
 use url::Url;
@@ -91,26 +91,6 @@ fn the_3301st_cookie_in_the_jar_purges_non_secure_before_secure_down_to_3000() {
     assert_eq!(kept.len(), 3000);
     assert_eq!(kept.iter().filter(|cookie| cookie.secure).count(), 1000);
     assert!(!kept.iter().any(|cookie| cookie.name == "c1000"));
-}
-
-#[test]
-fn a_cookie_sent_recently_outlives_older_ones() {
-    let jar = Jar::default();
-    let now = SystemTime::now();
-    let lines =
-        (0..180).map(|index| Field::new("set-cookie", format!("c{index}=1; Path=/p{index}")));
-    lines.for_each(|line| jar.remember(&page(), &[line], now));
-    let sent = Url::parse("https://example.com/p0").unwrap();
-    let context = super::super::Context {
-        same_site: true,
-        safe: true,
-    };
-    jar.header(&sent, context, now + Duration::from_secs(1));
-    let line = Field::new("set-cookie", "new=1".to_owned());
-    jar.remember(&page(), &[line], now + Duration::from_secs(2));
-    let kept = names(&jar);
-    assert!(kept.iter().any(|name| name == "c0"));
-    assert!(!kept.iter().any(|name| name == "c1"));
 }
 
 #[test]

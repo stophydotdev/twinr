@@ -1,5 +1,3 @@
-//! Chain verification with extra intermediates, which `boring` cannot offer a verifier.
-
 use boring::stack::Stack;
 use boring::x509::{X509, X509Ref, X509StoreContextRef, X509VerifyError};
 use foreign_types::ForeignTypeRef;

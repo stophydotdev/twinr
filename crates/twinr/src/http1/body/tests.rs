@@ -4,8 +4,6 @@ use super::{Decoder, Step};
 use crate::http1::Http1Error;
 use crate::http1::parse::Framing;
 
-/// Decodes `pieces`, fed one at a time as the decoder asks for more, the connection closing
-/// after the last; returns the body and what was left past it of the pieces fed.
 fn decoded(framing: Framing, pieces: &[&[u8]]) -> Result<(Vec<u8>, Vec<u8>), Http1Error> {
     let mut decoder = Decoder::new(framing);
     let (mut unread, mut body) = (BytesMut::new(), Vec::new());
@@ -20,7 +18,6 @@ fn decoded(framing: Framing, pieces: &[&[u8]]) -> Result<(Vec<u8>, Vec<u8>), Htt
     }
 }
 
-/// Adds `piece` to `unread`; `false` when there is none left.
 fn feed(unread: &mut BytesMut, piece: Option<&&[u8]>) -> bool {
     piece.map(|piece| unread.extend_from_slice(piece)).is_some()
 }
@@ -29,7 +26,6 @@ fn bytewise(wire: &[u8]) -> Vec<&[u8]> {
     wire.chunks(1).collect()
 }
 
-/// A framing, the pieces that arrive, and the body and leftover expected.
 type Case<'a> = (Framing, Vec<&'a [u8]>, &'a [u8], &'a [u8]);
 
 #[test]

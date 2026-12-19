@@ -6,21 +6,6 @@ use crate::error::Error;
 use crate::persona::Persona;
 
 impl Persona {
-    /// Loads browser profile `profile`, such as `profiles/chrome/159.json`, for operating system
-    /// `os` from `os_values`, such as `profiles/chrome/os.json`. Each `{placeholder}` in the
-    /// profile's header values takes the value `os_values` lists for `os`: `user_agent_platform`
-    /// for the user agent's platform token, a header name for that header's whole value. A `null`
-    /// value marks one no capture of the browser on `os` recorded, such as a high-entropy client
-    /// hint; a header that needs it is left out of the persona rather than sent with a guess.
-    /// `full_version`, such as `150.0.7871.187`, is the build captured on `os`: the
-    /// `sec-ch-ua-full-version` and `sec-ch-ua-full-version-list` hints name it in place of the
-    /// profile's. Without it they name the build the profile was captured from.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::PersonaJson`] if either text is not JSON of its kind, [`Error::InvalidPersona`]
-    /// if `os_values` lacks `os`, a placeholder has no value, or what results fails
-    /// [`Persona::from_json`].
     pub(crate) fn from_profile(profile: &str, os_values: &str, os: &str) -> Result<Self, Error> {
         let mut profile: Map<String, Value> =
             serde_json::from_str(profile).map_err(Error::PersonaJson)?;
@@ -53,8 +38,6 @@ impl Persona {
     }
 }
 
-/// The full-version hints with `full_version` in place of the build the profile names in
-/// `sec-ch-ua-full-version`.
 fn name_build(profile: &mut Map<String, Value>, full_version: &str) {
     let hints = profile
         .get_mut("headers")

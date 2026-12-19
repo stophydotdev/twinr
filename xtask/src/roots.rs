@@ -1,10 +1,3 @@
-//! `cargo xtask roots [commit]` writes the Chrome Root Store into `crates/twinr-tls/roots/`: one DER
-//! file per root Chrome trusts for TLS, named for its SHA-256, and `chrome.json`, the Chromium
-//! commit, Chrome version and file hashes it came from. Without a commit it fetches the one
-//! `chrome.json` records again and checks each file against the git blob hash recorded there;
-//! with one it takes the hashes from that commit's tree. Either way each download must hash, as
-//! `git hash-object` does, to its blob, so nothing but the commit's bytes is written.
-
 mod store;
 
 use std::collections::BTreeMap;
@@ -81,7 +74,6 @@ fn write(commit: Option<&str>) -> Result<(), String> {
     fs::write(MANIFEST, text + "\n").map_err(|error| format!("{MANIFEST}: {error}"))
 }
 
-/// The commit and blob hashes `chrome.json` records.
 fn recorded() -> Result<(String, BTreeMap<String, String>), String> {
     let text = fs::read_to_string(MANIFEST).map_err(|error| format!("{MANIFEST}: {error}"))?;
     let manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
@@ -92,7 +84,6 @@ fn recorded() -> Result<(String, BTreeMap<String, String>), String> {
     Ok((commit.to_owned(), blobs))
 }
 
-/// The blob hash of each file in the root store's folder at `commit`.
 fn listed_blobs(commit: &str) -> Result<BTreeMap<String, String>, String> {
     let url = format!("{CHROMIUM}/{commit}/{STORE}?format=JSON");
     let body = String::from_utf8_lossy(&curl(&url)?).into_owned();
@@ -113,7 +104,6 @@ fn listed_blobs(commit: &str) -> Result<BTreeMap<String, String>, String> {
         .collect())
 }
 
-/// `path` at `commit`, checked against `blob` when one is given.
 fn fetch(commit: &str, path: &str, blob: Option<&str>) -> Result<Vec<u8>, String> {
     let url = format!("{CHROMIUM}/{commit}/{path}?format=TEXT");
     let encoded = String::from_utf8_lossy(&curl(&url)?).into_owned();
@@ -138,7 +128,6 @@ fn curl(url: &str) -> Result<Vec<u8>, String> {
     Ok(fetched.stdout)
 }
 
-/// The hash `git hash-object` gives `bytes`.
 fn git_blob(bytes: &[u8]) -> Result<String, String> {
     let mut git = Command::new("git")
         .args(["hash-object", "--stdin"])

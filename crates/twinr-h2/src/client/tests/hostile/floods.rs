@@ -19,60 +19,46 @@ use crate::frame::{
     ErrorCode, Frame, GoAway, MIN_MAX_FRAME_SIZE, Ping, WindowIncrement, WindowUpdate,
 };
 
-const PING: Frame = Frame::Ping(Ping {
-    ack: false,
-    payload: [7; 8],
-});
-
-/// Floods `frames` at a request, after its response head when `with_head`, without reading the
-/// client's replies, and checks the flood ends with `ENHANCE_YOUR_CALM` on both sides once the
-/// client handled no more than its idle frame budget, well before the deadline.
-async fn calmed(frames: &[Frame], times: usize, with_head: bool) {
+async fn calmed(flood: &str, frames: &[Frame], times: usize, with_head: bool) {
     let began = Instant::now();
     let (_client, mut peer, request) = requested(&chrome_like()).await;
     if with_head {
         peer.write(&[ok_head(1, false)]).await;
     }
     let (mut reader, mut writer, held) = peer.split();
-    let flood = repeated(frames, times);
-    let flooding = tokio::spawn(async move { writer.write_all(&flood).await.ok() });
+    let flood_bytes = repeated(frames, times);
+    let flooding = tokio::spawn(async move { writer.write_all(&flood_bytes).await.ok() });
     let outcome = match within(request).await.unwrap() {
         Ok(mut response) => within(response.body.read_all()).await.map(drop),
         Err(error) => Err(error),
     };
-    assert!(outcome.as_ref().is_err_and(is_calm), "{outcome:?}");
+    assert!(outcome.as_ref().is_err_and(is_calm), "{flood}: {outcome:?}");
     let mut sent = BytesMut::new();
     while within(reader.read_buf(&mut sent)).await.unwrap() > 0 {}
     let sent = std::iter::from_fn(|| Frame::parse(&mut sent, MIN_MAX_FRAME_SIZE).unwrap());
     let replies: Vec<_> = sent.collect();
     let calm = ErrorCode::ENHANCE_YOUR_CALM;
     let told = matches!(replies.last(), Some(Frame::GoAway(go_away)) if go_away.code == calm);
-    assert!(told, "last frame sent: {:?}", replies.last());
+    assert!(told, "{flood}: last frame sent: {:?}", replies.last());
     let handled = held.frames.load(Relaxed);
     let budget = usize::try_from(IDLE_FRAMES).unwrap() + 8;
-    assert!(handled <= budget, "handled {handled} frames");
+    assert!(handled <= budget, "{flood}: handled {handled} frames");
     let peak = held.peak_bytes.load(Relaxed);
-    assert!(peak < HELD_BOUND, "held {peak} bytes");
+    assert!(peak < HELD_BOUND, "{flood}: held {peak} bytes");
     assert!(
         began.elapsed() < DEADLINE / 10,
-        "took {:?}",
+        "{flood}: took {:?}",
         began.elapsed()
     );
     within(flooding).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_ping_flood_ends_calmly_after_the_idle_frame_budget() {
-    beside_healthy(calmed(&[PING], 300_000, false)).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_settings_flood_ends_calmly_after_the_idle_frame_budget() {
-    beside_healthy(calmed(&[Frame::Settings(Vec::new())], 300_000, false)).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_window_update_flood_ends_calmly_after_the_idle_frame_budget() {
+async fn idle_frame_floods_end_calmly_after_the_idle_frame_budget() {
+    let ping = Frame::Ping(Ping {
+        ack: false,
+        payload: [7; 8],
+    });
     let one = WindowIncrement::new(1).unwrap();
     let update = |stream_id| {
         Frame::WindowUpdate(WindowUpdate {
@@ -80,29 +66,33 @@ async fn a_window_update_flood_ends_calmly_after_the_idle_frame_budget() {
             increment: one,
         })
     };
-    let both = [update(None), update(Some(id(1)))];
-    beside_healthy(calmed(&both, 100_000, false)).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_empty_data_flood_ends_calmly_after_the_idle_frame_budget() {
-    beside_healthy(calmed(&[data(1, "", false)], 200_000, true)).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_informational_head_flood_ends_calmly_after_the_idle_frame_budget() {
     let early_hints = headers(1, block(&[(":status", "103")]), false);
-    beside_healthy(calmed(&[early_hints], 100_000, false)).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_goaway_loop_ends_calmly_after_the_idle_frame_budget() {
     let go_away = Frame::GoAway(GoAway {
         last_stream_id: Some(id(1)),
         code: ErrorCode::NO_ERROR,
         debug: Bytes::new(),
     });
-    beside_healthy(calmed(&[go_away], 10_000, false)).await;
+    let floods = [
+        ("PING", vec![ping], 300_000, false),
+        (
+            "SETTINGS",
+            vec![Frame::Settings(Vec::new())],
+            300_000,
+            false,
+        ),
+        (
+            "WINDOW_UPDATE",
+            vec![update(None), update(Some(id(1)))],
+            100_000,
+            false,
+        ),
+        ("empty DATA", vec![data(1, "", false)], 200_000, true),
+        ("informational head", vec![early_hints], 100_000, false),
+        ("GOAWAY", vec![go_away], 10_000, false),
+    ];
+    for (flood, frames, times, with_head) in floods {
+        beside_healthy(calmed(flood, &frames, times, with_head)).await;
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,7 +1,3 @@
-//! Walls whose markers come from other detectors' signatures, as the pages these build on show
-//! them: identYwaf (MIT, 3e535b7) for `CloudFront`, Vercel and Radware `AppWall`, and wafw00f
-//! (BSD-3-Clause, d32a732) for `PerimeterX` and Radware `AppWall`.
-
 use super::super::Vendor::{AwsWaf, Human, Other, Vercel};
 use super::{html, page, walled};
 use crate::verdict::Verdict;

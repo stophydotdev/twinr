@@ -12,10 +12,8 @@ use super::{chrome_like, get, within};
 use crate::frame::{ErrorCode, Frame};
 use crate::{Client, Error, H2Spec, Response};
 
-/// Twice the 1 MiB of unsent output at which the driver stops reading.
 const HELD_BOUND: usize = 2 << 20;
 
-/// How long a hostile request may run before its caller gives up on it.
 const DEADLINE: Duration = Duration::from_secs(30);
 
 fn repeated(frames: &[Frame], times: usize) -> BytesMut {
@@ -34,7 +32,6 @@ fn ok_head(stream: u32, end_stream: bool) -> Frame {
     headers(stream, block(&[(":status", "200")]), end_stream)
 }
 
-/// A connection under `spec` whose first request, a GET of `/`, the peer saw on stream 1.
 async fn requested(spec: &H2Spec) -> (Client, Peer, JoinHandle<Result<Response, Error>>) {
     let (client, mut peer) = start(spec, &[]).await;
     let request = send(&client, get("/"));
@@ -42,7 +39,6 @@ async fn requested(spec: &H2Spec) -> (Client, Peer, JoinHandle<Result<Response, 
     (client, peer, request)
 }
 
-/// A Chrome-like connection whose first request got a `200` head on stream 1, its body to come.
 async fn responded() -> (Client, Peer, Response) {
     let (client, mut peer, request) = requested(&chrome_like()).await;
     peer.write(&[ok_head(1, false)]).await;
@@ -50,7 +46,6 @@ async fn responded() -> (Client, Peer, Response) {
     (client, peer, response)
 }
 
-/// Checks that the connection still serves a request, on `stream`.
 async fn still_serves(client: &Client, peer: &mut Peer, stream: u32) {
     let after = send(client, get("/after"));
     peer.expect_headers(stream).await;
@@ -68,7 +63,6 @@ const fn is_calm(error: &Error) -> bool {
     )
 }
 
-/// Runs `attack` beside a second connection whose requests must all succeed meanwhile.
 async fn beside_healthy(attack: impl Future<Output = ()>) {
     tokio::join!(attack, healthy());
 }

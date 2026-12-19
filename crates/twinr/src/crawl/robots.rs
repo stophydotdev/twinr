@@ -4,8 +4,7 @@ use url::Url;
 
 use super::address::escapes;
 
-/// The most of a robots.txt file read, 500 KiB as RFC 9309 lets a crawler stop; rules past it
-/// are ignored.
+/// RFC 9309 lets a crawler stop reading robots.txt at 500 KiB; rules past it are ignored.
 const MAX_ROBOTS_BYTES: usize = 500 * 1024;
 
 /// Whether a crawl obeys robots.txt.
@@ -19,13 +18,10 @@ pub enum Robots {
     Ignore,
 }
 
-/// The rules one origin's robots.txt gives one crawler, read as RFC 9309 says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Rules {
     patterns: Vec<Rule>,
-    /// The `Crawl-delay` of the groups that apply, the first one given.
     pub(crate) crawl_delay: Option<Duration>,
-    /// Every `Sitemap:` line, whichever group it sits in.
     pub(crate) sitemaps: Vec<String>,
 }
 
@@ -50,9 +46,8 @@ struct Group {
 }
 
 impl Rules {
-    /// The rules for an answer with `status` and `body`: a 2xx is parsed, any other 4xx than 429
-    /// allows everything, and a 429, a 5xx or anything else disallows everything, as RFC 9309
-    /// treats an unreachable robots.txt.
+    /// A 2xx is parsed, any other 4xx than 429 allows everything, and a 429, a 5xx or anything else
+    /// disallows everything, as RFC 9309 treats an unreachable robots.txt.
     pub(crate) fn answered(status: u16, body: &[u8], token: Option<&str>) -> Self {
         match status {
             200..=299 => Self::parse(body, token),
@@ -61,7 +56,6 @@ impl Rules {
         }
     }
 
-    /// Rules that allow every path.
     pub(crate) const fn allow_all() -> Self {
         Self {
             patterns: Vec::new(),
@@ -70,8 +64,6 @@ impl Rules {
         }
     }
 
-    /// Rules that disallow every path but `/robots.txt`, for a robots.txt that could not be
-    /// fetched.
     pub(crate) fn disallow_all() -> Self {
         let rule = Rule {
             allow: false,
@@ -116,8 +108,8 @@ impl Rules {
         }
     }
 
-    /// Whether `url`'s path and query may be crawled: the longest matching pattern decides, an
-    /// `allow` wins a tie, and no match allows. `/robots.txt` is always allowed.
+    /// RFC 9309: the longest matching pattern decides, an `allow` wins a tie, and no match allows.
+    /// `/robots.txt` is always allowed.
     pub(crate) fn allows(&self, url: &Url) -> bool {
         if url.path() == "/robots.txt" {
             return true;
@@ -178,7 +170,6 @@ impl File {
     }
 }
 
-/// The leading run of letters, `-` and `_` of a `user-agent` value, or `*`.
 fn product_token(value: &str) -> &str {
     let end = value
         .find(|char: char| !(char.is_ascii_alphabetic() || matches!(char, '-' | '_' | '*')))
@@ -199,9 +190,8 @@ fn encode_non_ascii(value: &str) -> String {
         .collect()
 }
 
-/// Whether `path` starts with `pattern`, where `*` matches any run of bytes and a final `$`
-/// anchors the pattern to the end of the path. Each piece between stars is taken at its first
-/// place after the last, which is enough for a pattern with no other wildcard.
+/// RFC 9309: `*` matches any run of bytes and a final `$` anchors the pattern to the end of the
+/// path.
 fn matches(pattern: &[u8], path: &[u8]) -> bool {
     let (pattern, anchored) = pattern
         .strip_suffix(b"$")

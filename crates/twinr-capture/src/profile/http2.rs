@@ -81,7 +81,6 @@ pub(super) fn spec(golden: &Http2Capture, base: &H2Spec) -> Result<H2Spec, Error
     Ok(spec)
 }
 
-/// The stream of the first request, when the PRIORITY frames before it do not imply it.
 fn first_stream_id(golden: &Http2Capture, frames: &[PriorityFrame]) -> Option<StreamId> {
     let mut frames_with_blocks = golden.frames.iter();
     let first = frames_with_blocks.find(|frame| frame.body.header_block().is_some());

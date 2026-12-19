@@ -17,8 +17,6 @@ fn parking() -> (Park, Parked) {
     )
 }
 
-/// Sends a request, `answer` coming back, the server closing after it when `close`; reads the
-/// body, which must be `ok`, and tells whether the connection was parked.
 async fn parked_after(answer: &'static [u8], close: bool) -> bool {
     let (ours, mut server) = duplex(1 << 16);
     let request = b"GET / HTTP/1.1\r\nHost: h1.test\r\n\r\n";
@@ -45,22 +43,24 @@ async fn parked_after(answer: &'static [u8], close: bool) -> bool {
 }
 
 #[tokio::test]
-async fn informational_heads_pass_and_a_finished_body_parks_the_connection() {
-    let answer = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
-    assert!(parked_after(answer, false).await);
-}
-
-#[tokio::test]
-async fn a_connection_that_closes_frames_by_close_or_is_http10_is_not_parked() {
-    for (answer, close) in [
+async fn a_finished_body_parks_only_a_connection_that_stays_open() {
+    let cases: [(&'static [u8], bool, bool); 4] = [
         (
-            &b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"[..],
+            b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            false,
+            true,
+        ),
+        (
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            false,
             false,
         ),
-        (b"HTTP/1.1 200 OK\r\n\r\nok", true),
-        (b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", false),
-    ] {
-        assert!(!parked_after(answer, close).await);
+        (b"HTTP/1.1 200 OK\r\n\r\nok", true, false),
+        (b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", false, false),
+    ];
+    for (answer, close, parked) in cases {
+        let shown = String::from_utf8_lossy(answer);
+        assert_eq!(parked_after(answer, close).await, parked, "{shown}");
     }
 }
 
@@ -80,7 +80,6 @@ async fn an_empty_body_parks_the_connection_before_it_is_read() {
     assert!(parked.lock().unwrap().is_some());
 }
 
-/// Reads a five-byte request, answers `answer` and closes.
 async fn read_then_answer(mut server: DuplexStream, answer: &[u8]) {
     let mut request = [0; 5];
     server.read_exact(&mut request).await.unwrap();

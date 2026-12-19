@@ -77,7 +77,6 @@ pub fn decode(coded: &[u8]) -> Result<Bytes, HpackError> {
         .ok_or(HpackError::Huffman)
 }
 
-/// Unread bits: `len` of them at the top of `front`, zeros below, then the bytes in `rest`.
 struct Bits<'a> {
     front: u64,
     len: u32,
@@ -85,7 +84,6 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
-    /// Tops `front` up with whole bytes, eight at a time while eight remain.
     fn refill(&mut self) {
         let room = (64 - self.len) / 8;
         if room == 0 {
@@ -124,7 +122,6 @@ impl Bits<'_> {
     }
 }
 
-/// The symbol whose code, longer than a lookup, starts `bits`, if all of it is there.
 fn long_symbol(bits: &Bits<'_>) -> Option<(u16, u8)> {
     (LOOKUP_BITS + 1..=bits.len.min(30)).find_map(|len| {
         let of_length = BY_LENGTH.get(usize::try_from(len).ok()?)?;

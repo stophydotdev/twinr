@@ -75,13 +75,11 @@ impl Limiter {
     }
 }
 
-/// `seconds` as a duration, refusing what [`crate::builder::duration`] refuses.
 pub(crate) fn seconds(name: &str, seconds: f64) -> napi::Result<Duration> {
     crate::builder::duration(seconds)
         .ok_or_else(|| invalid(format!("{name} must be a number of seconds, not {seconds}")))
 }
 
-/// `value` as a count, refusing anything but a whole number from 0 to 2^53 - 1.
 pub(crate) fn count(name: &str, value: f64) -> napi::Result<usize> {
     const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
     let whole = value.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER).contains(&value);
