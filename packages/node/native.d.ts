@@ -52,6 +52,11 @@ export declare class Limiter {
 export declare class NativeResponse {
   /** The status code. */
   get status(): number
+  /**
+   * The WHATWG name of the encoding the body's text is in, such as `UTF-8` or `Shift_JIS`:
+   * its byte order mark, its `content-type` charset or its `<meta charset>`, else UTF-8.
+   */
+  get charset(): string
   /** The URL that answered: the request's, or the last redirect's. */
   get url(): string
   /** Whether the response is a wall, a throttle or an empty shell. */
@@ -105,7 +110,7 @@ export declare class NativeSession {
 export type Session = NativeSession
 
 /** A browser twinr bundles profiles for. */
-export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safari'
+export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safari' | 'safari-ios'
 
 /**
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
@@ -134,7 +139,7 @@ export interface LimitSnapshot {
 }
 
 /** An operating system whose values twinr captured from the real browser. */
-export type Os = 'linux' | 'macos' | 'windows'
+export type Os = 'ios' | 'linux' | 'macos' | 'windows'
 
 /** What to send besides the URL: a `GET` with the persona's headers when left out. */
 export interface RequestInit {

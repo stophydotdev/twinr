@@ -1,0 +1,9 @@
+{
+  "27": {
+    "capture": "safari-ios-27.0-iphone16,2-device.json",
+    "ja4": "t13d2013h2_a09f3c656075_7f0f34a4126d",
+    "akamai": "2:0;3:100;4:2097152;9:1|10420225|0|m,s,a,p",
+    "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+    "headers": "sec-fetch-dest, user-agent, accept, sec-fetch-site, sec-fetch-mode, accept-language, priority, accept-encoding"
+  }
+}
