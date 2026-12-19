@@ -49,6 +49,7 @@ pub(crate) struct Sending<'a> {
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
     pub(crate) follows_redirects: bool,
+    pub(crate) referrer_policy: Option<ReferrerPolicy>,
     pub(crate) header_timeout: Option<Duration>,
     pub(crate) max_body: usize,
     pub(crate) on_head: Option<&'a (dyn Fn() + Send + Sync)>,
@@ -60,7 +61,7 @@ pub(crate) async fn follow(
     sending: Sending<'_>,
     deadline: Option<Instant>,
 ) -> Result<Response, Error> {
-    let mut navigation = Navigation::start(inner, &mut hop)?;
+    let mut navigation = Navigation::start(inner, &mut hop, sending.referrer_policy)?;
     let mut first: Option<Hop> = None;
     let mut followed = 0;
     let mut via = None;
@@ -156,7 +157,7 @@ async fn headed(
 }
 
 impl Navigation {
-    fn start(inner: &Inner, hop: &mut Hop) -> Result<Self, Error> {
+    fn start(inner: &Inner, hop: &mut Hop, policy: Option<ReferrerPolicy>) -> Result<Self, Error> {
         let initiator = initiator(&hop.headers)?;
         let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
         let origin = initiator.as_ref().filter(|_| unsafe_method);
@@ -170,7 +171,7 @@ impl Navigation {
         let navigation = Self {
             initiator,
             relation: Relation::SameOrigin,
-            policy: ReferrerPolicy::default(),
+            policy: policy.unwrap_or_default(),
             restarted: Vec::new(),
         };
         navigation.refer(hop);

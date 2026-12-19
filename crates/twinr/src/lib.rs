@@ -71,6 +71,7 @@ mod retry;
 mod session;
 mod settings;
 mod site;
+mod tab;
 mod verdict;
 
 pub use address::{PrivateAddresses, is_public};
@@ -89,6 +90,7 @@ pub use resolver::Resolver;
 pub use response::Response;
 pub use retry::{Attempt, Protocol, Resend};
 pub use session::Session;
+pub use tab::Tab;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};
 pub use url::Url;
