@@ -131,7 +131,7 @@ impl Limiter {
             let wake = match self.with_gate(key, |gate| gate.admit(now)) {
                 Admit::Go(ticket) => return Ok(ticket),
                 Admit::Paused(until) => Some(until),
-                Admit::Full => deadline,
+                Admit::Full(probe_ends) => [probe_ends, deadline].into_iter().flatten().min(),
             };
             let late = |by: &Instant| now >= *by || wake.is_some_and(|wake| wake > *by);
             deadline

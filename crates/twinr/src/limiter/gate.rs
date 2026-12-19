@@ -74,7 +74,8 @@ pub(super) struct Ticket {
 pub(super) enum Admit {
     Go(Ticket),
     Paused(Instant),
-    Full,
+    /// Every place is taken; a probe holding the site to fewer places ends at the time given.
+    Full(Option<Instant>),
 }
 
 /// What a finished request says about the site.
@@ -129,7 +130,8 @@ impl Gate {
             None => self.limit,
         };
         if self.in_flight >= cap {
-            return Admit::Full;
+            let probe_ends = self.probe.as_ref().map(|probe| probe.started + PROBE_MAX);
+            return Admit::Full(probe_ends);
         }
         self.in_flight += 1;
         Admit::Go(Ticket {

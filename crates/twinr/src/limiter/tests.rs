@@ -168,10 +168,27 @@ async fn a_throttle_whose_body_fails_still_pauses_the_site_for_its_retry_after()
     assert!(paused > Duration::from_secs(59), "{paused:?}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_waiter_behind_a_probe_that_gets_no_answers_is_let_in_when_the_probe_ends() {
+    let bound = (Limiter::new(), String::new());
+    let mut stalled = Vec::new();
+    for _ in 0..3 {
+        stalled.push(Slot::take(Some(&bound), &page(), None).await.unwrap());
+    }
+    let started = Instant::now();
+    let url = page();
+    let other = bound.clone();
+    let fourth = tokio::spawn(async move { Slot::take(Some(&other), &url, None).await });
+    let admitted = tokio::time::timeout(Duration::from_secs(60), fourth).await;
+    let _fourth = admitted.unwrap().unwrap().unwrap();
+    assert_eq!(started.elapsed(), Duration::from_secs(15));
+    assert_eq!(bound.0.snapshot("example.co.uk", "").unwrap().in_flight, 4);
+}
+
 fn admitted(gate: &mut Gate, now: Instant) -> Option<Ticket> {
     match gate.admit(now) {
         Admit::Go(ticket) => Some(ticket),
-        Admit::Paused(_) | Admit::Full => None,
+        Admit::Paused(_) | Admit::Full(_) => None,
     }
 }
 
