@@ -128,3 +128,25 @@ async fn the_cache_holds_a_bounded_number_of_hosts_and_keeps_pins() {
     resolver.addresses("0.test", 443).await.unwrap();
     assert_eq!(lookups.load(SeqCst), MAX_HOSTS + 2);
 }
+
+#[tokio::test]
+async fn a_cancelled_lookup_leaves_nothing_behind_unless_another_request_waits_on_it() {
+    let (resolver, lookups) = counting(Duration::from_secs(60), nth);
+    let wait = Duration::from_millis(10);
+    let alone = tokio::time::timeout(wait, resolver.addresses("a.test", 443));
+    assert!(alone.await.is_err());
+    assert!(resolver.lock().is_empty());
+    let waiting = tokio::spawn(b_test(resolver.clone()));
+    tokio::time::sleep(wait).await;
+    let shared = tokio::time::timeout(wait, resolver.addresses("b.test", 443));
+    assert!(shared.await.is_err());
+    assert!(resolver.lock().contains_key("b.test"));
+    waiting.abort();
+    assert!(waiting.await.is_err());
+    assert!(resolver.lock().is_empty());
+    assert_eq!(lookups.load(SeqCst), 2);
+}
+
+async fn b_test(resolver: Resolver) -> io::Result<Vec<std::net::SocketAddr>> {
+    resolver.addresses("b.test", 443).await
+}

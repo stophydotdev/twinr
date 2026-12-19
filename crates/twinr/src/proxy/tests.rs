@@ -253,3 +253,5 @@ async fn an_http_refusal_with_a_body_keeps_its_status_and_a_tunnel_must_start_cl
     assert!(matches!(early, Err(Error::ProxyFailed(_))), "{early:?}");
     assert!(http_answer(b"HTTP/1.1 200 OK\r\n\r\n").await.is_ok());
 }
+
+mod ordering;

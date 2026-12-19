@@ -95,3 +95,30 @@ fn any_connection_cap_builds_a_pool() {
         drop(Pool::new(max, Duration::from_secs(1)));
     }
 }
+
+fn open(pool: &Pool, text: &str) -> impl Sized {
+    let Checkout::Dial(dialing) = pool.checkout(&direct(text)) else {
+        panic!("{text} dials");
+    };
+    let (client, driver) = twinr_h2::connect(tokio::io::duplex(64).0, &chromium().h2);
+    dialing.open(client);
+    std::thread::sleep(Duration::from_millis(2));
+    driver
+}
+
+#[tokio::test]
+async fn past_max_the_least_recently_used_route_closes_one_at_a_time() {
+    let pool = Pool::new(2, Duration::MAX);
+    let routes = ["https://a.test/", "https://b.test/", "https://c.test/"];
+    let _drivers: Vec<_> = routes.map(|text| open(&pool, text)).into();
+    let pooled = |text: &str| pool.0.lock().entries.contains_key(&direct(text));
+    assert_eq!(routes.map(pooled), [false, true, true]);
+    assert!(matches!(
+        pool.checkout(&direct(routes[1])),
+        Checkout::Reuse(_)
+    ));
+    std::thread::sleep(Duration::from_millis(2));
+    let _driver = open(&pool, "https://d.test/");
+    assert_eq!(routes.map(pooled), [false, true, false]);
+    assert!(pooled("https://d.test/"));
+}

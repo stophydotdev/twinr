@@ -1,8 +1,9 @@
 use bytes::BytesMut;
 
-use super::{Decoder, Step};
+use super::{Decoder, MAX_SIZE_LINE, Step};
 use crate::http1::Http1Error;
 use crate::http1::parse::Framing;
+use crate::http1::parse::MAX_HEAD;
 
 /// Decodes `pieces`, fed one at a time as the decoder asks for more, the connection closing
 /// after the last; returns the body and what was left past it of the pieces fed.
@@ -142,6 +143,27 @@ fn chunk_extensions_follow_the_rfc_9112_grammar() {
         assert!(
             matches!(refusal, Err(Http1Error::Malformed(_))),
             "{shown}: {refusal:?}"
+        );
+    }
+}
+
+#[test]
+fn trailers_read_in_pieces_and_whole_lines_past_their_limit_are_refused() {
+    let trailer = |length: usize| format!("X-T: {}\r\n", "a".repeat(length));
+    let wire = format!("0\r\n{}{}\r\n", trailer(1000), trailer(1000));
+    let pieces: Vec<&[u8]> = wire.as_bytes().chunks(7).collect();
+    assert_eq!(decoded(Framing::Chunked, &pieces).unwrap().0, b"");
+    let over = format!(
+        "0\r\n{}{}\r\n",
+        trailer(MAX_HEAD / 2),
+        trailer(MAX_HEAD / 2)
+    );
+    let long_size = format!("{}1\r\na\r\n0\r\n\r\n", "0".repeat(MAX_SIZE_LINE));
+    for refused_wire in [over, long_size] {
+        let refused = decoded(Framing::Chunked, &[refused_wire.as_bytes()]);
+        assert!(
+            matches!(refused, Err(Http1Error::Malformed(_))),
+            "{refused:?}"
         );
     }
 }

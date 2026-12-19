@@ -11,7 +11,7 @@ use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::proxy::Proxy;
 use crate::redirect::{self, ReferrerPolicy};
-use crate::response::Response;
+use crate::response::{Answer, Response};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
 use crate::site::Relation;
@@ -132,8 +132,7 @@ pub(crate) async fn follow(
             return Err(Error::TooManyRedirects(followed));
         }
         followed += 1;
-        let policy = ReferrerPolicy::from_headers(&response.headers);
-        navigation.policy = policy.unwrap_or(navigation.policy);
+        navigation.redirected(response, deadline).await;
         via = Some(hop.url.origin().ascii_serialization());
         first.get_or_insert(hop);
         hop = next;
@@ -202,6 +201,13 @@ impl Navigation {
         self.restarted.push(origin);
         (self.relation, self.policy) = (Relation::SameOrigin, ReferrerPolicy::default());
         Some(missing)
+    }
+
+    /// Takes up `redirect`'s referrer policy and drains its body, so its connection can carry
+    /// the next hop.
+    async fn redirected(&mut self, redirect: Answer, deadline: Option<Instant>) {
+        self.policy = ReferrerPolicy::from_headers(&redirect.headers).unwrap_or(self.policy);
+        redirect.drain(deadline).await;
     }
 
     fn fields(&mut self, inner: &Inner, jar: &Jar, hop: &Hop) -> Vec<Field> {

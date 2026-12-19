@@ -171,3 +171,19 @@ fn a_head_past_256_kib_is_refused_before_it_ends() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn a_head_past_256_kib_is_refused_when_its_end_arrives_in_the_same_read() {
+    let head = |filler: usize| format!("HTTP/1.1 200 OK\r\nX-Big: {}\r\n\r\n", "a".repeat(filler));
+    let mut over = BytesMut::from(head(MAX_HEAD).as_bytes());
+    let refused = Head::take(&mut over, &mut 0, false);
+    assert!(
+        matches!(refused, Err(Http1Error::Malformed(_))),
+        "{refused:?}"
+    );
+    let mut within = BytesMut::from(head(MAX_HEAD - 28).as_bytes());
+    assert!(matches!(
+        Head::take(&mut within, &mut 0, false),
+        Ok(Some(_))
+    ));
+}

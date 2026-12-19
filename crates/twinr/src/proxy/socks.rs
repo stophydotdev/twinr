@@ -74,9 +74,9 @@ impl Socks5 {
         names: &Names,
     ) -> Result<TcpStream, Error> {
         if self.remote_dns {
-            names.check_tunnel(target).await?;
             let destination = destination_by_name(target)?;
-            return self.handshake(proxy.dial().await?, &destination).await;
+            let stream = proxy.dial_checked(target, names).await?;
+            return self.handshake(stream, &destination).await;
         }
         let mut tried = Err(Error::ProxyRefused(HOST_UNREACHABLE));
         let mut addresses = names.dialable(target).await?.into_iter();
@@ -84,7 +84,7 @@ impl Socks5 {
             && let Some(address) = addresses.next()
         {
             let destination = destination_by_address(address);
-            tried = self.handshake(proxy.dial().await?, &destination).await;
+            tried = self.handshake(proxy.dial(names).await?, &destination).await;
         }
         tried
     }

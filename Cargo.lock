@@ -1573,6 +1573,7 @@ dependencies = [
  "ruzstd",
  "serde",
  "serde_json",
+ "socket2",
  "thiserror",
  "tokio",
  "tokio-boring",

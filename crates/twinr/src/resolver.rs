@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use crate::address::{PrivateAddresses, is_public, refused};
 use crate::error::Error;
 use crate::pool::Origin;
+use asking::Asking;
 
 /// How long an answer is kept: Chromium's `kCacheEntryTTLSeconds`, what Chrome keeps an answer
 /// from the system resolver for, since `getaddrinfo` reports no TTL.
@@ -129,15 +130,20 @@ impl Resolver {
             Entry::Pinned(addresses) => return Ok(with_port(&addresses, port)),
             Entry::Cached(flight) => flight,
         };
+        let asking = Asking {
+            resolver: self,
+            host,
+            flight,
+        };
         let lookup = || async {
             let found = (self.shared.lookup)(host.to_owned(), port).await?;
             let found: Arc<[IpAddr]> = found.into();
             Ok::<_, io::Error>((found, Instant::now()))
         };
-        match flight.answer.get_or_try_init(lookup).await {
+        match asking.flight.answer.get_or_try_init(lookup).await {
             Ok((addresses, _)) => Ok(with_port(addresses, port)),
             Err(error) => {
-                self.forget(host, &flight);
+                self.forget(host, &asking.flight);
                 Err(error)
             }
         }
@@ -321,5 +327,6 @@ fn with_port(addresses: &[IpAddr], port: u16) -> Vec<SocketAddr> {
     addresses.map(|&ip| SocketAddr::new(ip, port)).collect()
 }
 
+mod asking;
 #[cfg(test)]
 pub(crate) mod tests;
