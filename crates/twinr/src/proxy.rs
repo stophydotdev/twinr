@@ -82,9 +82,12 @@ impl Proxy {
     ) -> Result<TcpStream, Error> {
         match &self.kind {
             Kind::Http { preemptive_basic } => {
-                names.check_tunnel(target).await?;
+                let authority = names
+                    .check_tunnel(target)
+                    .await?
+                    .map_or_else(|| target.authority(), |checked| checked.to_string());
                 let stream = self.dial().await?;
-                http_connect(stream, target, user_agent, preemptive_basic.as_deref()).await
+                http_connect(stream, &authority, user_agent, preemptive_basic.as_deref()).await
             }
             Kind::Socks5(socks) => socks.connect(self, target, names).await,
         }
@@ -104,11 +107,10 @@ fn basic((mut pair, password): (Vec<u8>, Vec<u8>)) -> String {
 
 async fn http_connect(
     mut stream: TcpStream,
-    target: &Origin,
+    authority: &str,
     user_agent: Option<&str>,
     preemptive_basic: Option<&str>,
 ) -> Result<TcpStream, Error> {
-    let authority = target.authority();
     let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
     let credentials =
         preemptive_basic.map_or_default(|basic| format!("Proxy-Authorization: Basic {basic}\r\n"));

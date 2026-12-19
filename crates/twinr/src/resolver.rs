@@ -235,19 +235,19 @@ impl Names {
         PrivateAddresses::public_only(&origin.host, resolved)
     }
 
-    /// Checks `origin` before a proxy tunnels to it: unless the session
-    /// [trusts](Self::trusts) it, every address it resolves to here must be public, since the
-    /// proxy picks which one it dials.
-    pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<(), Error> {
+    /// Checks `origin` before a proxy tunnels to it: unless the session [trusts](Self::trusts)
+    /// it, every address must be public, and the one `CONNECT` names is returned, IPv4 first.
+    pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<Option<SocketAddr>, Error> {
         if self.trusts(origin) {
-            return Ok(());
+            return Ok(None);
         }
         let resolved = self.resolve(origin).await?;
-        if resolved.iter().all(|address| is_public(address.ip())) {
-            Ok(())
-        } else {
-            Err(refused(&origin.host))
+        if !resolved.iter().all(|address| is_public(address.ip())) {
+            return Err(refused(&origin.host));
         }
+        let ipv4 = resolved.iter().find(|address| address.is_ipv4());
+        let checked = ipv4.or_else(|| resolved.first()).copied();
+        checked.map(Some).ok_or_else(|| refused(&origin.host))
     }
 
     /// Whether `origin` may be dialed at an address that is not public: under

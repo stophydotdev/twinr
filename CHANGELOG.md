@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Security
+
+- Through an `http://` proxy, `CONNECT` names the address that passed the private-address check, not the host, so the proxy cannot resolve the name again to a private address. TLS's server name and `Host` still name the host. A host the session trusts, under `PrivateAddresses::Allow` or a pin under `AllowPinned`, is still named as the URL names it.
+
 ## [0.2.0]
 
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.
