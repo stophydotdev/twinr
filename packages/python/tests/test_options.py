@@ -59,6 +59,8 @@ def test_a_shared_limiter_learns_from_a_throttle_and_holds_back_other_sessions(s
         opened(server, limiter=limiter, lane="api", timeout=1).get(server.url + "/")
     assert (held.value.site, held.value.lane) == ("localhost", "api")
     assert opened(server, limiter=limiter, lane="other").get(server.url + "/").status == 200
+    held_back = opened(server, limiter=limiter, lane="api", timeout=1)
+    assert held_back.get(server.url + "/", lane="other").status == 200
     with pytest.raises(ValueError, match="lane needs a limiter"):
         opened(server, lane="api")
 
@@ -74,6 +76,8 @@ def test_cookies_a_browser_exported_import_and_come_back_out(server: Server) -> 
     assert [(cookie["name"], cookie["domain"], cookie.get("sameSite")) for cookie in exported] == [
         ("cf_clearance", "localhost", "None")
     ]
+    french = json.loads(session.get(server.url + "/echo", locale="fr-FR").text)["headers"]
+    assert ["accept-language", "fr-FR,fr;q=0.9"] in french
     sent = json.loads(session.get(server.url + "/echo").text)["headers"]
     assert ["cookie", "cf_clearance=abc"] in sent
     with pytest.raises(errors.Cookie):

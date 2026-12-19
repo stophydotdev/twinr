@@ -6,13 +6,13 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - fuzz/**
-      - crates/h2/**
-      - crates/tls/**
-      - crates/core/src/cookies.rs
-      - crates/core/src/cookies/**
-      - crates/core/src/decode.rs
-      - crates/core/src/decode/**
-      - crates/core/src/fuzzing.rs
+      - crates/twinr-h2/**
+      - crates/twinr-tls/**
+      - crates/twinr/src/cookies.rs
+      - crates/twinr/src/cookies/**
+      - crates/twinr/src/decode.rs
+      - crates/twinr/src/decode/**
+      - crates/twinr/src/fuzzing.rs
       - xtask/src/hostile.rs
       - .github/workflows/hostile.yml
   push:

@@ -1,4 +1,3 @@
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,8 +10,10 @@ use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Hop, Sending, follow};
 use crate::proxy::Proxy;
+use crate::redirect::ReferrerPolicy;
 use crate::response::Response;
 use crate::session::Session;
+use crate::settings::Settings;
 use headers::{checked, overridden};
 
 /// A navigation about to be sent, from [`Session::get`] or [`Session::request`]. Its `Debug`
@@ -26,42 +27,14 @@ pub struct RequestBuilder {
     overrides: Vec<Field>,
     body: Bytes,
     limiter: Option<(Limiter, String)>,
+    settings: Settings,
     follows_redirects: bool,
+    referrer_policy: Option<ReferrerPolicy>,
     proxy: Option<Result<Option<Arc<Proxy>>, Error>>,
     timeout: Option<Duration>,
     header_timeout: Option<Duration>,
     max_body: Option<usize>,
     on_head: Option<Box<dyn Fn() + Send + Sync>>,
-}
-
-impl fmt::Debug for RequestBuilder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let url = self.url.as_ref().map(|url| {
-            let mut shown = url.clone();
-            shown.set_username("").ok();
-            shown.set_password(None).ok();
-            shown.to_string()
-        });
-        let headers = self
-            .headers
-            .iter()
-            .chain(&self.overrides)
-            .map(|field| String::from_utf8_lossy(&field.name));
-        f.debug_struct("RequestBuilder")
-            .field("session", &self.session)
-            .field("method", &self.method)
-            .field("url", &url)
-            .field("headers", &headers.collect::<Vec<_>>())
-            .field("body_bytes", &self.body.len())
-            .field("lane", &self.limiter.as_ref().map(|(_, lane)| lane))
-            .field("follows_redirects", &self.follows_redirects)
-            .field("proxy", &self.proxy)
-            .field("timeout", &self.timeout)
-            .field("header_timeout", &self.header_timeout)
-            .field("max_body", &self.max_body)
-            .field("on_head", &self.on_head.is_some())
-            .finish()
-    }
 }
 
 impl RequestBuilder {
@@ -74,7 +47,9 @@ impl RequestBuilder {
             overrides: Vec::new(),
             body: Bytes::new(),
             limiter: None,
+            settings: Settings::default(),
             follows_redirects: true,
+            referrer_policy: None,
             proxy: None,
             timeout: None,
             header_timeout: None,
@@ -87,6 +62,30 @@ impl RequestBuilder {
     #[cfg(feature = "crawl")]
     pub(crate) fn limiter(mut self, bound: (Limiter, String)) -> Self {
         self.limiter = Some(bound);
+        self
+    }
+
+    /// Asks in `tag`'s language, such as `de-DE`, in place of the session's
+    /// [`locale`](crate::SessionBuilder::locale): the `accept-language` the persona sends,
+    /// rewritten for it as the session's would be. A tag that is not a language fails
+    /// [`send`](Self::send) with [`Error::InvalidLocale`].
+    pub fn locale(mut self, tag: impl Into<String>) -> Self {
+        self.settings.locale = Some(tag.into());
+        self
+    }
+
+    /// Holds this request in `lane` of the session's [`limiter`](crate::SessionBuilder::limiter)
+    /// in place of the session's lane, such as one lane per proxy exit. On a session without a
+    /// limiter, [`send`](Self::send) fails with [`Error::Conflict`].
+    pub fn lane(mut self, lane: impl Into<String>) -> Self {
+        self.settings.lane = Some(lane.into());
+        self
+    }
+
+    /// Trims this request's `referer` by `policy`, the `referrer-policy` of the page it leaves,
+    /// in place of Chrome's default, `strict-origin-when-cross-origin`.
+    pub(crate) const fn referrer_policy(mut self, policy: Option<ReferrerPolicy>) -> Self {
+        self.referrer_policy = policy;
         self
     }
 
@@ -112,36 +111,6 @@ impl RequestBuilder {
     /// Sends this request straight to the origin, not through the session's proxy.
     pub fn no_proxy(mut self) -> Self {
         self.proxy = Some(Ok(None));
-        self
-    }
-
-    /// How long this request may take, in place of the session's
-    /// [`timeout`](crate::SessionBuilder::timeout): from [`send`](Self::send) to the decoded
-    /// body, every redirect, retry, wait for the session's limiter and backoff included. A slower
-    /// request fails with [`Error::Timeout`]. Only this request is cut short: an HTTP/2 stream
-    /// still open is reset with `CANCEL`, as Chrome cancels one, and its connection stays pooled;
-    /// an HTTP/1.1 connection mid-response is closed.
-    pub const fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// How long each try may wait for its response head, none by default: from leaving the
-    /// session's limiter, the dial included, until the status and headers arrive; the body is
-    /// not covered. A try that waits longer fails the request with [`Error::HeaderTimeout`],
-    /// which is never retried, and is cut short as [`timeout`](Self::timeout) describes. When
-    /// the request's `timeout` ends first, it fails with [`Error::Timeout`] instead.
-    pub const fn header_timeout(mut self, timeout: Duration) -> Self {
-        self.header_timeout = Some(timeout);
-        self
-    }
-
-    /// The most bytes this request's final body may take, as it arrives and after each content
-    /// coding, in place of the session's [`max_body_size`](crate::SessionBuilder::max_body_size).
-    /// A larger body fails with [`Error::BodyTooLarge`] carrying this limit, and is cut short as
-    /// [`timeout`](Self::timeout) describes.
-    pub const fn max_body_size(mut self, bytes: usize) -> Self {
-        self.max_body = Some(bytes);
         self
     }
 
@@ -214,8 +183,13 @@ impl RequestBuilder {
     /// error.
     pub async fn send(self) -> Result<Response, Error> {
         let inner = &self.session.inner;
+        let mut overrides = self.overrides;
+        if let Some(accept_language) = self.settings.accept_language(inner)? {
+            overrides.insert(0, accept_language);
+        }
+        let laned = self.settings.limiter(inner)?;
         let first = Hop {
-            headers: overridden(checked(self.headers, inner)?, self.overrides)?,
+            headers: overridden(checked(self.headers, inner)?, overrides)?,
             method: self.method,
             url: self.url?,
             body: self.body,
@@ -233,8 +207,13 @@ impl RequestBuilder {
         let sending = Sending {
             jar: &self.session.jar,
             proxy: proxy.as_ref(),
-            limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
+            limiter: self
+                .limiter
+                .as_ref()
+                .or(laned.as_ref())
+                .or(inner.limiter.as_ref()),
             follows_redirects: self.follows_redirects,
+            referrer_policy: self.referrer_policy,
             header_timeout: self.header_timeout,
             max_body: self.max_body.unwrap_or(inner.limits.max_body),
             on_head: self.on_head.as_deref(),
@@ -246,4 +225,6 @@ impl RequestBuilder {
     }
 }
 
+mod debug;
 mod headers;
+mod limits;
