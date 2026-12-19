@@ -76,7 +76,7 @@ panic = "abort"
 extend-exclude = ["Cargo.lock"]
 
 [workspace.metadata.typos.default]
-extend-ignore-re = ["\"[0-9a-f]{6,}\""]
+extend-ignore-re = ["\"[0-9a-f]{6,}\"", "--disable-fre"]
 
 [workspace.metadata.typos.default.extend-words]
 abck = "abck"
