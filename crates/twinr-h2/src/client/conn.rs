@@ -55,6 +55,8 @@ pub(super) struct Conn {
     block: BytesMut,
     idle: IdleFrames,
     held: Vec<StreamId>,
+    /// The stream and the bytes held when a DATA frame was last left incomplete in the buffer.
+    partial_data: Option<(u32, usize)>,
 }
 
 impl Conn {
@@ -108,6 +110,7 @@ impl Conn {
             block: BytesMut::new(),
             idle: IdleFrames::new(),
             held: Vec::new(),
+            partial_data: None,
         }
     }
 

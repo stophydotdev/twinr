@@ -1,6 +1,7 @@
 mod buffered;
 mod chaos;
 mod hostile;
+mod idle;
 mod interop;
 mod lifecycle;
 mod messages;

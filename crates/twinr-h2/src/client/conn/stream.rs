@@ -106,6 +106,13 @@ impl Stream {
         }
     }
 
+    /// Notes that part of a DATA frame for the body arrived, before the frame is whole.
+    pub(super) fn touch(&self) {
+        if let Remote::Streaming(inbound) = &self.remote {
+            inbound.touch();
+        }
+    }
+
     /// Hands the body what arrived for it since the last call.
     pub(super) fn flush(&mut self) -> Result<(), StreamError> {
         match &mut self.remote {

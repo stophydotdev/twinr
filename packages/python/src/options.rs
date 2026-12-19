@@ -123,6 +123,7 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
         "timeout" => builder.timeout(seconds(value)?),
         "connect_timeout" => builder.connect_timeout(seconds(value)?),
         "idle_timeout" => builder.idle_timeout(seconds(value)?),
+        "body_idle_timeout" => builder.body_idle_timeout(seconds(value)?),
         "max_redirects" => builder.max_redirects(value.extract()?),
         "max_body_size" => builder.max_body_size(value.extract()?),
         "max_connections" => builder.max_connections(value.extract()?),

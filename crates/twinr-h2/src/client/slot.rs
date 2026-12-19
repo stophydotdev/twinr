@@ -1,9 +1,11 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
+
+use tokio::time::Instant;
 
 use super::Response;
 use super::body::Whole;
@@ -17,7 +19,6 @@ const KEPT: usize = 64;
 /// connection reuses slots instead of allocating two per request.
 pub(super) struct Slot<T> {
     receiver_gone: AtomicBool,
-    arrived: AtomicUsize,
     state: Mutex<State<T>>,
 }
 
@@ -25,6 +26,7 @@ struct State<T> {
     value: Option<T>,
     waker: Option<Waker>,
     sender_gone: bool,
+    arrived: Option<Instant>,
 }
 
 impl<T> Default for State<T> {
@@ -33,6 +35,7 @@ impl<T> Default for State<T> {
             value: None,
             waker: None,
             sender_gone: false,
+            arrived: None,
         }
     }
 }
@@ -99,7 +102,6 @@ pub(super) fn channel<T: Kept>() -> (Sender<T>, Receiver<T>) {
     let slot = kept.unwrap_or_else(|| {
         Arc::new(Slot {
             receiver_gone: AtomicBool::new(false),
-            arrived: AtomicUsize::new(0),
             state: Mutex::new(State::default()),
         })
     });
@@ -127,10 +129,10 @@ impl<T: Kept> Sender<T> {
         Ok(())
     }
 
-    /// Counts `bytes` more of what the value is made of, before it is sent.
-    pub(super) fn arrived(&self, bytes: usize) {
+    /// Notes that bytes of what the value is made of arrived now, before it is sent.
+    pub(super) fn arrived(&self) {
         if let Some(slot) = &self.0 {
-            slot.arrived.fetch_add(bytes, Ordering::Relaxed);
+            lock(&slot.state).arrived = Some(Instant::now());
         }
     }
 
@@ -157,10 +159,9 @@ impl<T: Kept> Drop for Sender<T> {
 }
 
 impl<T: Kept> Receiver<T> {
-    /// The bytes the sender counted so far.
-    pub(super) fn arrived(&self) -> usize {
-        let slot = self.0.as_ref();
-        slot.map_or(0, |slot| slot.arrived.load(Ordering::Relaxed))
+    /// When the sender last noted bytes arriving, if it did.
+    pub(super) fn arrived(&self) -> Option<Instant> {
+        self.0.as_ref().and_then(|slot| lock(&slot.state).arrived)
     }
 
     /// The value if it was sent, without waiting.
@@ -221,7 +222,6 @@ fn give_back<T: Kept>(mut slot: Arc<Slot<T>>) {
         return;
     };
     *only.receiver_gone.get_mut() = false;
-    *only.arrived.get_mut() = 0;
     *only.state.get_mut().unwrap_or_else(PoisonError::into_inner) = State::default();
     T::with_free(|free| {
         if free.len() < KEPT {

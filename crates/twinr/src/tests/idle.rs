@@ -8,6 +8,8 @@ use super::server::{Quirk, Reply, Server, Then};
 use crate::Error;
 
 const IDLE: Duration = Duration::from_millis(200);
+/// How late past its due time a timeout may fire on a loaded test machine.
+const SLACK: Duration = Duration::from_millis(150);
 
 /// A plain HTTP/1.1 server whose one answer announces 10 bytes and sends one every `gap`,
 /// stopping after `sent`.
@@ -34,7 +36,8 @@ async fn trickling(gap: Duration, sent: usize) -> String {
 async fn a_body_that_stops_arriving_fails_at_its_idle_timeout_on_both_protocols() {
     let server = Server::start_with(Quirk::None, |_| Reply::ok("partial").then(Then::Stall)).await;
     let session = server.chrome().body_idle_timeout(IDLE).build().unwrap();
-    for url in [server.url("/"), trickling(IDLE / 4, 3).await] {
+    let trickled = (trickling(IDLE / 4, 3).await, IDLE * 3 / 4);
+    for (url, first_byte) in [(server.url("/"), Duration::ZERO), trickled] {
         let started = Instant::now();
         let stalled = session
             .get(&url)
@@ -45,7 +48,11 @@ async fn a_body_that_stops_arriving_fails_at_its_idle_timeout_on_both_protocols(
             matches!(stalled, Err(Error::BodyIdleTimeout(idle)) if idle == IDLE),
             "{url}: {stalled:?}"
         );
-        assert!(started.elapsed() < Duration::from_secs(2), "{url}");
+        let (elapsed, due) = (started.elapsed(), first_byte + IDLE);
+        assert!(
+            elapsed >= due && elapsed < due + SLACK,
+            "{url}: {elapsed:?}, due {due:?}"
+        );
     }
 }
 

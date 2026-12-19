@@ -26,6 +26,8 @@ def test_timeout_body_size_and_redirect_limits_raise_their_errors(server: Server
     for timeout in [-1, 1e19, float("nan")]:
         with pytest.raises(ValueError, match="not a duration"):
             opened(server, connect_timeout=timeout)
+        with pytest.raises(ValueError, match="not a duration"):
+            opened(server, body_idle_timeout=timeout)
     with pytest.raises(OverflowError):
         opened(server, retries=-1)
 

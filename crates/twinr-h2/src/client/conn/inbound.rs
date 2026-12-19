@@ -135,7 +135,7 @@ impl Inbound {
             }
             Sink::Buffered(buffer) => buffer,
         };
-        buffer.done.arrived(chunk.len());
+        buffer.done.arrived();
         let held = buffer.whole.len() + buffer.pieces.len();
         if chunk.len() > buffer.limit.saturating_sub(held) {
             return Err((ErrorCode::CANCEL, Error::BodyTooLarge(buffer.limit)));
@@ -155,6 +155,13 @@ impl Inbound {
         }
         buffer.pieces.extend_from_slice(&chunk);
         Ok(())
+    }
+
+    /// Notes that part of a DATA frame for this body arrived, before the frame is whole.
+    pub(super) fn touch(&self) {
+        if let Sink::Buffered(buffer) = &self.sink {
+            buffer.done.arrived();
+        }
     }
 
     /// Hands a streamed body what arrived for it since the last call.
@@ -210,16 +217,18 @@ mod tests {
     }
 
     #[test]
-    fn a_buffered_body_counts_what_arrived_before_it_is_whole() {
+    fn a_buffered_body_notes_when_bytes_last_arrived_before_it_is_whole() {
         let (mut inbound, events) = Inbound::new(Some(1 << 20), None);
         let Events::Buffered(whole) = &events else {
             panic!("not buffered");
         };
-        assert_eq!(whole.arrived(), 0);
+        assert_eq!(whole.arrived(), None);
+        inbound.touch();
+        let touched = whole.arrived();
+        assert!(touched.is_some());
         inbound.push(Bytes::from_static(b"abc")).unwrap();
-        inbound.push(Bytes::from_static(b"de")).unwrap();
-        assert_eq!(whole.arrived(), 5);
-        assert_eq!(finish(inbound, events), "abcde");
+        assert!(whole.arrived() >= touched);
+        assert_eq!(finish(inbound, events), "abc");
     }
 
     #[test]

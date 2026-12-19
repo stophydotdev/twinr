@@ -157,21 +157,14 @@ async fn read_body(body: &mut Body, limit: usize, idle: Duration) -> Result<Byte
     Ok(all.freeze())
 }
 
-/// A buffered HTTP/2 body whole, waiting again whenever bytes of it arrived during the last
-/// `idle`.
+/// A buffered HTTP/2 body whole, unless `idle` passes without a byte of it arriving.
 async fn h2_body(
     body: &mut twinr_h2::Body,
     idle: Duration,
 ) -> Result<Result<Bytes, twinr_h2::Error>, Error> {
-    loop {
-        let before = body.arrived();
-        if let Ok(read) = tokio::time::timeout(idle, body.read_all()).await {
-            return Ok(read);
-        }
-        if body.arrived() == before {
-            return Err(Error::BodyIdleTimeout(idle));
-        }
-    }
+    body.read_all_within(idle)
+        .await
+        .ok_or(Error::BodyIdleTimeout(idle))
 }
 
 async fn next_within<T>(idle: Duration, next: impl Future<Output = T>) -> Result<T, Error> {

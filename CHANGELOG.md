@@ -6,7 +6,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Fixed
 
-- A response body that stops arriving fails with `Error::BodyIdleTimeout` once no byte of it has come for `SessionBuilder::body_idle_timeout`, 30 seconds by default, or a request's own `RequestBuilder::body_idle_timeout`, instead of holding the request until its total timeout. `BodyIdleTimeoutError` in Node and `errors.BodyIdleTimeout` in Python. `twinr_h2::Body::arrived` counts a buffered body's bytes before it is whole.
+- A response body that stops arriving fails with `Error::BodyIdleTimeout` once no byte of it has come for `SessionBuilder::body_idle_timeout`, 30 seconds by default, or a request's own `RequestBuilder::body_idle_timeout`, instead of holding the request until its total timeout. `BodyIdleTimeoutError` in Node and `errors.BodyIdleTimeout` in Python, set there with `bodyIdleTimeout` and `body_idle_timeout`. The timeout runs from the last byte of the body that arrived, a DATA frame still incomplete included: `twinr_h2::Body::read_all_within` reads a buffered body that way.
 
 ## [0.2.0]
 

@@ -200,6 +200,11 @@ export interface SessionOptions {
   connectTimeout?: number
   /** Seconds a connection may sit unused before it closes; 300 by default. */
   idleTimeout?: number
+  /**
+   * Seconds a response body may go without a byte arriving before it fails with
+   * `BodyIdleTimeoutError`; 30 by default.
+   */
+  bodyIdleTimeout?: number
   /** The most bytes a body may take, as it arrives and decoded; 20 MiB by default. */
   maxBodySize?: number
   /** How many redirects one request follows; 20 by default. */

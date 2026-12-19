@@ -82,6 +82,7 @@ class SessionOptions(TypedDict, total=False):
     timeout: float | None
     connect_timeout: float | None
     idle_timeout: float | None
+    body_idle_timeout: float | None
     max_redirects: int | None
     max_body_size: int | None
     max_connections: int | None
@@ -102,7 +103,8 @@ class Session:
     proxy, as `scheme://[user:password@]host:port`. `roots` is a PEM bundle trusted in place of the
     Chrome Root Store twinr bundles and verifies with by default on every OS. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
-    connection may sit unused (300). `max_body_size` caps a body in bytes (20 MiB),
+    connection may sit unused (300), `body_idle_timeout` how long a body may go without a byte
+    arriving before it fails with `errors.BodyIdleTimeout` (30). `max_body_size` caps a body in bytes (20 MiB),
     `max_redirects` the redirects one request follows (20), `retries` the extra tries a request
     that failed in a way safe to repeat gets (2; 0 turns them off) and `max_connections` the
     idle connections kept and dials at once (256). `limiter` is a `Limiter` shared between

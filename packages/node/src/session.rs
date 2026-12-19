@@ -49,6 +49,9 @@ pub struct SessionOptions {
     pub connect_timeout: Option<f64>,
     /// Seconds a connection may sit unused before it closes; 300 by default.
     pub idle_timeout: Option<f64>,
+    /// Seconds a response body may go without a byte arriving before it fails with
+    /// `BodyIdleTimeoutError`; 30 by default.
+    pub body_idle_timeout: Option<f64>,
     /// The most bytes a body may take, as it arrives and decoded; 20 MiB by default.
     pub max_body_size: Option<f64>,
     /// How many redirects one request follows; 20 by default.
@@ -228,6 +231,9 @@ fn limits(
     }
     if let Some(timeout) = options.idle_timeout {
         builder = builder.idle_timeout(seconds("idleTimeout", timeout)?);
+    }
+    if let Some(timeout) = options.body_idle_timeout {
+        builder = builder.body_idle_timeout(seconds("bodyIdleTimeout", timeout)?);
     }
     if let Some(bytes) = options.max_body_size {
         builder = builder.max_body_size(count("maxBodySize", bytes)?);
