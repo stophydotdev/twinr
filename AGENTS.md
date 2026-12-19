@@ -19,10 +19,10 @@ Each top-level folder is lowercase, one word, and exists only once it holds code
 - `crates/<name>/` one crate each. `twinr`: sessions, verdicts, `crawl`, with `profiles/` and `examples/`. `twinr-tls`: BoringSSL driven by a `TlsSpec`. `twinr-h2`: HTTP/2 driven by an `H2Spec`. `twinr-capture`: records browsers' golden bytes.
 - `fuzz/` cargo-fuzz targets for the parsers a hostile server feeds, with seed corpora in `fuzz/seeds/`.
 - `xtask/` the gates and the dev commands (`advisories`, `boringssl`, `profiles`, `capture`, `land`, `fuzz`, `kani`); `xtask/src/main.rs` says what each does.
-- `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests. Node includes Python's `src/builder.rs`; both read `DEP_TWINR_BROWSERS`/`SYSTEMS` from `twinr`'s build script.
+- `packages/node/` `@stophy/twinr`: the napi-rs binding and its TypeScript types; `npm run build` there writes `twinr.node` and regenerates `native.d.ts`, `npm test` runs its tests. Node includes Python's `src/builder.rs`; both read `DEP_TWINR_*` from `twinr`'s build script.
 - `packages/python/` the `twinr` Python package: PyO3 over the core, built with maturin; `pytest` and `mypy` run there.
-- `.github/` CI, the security workflow (gitleaks, advisory watch), templates and the contributing, security and trademark policies.
-- `crates/twinr/profiles/` the newest releases, made by `twinr-capture profile`: `<browser>/<major>.json` with OS values as placeholders, `os.json` the values every version shares, `<major>.<os>.json` an OS only that version has, `*.capture.json` the real browser's bytes golden tests compare against. `chrome/156.json` and `firefox/162.json` are the bases the rest derive from.
+- `.github/` CI, security workflows, templates and policies.
+- `crates/twinr/profiles/` the newest releases, made by `twinr-capture profile`: `<browser>/<major>.json` with OS values as placeholders, `os.json` the values every version shares, `<major>.<os>.json` an OS only that version has, `*.capture.json` the real browser's bytes golden tests compare against; `third-party.<os>.json` fields from leyline-http's. `chrome/156.json` and `firefox/162.json` are the bases the rest derive from.
 
 Tool configs live in `Cargo.toml` and `.cargo/`.
 

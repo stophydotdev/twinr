@@ -87,8 +87,8 @@ async def test_a_browsers_user_agent_picks_its_persona(server: Server) -> None:
     assert by_agent == by_name
     twinr.blocking.Session(user_agent=chrome_agent(major), user_agent_data=json.dumps(data))
     with pytest.raises(errors.UserAgent) as edge:
-        twinr.Session(user_agent=chrome_agent(major) + f" Edg/{major}.0.0.0")
-    assert (edge.value.reason, edge.value.product, edge.value.base) == ("derived", "Edg", "chrome")
+        twinr.Session(user_agent=chrome_agent(major) + " YaBrowser/25.0.0.0")
+    assert (edge.value.reason, edge.value.product, edge.value.base) == ("derived", "YaBrowser", "chrome")
     with pytest.raises(errors.UserAgent) as mobile:
         twinr.Session(user_agent=chrome_agent(major), user_agent_hints={"sec-ch-ua-mobile": "?1"})
     assert (mobile.value.reason, mobile.value.product) == ("mobile", None)

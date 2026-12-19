@@ -1,6 +1,11 @@
 # Profiles
 
-One folder per browser, one JSON file per major release. `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS only some versions were captured on, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it.
+One folder per browser, one JSON file per major release. Each profile is checked one of two ways:
+
+- **Byte-captured**: `<major>.capture.json` and its siblings hold the bytes the real browser sent to `twinr-capture`, and a golden test compares twinr's bytes with them.
+- **Checked against a third-party capture**: `third-party.<os>.json` holds what [leyline-http](https://github.com/manaforged/leyline-http)'s tls.peet.ws captures show (JA4, Akamai HTTP/2 fingerprint, user agent, `sec-ch-ua-platform` and header order), and a test compares those fields, not bytes. Chrome on Windows and macOS is checked this way.
+
+ `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS only some versions were captured on, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it.
 
 ## Chrome
 `chrome/` holds Chrome 155 through 159, the newest five releases, one file per major release, each made by `cargo xtask profiles 155..=159` from the release's own build: the last Chrome for Testing build of each major, and Debian's Chromium 156.0.8078.129 for 156. Older releases were dropped in 0.2.0; `cargo xtask profiles` still captures any Chrome from 100 on. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
@@ -18,6 +23,20 @@ Each version runs only on the operating systems it was captured on:
 `Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
 
 The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, below, fill them as each release is captured.
+
+## Edge, Brave and Opera
+
+`edge/159.json`, `brave/159.json` and `opera/142.json` are byte-captured on Linux by `cargo xtask capture edge 159 <dir> --headful` (and `brave 159`, `opera 142`) under Xvfb, then `cargo xtask land`. The releases are the newest Linux builds from each browser's own channel: Microsoft Edge 159.0.4402.72 from packages.microsoft.com, Brave 1.101.67 (Chromium 159) from Brave's GitHub releases, and Opera 142.0.6098.45 (Chromium 159) from get.geo.opera.com. Their headers derive from Chrome's base profile, `chrome/156.json`; `os.json` holds Chromium's Linux values, which each capture confirms.
+
+The captures show where each one differs from Chrome 159:
+
+| Browser | TLS | HTTP/2 | Headers |
+|---|---|---|---|
+| Edge 159 | no `trust_anchors` | as Chrome | `Edg/159.0.0.0` in the user agent, `"Microsoft Edge"` in `sec-ch-ua` |
+| Brave 159 | no `trust_anchors` | as Chrome | Chrome's user agent, `"Brave"` in `sec-ch-ua`, `sec-gpc: 1`, `image/jxl` in `accept`, `159.0.0.0` as its full version |
+| Opera 142 | as Chrome | as Chrome | `OPR/142.0.0.0` in the user agent, `"Opera";v="142"` in `sec-ch-ua` |
+
+Brave sends Chrome's user agent, so `SessionBuilder::user_agent` picks Chrome unless a `sec-ch-ua` hint names Brave. Brave also randomizes the q-values of `accept-language` per profile and site, so its HTTP/1.1 golden test masks that one header. leyline-http's captures of the same releases agree on JA4 and the Akamai fingerprint. Its Brave captures show `sec-ch-ua` blanked on tls.peet.ws, so they can't vouch for Brave's Windows or macOS client hints, and Brave, like Edge and Opera, runs on Linux only until those are captured.
 
 ## Firefox
 

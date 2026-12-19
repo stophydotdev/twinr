@@ -11,7 +11,7 @@ readme = "README.md"
 links = "twinr"
 keywords = ["http-client", "web-scraping", "browser", "tls-fingerprint", "ja4"]
 categories = ["web-programming::http-client", "network-programming"]
-exclude = ["fixtures/pages/", "profiles/**/*.capture*.json", "profiles/README.md"]
+exclude = ["fixtures/pages/", "profiles/**/*.capture*.json", "profiles/**/third-party.*.json", "profiles/README.md"]
 publish = false
 
 [package.metadata.docs.rs]
