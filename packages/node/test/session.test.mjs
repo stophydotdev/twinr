@@ -31,6 +31,9 @@ before(async () => {
         const hints = "sec-ch-ua-arch, sec-ch-ua-bitness";
         response.writeHead(200, { "accept-ch": hints, "critical-ch": hints });
         response.end("hinted");
+      } else if (request.url === "/shift-jis") {
+        response.writeHead(200, { "content-type": "text/html; charset=shift_jis" });
+        response.end(Buffer.from([0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea]));
       } else if (request.url === "/slow-down") {
         response.writeHead(429, { "retry-after": "7" });
         response.end();
@@ -58,6 +61,8 @@ describe("Session", () => {
     assert.deepEqual(page.verdict, { kind: "ok" });
     assert.equal(page.text(), "<html><body><h1>hello, browser</h1></body></html>");
     assert.ok(Buffer.isBuffer(page.body));
+    const japanese = await session().get(`${server.url}/shift-jis`);
+    assert.equal(japanese.text(), "日本語");
     assert.equal(page.body, page.body);
     assert.equal(page.header("X-Twinr"), "yes");
     assert.ok(page.headers.some(([name, value]) => name === "content-type" && value === "text/html"));

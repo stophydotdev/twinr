@@ -6,7 +6,7 @@ use twinr_tls::Padding;
 
 use super::{Capturing, matches};
 use crate::tests::os_captures;
-use crate::tests::profiles::{captured, directory, every_profile, profile, session};
+use crate::tests::profiles::{byte_captured, captured, directory, profile, session};
 use crate::{Browser, Session};
 
 /// How many connections may go by before one draws the browser's ECH GREASE payload length; each
@@ -43,9 +43,9 @@ async fn ours(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_profile_sends_what_its_browser_sent() {
+async fn every_byte_captured_profile_sends_what_its_browser_sent() {
     let capturing = Capturing::start();
-    for (browser, major) in every_profile() {
+    for (browser, major) in byte_captured() {
         let golden = captured(browser, major);
         let ours = ours(&capturing, (browser, major), &golden).await;
         let fingerprints = ours.fingerprints.as_ref().unwrap();

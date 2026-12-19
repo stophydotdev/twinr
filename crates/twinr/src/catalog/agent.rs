@@ -16,8 +16,9 @@ pub enum Unmatched {
     /// The user agent names no browser twinr bundles, such as `curl`.
     #[error("it names no browser twinr bundles")]
     UnknownBrowser,
-    /// A phone's or tablet's browser, by a `Mobile` token or the hints' `mobile`.
-    #[error("it is a mobile browser; every bundled persona is a desktop one")]
+    /// A phone's or tablet's browser, by a `Mobile` token or the hints' `mobile`, that no bundled
+    /// mobile persona sends.
+    #[error("it is a mobile browser twinr bundles no persona for")]
     Mobile,
     /// A browser built on a bundled one that adds or renames its product token, such as Edge
     /// (`Edg`), Opera (`OPR`) or `HeadlessChrome`. twinr has no persona for it, and refuses rather
@@ -177,11 +178,13 @@ impl<'a> Parsed<'a> {
 /// its brands are among them.
 pub(crate) fn persona(agent: &str, hints: &[Hints]) -> Result<Persona, Error> {
     let parsed = Parsed::new(agent);
-    if parsed.mobile() || hints.iter().any(Hints::mobile) {
+    let known = known();
+    let mobile = parsed.mobile() || hints.iter().any(Hints::mobile);
+    let sent = |k: &&Known| k.agent == agent && Parsed::new(&k.agent).mobile() == mobile;
+    let mut found: Vec<&Known> = known.iter().filter(sent).collect();
+    if found.is_empty() && mobile {
         return Err(Error::UserAgent(Unmatched::Mobile));
     }
-    let known = known();
-    let mut found: Vec<&Known> = known.iter().filter(|known| known.agent == agent).collect();
     let branded = hints.iter().any(Hints::names_brands);
     found.sort_by_key(|k| k.named() == branded);
     let mut refused = None;
