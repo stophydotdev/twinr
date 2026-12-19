@@ -6,6 +6,10 @@ use crate::{Field, HpackPolicy, IndexLimit, Indexing, NameReference, RuleScope};
 /// The bytes RFC 7541 counts for each table entry beyond its name and value.
 const ENTRY_OVERHEAD: usize = 32;
 
+/// The largest dynamic table the encoder keeps, whatever the peer allows: a peer's
+/// `SETTINGS_HEADER_TABLE_SIZE` may name up to 4 GiB, and the table holds what we sent.
+const MAX_TABLE_SIZE: u32 = 64 * 1024;
+
 /// Below this table size Firefox indexes no field.
 const SMALLEST_INDEXING_TABLE: usize = 128;
 
@@ -30,10 +34,8 @@ impl Encoder {
     }
 
     pub(crate) fn set_peer_table_size(&mut self, peer_size: u32) {
-        let capped = self
-            .policy
-            .max_table_size
-            .map_or(peer_size, |max| max.min(peer_size));
+        let allowed = peer_size.min(MAX_TABLE_SIZE);
+        let capped = (self.policy.max_table_size).map_or(allowed, |max| max.min(allowed));
         let capacity = usize::try_from(capped).unwrap_or(usize::MAX);
         if capacity != self.table.capacity {
             self.table.set_capacity(capacity);

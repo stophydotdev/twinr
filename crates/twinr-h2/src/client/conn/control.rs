@@ -25,12 +25,21 @@ impl Conn {
         match setting.id() {
             SettingId::HEADER_TABLE_SIZE => self.encoder.set_peer_table_size(value),
             SettingId::ENABLE_PUSH if value == 1 => return Err(protocol("server enabled push")),
-            SettingId::MAX_CONCURRENT_STREAMS => self.peer_max_concurrent = value,
+            SettingId::MAX_CONCURRENT_STREAMS => self.set_peer_max_concurrent(value),
             SettingId::INITIAL_WINDOW_SIZE => return self.set_peer_initial_window(value),
             SettingId::MAX_FRAME_SIZE => self.peer_max_frame_size = value,
             _ => {}
         }
         Ok(())
+    }
+
+    /// A peer that allows no streams at all will never run a queued request, so the connection
+    /// refuses them and stops taking new ones.
+    fn set_peer_max_concurrent(&mut self, value: u32) {
+        self.peer_max_concurrent = value;
+        if value == 0 {
+            self.stop_accepting();
+        }
     }
 
     fn set_peer_initial_window(&mut self, value: u32) -> Result<(), Error> {

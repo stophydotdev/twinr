@@ -4,6 +4,11 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- An HTTP/2 peer whose `SETTINGS_MAX_CONCURRENT_STREAMS` is 0 no longer leaves requests queued on its connection until their deadline: the connection refuses them and stops taking new ones, so the pool dials another and the request is sent again there.
+- The HPACK encoder's dynamic table stays at most 64 KiB, whatever `SETTINGS_HEADER_TABLE_SIZE` the peer allows.
+
 ## [0.2.0]
 
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.

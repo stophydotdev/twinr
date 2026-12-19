@@ -168,6 +168,9 @@ fn table_size_changes_are_announced_smallest_first() {
     resized.set_peer_table_size(8_192);
     assert_eq!(encode(&mut resized, &[]), [0x20, 0x3f, 0xe1, 0x3f]);
     assert_eq!(encode(&mut resized, &[]), Vec::<u8>::new());
+    let mut huge = encoder(None, Vec::new());
+    huge.set_peer_table_size(u32::MAX);
+    assert_eq!(encode(&mut huge, &[]), [0x3f, 0xe1, 0xff, 0x03]);
     let mut capped = encoder(Some(0), Vec::new());
     let custom = [Field::new("x-a", "1")];
     assert_eq!(encode(&mut capped, &custom), b"\x20\x40\x03x-a\x011");
