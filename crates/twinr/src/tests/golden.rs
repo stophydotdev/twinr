@@ -3,6 +3,7 @@ mod http1;
 mod http2;
 mod profiles;
 mod safari;
+pub(crate) mod third_party;
 mod tls;
 
 use std::sync::Arc;

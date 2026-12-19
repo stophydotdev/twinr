@@ -12,6 +12,9 @@ Chrome on Windows and macOS is checked against leyline-http's tls.peet.ws captur
 crates/leyline/profiles/captures/: crates/twinr/profiles/chrome/third-party.windows.json and
 third-party.macos.json hold the fields read from them, each naming its capture. Its Edge, Brave
 and Opera captures cross-checked the JA4 and Akamai fingerprints of twinr's own captures.
+crates/twinr/profiles/safari-ios/ comes from its capture of Safari 27.0 on a real iPhone,
+safari-ios-27.0-iphone16,2-device.json: the user agent, and the fields third-party.ios.json
+holds.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software
 and associated documentation files (the "Software"), to deal in the Software without

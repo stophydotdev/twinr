@@ -1,13 +1,18 @@
 use super::{Capturing, matches};
-use crate::tests::profiles::{captured, golden_os};
+use crate::tests::profiles::{byte_captured, captured, golden_os};
 use crate::{Browser, PrivateAddresses, Session};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_from_a_captured_browsers_user_agent_sends_what_that_browser_sent() {
     let capturing = Capturing::start();
-    for &browser in Browser::ALL {
-        let major = browser.versions().max().unwrap();
-        let golden = captured(browser, major.into());
+    let newest = Browser::ALL.iter().filter_map(|&browser| {
+        let major = u32::from(browser.versions().max()?);
+        byte_captured()
+            .any(|profile| profile == (browser, major))
+            .then_some((browser, major))
+    });
+    for (browser, major) in newest {
+        let golden = captured(browser, major);
         let captured_agent = golden.header("user-agent").unwrap();
         let agent = captured_agent.replace("HeadlessChrome/", "Chrome/");
         let session = session_of(&agent, golden.header("sec-ch-ua"), &capturing);
