@@ -8,6 +8,7 @@ description = "An HTTP client whose TLS, HTTP/2 and headers match a real Chrome 
 keywords = ["http", "http-client", "http2", "scraping", "web-scraping", "tls", "ja4", "fingerprint", "chrome", "impersonate"]
 readme = "README.md"
 license = "MIT"
+license-files = ["THIRD_PARTY_NOTICES"]
 requires-python = ">=3.10"
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",

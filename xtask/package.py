@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import tomllib
 
+import notices
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = ROOT / "target" / "registry-release"
@@ -75,10 +77,12 @@ def stage_forks(source):
 
 
 def stage_libraries():
+    meta = notices.metadata()
     for name in LIBRARIES:
         directory = STAGE / name
         shutil.copytree(ROOT / "crates" / name, directory, ignore=without_corpus)
         shutil.copyfile(ROOT / "LICENSE", directory / "LICENSE")
+        (directory / notices.NAME).write_text(notices.notices(meta, (name,)))
         path = directory / "Cargo.toml"
         text = replace_once(path.read_text(), "publish = false", 'publish = ["crates-io"]')
         if name == "twinr":
