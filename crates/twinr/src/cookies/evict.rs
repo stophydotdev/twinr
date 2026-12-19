@@ -25,8 +25,11 @@ const ROUNDS: [(Priority, usize, bool); 6] = [
 ];
 
 /// Purges the registrable domain `home` once it holds more than 180 cookies: expired cookies
-/// first, then Chrome's six rounds down to 150.
+/// first, then Chrome's six rounds down to 150. A jar of 180 or fewer is not searched.
 pub(super) fn purge_site(cookies: &mut Vec<Stored>, now: SystemTime, home: &str) {
+    if cookies.len() <= DOMAIN_MAX {
+        return;
+    }
     let in_site = |stored: &Stored| site(&stored.cookie) == home;
     if cookies.iter().filter(|stored| in_site(stored)).count() <= DOMAIN_MAX {
         return;

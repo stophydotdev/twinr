@@ -52,7 +52,11 @@ impl Head {
                 .ok_or(Http1Error::Malformed("a response head over 256 KiB"));
         };
         *scanned = 0;
-        let head = unread.split_to(from + at + END.len()).freeze();
+        let end = from + at + END.len();
+        if end > MAX_HEAD {
+            return Err(Http1Error::Malformed("a response head over 256 KiB"));
+        }
+        let head = unread.split_to(end).freeze();
         let block = head.slice(..head.len() - CRLF.len());
         Self::parse(&block, head_request).map(Some)
     }

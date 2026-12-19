@@ -197,17 +197,38 @@ impl State {
     }
 
     /// Closes the least recently used idle connections past `max`: an HTTP/2 origin's, or an
-    /// HTTP/1.1 origin's oldest idle one.
+    /// HTTP/1.1 origin's oldest idle one. Below `max` it only counts them, without allocating.
     fn evict(&mut self, max: usize) {
-        let mut open: Vec<(Instant, Route)> = self
-            .open()
-            .map(|(route, used)| (used, route.clone()))
-            .collect();
-        open.sort_by_key(|(used, _)| *used);
-        let surplus = open.len().saturating_sub(max);
-        for (_, route) in open.into_iter().take(surplus) {
+        let mut surplus = self.idle_count().saturating_sub(max);
+        while surplus > 0
+            && let Some(route) = self.oldest_idle()
+        {
             self.close_oldest(&route);
+            surplus -= 1;
         }
+    }
+
+    fn idle_count(&self) -> usize {
+        let count = |entry: &Entry| match entry {
+            Entry::Open { .. } => 1,
+            Entry::Http1(conns) => conns.idle.len(),
+            Entry::Dialing(_) => 0,
+        };
+        self.entries.values().map(count).sum()
+    }
+
+    /// The route whose idle connection was used longest ago; an HTTP/1.1 route's oldest is its
+    /// first, since connections are parked last.
+    fn oldest_idle(&self) -> Option<Route> {
+        let used = |entry: &Entry| match entry {
+            Entry::Open { used, .. } => Some(*used),
+            Entry::Http1(conns) => conns.idle.first().map(|(_, used)| *used),
+            Entry::Dialing(_) => None,
+        };
+        let idle = self.entries.iter();
+        let idle = idle.filter_map(|(route, entry)| Some((used(entry)?, route)));
+        idle.min_by_key(|(at, _)| *at)
+            .map(|(_, route)| route.clone())
     }
 
     fn close_oldest(&mut self, route: &Route) {

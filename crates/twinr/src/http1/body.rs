@@ -4,8 +4,8 @@ use bytes::{Buf, Bytes, BytesMut};
 
 use super::Http1Error;
 use super::conn::Conn;
-use super::head::is_token;
 use super::parse::{Framing, MAX_HEAD, fields};
+use extension::is_chunk_ext;
 
 /// The longest chunk size line, extensions included, that is read.
 const MAX_SIZE_LINE: usize = 4096;
@@ -57,18 +57,36 @@ impl Body {
         }
     }
 
+    /// Reads and drops the rest of a body that ends within `limit` bytes, so a kept-alive
+    /// connection is parked; a longer body, or one that ends only when the server closes, is
+    /// dropped with its connection.
+    pub(crate) async fn drain(mut self, limit: usize) {
+        let longer = (self.length_left())
+            .is_some_and(|left| left > u64::try_from(limit).unwrap_or(u64::MAX));
+        if longer || !self.keep_alive {
+            return;
+        }
+        let mut left = limit;
+        while let Ok(Some(bytes)) = self.next(left).await
+            && !bytes.is_empty()
+        {
+            left -= bytes.len();
+        }
+    }
+
     /// The next bytes of the body, `None` at its end.
     pub(crate) async fn chunk(&mut self) -> Option<Result<Bytes, Http1Error>> {
-        let next = self.next().await;
+        let next = self.next(usize::MAX).await;
         if next.is_err() {
             self.conn = None;
         }
         next.transpose()
     }
 
-    async fn next(&mut self) -> Result<Option<Bytes>, Http1Error> {
+    /// The next bytes of the body, at most `max` of them, `None` at its end.
+    async fn next(&mut self, max: usize) -> Result<Option<Bytes>, Http1Error> {
         while let Some((conn, _)) = self.conn.as_mut() {
-            match self.decoder.step(&mut conn.unread, self.closed)? {
+            match self.decoder.step(&mut conn.unread, self.closed, max)? {
                 Step::Data(bytes) => return Ok(Some(bytes)),
                 Step::Done => self.finish(),
                 Step::More => self.closed = conn.read_more().await.map_err(Http1Error::Io)? == 0,
@@ -98,8 +116,12 @@ pub(super) enum Decoder {
     Data(u64),
     /// Before the CRLF that ends a chunk.
     DataEnd,
-    /// Inside the trailers, with how many bytes they took so far.
-    Trailers(usize),
+    /// Inside the trailers, with how many bytes the whole lines took so far and how much of the
+    /// unread line was already searched for its end.
+    Trailers {
+        seen: usize,
+        scanned: usize,
+    },
     /// Until the server closes.
     Close,
     Done,
@@ -122,11 +144,17 @@ impl Decoder {
         }
     }
 
-    /// The next step with what `unread` holds; `closed` once the server closed the connection.
-    pub(super) fn step(&mut self, unread: &mut BytesMut, closed: bool) -> Result<Step, Http1Error> {
+    /// The next step with what `unread` holds, data of at most `max` bytes; `closed` once the
+    /// server closed the connection.
+    pub(super) fn step(
+        &mut self,
+        unread: &mut BytesMut,
+        closed: bool,
+        max: usize,
+    ) -> Result<Step, Http1Error> {
         let mut progress = Progress::Again;
         while matches!(progress, Progress::Again) {
-            progress = self.advance(unread, closed)?;
+            progress = self.advance(unread, closed, max)?;
         }
         match progress {
             Progress::Step(step) => Ok(step),
@@ -138,11 +166,17 @@ impl Decoder {
         }
     }
 
-    fn advance(&mut self, unread: &mut BytesMut, closed: bool) -> Result<Progress, Http1Error> {
+    fn advance(
+        &mut self,
+        unread: &mut BytesMut,
+        closed: bool,
+        max: usize,
+    ) -> Result<Progress, Http1Error> {
         Ok(match self {
             Self::Done => Progress::Step(Step::Done),
             Self::Close if !unread.is_empty() => {
-                Progress::Step(Step::Data(unread.split().freeze()))
+                let taken = unread.len().min(max);
+                Progress::Step(Step::Data(unread.split_to(taken).freeze()))
             }
             Self::Close if closed => {
                 *self = Self::Done;
@@ -150,18 +184,19 @@ impl Decoder {
             }
             Self::Close => Progress::Stuck,
             Self::Length(_) | Self::Data(_) if unread.is_empty() => Progress::Stuck,
-            Self::Length(_) | Self::Data(_) => self.take(unread),
+            Self::Length(_) | Self::Data(_) => self.take(unread, max),
             Self::DataEnd => self.data_end(unread)?,
-            Self::Size | Self::Trailers(_) => self.line(unread)?,
+            Self::Size | Self::Trailers { .. } => self.line(unread)?,
         })
     }
 
-    /// Takes what `unread` holds of a `content-length` body or a chunk.
-    fn take(&mut self, unread: &mut BytesMut) -> Progress {
+    /// Takes what `unread` holds of a `content-length` body or a chunk, at most `max` bytes.
+    fn take(&mut self, unread: &mut BytesMut, max: usize) -> Progress {
         let (Self::Length(left) | Self::Data(left)) = self else {
             return Progress::Stuck;
         };
-        let taken = usize::try_from(*left).map_or(unread.len(), |left| left.min(unread.len()));
+        let held = unread.len().min(max);
+        let taken = usize::try_from(*left).map_or(held, |left| left.min(held));
         *left -= u64::try_from(taken).unwrap_or(*left);
         let ended = *left == 0;
         if ended && matches!(self, Self::Data(_)) {
@@ -185,13 +220,26 @@ impl Decoder {
     }
 
     fn line(&mut self, unread: &mut BytesMut) -> Result<Progress, Http1Error> {
-        let Some(line) = line(unread, *self == Self::Size)? else {
+        let mut size_scanned = 0;
+        let (limit, scanned) = match self {
+            Self::Trailers { seen, scanned } => (MAX_HEAD.saturating_sub(*seen), scanned),
+            Self::Length(_)
+            | Self::Size
+            | Self::Data(_)
+            | Self::DataEnd
+            | Self::Close
+            | Self::Done => (MAX_SIZE_LINE, &mut size_scanned),
+        };
+        let Some(line) = line(unread, limit, scanned)? else {
             return Ok(Progress::Stuck);
         };
         *self = match *self {
-            Self::Trailers(seen) => trailer(seen, &line)?,
+            Self::Trailers { seen, .. } => trailer(seen, &line)?,
             Self::Size => match chunk_size(&line)? {
-                0 => Self::Trailers(0),
+                0 => Self::Trailers {
+                    seen: 0,
+                    scanned: 0,
+                },
                 size => Self::Data(size),
             },
             Self::Length(_) | Self::Data(_) | Self::DataEnd | Self::Close | Self::Done => {
@@ -221,14 +269,22 @@ fn trailer(seen: usize, line: &[u8]) -> Result<Decoder, Http1Error> {
     }
     match fields(line).find_map(|(name, _)| name.err()) {
         Some(refused) => Err(refused),
-        None => Ok(Decoder::Trailers(seen)),
+        None => Ok(Decoder::Trailers { seen, scanned: 0 }),
     }
 }
 
-/// The next line of `unread`, its CRLF included, once it is whole.
-fn line(unread: &mut BytesMut, size: bool) -> Result<Option<BytesMut>, Http1Error> {
-    let Some(end) = unread.windows(CRLF.len()).position(|end| end == CRLF) else {
-        let limit = if size { MAX_SIZE_LINE } else { MAX_HEAD };
+/// The next line of `unread`, its CRLF included, once it is whole and no longer than `limit`;
+/// `scanned` is how far an earlier call searched for its end.
+fn line(
+    unread: &mut BytesMut,
+    limit: usize,
+    scanned: &mut usize,
+) -> Result<Option<BytesMut>, Http1Error> {
+    let from = scanned.saturating_sub(CRLF.len() - 1);
+    let tail = unread.get(from..).unwrap_or_default();
+    let found = tail.windows(CRLF.len()).position(|end| end == CRLF);
+    *scanned = unread.len();
+    let Some(end) = found.map(|at| from + at) else {
         if unread.len() > limit {
             return Err(Http1Error::Malformed(
                 "a chunk size or trailer line too long",
@@ -236,6 +292,12 @@ fn line(unread: &mut BytesMut, size: bool) -> Result<Option<BytesMut>, Http1Erro
         }
         return Ok(None);
     };
+    *scanned = 0;
+    if end + CRLF.len() > limit {
+        return Err(Http1Error::Malformed(
+            "a chunk size or trailer line too long",
+        ));
+    }
     Ok(Some(unread.split_to(end + CRLF.len())))
 }
 
@@ -254,67 +316,7 @@ fn chunk_size(line: &[u8]) -> Result<u64, Http1Error> {
     u64::from_str_radix(hex, 16).map_err(|_| Http1Error::Malformed("a chunk size over 64 bits"))
 }
 
-/// Whether `rest` is RFC 9112 `chunk-ext`: any number of `;name` or `;name=value`, with optional
-/// spaces and tabs around `;` and `=`, where a name is a token and a value a token or a quoted
-/// string.
-fn is_chunk_ext(mut rest: &[u8]) -> bool {
-    while let Some(after) = one_extension(rest) {
-        rest = after;
-    }
-    rest.is_empty()
-}
-
-/// What follows the one extension at the start of `rest`, or `None` when none starts there.
-fn one_extension(rest: &[u8]) -> Option<&[u8]> {
-    let after = without_whitespace(rest).strip_prefix(b";")?;
-    let (name, after) = token(without_whitespace(after));
-    if name.is_empty() {
-        return None;
-    }
-    match without_whitespace(after).strip_prefix(b"=") {
-        Some(value) => past_value(without_whitespace(value)),
-        None => Some(after),
-    }
-}
-
-/// What follows a token or a quoted string at the start of `value`, or `None` when neither does.
-fn past_value(value: &[u8]) -> Option<&[u8]> {
-    let Some(mut quoted) = value.strip_prefix(b"\"") else {
-        let (name, after) = token(value);
-        return (!name.is_empty()).then_some(after);
-    };
-    loop {
-        quoted = match quoted {
-            [b'"', after @ ..] => return Some(after),
-            [b'\\', escaped, after @ ..] if is_quotable(*escaped) => after,
-            [byte, after @ ..] if is_quoted_text(*byte) => after,
-            _ => return None,
-        };
-    }
-}
-
-/// Whether `byte` may stand unescaped in a quoted string: RFC 9110 `qdtext`.
-const fn is_quoted_text(byte: u8) -> bool {
-    matches!(byte, b'\t' | b' ' | 0x21 | 0x23..=0x5b | 0x5d..=0x7e | 0x80..)
-}
-
-/// Whether `byte` may follow a backslash in a quoted string: RFC 9110 `quoted-pair`.
-const fn is_quotable(byte: u8) -> bool {
-    matches!(byte, b'\t' | b' '..=0x7e | 0x80..)
-}
-
-fn token(bytes: &[u8]) -> (&[u8], &[u8]) {
-    let length = bytes.iter().take_while(|&&byte| is_token(&[byte])).count();
-    bytes.split_at(length)
-}
-
-fn without_whitespace(bytes: &[u8]) -> &[u8] {
-    let blank = bytes
-        .iter()
-        .take_while(|byte| matches!(byte, b' ' | b'\t'))
-        .count();
-    bytes.get(blank..).unwrap_or_default()
-}
+mod extension;
 
 #[cfg(test)]
 mod tests;

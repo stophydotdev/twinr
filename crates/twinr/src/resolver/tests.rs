@@ -128,3 +128,56 @@ async fn the_cache_holds_a_bounded_number_of_hosts_and_keeps_pins() {
     resolver.addresses("0.test", 443).await.unwrap();
     assert_eq!(lookups.load(SeqCst), MAX_HOSTS + 2);
 }
+
+#[tokio::test]
+async fn a_cancelled_lookup_leaves_nothing_behind_unless_another_request_waits_on_it() {
+    let (resolver, lookups) = counting(Duration::from_secs(60), nth);
+    let wait = Duration::from_millis(10);
+    let alone = tokio::time::timeout(wait, resolver.addresses("a.test", 443));
+    assert!(alone.await.is_err());
+    assert!(resolver.lock().is_empty());
+    let waiting = tokio::spawn(b_test(resolver.clone()));
+    tokio::time::sleep(wait).await;
+    let shared = tokio::time::timeout(wait, resolver.addresses("b.test", 443));
+    assert!(shared.await.is_err());
+    assert!(resolver.lock().contains_key("b.test"));
+    waiting.abort();
+    assert!(waiting.await.is_err());
+    assert!(resolver.lock().is_empty());
+    assert_eq!(lookups.load(SeqCst), 2);
+}
+
+async fn b_test(resolver: Resolver) -> io::Result<Vec<std::net::SocketAddr>> {
+    resolver.addresses("b.test", 443).await
+}
+
+/// Whether two requests wait on `host`'s lookup: the cache's reference and one each.
+fn both_waiting(resolver: &Resolver, host: &str) -> bool {
+    let hosts = resolver.lock();
+    matches!(hosts.get(host), Some(super::Entry::Cached(flight)) if Arc::strong_count(flight) == 3)
+}
+
+async fn cancel_both_at_once(resolver: &Resolver, host: &str) {
+    let waiters = [0, 1].map(|_| tokio::spawn(waiting(resolver.clone(), host.to_owned())));
+    while !both_waiting(resolver, host) {
+        tokio::task::yield_now().await;
+    }
+    waiters.iter().for_each(tokio::task::JoinHandle::abort);
+    for waiter in waiters {
+        assert!(waiter.await.is_err());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiters_cancelled_at_once_leave_nothing_behind() {
+    let (resolver, _) = counting(Duration::from_secs(60), nth);
+    for round in 0..300 {
+        let host = format!("{round}.test");
+        cancel_both_at_once(&resolver, &host).await;
+        assert!(!resolver.lock().contains_key(&host), "round {round}");
+    }
+}
+
+async fn waiting(resolver: Resolver, host: String) -> io::Result<Vec<std::net::SocketAddr>> {
+    resolver.addresses(&host, 443).await
+}

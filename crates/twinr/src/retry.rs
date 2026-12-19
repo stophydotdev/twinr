@@ -68,25 +68,32 @@ pub struct Attempt {
     /// Body bytes consumed before content decoding, excluding HTTP framing and TLS overhead.
     /// `None` for an unread body, `Some(0)` for an empty body read to completion.
     pub encoded_body_len: Option<usize>,
-    /// Why the navigation started again from its first request though this try was answered.
+    /// Why this try was sent again without spending a retry.
     pub resent: Option<Resend>,
 }
 
-/// Why a navigation started again from its first request after an answer, as Chrome restarts it.
-/// Such a try spends none of [`SessionBuilder::retries`](crate::SessionBuilder::retries), only
-/// time from the request timeout.
+/// Why a try was sent again as Chrome sends it again. Such a try spends none of
+/// [`SessionBuilder::retries`](crate::SessionBuilder::retries), only time from the request
+/// timeout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Resend {
     /// The response's `critical-ch` named these client hints, which its `accept-ch` asks for, the
-    /// persona has values for and the request lacked.
+    /// persona has values for and the request lacked, so the navigation started again from its
+    /// first request.
     CriticalCh(Vec<String>),
+    /// A pooled connection failed before any byte of the response, as one the server or proxy
+    /// closed while it sat idle does, or refused the stream, so a `GET`, `HEAD` or `OPTIONS` went
+    /// out once more on another, as Chrome's `ShouldResendRequest` sends it; at most once per
+    /// send.
+    StaleConnection,
 }
 
 /// The tries one [`send`](crate::RequestBuilder::send) has made and may still make.
 pub(crate) struct Retries {
     left: u32,
     backoffs: u32,
+    resent_stale: bool,
     deadline: Option<Instant>,
     pub(crate) attempts: Vec<Attempt>,
 }
@@ -96,6 +103,7 @@ impl Retries {
         Self {
             left,
             backoffs: 0,
+            resent_stale: false,
             deadline,
             attempts: Vec::new(),
         }
@@ -114,7 +122,8 @@ impl Retries {
     }
 
     /// Records a try at `hop` that failed with `error` and waits to send it again, or gives
-    /// `error` back when it is not safe to send again or no try is left.
+    /// `error` back when it is not safe to send again or no try is left. The first time a
+    /// pooled connection fails it is sent again at once without spending a try.
     pub(crate) async fn after_error(
         &mut self,
         hop: &Hop,
@@ -141,6 +150,17 @@ impl Retries {
             Duration::ZERO
         };
         let safe = undialed || refused || lost && idempotent(&hop.method);
+        let pooled = progress.connection.is_some_and(|(_, reused)| reused);
+        let unanswered = matches!(error, Error::H1(Http1Error::Lost(_))) || refused;
+        if pooled
+            && unanswered
+            && idempotent(&hop.method)
+            && !std::mem::replace(&mut self.resent_stale, true)
+        {
+            self.record(&hop.url, progress, Err(Arc::new(error)));
+            self.resent(Resend::StaleConnection);
+            return Ok(());
+        }
         if !safe || !self.may_wait(wait) {
             return Err(error);
         }

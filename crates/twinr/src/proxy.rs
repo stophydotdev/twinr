@@ -1,4 +1,6 @@
-use std::fmt;
+use std::net::SocketAddr;
+use std::time::Duration;
+use std::{fmt, io};
 
 use data_encoding::BASE64;
 use percent_encoding::percent_decode_str;
@@ -11,6 +13,9 @@ use crate::pool::Origin;
 use crate::resolver::Names;
 
 const MAX_HEAD: usize = 16 * 1024;
+/// How long each of a proxy's addresses but its last gets to accept the connection before the
+/// next is tried: room for a SYN lost once, which is sent again after 1 second.
+const PER_ADDRESS: Duration = Duration::from_secs(2);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Proxy {
@@ -72,8 +77,11 @@ impl Proxy {
         Ok(Self { address, kind })
     }
 
-    /// Opens a tunnel to `target` after checking it against `names`' private-address policy. Over HTTP it sends
-    /// `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
+    /// Opens a tunnel to `target` after checking it against `names`' private-address policy,
+    /// which runs while the proxy is dialed: a forbidden target may see a TCP connection to the
+    /// proxy opened and closed, but no byte about the target, no `CONNECT` or SOCKS greeting,
+    /// ever reaches the proxy. Over
+    /// HTTP it sends `user_agent` on `CONNECT` the way Chrome does; SOCKS5 has no place for it.
     pub(crate) async fn connect(
         &self,
         target: &Origin,
@@ -82,18 +90,41 @@ impl Proxy {
     ) -> Result<TcpStream, Error> {
         match &self.kind {
             Kind::Http { preemptive_basic } => {
-                names.check_tunnel(target).await?;
-                let stream = self.dial().await?;
+                let stream = self.dial_checked(target, names).await?;
                 http_connect(stream, target, user_agent, preemptive_basic.as_deref()).await
             }
             Kind::Socks5(socks) => socks.connect(self, target, names).await,
         }
     }
 
-    async fn dial(&self) -> Result<TcpStream, Error> {
-        let address = (self.address.host.as_str(), self.address.port);
-        Ok(TcpStream::connect(address).await?)
+    /// Connects to the proxy while `names` checks `target`, which fails first when it fails: the
+    /// connection is dropped before a byte is written to it.
+    async fn dial_checked(&self, target: &Origin, names: &Names) -> Result<TcpStream, Error> {
+        let dialing = async { Ok::<_, Error>(self.dial(names).await) };
+        let ((), dialed) = tokio::try_join!(names.check_tunnel(target), dialing)?;
+        dialed
     }
+
+    /// Connects to the proxy at the addresses `names` resolves it to, cached as any host's, each
+    /// in turn; every one but the last has [`PER_ADDRESS`] to answer.
+    async fn dial(&self, names: &Names) -> Result<TcpStream, Error> {
+        let mut addresses = names.resolve(&self.address).await?;
+        let last = addresses.pop().ok_or_else(|| Error::NoSuchHost {
+            host: self.address.host.clone(),
+        })?;
+        Ok(connect_in_turn(addresses, last).await?)
+    }
+}
+
+/// Connects to each of `addresses`, given [`PER_ADDRESS`] each, then to `last` with no limit.
+async fn connect_in_turn(addresses: Vec<SocketAddr>, last: SocketAddr) -> io::Result<TcpStream> {
+    for address in addresses {
+        let connecting = tokio::time::timeout(PER_ADDRESS, TcpStream::connect(address));
+        if let Ok(Ok(stream)) = connecting.await {
+            return Ok(stream);
+        }
+    }
+    TcpStream::connect(last).await
 }
 
 fn basic((mut pair, password): (Vec<u8>, Vec<u8>)) -> String {

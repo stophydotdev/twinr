@@ -121,11 +121,18 @@ impl<'r> Page<'r> {
         self.headers.iter().filter(named).map(|field| &*field.value)
     }
 
-    /// The strings the wall rules search for that the read part of the body holds.
+    /// The strings the wall rules search for that the read part of the body holds: all of a
+    /// refused page's, and the first 16 KiB of any other, the only part its rules look at.
     fn found(&self) -> Found {
         *self
             .found
-            .get_or_init(|| WALLS.find(self.scanned_body(), SMALL_PAGE_BYTES))
+            .get_or_init(|| WALLS.find(self.marker_body(), SMALL_PAGE_BYTES))
+    }
+
+    fn marker_body(&self) -> &'r [u8] {
+        let body = self.scanned_body();
+        let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
+        if self.refused() { body } else { early }
     }
 
     pub(super) fn visible(&self) -> &Visible {

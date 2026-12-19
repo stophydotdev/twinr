@@ -1,6 +1,9 @@
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
+use std::time::Duration;
+
+use socket2::{SockRef, TcpKeepalive};
 
 use tokio::net::TcpStream;
 use tokio::time::Instant;
@@ -14,6 +17,10 @@ use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::{Checkout, Dialing, Lease, Route};
 use crate::retry::Protocol;
+
+/// Chrome's `kTCPKeepAliveSeconds`: an idle connection is probed this often, which keeps a proxy
+/// or NAT that forgets quiet flows from dropping it, and finds one that is gone.
+const KEEPALIVE: Duration = Duration::from_secs(45);
 
 /// A connection a request goes out on.
 pub(super) enum Line<'pool> {
@@ -52,6 +59,15 @@ pub(super) enum H2<'pool> {
 pub(super) enum Opening<'pool> {
     First(Dialing<'pool>),
     Http1(Lease),
+}
+
+impl Opening<'_> {
+    fn open(self, client: Client) {
+        match self {
+            Self::First(dialing) => dialing.open(client),
+            Self::Http1(lease) => lease.open_h2(client),
+        }
+    }
 }
 
 /// A connection just dialed, by the protocol the server chose.
@@ -111,6 +127,8 @@ impl Inner {
             TcpStream::connect(addresses.as_slice()).await?
         };
         tcp.set_nodelay(true)?;
+        let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
+        SockRef::from(&tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))?;
         if !origin.tls {
             return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
         }
@@ -148,13 +166,11 @@ impl H2<'_> {
             }
             Self::Dialed(client, driver, opening) => (client, driver, opening),
         };
-        let mut response = pin!(client.send_buffered(request, max_body));
+        let sending = client.clone();
+        let mut response = pin!(sending.send_buffered(request, max_body));
         let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
         tokio::spawn(*driver);
-        match opening {
-            Opening::First(dialing) => dialing.open(client.clone()),
-            Opening::Http1(lease) => lease.open_h2(client.clone()),
-        }
+        opening.open(client);
         let response = match queued {
             Poll::Ready(done) => done,
             Poll::Pending => response.await,

@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bytes::{Bytes, BytesMut};
+use tokio::time::Instant;
 use twinr_h2::Field;
 use url::Url;
 
@@ -15,6 +16,13 @@ use crate::retry::Attempt;
 use crate::verdict::{self, Verdict};
 
 const MAX_BODY_ON_ASYNC_WORKER: usize = 64 * 1024;
+/// How much of a redirect's body is read, and for how long, to keep its connection: Chrome's
+/// `HttpResponseBodyDrainer` limits.
+const MAX_DRAIN: usize = 16 * 1024;
+/// The most a body's buffer is sized ahead of what arrived, from its `content-length`: the peer
+/// chooses that number, so past this the buffer grows only as bytes arrive.
+const MAX_PRESIZE: usize = 1 << 20;
+const DRAIN_WAIT: Duration = Duration::from_secs(5);
 
 /// The response a navigation ended on, after every redirect.
 #[derive(Clone, Debug)]
@@ -137,6 +145,31 @@ impl From<twinr_h2::Response> for Answer {
     }
 }
 
+impl Answer {
+    /// Reads a redirect's body to its end when it is 16 KiB or less, as Chrome's drains one, so
+    /// an HTTP/1.1 connection returns to the pool for the next hop and an HTTP/2 stream ends
+    /// without a reset; it gives up after 5 seconds or at `deadline`. Any other body is dropped.
+    pub(crate) async fn drain(self, deadline: Option<Instant>) {
+        let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        let wait = left.map_or(DRAIN_WAIT, |left| left.min(DRAIN_WAIT));
+        match self.body {
+            Body::H1(body) => drop(tokio::time::timeout(wait, body.drain(MAX_DRAIN)).await),
+            Body::H2(mut body) if self.declared_len().is_some_and(|len| len <= MAX_DRAIN) => {
+                drop(tokio::time::timeout(wait, body.read_all()).await);
+            }
+            Body::H2(_) => {}
+        }
+    }
+
+    fn declared_len(&self) -> Option<usize> {
+        let field = self
+            .headers
+            .iter()
+            .find(|field| field.name == "content-length")?;
+        std::str::from_utf8(&field.value).ok()?.trim().parse().ok()
+    }
+}
+
 async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
     let body = match body {
         Body::H2(body) => {
@@ -154,13 +187,48 @@ async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
     {
         return Err(Error::BodyTooLarge { limit });
     }
+    let known = body
+        .length_left()
+        .and_then(|left| usize::try_from(left).ok());
+    let mut first: Option<Bytes> = None;
     let mut all = BytesMut::new();
     while let Some(chunk) = body.chunk().await {
         let chunk = chunk.map_err(Error::H1)?;
-        if chunk.len() > limit.saturating_sub(all.len()) {
+        let read = first.as_ref().map_or(all.len(), Bytes::len);
+        if chunk.len() > limit.saturating_sub(read) {
             return Err(Error::BodyTooLarge { limit });
+        }
+        if first.is_none() && all.is_empty() {
+            first = Some(chunk);
+            continue;
+        }
+        if let Some(earlier) = first.take() {
+            all.reserve(presize(known, earlier.len() + chunk.len()));
+            all.extend_from_slice(&earlier);
         }
         all.extend_from_slice(&chunk);
     }
-    Ok(all.freeze())
+    Ok(first.unwrap_or_else(|| all.freeze()))
+}
+
+/// The buffer a body that came in pieces starts with once `held` bytes arrived: its declared
+/// length when it has one, but never more than [`MAX_PRESIZE`] past what is held.
+fn presize(known: Option<usize>, held: usize) -> usize {
+    known
+        .unwrap_or_default()
+        .min(held.saturating_add(MAX_PRESIZE))
+        .max(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PRESIZE, presize};
+
+    #[test]
+    fn a_declared_length_sizes_the_buffer_at_most_a_mebibyte_ahead() {
+        assert_eq!(presize(Some(4 << 30), 2), 2 + MAX_PRESIZE);
+        assert_eq!(presize(Some(500), 2), 500);
+        assert_eq!(presize(None, 2), 2);
+        assert_eq!(presize(Some(1), 2), 2);
+    }
 }

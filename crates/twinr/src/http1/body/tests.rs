@@ -1,8 +1,9 @@
 use bytes::BytesMut;
 
-use super::{Decoder, Step};
+use super::{Decoder, MAX_SIZE_LINE, Step};
 use crate::http1::Http1Error;
 use crate::http1::parse::Framing;
+use crate::http1::parse::MAX_HEAD;
 
 /// Decodes `pieces`, fed one at a time as the decoder asks for more, the connection closing
 /// after the last; returns the body and what was left past it of the pieces fed.
@@ -12,7 +13,7 @@ fn decoded(framing: Framing, pieces: &[&[u8]]) -> Result<(Vec<u8>, Vec<u8>), Htt
     let mut pieces = pieces.iter();
     let mut closed = false;
     loop {
-        match decoder.step(&mut unread, closed)? {
+        match decoder.step(&mut unread, closed, usize::MAX)? {
             Step::Data(bytes) => body.extend_from_slice(&bytes),
             Step::Done => return Ok((body, unread.to_vec())),
             Step::More => closed = !feed(&mut unread, pieces.next()),
@@ -144,4 +145,44 @@ fn chunk_extensions_follow_the_rfc_9112_grammar() {
             "{shown}: {refusal:?}"
         );
     }
+}
+
+#[test]
+fn trailers_read_in_pieces_and_whole_lines_past_their_limit_are_refused() {
+    let trailer = |length: usize| format!("X-T: {}\r\n", "a".repeat(length));
+    let wire = format!("0\r\n{}{}\r\n", trailer(1000), trailer(1000));
+    let pieces: Vec<&[u8]> = wire.as_bytes().chunks(7).collect();
+    assert_eq!(decoded(Framing::Chunked, &pieces).unwrap().0, b"");
+    let over = format!(
+        "0\r\n{}{}\r\n",
+        trailer(MAX_HEAD / 2),
+        trailer(MAX_HEAD / 2)
+    );
+    let long_size = format!("{}1\r\na\r\n0\r\n\r\n", "0".repeat(MAX_SIZE_LINE));
+    for refused_wire in [over, long_size] {
+        let refused = decoded(Framing::Chunked, &[refused_wire.as_bytes()]);
+        assert!(
+            matches!(refused, Err(Http1Error::Malformed(_))),
+            "{refused:?}"
+        );
+    }
+}
+
+/// The lengths of three steps of `framing` over `wire`, allowed 7, 0 and 13 bytes.
+fn steps(framing: Framing, wire: &[u8]) -> Vec<usize> {
+    let mut decoder = Decoder::new(framing);
+    let mut unread = BytesMut::from(wire);
+    let step = |max| match decoder.step(&mut unread, false, max) {
+        Ok(Step::Data(bytes)) => bytes.len(),
+        other => panic!("{framing:?}: {other:?} at {max}"),
+    };
+    [7, 0, 13].map(step).to_vec()
+}
+
+#[test]
+fn a_step_takes_no_more_than_it_is_allowed_of_a_chunk_or_a_length() {
+    let chunked = steps(Framing::Chunked, b"14\r\naaaaaaaaaaaaaaaaaaaa\r\n0\r\n\r\n");
+    assert_eq!(chunked, [7, 0, 13]);
+    assert_eq!(steps(Framing::Length(20), &[b'a'; 20]), [7, 0, 13]);
+    assert_eq!(steps(Framing::Close, &[b'a'; 20]), [7, 0, 13]);
 }
