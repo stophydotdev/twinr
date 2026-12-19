@@ -7,6 +7,7 @@ use napi_derive::napi;
 #[napi(js_name = "NativeResponse")]
 pub struct Response {
     inner: twinr::Response,
+    charset: &'static str,
 }
 
 /// The bot-management product behind a wall.
@@ -79,7 +80,8 @@ pub enum Verdict {
 impl Response {
     pub(crate) fn new(mut inner: twinr::Response) -> Self {
         inner.attempts = Vec::new();
-        Self { inner }
+        let charset = inner.charset();
+        Self { inner, charset }
     }
 }
 
@@ -90,6 +92,14 @@ impl Response {
     #[must_use]
     pub const fn status(&self) -> u16 {
         self.inner.status
+    }
+
+    /// The WHATWG name of the encoding the body's text is in, such as `UTF-8` or `Shift_JIS`:
+    /// its byte order mark, its `content-type` charset or its `<meta charset>`, else UTF-8.
+    #[napi(getter)]
+    #[must_use]
+    pub const fn charset(&self) -> &'static str {
+        self.charset
     }
 
     /// The URL that answered: the request's, or the last redirect's.

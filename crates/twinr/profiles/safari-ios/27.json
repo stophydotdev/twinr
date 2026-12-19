@@ -1,0 +1,217 @@
+{
+  "browser": "safari-ios",
+  "version": "27.0",
+  "build": "Safari 27.0 on an iPhone (iPhone16,2), checked against a third-party capture: leyline-http safari-ios-27.0-iphone16,2-device.json",
+  "locale": "en-US",
+  "timezone": "America/New_York",
+  "tls": {
+    "cipher_suites": [
+      "0x1302",
+      "0x1303",
+      "0x1301",
+      "0xc02c",
+      "0xc02b",
+      "0xcca9",
+      "0xc030",
+      "0xc02f",
+      "0xcca8",
+      "0xc00a",
+      "0xc009",
+      "0xc014",
+      "0xc013",
+      "0x009d",
+      "0x009c",
+      "0x0035",
+      "0x002f",
+      "0xc008",
+      "0xc012",
+      "0x000a"
+    ],
+    "min_version": "TLSv1.2",
+    "max_version": "TLSv1.3",
+    "grease": true,
+    "extension_order": "listed",
+    "padding": "never",
+    "extensions": [
+      {
+        "type": "server_name"
+      },
+      {
+        "type": "extended_master_secret"
+      },
+      {
+        "type": "renegotiation_info"
+      },
+      {
+        "type": "supported_groups",
+        "groups": [
+          "0x11ec",
+          "0x001d",
+          "0x0017",
+          "0x0018",
+          "0x0019"
+        ]
+      },
+      {
+        "type": "ec_point_formats"
+      },
+      {
+        "type": "alpn",
+        "protocols": [
+          "h2",
+          "http/1.1"
+        ]
+      },
+      {
+        "type": "status_request"
+      },
+      {
+        "type": "signature_algorithms",
+        "schemes": [
+          "0x0403",
+          "0x0804",
+          "0x0401",
+          "0x0503",
+          "0x0805",
+          "0x0805",
+          "0x0501",
+          "0x0806",
+          "0x0601",
+          "0x0201"
+        ],
+        "grease": false
+      },
+      {
+        "type": "signed_certificate_timestamp"
+      },
+      {
+        "type": "key_share",
+        "groups": [
+          "0x11ec",
+          "0x001d"
+        ]
+      },
+      {
+        "type": "psk_key_exchange_modes",
+        "modes": [
+          "psk_dhe_ke"
+        ]
+      },
+      {
+        "type": "supported_versions"
+      },
+      {
+        "type": "compress_certificate",
+        "algorithms": [
+          "zlib"
+        ]
+      }
+    ]
+  },
+  "h2": {
+    "settings": [
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        100
+      ],
+      [
+        4,
+        2097152
+      ],
+      [
+        9,
+        1
+      ]
+    ],
+    "connection_window_increment": 10420225,
+    "headers_priority": null,
+    "pseudo_order": [
+      ":method",
+      ":scheme",
+      ":authority",
+      ":path"
+    ],
+    "hpack": {
+      "max_table_size": null,
+      "default_indexing": "incremental",
+      "rules": [
+        {
+          "name": ":path",
+          "indexing": "without_indexing"
+        },
+        {
+          "name": "content-length",
+          "indexing": "without_indexing"
+        },
+        {
+          "name": "cookie",
+          "indexing": "never_indexed"
+        },
+        {
+          "name": "authorization",
+          "indexing": "never_indexed"
+        }
+      ],
+      "huffman": "when_shorter",
+      "split_cookies": true
+    },
+    "assumed_max_concurrent_streams": 100,
+    "window_update_percent": 24,
+    "connection_window_update_percent": 50
+  },
+  "headers": {
+    "navigation": [
+      [
+        "sec-fetch-dest",
+        "document"
+      ],
+      [
+        "user-agent",
+        "Mozilla/5.0 ({user_agent_platform}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1"
+      ],
+      [
+        "accept",
+        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      ],
+      [
+        "referer",
+        null
+      ],
+      [
+        "sec-fetch-site",
+        "none"
+      ],
+      [
+        "sec-fetch-mode",
+        "navigate"
+      ],
+      [
+        "accept-language",
+        "en-US,en;q=0.9"
+      ],
+      [
+        "priority",
+        "u=0, i"
+      ],
+      [
+        "accept-encoding",
+        "gzip, deflate, br, zstd"
+      ],
+      [
+        "cookie",
+        null
+      ]
+    ],
+    "client_hints": [],
+    "post": [],
+    "navigation_post": [],
+    "http1": [],
+    "http1_insecure": [],
+    "http1_post": [],
+    "http1_insecure_post": []
+  }
+}

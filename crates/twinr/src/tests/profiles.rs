@@ -16,12 +16,22 @@ pub(crate) fn every_profile() -> impl Iterator<Item = (Browser, u32)> {
     })
 }
 
+/// Every profile with a `<major>.capture.json`, the bytes of the real browser: all but those
+/// checked against a third-party capture.
+pub(crate) fn byte_captured() -> impl Iterator<Item = (Browser, u32)> {
+    every_profile().filter(|(browser, major)| {
+        directory(*browser)
+            .join(format!("{major}.capture.json"))
+            .exists()
+    })
+}
+
 pub(crate) fn directory(browser: Browser) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("profiles/{browser}"))
 }
 
 pub(crate) fn http1_profiles() -> impl Iterator<Item = (Browser, u32)> {
-    every_profile().filter(|(browser, major)| !profile(*browser, *major).headers.http1.is_empty())
+    byte_captured().filter(|(browser, major)| !profile(*browser, *major).headers.http1.is_empty())
 }
 
 pub(crate) fn profile(browser: Browser, major: u32) -> Persona {
@@ -65,26 +75,27 @@ fn every_profile_has_a_golden_capture() {
             .collect();
         files.sort();
         let bundled = every_profile().filter(|(of, _)| *of == browser);
-        let majors: Vec<u32> = bundled.map(|(_, major)| major).collect();
+        let profiles = bundled.map(|(_, major)| format!("{major}.json"));
+        let golden = byte_captured().filter(|(of, _)| *of == browser);
+        let goldens = golden.map(|(_, major)| format!("{major}.capture.json"));
         let http1 = http1_profiles().filter(|(of, _)| *of == browser);
         let chrome = [
             "156.capture-2.json",
             "159.accept-ch.json",
             "159.critical-ch.json",
-            "third-party.macos.json",
-            "third-party.windows.json",
         ];
         let safari = ["27.link.capture.json", "27.form.capture.json"];
+        let third_party = super::golden::third_party::files(browser);
         let extras = chrome.into_iter().filter(|_| browser == Browser::Chrome);
         let extras = extras.chain(safari.into_iter().filter(|_| browser == Browser::Safari));
         let os_captures = super::os_captures::ours(browser).into_iter();
-        let mut expected: Vec<String> = majors
-            .iter()
-            .flat_map(|major| [format!("{major}.json"), format!("{major}.capture.json")])
+        let mut expected: Vec<String> = profiles
+            .chain(goldens)
             .chain(http1.flat_map(|(_, major)| {
                 ["http1", "plain"].map(|kind| format!("{major}.{kind}.capture.json"))
             }))
             .chain(extras.chain(["os.json"]).map(str::to_owned))
+            .chain(third_party)
             .chain(super::os_captures::os_files(browser))
             .chain(os_captures.map(|(major, os)| format!("{major}.{os}.capture.json")))
             .collect();
