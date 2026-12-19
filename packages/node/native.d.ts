@@ -210,6 +210,13 @@ export interface SessionOptions {
   /** How many redirects one request follows; 20 by default. */
   maxRedirects?: number
   /**
+   * Which redirects a request follows: every one (`"follow"`, the default), only those to its
+   * own origin (`"same-origin"`) or none (`"manual"`). One not followed is the response.
+   */
+  redirect?: "follow" | "same-origin" | "manual"
+  /** Headers, such as `x-api-key`, a redirect to another origin drops with `authorization`. */
+  sensitiveHeaders?: Array<string>
+  /**
    * How many more tries a request that failed in a way safe to repeat gets; 2 by default, 0
    * never repeats one.
    */

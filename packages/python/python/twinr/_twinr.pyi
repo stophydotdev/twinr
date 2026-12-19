@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from types import TracebackType
-from typing import TypedDict, overload
+from typing import Literal, TypedDict, overload
 
 from typing_extensions import Unpack
 
@@ -83,6 +83,8 @@ class SessionOptions(TypedDict, total=False):
     connect_timeout: float | None
     idle_timeout: float | None
     max_redirects: int | None
+    redirect: Literal["follow", "same-origin", "manual"] | None
+    sensitive_headers: Sequence[str] | None
     max_body_size: int | None
     max_connections: int | None
     retries: int | None
@@ -103,7 +105,11 @@ class Session:
     Chrome Root Store twinr bundles and verifies with by default on every OS. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a
     connection may sit unused (300). `max_body_size` caps a body in bytes (20 MiB),
-    `max_redirects` the redirects one request follows (20), `retries` the extra tries a request
+    `max_redirects` the redirects one request follows (20), `redirect` which ones it follows:
+    every one (`"follow"`, the default), only those to its own origin (`"same-origin"`) or none
+    (`"manual"`), one not followed being the response. A redirect to another origin drops the
+    caller's `authorization`, `cookie` and `proxy-authorization` headers and each name in
+    `sensitive_headers`, such as `x-api-key`; cookies from the jar still go there. `retries` the extra tries a request
     that failed in a way safe to repeat gets (2; 0 turns them off) and `max_connections` the
     idle connections kept and dials at once (256). `limiter` is a `Limiter` shared between
     sessions, which holds this session's requests in `lane` (`""`). `hint_memory` is a

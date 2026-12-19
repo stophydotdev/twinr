@@ -10,7 +10,7 @@ use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Hop, Sending, follow};
 use crate::proxy::Proxy;
-use crate::redirect::ReferrerPolicy;
+use crate::redirect::{RedirectPolicy, Redirects, ReferrerPolicy};
 use crate::response::Response;
 use crate::session::Session;
 use crate::settings::Settings;
@@ -28,7 +28,7 @@ pub struct RequestBuilder {
     body: Bytes,
     limiter: Option<(Limiter, String)>,
     settings: Settings,
-    follows_redirects: bool,
+    redirects: Option<RedirectPolicy>,
     referrer_policy: Option<ReferrerPolicy>,
     proxy: Option<Result<Option<Arc<Proxy>>, Error>>,
     timeout: Option<Duration>,
@@ -48,7 +48,7 @@ impl RequestBuilder {
             body: Bytes::new(),
             limiter: None,
             settings: Settings::default(),
-            follows_redirects: true,
+            redirects: None,
             referrer_policy: None,
             proxy: None,
             timeout: None,
@@ -89,11 +89,23 @@ impl RequestBuilder {
         self
     }
 
-    /// Whether a redirect is followed, as it is by default. With `false`, a `3xx` with a
-    /// `location` is the response, its `set-cookie` and `accept-ch` kept, and nothing is sent to
-    /// where it leads, so the caller can check the target before following it.
-    pub const fn follow_redirects(mut self, follow: bool) -> Self {
-        self.follows_redirects = follow;
+    /// Whether a redirect is followed: [`RedirectPolicy::Follow`] with `true` and
+    /// [`RedirectPolicy::Manual`] with `false`, in place of the session's
+    /// [`redirect_policy`](crate::SessionBuilder::redirect_policy).
+    pub const fn follow_redirects(self, follow: bool) -> Self {
+        let policy = if follow {
+            RedirectPolicy::Follow
+        } else {
+            RedirectPolicy::Manual
+        };
+        self.redirect_policy(policy)
+    }
+
+    /// Which redirects this request follows, in place of the session's
+    /// [`redirect_policy`](crate::SessionBuilder::redirect_policy). A redirect not followed is the
+    /// response, so the caller can check the target before following it.
+    pub const fn redirect_policy(mut self, policy: RedirectPolicy) -> Self {
+        self.redirects = Some(policy);
         self
     }
 
@@ -212,7 +224,10 @@ impl RequestBuilder {
                 .as_ref()
                 .or(laned.as_ref())
                 .or(inner.limiter.as_ref()),
-            follows_redirects: self.follows_redirects,
+            redirects: Redirects {
+                policy: self.redirects.unwrap_or(inner.redirects),
+                sensitive: &inner.sensitive_headers,
+            },
             referrer_policy: self.referrer_policy,
             header_timeout: self.header_timeout,
             max_body: self.max_body.unwrap_or(inner.limits.max_body),

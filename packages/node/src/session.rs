@@ -53,6 +53,12 @@ pub struct SessionOptions {
     pub max_body_size: Option<f64>,
     /// How many redirects one request follows; 20 by default.
     pub max_redirects: Option<f64>,
+    /// Which redirects a request follows: every one (`"follow"`, the default), only those to its
+    /// own origin (`"same-origin"`) or none (`"manual"`). One not followed is the response.
+    #[napi(ts_type = "\"follow\" | \"same-origin\" | \"manual\"")]
+    pub redirect: Option<String>,
+    /// Headers, such as `x-api-key`, a redirect to another origin drops with `authorization`.
+    pub sensitive_headers: Option<Vec<String>>,
     /// How many more tries a request that failed in a way safe to repeat gets; 2 by default, 0
     /// never repeats one.
     pub retries: Option<f64>,
@@ -235,6 +241,9 @@ fn limits(
     if let Some(max) = options.max_redirects {
         builder = builder.max_redirects(count("maxRedirects", max)?);
     }
+    let sensitive = options.sensitive_headers.as_deref().unwrap_or_default();
+    builder = crate::builder::redirected(builder, options.redirect.as_deref(), sensitive)
+        .ok_or_else(|| napi::Error::new(Status::InvalidArg, "redirect: no such policy"))?;
     if let Some(retries) = options.retries {
         let retries = u32::try_from(count("retries", retries)?).unwrap_or(u32::MAX);
         builder = builder.retries(retries);

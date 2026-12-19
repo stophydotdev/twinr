@@ -86,6 +86,7 @@ pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
 pub use persona::{HeaderTemplates, Persona};
+pub use redirect::RedirectPolicy;
 pub use request::RequestBuilder;
 pub use resolver::Resolver;
 pub use response::Response;

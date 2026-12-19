@@ -124,6 +124,8 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
         "connect_timeout" => builder.connect_timeout(seconds(value)?),
         "idle_timeout" => builder.idle_timeout(seconds(value)?),
         "max_redirects" => builder.max_redirects(value.extract()?),
+        "redirect" => redirected(builder, Some(&value.extract::<String>()?), &[])?,
+        "sensitive_headers" => redirected(builder, None, &value.extract::<Vec<String>>()?)?,
         "max_body_size" => builder.max_body_size(value.extract()?),
         "max_connections" => builder.max_connections(value.extract()?),
         "retries" => builder.retries(value.extract()?),
@@ -136,6 +138,20 @@ fn set(builder: SessionBuilder, key: &str, value: &Bound<'_, PyAny>) -> PyResult
             let reason = format!("Session() got an unexpected keyword argument '{key}'");
             return Err(PyTypeError::new_err(reason));
         }
+    })
+}
+
+/// `builder` with the redirect policy named `policy` and the extra `sensitive` headers.
+fn redirected(
+    builder: SessionBuilder,
+    policy: Option<&str>,
+    sensitive: &[String],
+) -> PyResult<SessionBuilder> {
+    crate::builder::redirected(builder, policy, sensitive).ok_or_else(|| {
+        let policy = policy.unwrap_or_default();
+        PyValueError::new_err(format!(
+            "no redirect '{policy}'; twinr has follow, same-origin, manual"
+        ))
     })
 }
 

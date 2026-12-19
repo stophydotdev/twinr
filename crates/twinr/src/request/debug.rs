@@ -23,7 +23,7 @@ impl fmt::Debug for RequestBuilder {
             .field("body_bytes", &self.body.len())
             .field("limiter_lane", &self.limiter.as_ref().map(|(_, lane)| lane))
             .field("settings", &self.settings)
-            .field("follows_redirects", &self.follows_redirects)
+            .field("redirects", &self.redirects)
             .field("referrer_policy", &self.referrer_policy)
             .field("proxy", &self.proxy)
             .field("timeout", &self.timeout)

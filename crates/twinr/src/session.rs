@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
     pub(crate) hints: AcceptCh,
+    pub(crate) redirects: crate::RedirectPolicy,
+    pub(crate) sensitive_headers: Vec<String>,
 }
 
 impl Session {

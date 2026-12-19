@@ -10,7 +10,7 @@ use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::proxy::Proxy;
-use crate::redirect::{self, ReferrerPolicy};
+use crate::redirect::{self, Redirects, ReferrerPolicy};
 use crate::response::Response;
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
@@ -42,13 +42,13 @@ pub(crate) struct Outgoing<'a> {
 }
 
 /// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
-/// the limiter that holds it, whether it follows redirects or answers with the redirect, how long
+/// the limiter that holds it, which redirects it follows rather than answers with, how long
 /// each try waits for its response head, how large its body may be, and who hears each head.
 pub(crate) struct Sending<'a> {
     pub(crate) jar: &'a Jar,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
-    pub(crate) follows_redirects: bool,
+    pub(crate) redirects: Redirects<'a>,
     pub(crate) referrer_policy: Option<ReferrerPolicy>,
     pub(crate) header_timeout: Option<Duration>,
     pub(crate) max_body: usize,
@@ -105,7 +105,7 @@ pub(crate) async fn follow(
         slot.answered(status, headers);
         sending.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
-        let next = redirect::next(&hop, status, headers)?.filter(|_| sending.follows_redirects);
+        let next = redirect::next(&hop, status, headers, &sending.redirects)?;
         let replayable = next.is_none() && idempotent(&first.as_ref().unwrap_or(&hop).method);
         let critical = replayable.then(|| navigation.restarts(inner, &hop, &exchanged));
         if let Some(critical) = critical.flatten() {

@@ -57,6 +57,13 @@ test("timeout, body size and redirect limits fail with their errors", async () =
   assert.throws(() => new Limiter({ max: -2 }), /max must be a whole number/);
 });
 
+test("redirect picks which redirects are followed and sensitiveHeaders is taken", async () => {
+  const manual = await session({ redirect: "manual", sensitiveHeaders: ["x-api-key"] }).get(`${server.url}/loop`);
+  assert.equal(manual.status, 302);
+  await assert.rejects(session({ redirect: "same-origin", maxRedirects: 1 }).get(`${server.url}/loop`), TooManyRedirectsError);
+  assert.throws(() => session({ redirect: "never" }), /redirect: no such policy/);
+});
+
 test("the header timeout and body budget errors are twinr errors of their own", () => {
   for (const [Class, name] of [
     [HeaderTimeoutError, "HeaderTimeoutError"],
