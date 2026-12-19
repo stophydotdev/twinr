@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::{Hints, Unmatched, persona};
-use crate::tests::profiles::{captured, every_profile, golden_os};
+use crate::tests::profiles::{byte_captured, captured, golden_os};
 use crate::{Browser, Error, Os};
 
 const SEEN: [(Os, &str); 2] = [
@@ -77,7 +77,7 @@ fn real_browsers_user_agents_pick_the_persona_captured_from_them() {
             assert_eq!(picked.name, format!("chrome-{major}-{os}"));
         }
     }
-    for (browser, major) in every_profile() {
+    for (browser, major) in byte_captured() {
         let capture = captured(browser, major);
         let agent = capture.header("user-agent").unwrap();
         let name = format!("{browser}-{major}-{}", golden_os(browser));
@@ -228,4 +228,12 @@ fn hints_that_contradict_the_persona_are_refused() {
         matches!(failed, Err(Error::UserAgent(Unmatched::Hints(_)))),
         "{failed:?}"
     );
+}
+
+#[test]
+fn an_iphones_user_agent_picks_safari_on_ios_and_an_unbundled_phone_stays_refused() {
+    let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1";
+    assert_eq!(persona(iphone, &[]).unwrap().name, "safari-ios-27-ios");
+    let android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36";
+    assert_eq!(refused(android, &[]), Unmatched::Mobile);
 }

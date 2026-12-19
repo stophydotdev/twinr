@@ -1,11 +1,8 @@
-use encoding_rs::{Encoding, UTF_8};
 use url::Url;
 
 use crate::verdict::html::{after_closing_tag, attributes, tag_end, tag_name};
 use crate::verdict::text::find_ci;
 
-/// How far into a page the `<meta charset>` prescan looks, as the HTML standard's.
-const PRESCAN_BYTES: usize = 1024;
 const HIDDEN_TEXT: [&[u8]; 6] = [
     b"script",
     b"style",
@@ -34,11 +31,7 @@ impl Document {
     /// the `charset` of `content_type`, then a `<meta charset>` or `<meta http-equiv>` in its
     /// first 1,024 bytes, else as UTF-8.
     pub(crate) fn read(url: &Url, content_type: Option<&str>, body: &[u8]) -> Self {
-        let declared = content_type
-            .and_then(charset)
-            .or_else(|| meta_charset(body));
-        let encoding = declared.and_then(|label| Encoding::for_label(label.as_bytes()));
-        let (text, _, _) = encoding.unwrap_or(UTF_8).decode(body);
+        let text = crate::charset::decode(content_type, body);
         let mut scan = Scan::default();
         let mut rest = text.as_bytes();
         while !rest.is_empty() {
@@ -138,43 +131,6 @@ impl Scan {
             self.nofollow |= value(b"content").is_some_and(|content| says_nofollow(&content));
         }
     }
-}
-
-/// The `charset` parameter of a `content-type`.
-fn charset(content_type: &str) -> Option<String> {
-    let parameters = content_type.split(';').skip(1);
-    let mut pairs = parameters.filter_map(|parameter| parameter.split_once('='));
-    let (_, value) = pairs.find(|(name, _)| name.trim().eq_ignore_ascii_case("charset"))?;
-    Some(value.trim().trim_matches(['"', '\'']).to_owned())
-}
-
-/// The charset a `<meta charset>`, or a `<meta http-equiv=content-type>`'s `content`, declares
-/// in the first 1,024 bytes. A UTF-16 one means UTF-8, as the HTML standard's prescan says.
-fn meta_charset(body: &[u8]) -> Option<String> {
-    let mut rest = body.get(..PRESCAN_BYTES).unwrap_or(body);
-    while let Some(at) = find_ci(rest, b"<meta") {
-        let (attrs, after) = tag_end(rest.get(at + 5..).unwrap_or_default());
-        rest = after;
-        if let Some(found) = declared(attrs) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn declared(attrs: &[u8]) -> Option<String> {
-    let found = attributes(attrs).find_map(|(name, value)| {
-        let value = String::from_utf8_lossy(value);
-        if name.eq_ignore_ascii_case(b"charset") {
-            Some(value.into_owned())
-        } else if name.eq_ignore_ascii_case(b"content") {
-            charset(&value)
-        } else {
-            None
-        }
-    })?;
-    let utf16 = found.to_ascii_lowercase().starts_with("utf-16");
-    Some(if utf16 { "utf-8".to_owned() } else { found })
 }
 
 /// `text` with the XML entities and numeric character references decoded, and HTML's `&nbsp;`.
