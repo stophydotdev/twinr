@@ -52,6 +52,11 @@ export declare class Limiter {
 export declare class NativeResponse {
   /** The status code. */
   get status(): number
+  /**
+   * The WHATWG name of the encoding the body's text is in, such as `UTF-8` or `Shift_JIS`:
+   * its byte order mark, its `content-type` charset or its `<meta charset>`, else UTF-8.
+   */
+  get charset(): string
   /** The URL that answered: the request's, or the last redirect's. */
   get url(): string
   /** Whether the response is a wall, a throttle or an empty shell. */
