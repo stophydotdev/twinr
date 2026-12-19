@@ -4,7 +4,7 @@
 //! accept the certificate or to trust the authority `--trust` writes in DER.
 //! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2.
 //!
-//! `twinr-capture profile --base PROFILE --os-values OS_JSON --os OS --out PROFILE
+//! `twinr-capture profile --base PROFILE [--browser NAME] --os-values OS_JSON --os OS --out PROFILE
 //! [--golden NAME.capture.json] CAPTURE...` makes a browser profile from the captures of one
 //! build, and copies its golden captures: HTTP/2 to `NAME.capture.json`, and HTTP/1.1 by TLS and by
 //! plain `http` to `NAME.http1.capture.json` and `NAME.plain.capture.json`.
@@ -25,7 +25,7 @@ use twinr_capture::profile::{OsProfile, Profile};
 use twinr_capture::server::CaptureServer;
 
 const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der] [--client-hints] [--http1]
-       twinr-capture profile --base PROFILE --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...
+       twinr-capture profile --base PROFILE [--browser NAME] --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...
        twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE] CAPTURE...";
 
 fn main() -> ExitCode {
@@ -91,7 +91,14 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 fn profile(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let (mut flags, captures) = parse(
         args,
-        &["--base", "--os-values", "--os", "--out", "--golden"],
+        &[
+            "--base",
+            "--browser",
+            "--os-values",
+            "--os",
+            "--out",
+            "--golden",
+        ],
     )?;
     let mut take = |flag: &str| flags.remove(flag).ok_or(USAGE);
     let (base, os_values, os, out) = (
@@ -100,7 +107,12 @@ fn profile(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         take("--os")?,
         take("--out")?,
     );
-    let (base, os_values) = (fs::read_to_string(base)?, fs::read_to_string(os_values)?);
+    let (mut base, os_values) = (fs::read_to_string(base)?, fs::read_to_string(os_values)?);
+    if let Some(browser) = flags.remove("--browser") {
+        let mut renamed: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&base)?;
+        renamed.insert("browser".to_owned(), browser.into());
+        base = serde_json::to_string(&renamed)?;
+    }
     let profile = Profile::new(&base, &os_values, &os, &captures)?;
     let mut stderr = io::stderr().lock();
     for note in &profile.notes {

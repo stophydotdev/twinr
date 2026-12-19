@@ -60,6 +60,10 @@ impl Hints {
         Ok(())
     }
 
+    pub(crate) const fn names_brands(&self) -> bool {
+        self.brands.is_some()
+    }
+
     pub(crate) const fn mobile(&self) -> bool {
         matches!(self.mobile, Some(true))
     }

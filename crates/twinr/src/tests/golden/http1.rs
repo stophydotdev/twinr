@@ -150,6 +150,22 @@ fn navigations_and_forms_match((browser, major): (Browser, u32)) {
     }
 }
 
+/// `head` with Brave's `accept-language` q-values masked: Brave draws them anew for each profile
+/// and site, so its HTTP/2 and HTTP/1.1 captures, from separate launches, disagree there.
+fn unfarbled(browser: Browser, head: &str) -> String {
+    if browser != Browser::Brave {
+        return head.to_owned();
+    }
+    let lines = head.split("\r\n").map(|line| {
+        if line.starts_with("Accept-Language: ") {
+            "Accept-Language: <farbled>"
+        } else {
+            line
+        }
+    });
+    lines.collect::<Vec<_>>().join("\r\n")
+}
+
 /// A session sends the capture's navigation and then its form on the same connection, by TLS and
 /// by plain `http` to the host the capture used, which a proxy maps to a local capture server.
 #[tokio::test(flavor = "multi_thread")]
@@ -187,11 +203,15 @@ async fn session_sends_the_capture((browser, major): (Browser, u32)) {
         );
         submitted.body(form.body.0.clone()).send().await.unwrap();
         let ours = capturing.join().unwrap().unwrap().http1.unwrap();
-        let heads: Vec<&str> = ours.iter().map(|request| request.head.as_str()).collect();
+        let heads: Vec<String> = ours
+            .iter()
+            .map(|request| unfarbled(browser, &request.head))
+            .collect();
         let navigation = get.head.replace("HeadlessChrome/", "Chrome/");
+        let expected = [navigation, user_submitted(&form, &get, secure)];
         assert_eq!(
             heads,
-            [navigation, user_submitted(&form, &get, secure)],
+            expected.map(|head| unfarbled(browser, &head)),
             "{browser} {major}, secure: {secure}"
         );
         assert_eq!(ours[1].body, form.body);

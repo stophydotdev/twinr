@@ -1,6 +1,7 @@
 mod browser;
 mod chrome;
 mod download;
+mod family;
 mod firefox;
 mod record;
 
@@ -15,9 +16,9 @@ use record::Window;
 
 use crate::Problems;
 
-const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox] <from>..=<to> (Chrome 100 or later, Firefox 115 or later)
-       cargo xtask capture [chrome|firefox] <major> <directory> [--headful]
-       cargo xtask land [chrome|firefox] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
+const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox|edge|brave|opera] <from>..=<to> (Chrome 100 or later, Firefox 115 or later)
+       cargo xtask capture [chrome|firefox|edge|brave|opera] <major> <directory> [--headful]
+       cargo xtask land [chrome|firefox|edge|brave|opera] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
 const LINUX: &str = "linux";
 const HEADFUL: &str = "-headful";
 
@@ -151,6 +152,9 @@ fn record(
     let build = match browser {
         Browser::Chrome => chrome::download(major, sources, &unpacked),
         Browser::Firefox => firefox::download(major, &unpacked),
+        Browser::Edge | Browser::Brave | Browser::Opera => {
+            family::download(browser, major, &unpacked)
+        }
     };
     let recorded =
         build.and_then(|build| record::navigate((browser, major), (&build, window), run, &profile));
@@ -182,6 +186,8 @@ fn generate(browser: Browser, major: &str, run: &Path) -> Result<(), String> {
             "profile",
             "--base",
             browser.base(),
+            "--browser",
+            browser.name(),
             "--os-values",
             &os_values,
         ])
