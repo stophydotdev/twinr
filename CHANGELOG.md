@@ -6,7 +6,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Changed
 
-- `BodyBudget` charges a body as it arrives instead of reserving `max_body_size` before each request: an HTTP/2 body by each DATA payload as the connection receives it, an HTTP/1.1 body by the length its framing declares and then each chunk past it, so a `HEAD`, 204 or 304 is charged nothing, then its decoded length. A request cancelled midway gives back what it held once its stream ends. `twinr_h2::Client::send_charged` takes the `Charge` the connection calls with each payload. A budget no longer caps concurrent reads at `limit / max_body_size`; a body that does not fit fails with `Error::BodyBudgetExceeded` after its head instead of before sending, and `requested` is the bytes it needed.
+- `BodyBudget` charges a body as it arrives instead of reserving `max_body_size` before each request: an HTTP/2 body by each DATA payload as the connection receives it, an HTTP/1.1 body by the length its framing declares and then each chunk past it, so a `HEAD`, 204 or 304 is charged nothing, then its decoded output as the decoder produces it, so a small compressed body cannot decode past the budget first. A request cancelled midway gives back what it held once its stream ends. `twinr_h2::Client::send_charged` takes the `Charge` the connection calls with each payload. A budget no longer caps concurrent reads at `limit / max_body_size`; a body that does not fit fails with `Error::BodyBudgetExceeded` after its head instead of before sending, and `requested` is the bytes it needed.
 
 ## [0.2.0]
 

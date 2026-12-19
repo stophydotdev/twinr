@@ -8,7 +8,7 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::budget::{Charged, Reservation};
-use crate::decode::decode;
+use crate::decode::decode_charged;
 use crate::error::Error;
 use crate::http1;
 use crate::retry::Attempt;
@@ -61,9 +61,15 @@ impl Response {
         let encoded_len = response.body.len();
         let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
         let finish = move || {
-            let decoded = decode(std::mem::take(&mut response.body), &codings, limit)?;
+            let mut reservation = reservation;
+            let mut charge = |decoded: usize| match reservation.as_mut() {
+                Some(held) if decoded > held.held() => held.grow_to(decoded),
+                _ => Ok(()),
+            };
+            let encoded = std::mem::take(&mut response.body);
+            let decoded = decode_charged(encoded, &codings, limit, &mut charge)?;
             response.body = match reservation {
-                Some(charge) => charge.retain(decoded)?,
+                Some(kept) => kept.retain(decoded)?,
                 None => decoded,
             };
             let now = SystemTime::now();

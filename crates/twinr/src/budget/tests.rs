@@ -235,3 +235,16 @@ async fn a_head_or_304_announcing_a_length_is_charged_nothing() {
     charged_nothing(Quirk::None).await;
     charged_nothing(Quirk::Http1).await;
 }
+
+#[tokio::test]
+async fn a_decoder_stops_as_soon_as_its_output_outgrows_the_budget() {
+    let bomb = gzip(&vec![0; 10 << 20]);
+    let server =
+        Server::start(move |_| Reply::ok(bomb.clone()).with("content-encoding", "gzip")).await;
+    let budget = BodyBudget::new(1 << 20);
+    let session = server.chrome().body_budget(&budget).max_body_size(64 << 20);
+    let refused = session.build().unwrap().get(&server.url("/")).send().await;
+    let early = matches!(refused, Err(Error::BodyBudgetExceeded { requested, .. }) if requested <= (1 << 20) + (64 << 10));
+    assert!(early, "{refused:?}");
+    assert_eq!(budget.available(), 1 << 20);
+}

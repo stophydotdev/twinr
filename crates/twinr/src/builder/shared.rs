@@ -10,7 +10,9 @@ use super::SessionBuilder;
 
 impl SessionBuilder {
     /// Shares `budget` with every session using it. By default there is no shared limit.
-    /// Each attempt needs its full body limit free or fails without waiting. A request's
+    /// A body is charged as it arrives and as it decodes, never its whole limit up front; one
+    /// that does not fit fails with [`Error::BodyBudgetExceeded`](crate::Error::BodyBudgetExceeded)
+    /// without waiting. A request's
     /// [`crate::RequestBuilder::max_body_size`] overrides [`Self::max_body_size`].
     #[must_use]
     pub fn body_budget(mut self, budget: &BodyBudget) -> Self {
