@@ -18,7 +18,10 @@ const PATIENCE: Duration = Duration::from_secs(3600);
 const EMPTY_SETTINGS: [u8; 9] = [0, 0, 0, 4, 0, 0, 0, 0, 0];
 
 static SPEC: LazyLock<Option<H2Spec>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../crates/twinr-h2/testdata/chrome_like.json")).ok()
+    serde_json::from_str(include_str!(
+        "../../crates/twinr-h2/testdata/chrome_like.json"
+    ))
+    .ok()
 });
 
 fuzz_target!(|data: &[u8]| {

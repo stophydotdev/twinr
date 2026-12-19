@@ -12,7 +12,13 @@ pub(crate) fn check() -> Result<(), Problems> {
     let base = pull_request_base.as_deref().unwrap_or("main");
     let range = format!("origin/{base}...HEAD");
     let diff = Command::new("git")
-        .args(["diff", "--numstat", "--find-renames", "--diff-filter=d", &range])
+        .args([
+            "diff",
+            "--numstat",
+            "--find-renames",
+            "--diff-filter=d",
+            &range,
+        ])
         .output();
     match diff {
         Ok(diff) if diff.status.success() => {
