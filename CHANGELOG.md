@@ -4,12 +4,21 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+## [0.2.0]
+
 ### Added
 
 - `RedirectPolicy`: `Follow` (the default), `SameOrigin`, which returns the first 3xx to another origin, or `Manual`, per session or request. Node takes `redirect` and `sensitiveHeaders`, Python `redirect=` and `sensitive_headers=`.
 - `twinr::warm()` builds the bundled roots, trust anchors and wall rules on the caller's thread, which a session otherwise builds on a thread of its own; a process that forks after building a session calls it first. The Python package does.
 - Every npm package, wheel and crate ships `THIRD_PARTY_NOTICES`: the licence of each linked crate and of BoringSSL, and where the profiles came from.
 - `Resend::StaleConnection`: a `GET`, `HEAD` or `OPTIONS` whose pooled connection fails before any response byte, or whose stream it refuses, goes out once more on another connection, as Chrome sends it, without spending a retry.
+- `Response::text` decodes the body as Chrome decodes a page: by its byte order mark, then the `content-type` charset, then a `<meta charset>` in the first 1,024 bytes, else UTF-8. It was UTF-8 only, so a Shift_JIS, GBK or windows-1251 page came out as mojibake. `Response::charset` names the encoding, and the Node and Python packages decode the same way.
+- Safari 27 on iOS, checked against a third-party capture of a real iPhone: `Browser::SafariIos`, `Os::Ios`, and `"safari-ios"` and `"ios"` in the packages. `SessionBuilder::user_agent` takes a bundled mobile browser's user agent; an unbundled one is still `Unmatched::Mobile`.
+- Edge 159, Brave 159 and Opera 142 on Linux, byte-captured from the real browsers with `twinr-capture`: `Browser::Edge`, `Browser::Brave`, `Browser::Opera`, and `"edge"`, `"brave"`, `"opera"` in the Node and Python packages. `cargo xtask capture` and `land` download and record them.
+- Profiles checked against a third-party capture are labelled: `profiles/<browser>/third-party.<os>.json`, separate from the byte captures.
+- `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
+
+Earlier releases are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Changed
 
@@ -20,6 +29,11 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - Fewer round trips: a followed redirect's body of up to 16 KiB is read, within 5 s and the deadline, so an HTTP/1.1 connection carries the next hop and an HTTP/2 stream ends without a reset; a proxy's name is resolved through the session's resolver and its 60 s cache, each address but the last given 2 s; the private-address check runs while the proxy is dialed and still passes before any byte reaches it.
 - Dialed sockets send TCP keepalives every 45 s, Chrome's interval.
 - Less work per response: wall markers are searched in the first 16 KiB of a page that is not refused, the only part its rules read; a one-chunk HTTP/1.1 body is kept without a copy; a jar of 180 cookies or fewer skips the per-site purge; a full pool evicts its least recently used connection without sorting every route.
+- BoringSSL builds with the `cc` crate from its `gen/sources.cmake` lists, without CMake: a cold release build of `boring-sys` takes 91 s, from 154 s. A BoringSSL written once with `BORING_BSSL_INSTALL_DIR` is reused with `BORING_BSSL_PATH`. Windows keeps BoringSSL's assembly: NASM assembles it when installed, and otherwise the fork links committed objects NASM made from the pinned source.
+- The crates live in folders named after them: `crates/twinr` (was `crates/core`), `crates/twinr-h2`, `crates/twinr-tls` and `crates/twinr-capture`. The profiles moved into `crates/twinr/profiles`, and `build.rs` reads them from there.
+- `firefox/162.json` is the base `cargo xtask profiles firefox` derives every Firefox profile from, in place of the hand-made 153; 160 to 162 come out of their captures identically from either.
+- The `twinr` crate's build script hands the Node and Python packages the browsers and operating systems it bundles, as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`, so `packages/shared` is gone.
+- `llms.txt` moved to the repository root, and `QUALIFICATION.md` is the README's Qualification section.
 
 ### Fixed
 
@@ -38,32 +52,12 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - A redirect to another origin drops the caller's `authorization`, `cookie`, `proxy-authorization` and every `SessionBuilder::sensitive_header`; before, only `authorization`.
 - Through an `http://` proxy, `CONNECT` names the address that passed the private-address check, so the proxy cannot resolve the host again to a private one; TLS and `Host` still name the host. A `socks5h://` proxy gets the same address for a host the session does not trust.
 
-## [0.2.0]
-
 The repository takes the shape of one main crate with its profiles beside it, and keeps only the newest browser releases. Sessions, verdicts, the limiter, `BodyBudget`, cookie handoff, `crawl` and the Node and Python packages work as before.
 
 ### Removed
 
 - Chrome 100 to 154 and Firefox 115 to 159. twinr bundles Chrome 155 to 159 on Linux, 155 to 157 on Windows and 155 to 158 on macOS, Firefox 160 to 162 on Linux, and Safari 27 on macOS. Asking for an older version fails with `Error::NoProfile`, naming the range there. `cargo xtask profiles` still captures any older release.
 - `twinr-h3`, and `QuicTls`, `TlsSpec::is_quic`, `Extension::QuicTransportParameters`, `Alpn::H3`, `Invalid::WrongTransport` and `Invalid::AlpnTransport` from `twinr-tls`. Nothing in a session used them, and Chrome doesn't use QUIC through a `CONNECT` proxy.
-
-### Changed
-
-- BoringSSL builds with the `cc` crate from its `gen/sources.cmake` lists, without CMake: a cold release build of `boring-sys` takes 91 s, from 154 s. A BoringSSL written once with `BORING_BSSL_INSTALL_DIR` is reused with `BORING_BSSL_PATH`. Windows keeps BoringSSL's assembly: NASM assembles it when installed, and otherwise the fork links committed objects NASM made from the pinned source.
-- The crates live in folders named after them: `crates/twinr` (was `crates/core`), `crates/twinr-h2`, `crates/twinr-tls` and `crates/twinr-capture`. The profiles moved into `crates/twinr/profiles`, and `build.rs` reads them from there.
-- `firefox/162.json` is the base `cargo xtask profiles firefox` derives every Firefox profile from, in place of the hand-made 153; 160 to 162 come out of their captures identically from either.
-- The `twinr` crate's build script hands the Node and Python packages the browsers and operating systems it bundles, as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`, so `packages/shared` is gone.
-- `llms.txt` moved to the repository root, and `QUALIFICATION.md` is the README's Qualification section.
-
-### Added
-
-- `Response::text` decodes the body as Chrome decodes a page: by its byte order mark, then the `content-type` charset, then a `<meta charset>` in the first 1,024 bytes, else UTF-8. It was UTF-8 only, so a Shift_JIS, GBK or windows-1251 page came out as mojibake. `Response::charset` names the encoding, and the Node and Python packages decode the same way.
-- Safari 27 on iOS, checked against a third-party capture of a real iPhone: `Browser::SafariIos`, `Os::Ios`, and `"safari-ios"` and `"ios"` in the packages. `SessionBuilder::user_agent` takes a bundled mobile browser's user agent; an unbundled one is still `Unmatched::Mobile`.
-- Edge 159, Brave 159 and Opera 142 on Linux, byte-captured from the real browsers with `twinr-capture`: `Browser::Edge`, `Browser::Brave`, `Browser::Opera`, and `"edge"`, `"brave"`, `"opera"` in the Node and Python packages. `cargo xtask capture` and `land` download and record them.
-- Profiles checked against a third-party capture are labelled: `profiles/<browser>/third-party.<os>.json`, separate from the byte captures.
-- `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
-
-Earlier releases are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 [Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/stophydotdev/twinr/compare/v0.1.2...v0.2.0
