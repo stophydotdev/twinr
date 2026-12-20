@@ -18,6 +18,7 @@ mod pr;
 mod profiles;
 mod repo;
 mod roots;
+mod scripts;
 
 use std::io::Write;
 use std::process::{Command, ExitCode};
@@ -33,6 +34,7 @@ const CI_STEPS: &[&str] = &[
     "cargo-machete .",
     "typos",
     "cargo build --locked --package twinr",
+    "python3 xtask/notices.py target/notices/THIRD_PARTY_NOTICES",
 ];
 
 fn main() -> ExitCode {

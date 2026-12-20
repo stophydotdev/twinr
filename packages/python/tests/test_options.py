@@ -26,14 +26,27 @@ def test_timeout_body_size_and_redirect_limits_raise_their_errors(server: Server
     for timeout in [-1, 1e19, float("nan")]:
         with pytest.raises(ValueError, match="not a duration"):
             opened(server, connect_timeout=timeout)
+        with pytest.raises(ValueError, match="not a duration"):
+            opened(server, body_idle_timeout=timeout)
     with pytest.raises(OverflowError):
         opened(server, retries=-1)
+
+
+def test_redirect_picks_which_redirects_are_followed(server: Server) -> None:
+    manual = opened(server, redirect="manual", sensitive_headers=["x-api-key"])
+    assert manual.get(server.url + "/redirect").status == 302
+    same = opened(server, redirect="same-origin")
+    assert same.get(server.url + "/redirect").status == 200
+    with pytest.raises(ValueError, match="no redirect 'never'"):
+        opened(server, redirect="never")
 
 
 def test_the_header_timeout_and_body_budget_errors_are_errors_of_their_own() -> None:
     assert issubclass(errors.HeaderTimeout, errors.Error)
     assert issubclass(errors.HeaderTimeout, TimeoutError)
     assert not issubclass(errors.HeaderTimeout, errors.Timeout)
+    assert issubclass(errors.BodyIdleTimeout, errors.Error)
+    assert issubclass(errors.BodyIdleTimeout, TimeoutError)
     assert issubclass(errors.BodyBudgetExceeded, errors.Error)
     assert set(errors.BodyBudgetExceeded.__annotations__) == {"limit", "requested", "available"}
 

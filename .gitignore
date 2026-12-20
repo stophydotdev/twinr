@@ -3,3 +3,4 @@ __pycache__/
 /packages/python/python/twinr/_catalog.py
 *.so
 .venv/
+/packages/python/THIRD_PARTY_NOTICES

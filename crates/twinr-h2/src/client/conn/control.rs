@@ -12,9 +12,15 @@ fn window_fits(window: i64, reason: &'static str) -> Result<(), Error> {
 }
 
 impl Conn {
+    /// Applies every setting of one SETTINGS frame, then, when the peer's final word is that it
+    /// allows no streams at all, refuses the queued requests and stops taking new ones: they
+    /// would never run here.
     pub(super) fn on_settings(&mut self, settings: &[Setting]) -> Result<(), Error> {
         for &setting in settings {
             self.apply_setting(setting)?;
+        }
+        if self.peer_max_concurrent == 0 {
+            self.stop_accepting();
         }
         Frame::SettingsAck.encode(&mut self.out);
         Ok(())

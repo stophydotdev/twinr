@@ -105,6 +105,25 @@ async fn a_public_page_that_redirects_to_a_private_one_is_refused_with_its_url()
 }
 
 #[tokio::test]
+async fn through_an_http_proxy_connect_names_the_address_that_passed_the_check() {
+    let server = Server::start(|_| Reply::ok("public")).await;
+    let proxy = Proxy::start(server.port, None).await;
+    let session = blocking(&server)
+        .proxy(proxy.url())
+        .resolve("public.test", [PUBLIC_LITERAL.parse().unwrap()])
+        .build()
+        .unwrap();
+    drop(
+        session
+            .get(&format!("https://public.test:{}/", server.port))
+            .send()
+            .await,
+    );
+    let named_by_address = [format!("CONNECT {PUBLIC_LITERAL}:{} HTTP/1.1", server.port)];
+    assert_eq!(proxy.connects(), named_by_address);
+}
+
+#[tokio::test]
 async fn through_a_proxy_private_hosts_are_refused_before_connect() {
     let server = Server::start(|_| Reply::ok("private")).await;
     let proxy = Proxy::start(server.port, None).await;

@@ -19,6 +19,7 @@ pub use record::{HelloRecords, read_client_hello};
 
 /// Why bytes did not hold a ClientHello.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ParseError {
     /// The bytes ended inside a field.
     Truncated,

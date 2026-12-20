@@ -57,6 +57,12 @@ export declare class NativeResponse {
    * its byte order mark, its `content-type` charset or its `<meta charset>`, else UTF-8.
    */
   get charset(): string
+  /**
+   * `body` decoded as text in [`charset`](Self::charset), as Chrome decodes it, for an
+   * encoding JavaScript's `TextDecoder` refuses. `replacement`, which labels such as
+   * `ISO-2022-KR` and `HZ-GB-2312` map to, turns a non-empty body into one U+FFFD.
+   */
+  decode(body: Uint8Array): string
   /** The URL that answered: the request's, or the last redirect's. */
   get url(): string
   /** Whether the response is a wall, a throttle or an empty shell. */
@@ -116,7 +122,7 @@ export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safar
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
  * error class per value, so this enum is the only list of them.
  */
-export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'NoSuchHost' | 'ResolverUnavailable' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
+export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'NoSuchHost' | 'ResolverUnavailable' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyIdleTimeout' | 'Cancelled' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
 
 /** How a limiter is built. */
 export interface LimiterOptions {
@@ -205,10 +211,22 @@ export interface SessionOptions {
   connectTimeout?: number
   /** Seconds a connection may sit unused before it closes; 300 by default. */
   idleTimeout?: number
+  /**
+   * Seconds a response body may go without a byte arriving before it fails with
+   * `BodyIdleTimeoutError`; 30 by default.
+   */
+  bodyIdleTimeout?: number
   /** The most bytes a body may take, as it arrives and decoded; 20 MiB by default. */
   maxBodySize?: number
   /** How many redirects one request follows; 20 by default. */
   maxRedirects?: number
+  /**
+   * Which redirects a request follows: every one (`"follow"`, the default), only those to its
+   * own origin (`"same-origin"`) or none (`"manual"`). One not followed is the response.
+   */
+  redirect?: "follow" | "same-origin" | "manual"
+  /** Headers, such as `x-api-key`, a redirect to another origin drops with `authorization`. */
+  sensitiveHeaders?: Array<string>
   /**
    * How many more tries a request that failed in a way safe to repeat gets; 2 by default, 0
    * never repeats one.

@@ -40,9 +40,12 @@ impl Conn {
 
     fn on_frames(&mut self, buf: &mut BytesMut, frames_left: &mut usize) -> Result<(), Error> {
         while *frames_left > 0 {
-            match Frame::parse(buf, self.local_max_frame_size) {
+            let parsed = Frame::parse(buf, self.local_max_frame_size);
+            let whole = !matches!(parsed, Ok(None));
+            self.partial_data = self.partial_data.filter(|_| !whole);
+            match parsed {
                 Ok(Some(frame)) => self.on_frame(frame)?,
-                Ok(None) => return Ok(()),
+                Ok(None) => break,
                 Err(FrameError {
                     code,
                     reason,
@@ -52,6 +55,7 @@ impl Conn {
             }
             *frames_left -= 1;
         }
+        self.on_partial(buf);
         Ok(())
     }
 

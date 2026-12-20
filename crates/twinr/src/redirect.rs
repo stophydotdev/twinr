@@ -4,6 +4,9 @@ use url::Url;
 
 use crate::error::Error;
 use crate::navigation::Hop;
+pub use policy::RedirectPolicy;
+pub(crate) use policy::Redirects;
+use policy::is_sensitive;
 
 const BODY_HEADERS: [&str; 6] = [
     "content-type",
@@ -31,14 +34,22 @@ pub(crate) enum ReferrerPolicy {
 }
 
 /// The hop a response to `hop` redirects to, or `None` when a browser would show it: any status
-/// but 301, 302, 303, 307 and 308, or one without `location`.
+/// but 301, 302, 303, 307 and 308, or one without `location`; or when `policy` does not follow it.
 ///
 /// 301 and 302 turn `POST` into `GET`, and 303 everything but `GET` and `HEAD`, dropping the body,
-/// its headers and `origin`; 307 and 308 keep them. A `location` without a fragment keeps the
-/// current one. Leaving the origin turns `origin` into `null` and drops `authorization`, as
-/// Chromium's `RedirectUtil::UpdateHttpRequest` and the Fetch standard do.
-pub(crate) fn next(hop: &Hop, status: u16, response: &[Field]) -> Result<Option<Hop>, Error> {
-    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+/// its headers and `origin`; 307 and 308 keep them, to another origin too, as the Fetch standard
+/// does. A `location` without a fragment keeps the current one. Leaving the origin turns `origin`
+/// into `null` and drops `authorization`, as Chromium's `RedirectUtil::UpdateHttpRequest` and the
+/// Fetch standard do, and with it `cookie`, `proxy-authorization` and every header in
+/// `redirects.sensitive`.
+pub(crate) fn next(
+    hop: &Hop,
+    status: u16,
+    response: &[Field],
+    redirects: &Redirects<'_>,
+) -> Result<Option<Hop>, Error> {
+    let Redirects { policy, sensitive } = *redirects;
+    if policy == RedirectPolicy::Manual || !matches!(status, 301 | 302 | 303 | 307 | 308) {
         return Ok(None);
     }
     let Some(location) = response.iter().find(|field| field.name == "location") else {
@@ -58,10 +69,13 @@ pub(crate) fn next(hop: &Hop, status: u16, response: &[Field]) -> Result<Option<
         _ => false,
     };
     let leaves_origin = url.origin() != hop.url.origin();
+    if leaves_origin && policy == RedirectPolicy::SameOrigin {
+        return Ok(None);
+    }
     let mut headers = hop.headers.clone();
     headers.retain(|field| {
         let body_header = BODY_HEADERS.iter().any(|name| field.name == *name);
-        !((drops_body && body_header) || (leaves_origin && field.name == "authorization"))
+        !((drops_body && body_header) || (leaves_origin && is_sensitive(field, sensitive)))
     });
     for origin in headers
         .iter_mut()
@@ -139,6 +153,8 @@ impl ReferrerPolicy {
     }
 }
 
+mod policy;
+
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
@@ -163,7 +179,11 @@ mod tests {
             body: Bytes::from_static(b"x"),
         };
         let headers = [Field::new("location", location.to_owned())];
-        let Some(next) = super::next(&hop, status, &headers).unwrap() else {
+        let follow = super::Redirects {
+            policy: super::RedirectPolicy::Follow,
+            sensitive: &[],
+        };
+        let Some(next) = super::next(&hop, status, &headers, &follow).unwrap() else {
             return format!("{status} {method} stays\n");
         };
         let sent: Vec<String> = next

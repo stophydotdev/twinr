@@ -13,12 +13,14 @@ use crate::resolver::Names;
 /// only an address that passed, so DNS that answers differently the second time cannot slip past.
 /// The check runs on every connection, whether the addresses came from DNS, the
 /// [`Resolver`](crate::Resolver)'s cache or a pin.
-/// Every redirect hop is checked the same way. Through an `http://` or `socks5h://` proxy, the
-/// URL's host is resolved locally and every address it has must be public before `CONNECT` goes
-/// out. `CONNECT` names the host, not the address, and the proxy resolves it again with its own
-/// DNS, so through such a proxy the check covers only what local DNS answers. Through a
-/// `socks5://` proxy the host is resolved locally and the proxy is asked only for addresses that
-/// passed, as a direct connection dials them. The proxy's own address is never checked.
+/// Every redirect hop is checked the same way. Through an `http://` proxy the URL's host is
+/// resolved locally, every address it has must be public, and `CONNECT` names one of those
+/// addresses, not the host, so the proxy cannot resolve the name again to a private one; TLS's
+/// server name and `Host` still name the host. Through a `socks5h://` proxy the same check runs,
+/// but the proxy is asked for the name and resolves it with its own DNS, so there the check covers
+/// only what local DNS answers. Through a `socks5://` proxy the host is resolved locally and the
+/// proxy is asked only for addresses that passed, as a direct connection dials them. A host the
+/// session trusts is named as the URL names it. The proxy's own address is never checked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PrivateAddresses {
     /// Refuse hosts that are not public with [`Error::PrivateAddress`].

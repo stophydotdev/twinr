@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -8,8 +9,8 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::Url;
 
-use crate::budget::Reservation;
-use crate::decode::decode;
+use crate::budget::{Charged, Reservation};
+use crate::decode::decode_charged;
 use crate::error::Error;
 use crate::http1;
 use crate::retry::Attempt;
@@ -45,19 +46,20 @@ impl Response {
     pub(crate) async fn read(
         url: Url,
         answer: Answer,
-        limit: usize,
-        reservation: Option<Reservation>,
+        (limit, idle): (usize, Duration),
+        charged: Option<Charged>,
     ) -> Result<(Self, usize), Error> {
         let Answer {
             status,
             headers,
             mut body,
         } = answer;
+        let (read, reservation) = read_body(&mut body, (limit, idle), charged.as_ref()).await?;
         let mut response = Self {
             url,
             status,
             headers,
-            body: read_body(&mut body, limit).await?,
+            body: read,
             verdict: Verdict::Ok,
             attempts: Vec::new(),
         };
@@ -67,10 +69,15 @@ impl Response {
             .join(",");
         let encoded_len = response.body.len();
         let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
+        let abandoned = Abandoned::default();
+        let given_up = Arc::clone(&abandoned.0);
         let finish = move || {
-            let decoded = decode(std::mem::take(&mut response.body), &codings, limit)?;
+            let mut reservation = reservation;
+            let mut charge = |decoded| hold_decoded(&given_up, reservation.as_mut(), decoded);
+            let encoded = std::mem::take(&mut response.body);
+            let decoded = decode_charged(encoded, &codings, limit, &mut charge)?;
             response.body = match reservation {
-                Some(charge) => charge.retain(decoded),
+                Some(kept) => kept.retain(decoded)?,
                 None => decoded,
             };
             let now = SystemTime::now();
@@ -122,6 +129,34 @@ impl Response {
     }
 }
 
+/// Grows `reservation` to `decoded` bytes, unless the request gave up waiting: then it stops
+/// the decoder.
+fn hold_decoded(
+    given_up: &AtomicBool,
+    reservation: Option<&mut Reservation>,
+    decoded: usize,
+) -> Result<(), Error> {
+    if given_up.load(Relaxed) {
+        return Err(Error::Timeout);
+    }
+    match reservation {
+        Some(held) if decoded > held.held() => held.grow_to(decoded),
+        _ => Ok(()),
+    }
+}
+
+/// Set once the request stops waiting for its body to decode, as it does when dropped at its
+/// timeout: the decoder, on a blocking thread, then stops at its next step and gives back its
+/// reservation instead of finishing a body nobody reads.
+#[derive(Default)]
+struct Abandoned(Arc<AtomicBool>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 /// A response head and its body still to read, over either protocol.
 pub(crate) struct Answer {
     pub(crate) status: u16,
@@ -170,45 +205,75 @@ impl Answer {
     }
 }
 
-async fn read_body(body: &mut Body, limit: usize) -> Result<Bytes, Error> {
+/// Reads `body` and the reservation charged for it: an HTTP/2 body's grew by each payload as
+/// the connection received it; an HTTP/1.1 body's is grown here by each chunk as it arrives,
+/// never by what its framing promises, so a peer that announces 20 MiB and stalls holds none
+/// of the budget. It fails once `idle` passes without a byte of the body arriving.
+async fn read_body(
+    body: &mut Body,
+    (limit, idle): (usize, Duration),
+    charged: Option<&Charged>,
+) -> Result<(Bytes, Option<Reservation>), Error> {
     let body = match body {
         Body::H2(body) => {
-            let read = body.read_all().await;
+            let read = h2_body(body, idle).await?;
+            let (reservation, refused) = charged.map_or_else(Default::default, Charged::take);
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
             if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
                 return Err(Error::BodyTooLarge { limit });
             }
-            return read.map_err(Error::H2);
+            return Ok((read.map_err(Error::H2)?, reservation));
         }
         Body::H1(body) => body,
     };
-    if body
+    let mut reservation = charged.and_then(|charged| charged.take().0);
+    let mut hold = |bytes: usize| match reservation.as_mut() {
+        Some(charge) if bytes > charge.held() => charge.grow_to(bytes),
+        _ => Ok(()),
+    };
+    let left = body
         .length_left()
-        .is_some_and(|left| left > u64::try_from(limit).unwrap_or(u64::MAX))
-    {
+        .map(|left| usize::try_from(left).unwrap_or(usize::MAX));
+    if left.is_some_and(|left| left > limit) {
         return Err(Error::BodyTooLarge { limit });
     }
-    let known = body
-        .length_left()
-        .and_then(|left| usize::try_from(left).ok());
     let mut first: Option<Bytes> = None;
     let mut all = BytesMut::new();
-    while let Some(chunk) = body.chunk().await {
+    while let Some(chunk) = next_within(idle, body.chunk()).await? {
         let chunk = chunk.map_err(Error::H1)?;
         let read = first.as_ref().map_or(all.len(), Bytes::len);
         if chunk.len() > limit.saturating_sub(read) {
             return Err(Error::BodyTooLarge { limit });
         }
+        hold(read + chunk.len())?;
         if first.is_none() && all.is_empty() {
             first = Some(chunk);
             continue;
         }
         if let Some(earlier) = first.take() {
-            all.reserve(presize(known, earlier.len() + chunk.len()));
+            all.reserve(presize(left, earlier.len() + chunk.len()));
             all.extend_from_slice(&earlier);
         }
         all.extend_from_slice(&chunk);
     }
-    Ok(first.unwrap_or_else(|| all.freeze()))
+    Ok((first.unwrap_or_else(|| all.freeze()), reservation))
+}
+
+/// A buffered HTTP/2 body whole, unless `idle` passes without a byte of it arriving.
+async fn h2_body(
+    body: &mut twinr_h2::Body,
+    idle: Duration,
+) -> Result<Result<Bytes, twinr_h2::Error>, Error> {
+    body.read_all_within(idle)
+        .await
+        .ok_or(Error::BodyIdleTimeout(idle))
+}
+
+async fn next_within<T>(idle: Duration, next: impl Future<Output = T>) -> Result<T, Error> {
+    let waited = tokio::time::timeout(idle, next).await;
+    waited.map_err(|_| Error::BodyIdleTimeout(idle))
 }
 
 /// The buffer a body that came in pieces starts with once `held` bytes arrived: its declared

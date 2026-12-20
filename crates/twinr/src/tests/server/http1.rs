@@ -15,11 +15,14 @@ pub(super) async fn serve(mut io: impl AsyncRead + AsyncWrite + Unpin, shared: A
         if reply.then == Then::Refuse {
             return;
         }
-        if matches!(reply.then, Then::Stall | Then::StallHead) {
+        if reply.then == Then::StallHead {
             std::future::pending::<()>().await;
         }
         if io.write_all(&response(&reply, &seen.method)).await.is_err() {
             return;
+        }
+        if reply.then == Then::Stall {
+            std::future::pending::<()>().await;
         }
     }
 }
@@ -62,7 +65,8 @@ async fn fill(io: &mut (impl AsyncRead + Unpin), unread: &mut Vec<u8>) -> Option
 }
 
 /// The reply framed by `content-length`, or as one chunk when it sets
-/// `transfer-encoding: chunked`.
+/// `transfer-encoding: chunked`. A stalled reply announces one byte more than it sends, so its
+/// body never ends.
 fn response(reply: &Reply, method: &str) -> Vec<u8> {
     let fields = reply.headers.iter();
     let fields: Vec<String> = fields
@@ -75,7 +79,8 @@ fn response(reply: &Reply, method: &str) -> Vec<u8> {
         .any(|(name, _)| *name == "transfer-encoding");
     let bodiless = method == "HEAD" || matches!(reply.status, 204 | 304);
     let length = reply.body.len();
-    let framed = (!chunked && !bodiless).then(|| format!("Content-Length: {length}\r\n"));
+    let announced = length + usize::from(reply.then == Then::Stall);
+    let framed = (!chunked && !bodiless).then(|| format!("Content-Length: {announced}\r\n"));
     let status = reply.status;
     let head = format!(
         "HTTP/1.1 {status} Twinr\r\n{fields}{}\r\n",
@@ -149,7 +154,10 @@ async fn tunnel(
 ) {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
-        head.push(client.read_u8().await.unwrap());
+        let Ok(byte) = client.read_u8().await else {
+            return;
+        };
+        head.push(byte);
     }
     let head = String::from_utf8(head).unwrap();
     heads.lock().unwrap().push(head.clone());

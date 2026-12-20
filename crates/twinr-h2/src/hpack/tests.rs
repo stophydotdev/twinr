@@ -168,6 +168,10 @@ fn table_size_changes_are_announced_smallest_first() {
     resized.set_peer_table_size(8_192);
     assert_eq!(encode(&mut resized, &[]), [0x20, 0x3f, 0xe1, 0x3f]);
     assert_eq!(encode(&mut resized, &[]), Vec::<u8>::new());
+    let mut huge = encoder(None, Vec::new());
+    huge.set_peer_table_size(u32::MAX);
+    assert_eq!(encode(&mut huge, &[]), [0x3f, 0xe0, 0xff, 0xff, 0xff, 0x0f]);
+    assert_eq!(huge.table.capacity, 64 * 1024);
     let mut capped = encoder(Some(0), Vec::new());
     let custom = [Field::new("x-a", "1")];
     assert_eq!(encode(&mut capped, &custom), b"\x20\x40\x03x-a\x011");
@@ -235,4 +239,20 @@ fn representations_show_every_encoder_choice() {
     }
     assert_eq!(kinds, [kind::SETTINGS, kind::WINDOW_UPDATE, kind::HEADERS]);
     assert_eq!(representations, expected);
+}
+
+#[test]
+fn a_table_capped_below_what_the_peer_allows_still_decodes_field_for_field() {
+    let mut capped = encoder(None, Vec::new());
+    capped.set_peer_table_size(1 << 20);
+    let mut peer = Decoder::new(1 << 20);
+    let values: Vec<String> = (0..3_000).map(|n| format!("{n:0>48}")).collect();
+    for value in values.iter().chain(values.iter().rev()) {
+        let sent = [Field::new("x-n", value.clone())];
+        assert_eq!(
+            decode(&mut peer, &encode(&mut capped, &sent)).unwrap(),
+            sent
+        );
+    }
+    assert!(capped.table.size <= 64 * 1024);
 }

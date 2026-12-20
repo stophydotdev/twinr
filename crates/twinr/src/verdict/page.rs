@@ -8,6 +8,8 @@ use twinr_h2::Field;
 
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 const SMALL_PAGE_BYTES: usize = 16 * 1024;
+/// What a page that only asks for JavaScript says in place of its content.
+const NO_SCRIPT_SHELLS: [&[u8]; 1] = [b"javascript is not available"];
 
 pub(super) struct Rule {
     pub(super) vendor: Vendor,
@@ -147,6 +149,20 @@ impl<'r> Page<'r> {
             || Visible::nothing_in(self.scanned_body()),
             Visible::shows_nothing,
         )
+    }
+
+    /// Whether the page shows nothing but a request to turn JavaScript on: one of
+    /// [`NO_SCRIPT_SHELLS`] in its first 16 KiB, and no visible text and no form, as x.com
+    /// answers before its script renders anything, its words in a `<noscript>` beside a logo.
+    /// A page that shows any text of its own is not a shell, whatever its `<noscript>` says.
+    pub(super) fn only_asks_for_javascript(&self) -> bool {
+        let body = self.scanned_body();
+        let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
+        let asks = NO_SCRIPT_SHELLS
+            .iter()
+            .any(|phrase| find_ci(early, phrase).is_some());
+        let visible = self.visible();
+        asks && visible.text == 0 && !visible.form
     }
 
     fn scanned_body(&self) -> &'r [u8] {

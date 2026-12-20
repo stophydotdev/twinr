@@ -10,6 +10,7 @@ mod completions;
 mod error;
 mod limiter;
 mod memory;
+mod options;
 mod response;
 mod session;
 

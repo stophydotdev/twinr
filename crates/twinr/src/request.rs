@@ -1,3 +1,4 @@
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Hop, Sending, follow};
 use crate::proxy::Proxy;
-use crate::redirect::ReferrerPolicy;
+use crate::redirect::{RedirectPolicy, Redirects, ReferrerPolicy};
 use crate::response::Response;
 use crate::session::Session;
 use crate::settings::Settings;
@@ -28,14 +29,18 @@ pub struct RequestBuilder {
     body: Bytes,
     limiter: Option<(Limiter, String)>,
     settings: Settings,
-    follows_redirects: bool,
+    redirects: Option<RedirectPolicy>,
     referrer_policy: Option<ReferrerPolicy>,
     proxy: Option<Result<Option<Arc<Proxy>>, Error>>,
     timeout: Option<Duration>,
     header_timeout: Option<Duration>,
     max_body: Option<usize>,
-    on_head: Option<Box<dyn Fn() + Send + Sync>>,
+    body_idle_timeout: Option<Duration>,
+    on_head: Option<Box<OnHead>>,
 }
+
+/// What [`RequestBuilder::on_head`] calls with each response head's status and headers.
+pub(crate) type OnHead = dyn Fn(u16, &[Field]) -> ControlFlow<()> + Send + Sync;
 
 impl RequestBuilder {
     pub(crate) fn new(session: Session, method: &str, url: &str) -> Self {
@@ -48,12 +53,13 @@ impl RequestBuilder {
             body: Bytes::new(),
             limiter: None,
             settings: Settings::default(),
-            follows_redirects: true,
+            redirects: None,
             referrer_policy: None,
             proxy: None,
             timeout: None,
             header_timeout: None,
             max_body: None,
+            body_idle_timeout: None,
             on_head: None,
         }
     }
@@ -82,42 +88,37 @@ impl RequestBuilder {
         self
     }
 
-    /// Trims this request's `referer` by `policy`, the `referrer-policy` of the page it leaves,
-    /// in place of Chrome's default, `strict-origin-when-cross-origin`.
-    pub(crate) const fn referrer_policy(mut self, policy: Option<ReferrerPolicy>) -> Self {
-        self.referrer_policy = policy;
-        self
-    }
-
-    /// Whether a redirect is followed, as it is by default. With `false`, a `3xx` with a
-    /// `location` is the response, its `set-cookie` and `accept-ch` kept, and nothing is sent to
-    /// where it leads, so the caller can check the target before following it.
-    pub const fn follow_redirects(mut self, follow: bool) -> Self {
-        self.follows_redirects = follow;
-        self
-    }
-
-    /// Sends this request through `url` in place of the session's proxy, in any form
-    /// [`SessionBuilder::proxy`](crate::SessionBuilder::proxy) takes and with the same
-    /// [`PrivateAddresses`](crate::PrivateAddresses) checks. Its connections are reused only by
-    /// requests to the same origin through the same proxy with the same credentials, never by
-    /// direct ones or another proxy's. A URL twinr cannot use fails [`send`](Self::send) with
-    /// [`Error::InvalidProxy`].
-    pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
-        self.proxy = Some(Proxy::parse(url.as_ref()).map(|proxy| Some(Arc::new(proxy))));
-        self
-    }
-
-    /// Sends this request straight to the origin, not through the session's proxy.
-    pub fn no_proxy(mut self) -> Self {
-        self.proxy = Some(Ok(None));
-        self
-    }
-
-    /// Calls `heard` as each response head arrives, before its body is read: the redirects', a
-    /// restart's and the final one's. A caller racing a slow route against another can tell a
-    /// route that answered from one still waiting.
-    pub fn on_head(mut self, heard: impl Fn() + Send + Sync + 'static) -> Self {
+    /// Calls `heard` with the status and headers of each response head as it arrives, before its
+    /// body is read: the redirects', a restart's and the final one's. A caller racing a slow
+    /// route against another can tell a route that answered from one still waiting.
+    ///
+    /// Returning [`ControlFlow::Break`] stops the request there, before any of that head's body is
+    /// read: an HTTP/2 stream is reset with `CANCEL`, an HTTP/1.1 connection is closed, and the
+    /// request fails with [`Error::Cancelled`] without a retry. The head's cookies are kept and
+    /// the [`Limiter`] counts it as answered, as a browser that saw the head and aborted would.
+    ///
+    /// ```no_run
+    /// # async fn run(session: twinr::Session) -> Result<(), twinr::Error> {
+    /// use std::ops::ControlFlow;
+    ///
+    /// let page = session
+    ///     .get("https://example.com/report")
+    ///     .on_head(|_status, headers| {
+    ///         let html = headers.iter().any(|field| {
+    ///             field.name.eq_ignore_ascii_case(b"content-type")
+    ///                 && field.value.starts_with(b"text/html")
+    ///         });
+    ///         if html { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
+    ///     })
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn on_head(
+        mut self,
+        heard: impl Fn(u16, &[Field]) -> ControlFlow<()> + Send + Sync + 'static,
+    ) -> Self {
         self.on_head = Some(Box::new(heard));
         self
     }
@@ -138,9 +139,10 @@ impl RequestBuilder {
     /// a `sec-ch-ua*` hint, to `value` where [`header`](Self::header) would refuse it, for a
     /// caller who forwards another client's headers. Like a header from [`header`](Self::header),
     /// it goes out on every hop in the slot the persona's template gives its name, or after the
-    /// template's headers, and a client hint set here replaces the persona's value. The TLS and HTTP/2 fingerprint stay the persona's, so a value another browser sends
-    /// contradicts them: a site that compares the two sees the mismatch. Any other name fails
-    /// [`send`](Self::send) with [`Error::InvalidHeader`]; use [`header`](Self::header) for it.
+    /// template's headers, and a client hint set here replaces the persona's value. The TLS and
+    /// HTTP/2 fingerprint stay the persona's, so a value another browser sends contradicts them:
+    /// a site that compares the two sees the mismatch. Any other name fails [`send`](Self::send)
+    /// with [`Error::InvalidHeader`]; use [`header`](Self::header) for it.
     pub fn override_header(mut self, name: &str, value: impl Into<Bytes>) -> Self {
         let name = name.to_ascii_lowercase();
         self.overrides.push(Field::new(name, value.into()));
@@ -176,11 +178,12 @@ impl RequestBuilder {
     /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
     /// persona, [`Error::InvalidProxy`] for a proxy URL twinr cannot use, [`Error::Conflict`] for a
-    /// proxy on a session with a direct policy, all before anything is dialed; [`Error::TooManyRedirects`], [`Error::Decode`] for
-    /// a body that does not decode, [`Error::BodyTooLarge`], [`Error::Timeout`],
-    /// [`Error::HeaderTimeout`], [`Error::BodyBudgetExceeded`] when the shared budget is full,
-    /// [`Error::Overloaded`] when the session's limiter has no slot in time, and any connection
-    /// error.
+    /// proxy on a session with a direct policy, all before anything is dialed;
+    /// [`Error::TooManyRedirects`], [`Error::Decode`] for a body that does not decode,
+    /// [`Error::BodyTooLarge`], [`Error::Timeout`], [`Error::HeaderTimeout`],
+    /// [`Error::BodyIdleTimeout`], [`Error::BodyBudgetExceeded`] when the shared budget is full,
+    /// [`Error::Overloaded`] when the session's limiter has no slot in time,
+    /// [`Error::Cancelled`] when [`on_head`](Self::on_head) stops it, and any connection error.
     pub async fn send(self) -> Result<Response, Error> {
         let inner = &self.session.inner;
         let mut overrides = self.overrides;
@@ -212,10 +215,14 @@ impl RequestBuilder {
                 .as_ref()
                 .or(laned.as_ref())
                 .or(inner.limiter.as_ref()),
-            follows_redirects: self.follows_redirects,
+            redirects: Redirects {
+                policy: self.redirects.unwrap_or(inner.redirects),
+                sensitive: &inner.sensitive_headers,
+            },
             referrer_policy: self.referrer_policy,
             header_timeout: self.header_timeout,
             max_body: self.max_body.unwrap_or(inner.limits.max_body),
+            body_idle: (self.body_idle_timeout).unwrap_or(inner.limits.body_idle_timeout),
             on_head: self.on_head.as_deref(),
         };
         let following = Box::pin(follow(inner, first, sending, deadline));
@@ -228,3 +235,4 @@ impl RequestBuilder {
 mod debug;
 mod headers;
 mod limits;
+mod routes;
