@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use encoding_rs::{Encoding, REPLACEMENT};
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 
@@ -100,6 +101,17 @@ impl Response {
     #[must_use]
     pub const fn charset(&self) -> &'static str {
         self.charset
+    }
+
+    /// `body` decoded as text in [`charset`](Self::charset), as Chrome decodes it, for an
+    /// encoding JavaScript's `TextDecoder` refuses. `replacement`, which labels such as
+    /// `ISO-2022-KR` and `HZ-GB-2312` map to, turns a non-empty body into one U+FFFD.
+    #[napi]
+    #[must_use]
+    pub fn decode(&self, body: &[u8]) -> String {
+        let encoding = Encoding::for_label(self.charset.as_bytes()).unwrap_or(REPLACEMENT);
+        let (text, _, _) = encoding.decode(body);
+        text.into_owned()
     }
 
     /// The URL that answered: the request's, or the last redirect's.

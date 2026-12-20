@@ -32,6 +32,7 @@ const DEFAULT_TABLE_SIZE: usize = 4_096;
 /// A field block HPACK cannot decode. Every one but [`Self::ListTooLarge`] is a connection
 /// error of type `COMPRESSION_ERROR`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HpackError {
     /// The block ended inside a representation.
     Truncated,

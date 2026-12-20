@@ -60,7 +60,7 @@ impl Client {
     /// [`Error::InvalidRequest`] before anything is sent, [`Error::Refused`] when the
     /// connection takes no new streams, and otherwise whatever ended the stream or connection.
     pub async fn send(&self, request: Request) -> Result<Response, Error> {
-        self.open(request, None).await
+        self.open(request, None, None).await
     }
 
     /// Sends `request` like [`Client::send`], but the connection collects the body itself and
@@ -73,16 +73,39 @@ impl Client {
     /// As [`Client::send`]; reading the body fails with [`Error::BodyTooLarge`] once it grows
     /// past `limit` bytes, after the stream is reset with CANCEL.
     pub async fn send_buffered(&self, request: Request, limit: usize) -> Result<Response, Error> {
-        self.open(request, Some(limit)).await
+        self.open(request, Some(limit), None).await
     }
 
-    async fn open(&self, request: Request, buffer: Option<usize>) -> Result<Response, Error> {
+    /// Sends `request` like [`Client::send_buffered`], and has the connection call `charge`
+    /// with the length of each DATA payload of the body as it arrives. When `charge` refuses
+    /// one, the stream is reset with CANCEL and reading the body fails with
+    /// [`Error::BodyTooLarge`]. The connection drops `charge` once the stream ends or is reset.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::send_buffered`].
+    pub async fn send_charged(
+        &self,
+        request: Request,
+        limit: usize,
+        charge: Charge,
+    ) -> Result<Response, Error> {
+        self.open(request, Some(limit), Some(charge)).await
+    }
+
+    async fn open(
+        &self,
+        request: Request,
+        buffer: Option<usize>,
+        charge: Option<Charge>,
+    ) -> Result<Response, Error> {
         request.validate()?;
         let (respond, response) = slot::channel();
         let open = Box::new(Open {
             request,
             respond,
             buffer,
+            charge,
         });
         let sent = self.commands.send(Command::Open(open));
         sent.map_err(|_| Error::Refused)?;
@@ -121,6 +144,17 @@ struct Open {
     request: Request,
     respond: Responder,
     buffer: Option<usize>,
+    charge: Option<Charge>,
+}
+
+/// Called with the length of each DATA payload of a buffered body as it arrives; `false`
+/// refuses it. See [`Client::send_charged`].
+pub struct Charge(pub Box<dyn FnMut(usize) -> bool + Send>);
+
+impl std::fmt::Debug for Charge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Charge").finish_non_exhaustive()
+    }
 }
 
 type Responder = slot::Sender<Result<Response, Error>>;

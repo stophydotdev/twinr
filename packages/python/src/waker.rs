@@ -9,8 +9,8 @@ use tokio::task::AbortHandle;
 use twinr::RequestBuilder;
 
 use crate::errors;
+use crate::process::runtime;
 use crate::response::Response;
-use crate::runtime;
 
 type Finished = (Py<PyAny>, Result<twinr::Response, twinr::Error>);
 

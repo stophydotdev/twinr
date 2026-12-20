@@ -9,8 +9,8 @@ use twinr::RequestBuilder;
 
 use crate::errors;
 use crate::options::Held;
+use crate::process::runtime;
 use crate::response::Response;
-use crate::runtime;
 
 /// A browser identity for scripts and notebooks: each request blocks until its [`Response`] is
 /// read, with the GIL released while it runs.

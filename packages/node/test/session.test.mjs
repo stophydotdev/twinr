@@ -34,6 +34,9 @@ before(async () => {
       } else if (request.url === "/shift-jis") {
         response.writeHead(200, { "content-type": "text/html; charset=shift_jis" });
         response.end(Buffer.from([0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea]));
+      } else if (request.url === "/iso-2022-kr") {
+        response.writeHead(200, { "content-type": "text/html; charset=iso-2022-kr" });
+        response.end("<html>hello</html>");
       } else if (request.url === "/slow-down") {
         response.writeHead(429, { "retry-after": "7" });
         response.end();
@@ -63,6 +66,9 @@ describe("Session", () => {
     assert.ok(Buffer.isBuffer(page.body));
     const japanese = await session().get(`${server.url}/shift-jis`);
     assert.equal(japanese.text(), "日本語");
+    const korean = await session().get(`${server.url}/iso-2022-kr`);
+    assert.throws(() => new TextDecoder("iso-2022-kr"), RangeError);
+    assert.equal(korean.text(), "�");
     assert.equal(page.body, page.body);
     assert.equal(page.header("X-Twinr"), "yes");
     assert.ok(page.headers.some(([name, value]) => name === "content-type" && value === "text/html"));

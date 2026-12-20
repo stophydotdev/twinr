@@ -37,6 +37,28 @@ async fn cancelled_queued_requests_let_the_connection_finish() {
 }
 
 #[tokio::test]
+async fn a_peer_allowing_no_streams_refuses_requests_and_closes_the_connection_to_new_ones() {
+    let (client, mut peer) = start(&chrome_like(), &[(SettingId::MAX_CONCURRENT_STREAMS, 0)]).await;
+    let queued = send(&client, get("/"));
+    assert!(matches!(within(queued).await.unwrap(), Err(Error::Refused)));
+    assert!(!client.is_open());
+    drop(client);
+    within(&mut peer.driver).await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn only_the_last_value_of_a_setting_in_one_frame_counts() {
+    let streams = SettingId::MAX_CONCURRENT_STREAMS;
+    let (client, mut peer) = start(&chrome_like(), &[(streams, 0), (streams, 100)]).await;
+    let answered = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    peer.write(&[headers(1, block(&[(":status", "200")]), true)])
+        .await;
+    assert_eq!(within(answered).await.unwrap().unwrap().status, 200);
+    assert!(client.is_open());
+}
+
+#[tokio::test]
 async fn peer_eof_fails_requests_while_writes_are_blocked() {
     let (client_io, mut server) = tokio::io::duplex(4_096);
     let (client, driver) = connect(client_io, &chrome_like());

@@ -90,8 +90,10 @@ impl Proxy {
     ) -> Result<TcpStream, Error> {
         match &self.kind {
             Kind::Http { preemptive_basic } => {
-                let stream = self.dial_checked(target, names).await?;
-                http_connect(stream, target, user_agent, preemptive_basic.as_deref()).await
+                let (stream, checked) = self.dial_checked(target, names).await?;
+                let authority =
+                    checked.map_or_else(|| target.authority(), |address| address.to_string());
+                http_connect(stream, &authority, user_agent, preemptive_basic.as_deref()).await
             }
             Kind::Socks5(socks) => socks.connect(self, target, names).await,
         }
@@ -99,10 +101,14 @@ impl Proxy {
 
     /// Connects to the proxy while `names` checks `target`, which fails first when it fails: the
     /// connection is dropped before a byte is written to it.
-    async fn dial_checked(&self, target: &Origin, names: &Names) -> Result<TcpStream, Error> {
+    async fn dial_checked(
+        &self,
+        target: &Origin,
+        names: &Names,
+    ) -> Result<(TcpStream, Option<SocketAddr>), Error> {
         let dialing = async { Ok::<_, Error>(self.dial(names).await) };
-        let ((), dialed) = tokio::try_join!(names.check_tunnel(target), dialing)?;
-        dialed
+        let (checked, dialed) = tokio::try_join!(names.check_tunnel(target), dialing)?;
+        Ok((dialed?, checked))
     }
 
     /// Connects to the proxy at the addresses `names` resolves it to, cached as any host's, each
@@ -135,11 +141,10 @@ fn basic((mut pair, password): (Vec<u8>, Vec<u8>)) -> String {
 
 async fn http_connect(
     mut stream: TcpStream,
-    target: &Origin,
+    authority: &str,
     user_agent: Option<&str>,
     preemptive_basic: Option<&str>,
 ) -> Result<TcpStream, Error> {
-    let authority = target.authority();
     let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
     let credentials =
         preemptive_basic.map_or_default(|basic| format!("Proxy-Authorization: Basic {basic}\r\n"));

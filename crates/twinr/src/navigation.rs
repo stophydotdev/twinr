@@ -6,11 +6,13 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::{Origin, Url};
 
+use crate::budget::Charged;
 use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::proxy::Proxy;
-use crate::redirect::{self, ReferrerPolicy};
+use crate::redirect::{self, Redirects, ReferrerPolicy};
+use crate::request::OnHead;
 use crate::response::{Answer, Response};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
@@ -38,21 +40,23 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) hints_late: bool,
     pub(crate) max_body: usize,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
+    pub(crate) charged: Option<&'a Charged>,
     pub(crate) progress: &'a mut Progress,
 }
 
 /// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
-/// the limiter that holds it, whether it follows redirects or answers with the redirect, how long
+/// the limiter that holds it, which redirects it follows rather than answers with, how long
 /// each try waits for its response head, how large its body may be, and who hears each head.
 pub(crate) struct Sending<'a> {
     pub(crate) jar: &'a Jar,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
-    pub(crate) follows_redirects: bool,
+    pub(crate) redirects: Redirects<'a>,
     pub(crate) referrer_policy: Option<ReferrerPolicy>,
     pub(crate) header_timeout: Option<Duration>,
     pub(crate) max_body: usize,
-    pub(crate) on_head: Option<&'a (dyn Fn() + Send + Sync)>,
+    pub(crate) body_idle: Duration,
+    pub(crate) on_head: Option<&'a OnHead>,
 }
 
 pub(crate) async fn follow(
@@ -69,18 +73,13 @@ pub(crate) async fn follow(
     loop {
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
-        let reservation = match inner.reserve_body(sending.max_body) {
-            Ok(reservation) => reservation,
-            Err(full) => {
-                tokio::task::coop::consume_budget().await;
-                return Err(full);
-            }
-        };
+        let charged = inner.reserve_body().map(Charged::new);
         let outgoing = Outgoing {
             fields: navigation.fields(inner, sending.jar, &hop),
             hints_late: !navigation.restarted.is_empty(),
             max_body: sending.max_body,
             proxy: sending.proxy,
+            charged: charged.as_ref(),
             progress: &mut progress,
         };
         let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
@@ -90,22 +89,25 @@ pub(crate) async fn follow(
                 return Err(Error::PrivateAddress { host, via });
             }
             Err(error) => {
-                drop(reservation);
+                drop(charged);
                 drop(slot);
                 retries.after_error(&hop, &progress, error).await?;
                 continue;
             }
         };
         progress.headed();
-        if let Some(heard) = sending.on_head {
-            heard();
-        }
         let (url, status) = (&hop.url, exchanged.response.status);
         let headers = &exchanged.response.headers;
         slot.answered(status, headers);
         sending.jar.remember(url, headers, SystemTime::now());
         inner.hints.remember(url, headers);
-        let next = redirect::next(&hop, status, headers)?.filter(|_| sending.follows_redirects);
+        if sending
+            .on_head
+            .is_some_and(|heard| heard(status, headers).is_break())
+        {
+            return Err(Error::Cancelled { status });
+        }
+        let next = redirect::next(&hop, status, headers, &sending.redirects)?;
         let replayable = next.is_none() && idempotent(&first.as_ref().unwrap_or(&hop).method);
         let critical = replayable.then(|| navigation.restarts(inner, &hop, &exchanged));
         if let Some(critical) = critical.flatten() {
@@ -117,8 +119,7 @@ pub(crate) async fn follow(
         }
         let response = exchanged.response;
         let Some(next) = next else {
-            let (page, encoded_len) =
-                Response::read(hop.url.clone(), response, sending.max_body, reservation).await?;
+            let (page, encoded_len) = sending.read(&hop, response, charged).await?;
             progress.encoded_body_len = Some(encoded_len);
             slot.finished(page.verdict);
             drop(slot);
@@ -137,6 +138,19 @@ pub(crate) async fn follow(
         first.get_or_insert(hop);
         hop = next;
         navigation.refer(&mut hop);
+    }
+}
+
+impl Sending<'_> {
+    /// The final response to `hop`, its body read within the request's size and idle limits.
+    async fn read(
+        &self,
+        hop: &Hop,
+        answer: Answer,
+        charged: Option<Charged>,
+    ) -> Result<(Response, usize), Error> {
+        let limits = (self.max_body, self.body_idle);
+        Response::read(hop.url.clone(), answer, limits, charged).await
     }
 }
 

@@ -15,6 +15,7 @@ use crate::locale::Locale;
 use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
+use crate::redirect::RedirectPolicy;
 use crate::resolver::{Names, Pinned, Resolver};
 use crate::session::{Inner, Session};
 use crate::settings::Settings;
@@ -44,6 +45,8 @@ pub struct SessionBuilder {
     body_budget: Option<BodyBudget>,
     limiter: Option<Limiter>,
     hint_memory: Option<HintMemory>,
+    redirects: RedirectPolicy,
+    sensitive_headers: Vec<String>,
 }
 
 /// Set once the first session built in this process has started parsing the trust anchors and the
@@ -77,6 +80,8 @@ impl SessionBuilder {
             limiter: None,
             body_budget: None,
             hint_memory: None,
+            redirects: RedirectPolicy::Follow,
+            sensitive_headers: Vec::new(),
             limits: Limits {
                 max_redirects: 20,
                 max_body: 20 * 1024 * 1024,
@@ -84,6 +89,7 @@ impl SessionBuilder {
                 timeout: Duration::from_secs(120),
                 max_connections: 256,
                 idle_timeout: Duration::from_secs(300),
+                body_idle_timeout: Duration::from_secs(30),
                 retries: 2,
             },
         }
@@ -228,6 +234,8 @@ impl SessionBuilder {
                     .map(|limiter| (limiter, self.settings.lane.unwrap_or_default())),
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 hints,
+                redirects: self.redirects,
+                sensitive_headers: self.sensitive_headers,
             }),
             jar: Arc::default(),
         })
@@ -279,6 +287,7 @@ impl SessionBuilder {
 
 mod agent;
 mod limits;
+mod redirects;
 mod shared;
 mod templates;
 #[cfg(test)]

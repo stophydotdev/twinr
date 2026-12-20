@@ -111,6 +111,16 @@ class HeaderTimeout(Error, TimeoutError):
     """The response headers did not arrive before the attempt's deadline."""
 
 
+class BodyIdleTimeout(Error, TimeoutError):
+    """The response body went longer than its idle timeout without a byte arriving."""
+
+
+class Cancelled(Error):
+    """A response head's callback stopped the request before its body was read."""
+
+    status: int
+
+
 class BodyBudgetExceeded(Error):
     """The shared response body budget cannot admit another attempt."""
 

@@ -8,6 +8,7 @@ use crate::protocol::{Alpn, CertCompression};
 
 /// A [`TlsSpec`](crate::TlsSpec) that contradicts itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Invalid {
     /// The extension is listed twice.
     DuplicateExtension(ExtensionType),
@@ -25,6 +26,7 @@ pub enum Invalid {
 
 /// Why a [`TlsConnector`](crate::TlsConnector) could not be built or a handshake failed.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The spec contradicts itself.
     Invalid(Invalid),

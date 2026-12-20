@@ -14,6 +14,7 @@ test = false
 doctest = false
 
 [dependencies]
+encoding_rs = "0.8.44"
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
 napi = { version = "3.17.0", features = ["napi8", "tokio_rt", "tokio_sync"] }
 napi-derive = "3.8.0"

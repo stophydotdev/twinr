@@ -96,6 +96,8 @@ pub(crate) enum Quirk {
     GoAway,
     AbortSecond,
     SilentFirst,
+    /// The first connection's SETTINGS allow no concurrent streams.
+    ZeroStreamsFirst,
 }
 
 pub(crate) struct Server {
@@ -264,7 +266,12 @@ async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
     if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
         return http1::serve(tls, Arc::clone(shared)).await;
     }
-    let mut connection = h2::server::handshake(tls).await.unwrap();
+    let mut builder = h2::server::Builder::new();
+    let first = shared.connections.load(SeqCst) == 1;
+    if shared.quirk == Quirk::ZeroStreamsFirst && first {
+        builder.max_concurrent_streams(0);
+    }
+    let mut connection = builder.handshake(tls).await.unwrap();
     let mut requests = 0;
     while let Some(Ok((request, respond))) = connection.accept().await {
         requests += 1;

@@ -7,7 +7,7 @@ use twinr_h2::{Field, Request};
 use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
-use crate::budget::{BodyBudget, Reservation};
+use crate::budget::{BodyBudget, Charged, Reservation};
 use crate::builder::{Limits, SessionBuilder};
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
     pub(crate) hints: AcceptCh,
+    pub(crate) redirects: crate::RedirectPolicy,
+    pub(crate) sensitive_headers: Vec<String>,
 }
 
 impl Session {
@@ -134,11 +136,8 @@ impl fmt::Debug for Session {
 }
 
 impl Inner {
-    pub(crate) fn reserve_body(&self, max_body: usize) -> Result<Option<Reservation>, Error> {
-        self.body_budget
-            .as_ref()
-            .map(|budget| budget.reserve(max_body))
-            .transpose()
+    pub(crate) fn reserve_body(&self) -> Option<Reservation> {
+        self.body_budget.as_ref().map(BodyBudget::nothing)
     }
 
     /// Sends `hop` with the outgoing fields after the template's, and returns the response head
@@ -156,6 +155,7 @@ impl Inner {
             hints_late,
             max_body,
             proxy,
+            charged,
             progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
@@ -185,7 +185,8 @@ impl Inner {
                     body: hop.body.clone(),
                     ..Request::new(hop.method.clone(), "https", authority, path)
                 };
-                let response = line.send(request, max_body, sent).await?;
+                let charge = charged.map(Charged::h2);
+                let response = line.send(request, (max_body, charge), sent).await?;
                 return Ok(Exchanged {
                     response: response.into(),
                     hints,

@@ -20,7 +20,11 @@ pub(super) const GATES: &[Rule] = &[
         TextAtMost(GATE_TEXT_BYTES),
     ),
     rule!(Amazon, "validate-captcha" =>
-        BlockPageMarker(&["/errors/validatecaptcha", "csm-captcha-instrumentation"]),
+        BlockPageMarker(&[
+            "/errors/validatecaptcha",
+            "/errors_page/validatecaptcha",
+            "csm-captcha-instrumentation",
+        ]),
     ),
     rule!(Google, "enablejs" =>
         AnyPageMarker(&["/httpservice/retry/enablejs"]),
@@ -80,6 +84,10 @@ pub(super) const GATES: &[Rule] = &[
     rule!(Other, "duckduckgo-anomaly" =>
         Status(&[202]),
         BlockPageMarker(&["duckduckgo.com/anomaly.js"]),
+    ),
+    rule!(Other, "reddit-prove-humanity" =>
+        AnyPageMarker(&["<title>reddit - prove your humanity</title>"]),
+        AnyPageMarker(&["google.com/recaptcha/api.js"]),
     ),
     rule!(Other, "reddit-js-challenge" =>
         BlockPageMarker(&["name=\"jsc_token\""]),

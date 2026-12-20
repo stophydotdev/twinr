@@ -12,6 +12,7 @@ pub(crate) use hints::Hints;
 /// Why a user agent picked no bundled persona. Every bundled persona is a desktop browser, and
 /// one is picked only by the exact user agent it sends.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Unmatched {
     /// The user agent names no browser twinr bundles, such as `curl`.
     #[error("it names no browser twinr bundles")]

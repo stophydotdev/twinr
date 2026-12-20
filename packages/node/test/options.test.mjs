@@ -6,6 +6,7 @@ import {
   BodyTooLargeError,
   CookieError,
   HeaderTimeoutError,
+  BodyIdleTimeoutError,
   Limiter,
   OverloadedError,
   Session,
@@ -50,6 +51,7 @@ test("timeout, body size and redirect limits fail with their errors", async () =
   await assert.rejects(session({ maxBodySize: 1024 }).get(`${server.url}/big`), (error) => error instanceof BodyTooLargeError && error.limit === 1024);
   await assert.rejects(session({ maxRedirects: 3 }).get(`${server.url}/loop`), (error) => error instanceof TooManyRedirectsError && error.limit === 3);
   assert.throws(() => session({ connectTimeout: -1 }), /connectTimeout must be a number of seconds/);
+  assert.throws(() => session({ bodyIdleTimeout: -1 }), /bodyIdleTimeout must be a number of seconds/);
   assert.throws(() => session({ timeout: 1e19 }), /timeout must be a number of seconds/);
   for (const retries of [-1, 1.5, Number.NaN, 2 ** 53]) {
     assert.throws(() => session({ retries }), /retries must be a whole number/);
@@ -57,9 +59,17 @@ test("timeout, body size and redirect limits fail with their errors", async () =
   assert.throws(() => new Limiter({ max: -2 }), /max must be a whole number/);
 });
 
+test("redirect picks which redirects are followed and sensitiveHeaders is taken", async () => {
+  const manual = await session({ redirect: "manual", sensitiveHeaders: ["x-api-key"] }).get(`${server.url}/loop`);
+  assert.equal(manual.status, 302);
+  await assert.rejects(session({ redirect: "same-origin", maxRedirects: 1 }).get(`${server.url}/loop`), TooManyRedirectsError);
+  assert.throws(() => session({ redirect: "never" }), /redirect: no such policy/);
+});
+
 test("the header timeout and body budget errors are twinr errors of their own", () => {
   for (const [Class, name] of [
     [HeaderTimeoutError, "HeaderTimeoutError"],
+    [BodyIdleTimeoutError, "BodyIdleTimeoutError"],
     [BodyBudgetExceededError, "BodyBudgetExceededError"],
   ]) {
     assert.ok(Class.prototype instanceof TwinrError);

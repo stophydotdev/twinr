@@ -116,6 +116,18 @@ except errors.Timeout:
     ...
 ```
 
+## Forking
+
+A process forked after twinr has started, such as a gunicorn worker under `--preload` or a `multiprocessing` child with the `fork` start method, gets its own runtime and DNS cache the first time it uses twinr. Sessions don't carry over: a session made before the fork holds connections that belong to the parent, so using it in the child raises `RuntimeError` at once. Make new sessions, and new event loops, after the fork.
+
+```python
+session = twinr.blocking.Session(browser="chrome", os="linux")   # parent only
+if os.fork() == 0:
+    child = twinr.blocking.Session(browser="chrome", os="linux")
+    child.get(url)                                                # works
+    session.get(url)                                              # RuntimeError
+```
+
 ## Performance
 
 From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): 64 requests in flight on one session, one local HTTPS server, the median of 5 runs.

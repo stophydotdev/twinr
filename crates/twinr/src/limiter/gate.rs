@@ -9,6 +9,9 @@ use tokio::time::Instant;
 const PROBE_LIMIT: usize = 3;
 /// Responses to requests let in during a probe that make one baseline.
 const PROBE_SAMPLES: u32 = 10;
+/// The longest a probe lasts: walls and timeouts give it no samples, and without an end it
+/// would hold the site at [`PROBE_LIMIT`] for good.
+const PROBE_MAX: Duration = Duration::from_secs(15);
 /// How long a baseline stays fresh before the next probe measures it again.
 pub(super) const PROBE_EVERY: Duration = Duration::from_secs(60);
 /// How far above the baseline a round's mean latency may be and still grow the limit.
@@ -25,7 +28,8 @@ const MAX_PAUSE: Duration = Duration::from_secs(3_600);
 /// round trip and only for a request let in after the last halving, as TCP halves once per
 /// window. The baseline is the mean latency of [`PROBE_SAMPLES`] requests let in while at most
 /// [`PROBE_LIMIT`] were in flight, measured first and again every [`PROBE_EVERY`]; a mean of an
-/// unloaded window, unlike an all-time minimum, is not frozen by one cache hit.
+/// unloaded window, unlike an all-time minimum, is not frozen by one cache hit. A probe that has
+/// not filled within [`PROBE_MAX`] ends with the samples it has, or the baseline it had.
 #[derive(Debug)]
 pub(super) struct Gate {
     pub(super) limit: usize,
@@ -45,6 +49,7 @@ pub(super) struct Gate {
 #[derive(Debug)]
 struct Probe {
     id: u64,
+    started: Instant,
     samples: u32,
     total: Duration,
 }
@@ -69,7 +74,8 @@ pub(super) struct Ticket {
 pub(super) enum Admit {
     Go(Ticket),
     Paused(Instant),
-    Full,
+    /// Every place is taken; a probe holding the site to fewer places ends at the time given.
+    Full(Option<Instant>),
 }
 
 /// What a finished request says about the site.
@@ -103,10 +109,18 @@ impl Gate {
         if let Some(until) = self.paused_until.filter(|until| *until > now) {
             return Admit::Paused(until);
         }
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|probe| now >= probe.started + PROBE_MAX)
+        {
+            self.end_probe(now);
+        }
         if self.probe.is_none() && now >= self.next_probe {
             self.probes += 1;
             self.probe = Some(Probe {
                 id: self.probes,
+                started: now,
                 samples: 0,
                 total: Duration::ZERO,
             });
@@ -116,7 +130,8 @@ impl Gate {
             None => self.limit,
         };
         if self.in_flight >= cap {
-            return Admit::Full;
+            let probe_ends = self.probe.as_ref().map(|probe| probe.started + PROBE_MAX);
+            return Admit::Full(probe_ends);
         }
         self.in_flight += 1;
         Admit::Go(Ticket {
@@ -187,11 +202,19 @@ impl Gate {
         };
         probe.samples += 1;
         probe.total += latency;
-        if probe.samples < PROBE_SAMPLES {
-            return;
+        if probe.samples >= PROBE_SAMPLES {
+            self.end_probe(now);
         }
-        self.baseline = Some(probe.total / probe.samples);
-        self.probe = None;
+    }
+
+    /// Ends the probe, taking the mean of its samples as the baseline when it has any.
+    fn end_probe(&mut self, now: Instant) {
+        let Some(probe) = self.probe.take() else {
+            return;
+        };
+        if probe.samples > 0 {
+            self.baseline = Some(probe.total / probe.samples);
+        }
         self.next_probe = now + PROBE_EVERY;
         self.round = Round::new(now);
     }

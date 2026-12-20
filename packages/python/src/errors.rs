@@ -63,6 +63,8 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::ConnectTimeout { origin } => ("ConnectTimeout", fields!(py; origin = origin)),
         Error::Timeout => ("Timeout", vec![]),
         Error::HeaderTimeout => ("HeaderTimeout", vec![]),
+        Error::BodyIdleTimeout(_) => ("BodyIdleTimeout", vec![]),
+        Error::Cancelled { status } => ("Cancelled", fields!(py; status = status)),
         Error::BodyBudgetExceeded {
             limit,
             requested,
@@ -85,10 +87,15 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::InvalidHeader(_) => ("InvalidHeader", vec![]),
         Error::Cookie(_) => ("Cookie", vec![]),
         Error::Checkpoint(_) => ("Checkpoint", vec![]),
+        _ => ("Error", vec![]),
     })
 }
 
 /// The attributes of a `UserAgent` error: `reason`, and `None` for what that reason does not name.
+#[expect(
+    clippy::match_same_arms,
+    reason = "the wildcard arm is for reasons twinr adds later, and clippy::wildcard_enum_match_arm keeps the known ones out of it"
+)]
 fn unmatched<'py>(py: Python<'py>, why: &twinr::Unmatched) -> PyResult<Fields<'py>> {
     use twinr::Unmatched as U;
     let (product, base, persona, expected) = match why {
@@ -98,6 +105,7 @@ fn unmatched<'py>(py: Python<'py>, why: &twinr::Unmatched) -> PyResult<Fields<'p
             (None, None, Some(persona.as_str()), Some(expected.as_str()))
         }
         U::UnknownBrowser | U::Mobile | U::Hints(_) => (None, None, None, None),
+        _ => (None, None, None, None),
     };
     Ok(
         fields!(py; reason = why.key(), product = product, base = base, persona = persona, expected = expected),
