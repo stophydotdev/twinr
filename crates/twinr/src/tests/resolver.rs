@@ -95,10 +95,11 @@ async fn a_cached_private_answer_is_refused_on_every_redirect_and_every_session(
     }
     assert_eq!(lookups.load(SeqCst), 1);
     assert_eq!(server.seen().len(), 2);
-    let connects = proxy.connects();
-    assert!(
-        connects.iter().all(|line| line.contains("h1.test")),
-        "{connects:?}"
+    let checked = format!("CONNECT {PUBLIC_LITERAL}:{} HTTP/1.1", server.port);
+    assert_eq!(
+        proxy.connects(),
+        [checked.clone(), checked],
+        "the checked pin"
     );
 }
 

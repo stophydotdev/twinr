@@ -24,6 +24,15 @@ impl RequestBuilder {
         self
     }
 
+    /// How long this request's body may go without a byte arriving, in place of the session's
+    /// [`body_idle_timeout`](crate::SessionBuilder::body_idle_timeout). A body that stalls
+    /// longer fails with [`Error::BodyIdleTimeout`](crate::Error::BodyIdleTimeout), and is cut
+    /// short as [`timeout`](Self::timeout) describes.
+    pub const fn body_idle_timeout(mut self, timeout: Duration) -> Self {
+        self.body_idle_timeout = Some(timeout);
+        self
+    }
+
     /// The most bytes this request's final body may take, as it arrives and after each content
     /// coding, in place of the session's [`max_body_size`](crate::SessionBuilder::max_body_size).
     /// A larger body fails with [`Error::BodyTooLarge`](crate::Error::BodyTooLarge) carrying this limit, and is cut short as

@@ -6,8 +6,9 @@ use napi_derive::napi;
 
 use crate::completions::CompletionQueue;
 use crate::error::to_js;
-use crate::limiter::{Limiter, count, seconds};
+use crate::limiter::Limiter;
 use crate::memory::HintMemory;
+use crate::options::{identity, limits, resolve_addresses};
 use crate::{Browser, Os};
 
 /// How a session is built: `browser` and `os`, or `userAgent`, are required.
@@ -49,10 +50,19 @@ pub struct SessionOptions {
     pub connect_timeout: Option<f64>,
     /// Seconds a connection may sit unused before it closes; 300 by default.
     pub idle_timeout: Option<f64>,
+    /// Seconds a response body may go without a byte arriving before it fails with
+    /// `BodyIdleTimeoutError`; 30 by default.
+    pub body_idle_timeout: Option<f64>,
     /// The most bytes a body may take, as it arrives and decoded; 20 MiB by default.
     pub max_body_size: Option<f64>,
     /// How many redirects one request follows; 20 by default.
     pub max_redirects: Option<f64>,
+    /// Which redirects a request follows: every one (`"follow"`, the default), only those to its
+    /// own origin (`"same-origin"`) or none (`"manual"`). One not followed is the response.
+    #[napi(ts_type = "\"follow\" | \"same-origin\" | \"manual\"")]
+    pub redirect: Option<String>,
+    /// Headers, such as `x-api-key`, a redirect to another origin drops with `authorization`.
+    pub sensitive_headers: Option<Vec<String>>,
     /// How many more tries a request that failed in a way safe to repeat gets; 2 by default, 0
     /// never repeats one.
     pub retries: Option<f64>,
@@ -188,61 +198,6 @@ impl Session {
     ) -> Result<()> {
         completions.send(env, id, self.request(&url, init))
     }
-}
-
-fn resolve_addresses(host: &str, addresses: &[String]) -> Result<Vec<std::net::IpAddr>> {
-    crate::builder::addresses(addresses).ok_or_else(|| {
-        let reason = format!("resolve: {host} needs IP addresses, not {addresses:?}");
-        napi::Error::new(Status::InvalidArg, reason)
-    })
-}
-
-fn identity(mut builder: twinr::SessionBuilder, options: &SessionOptions) -> twinr::SessionBuilder {
-    if let Some(browser) = options.browser {
-        builder = builder.browser(browser.into());
-    }
-    if let Some(os) = options.os {
-        builder = builder.os(os.into());
-    }
-    if let Some(agent) = &options.user_agent {
-        builder = builder.user_agent(agent);
-    }
-    if let Some(data) = &options.user_agent_data {
-        builder = builder.user_agent_data(data);
-    }
-    for (name, value) in options.user_agent_hints.iter().flatten() {
-        builder = builder.user_agent_hint(name, value);
-    }
-    builder
-}
-
-fn limits(
-    mut builder: twinr::SessionBuilder,
-    options: &SessionOptions,
-) -> Result<twinr::SessionBuilder> {
-    if let Some(timeout) = options.timeout {
-        builder = builder.timeout(seconds("timeout", timeout)?);
-    }
-    if let Some(timeout) = options.connect_timeout {
-        builder = builder.connect_timeout(seconds("connectTimeout", timeout)?);
-    }
-    if let Some(timeout) = options.idle_timeout {
-        builder = builder.idle_timeout(seconds("idleTimeout", timeout)?);
-    }
-    if let Some(bytes) = options.max_body_size {
-        builder = builder.max_body_size(count("maxBodySize", bytes)?);
-    }
-    if let Some(max) = options.max_redirects {
-        builder = builder.max_redirects(count("maxRedirects", max)?);
-    }
-    if let Some(retries) = options.retries {
-        let retries = u32::try_from(count("retries", retries)?).unwrap_or(u32::MAX);
-        builder = builder.retries(retries);
-    }
-    if let Some(connections) = options.max_connections {
-        builder = builder.max_connections(count("maxConnections", connections)?);
-    }
-    Ok(builder)
 }
 
 impl Session {

@@ -26,6 +26,8 @@ export {
   ConnectTimeoutError,
   TimeoutError,
   HeaderTimeoutError,
+  BodyIdleTimeoutError,
+  CancelledError,
   BodyBudgetExceededError,
   OverloadedError,
   BodyTooLargeError,
@@ -212,9 +214,17 @@ export class Response {
   /**
    * The body as text in its encoding, as Chrome decodes a page: its byte order mark, its
    * `content-type` charset or its `<meta charset>`, else UTF-8. Invalid bytes are replaced.
+   * The Rust core decodes an encoding `TextDecoder` refuses, such as `replacement`.
    */
   text(): string {
-    return new TextDecoder(this.#native.charset).decode(this.body);
+    const body = this.body;
+    let decoder: TextDecoder;
+    try {
+      decoder = new TextDecoder(this.#native.charset);
+    } catch {
+      return this.#native.decode(body);
+    }
+    return decoder.decode(body);
   }
 
   json(): unknown {

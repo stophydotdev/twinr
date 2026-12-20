@@ -87,3 +87,24 @@ fn a_zstd_window_past_8_mib_is_refused() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn five_stacked_codings_decode_and_a_sixth_is_refused() {
+    let mut body = Bytes::from_static(PAGE);
+    for _ in 0..5 {
+        body = gzip(&body).into();
+    }
+    let five = ["gzip"; 5].join(", ");
+    assert_eq!(decoded(body.clone(), &five).unwrap(), PAGE);
+    let six = decoded(gzip(&body), &["gzip"; 6].join(", "));
+    assert!(
+        matches!(
+            six,
+            Err(Error::Decode {
+                coding: "content-encoding",
+                ..
+            })
+        ),
+        "{six:?}"
+    );
+}

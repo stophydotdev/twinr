@@ -1,5 +1,6 @@
-use std::sync::Arc;
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -7,7 +8,7 @@ use tokio::time::Instant;
 use super::connections::bounded;
 use super::gzip;
 use super::server::{Quirk, Reply, Server, Then};
-use crate::{Error, RequestBuilder};
+use crate::{Error, Field, RequestBuilder};
 
 const SLACK: Duration = Duration::from_millis(50);
 
@@ -15,6 +16,9 @@ async fn stalling(quirk: Quirk) -> Server {
     Server::start_with(quirk, |seen| match seen.path.as_str() {
         "/head" => Reply::ok("").then(Then::StallHead),
         "/body" => Reply::ok(vec![b'a'; 1000]).then(Then::Stall),
+        "/binary" => Reply::ok(vec![0; 1000])
+            .with("content-type", "application/octet-stream")
+            .then(Then::Stall),
         "/big" => Reply::ok(vec![b'b'; 64 * 1024]),
         "/liar" => Reply::ok(vec![b'a'; 100])
             .with("content-length", "50000000")
@@ -199,11 +203,15 @@ async fn an_announced_length_over_the_cap_fails_at_the_head_on_both_protocols() 
 }
 
 /// A count of heads and the callback that adds one.
-fn heads() -> (Arc<AtomicUsize>, impl Fn() + Send + Sync + 'static) {
+fn heads() -> (
+    Arc<AtomicUsize>,
+    impl Fn(u16, &[Field]) -> ControlFlow<()> + Send + Sync + 'static,
+) {
     let heads = Arc::new(AtomicUsize::new(0));
     let heard = Arc::clone(&heads);
-    let hear = move || {
+    let hear = move |_: u16, _: &[Field]| {
         heard.fetch_add(1, Ordering::Relaxed);
+        ControlFlow::Continue(())
     };
     (heads, hear)
 }
@@ -232,4 +240,58 @@ async fn on_head_hears_each_head_before_its_body_and_never_without_one() {
     let (answered, heard) = counted("/fine");
     bounded(answered.send()).await.unwrap();
     assert_eq!(heard.load(Ordering::Relaxed), 1);
+}
+
+/// The status and `content-type` an `on_head` callback saw.
+type Seen = Arc<Mutex<Option<(u16, Option<bytes::Bytes>)>>>;
+
+/// A callback that records the status and `content-type` it saw in `seen` and stops there.
+fn refusing(seen: &Seen) -> impl Fn(u16, &[Field]) -> ControlFlow<()> + Send + Sync + 'static {
+    let saw = Arc::clone(seen);
+    move |status: u16, headers: &[Field]| {
+        let kind = headers.iter().find(|field| field.name == "content-type");
+        *saw.lock().unwrap() = Some((status, kind.map(|field| field.value.clone())));
+        ControlFlow::Break(())
+    }
+}
+
+/// Stops a stalled binary download at its head over `quirk`'s protocol, and returns the server
+/// and the session that sent it.
+async fn stopped_at_head(quirk: Quirk) -> (Server, crate::Session) {
+    let server = stalling(quirk).await;
+    let session = server.session();
+    let seen = Seen::default();
+    let request = session.get(&server.url("/binary"));
+    let request = request
+        .timeout(Duration::from_secs(5))
+        .on_head(refusing(&seen));
+    let (error, elapsed) = failed(request).await;
+    assert!(
+        matches!(error, Error::Cancelled { status: 200 }),
+        "{error:?}"
+    );
+    assert!(elapsed < Duration::from_secs(1), "the body was awaited");
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen, Some((200, Some("application/octet-stream".into()))));
+    assert_eq!(server.seen().len(), 1, "a cancelled request is not retried");
+    let next = bounded(session.get(&server.url("/")).send()).await.unwrap();
+    assert_eq!(
+        next.text(),
+        "fine",
+        "the session still works after a cancel"
+    );
+    (server, session)
+}
+
+#[tokio::test]
+async fn on_head_stops_an_h2_request_with_cancel_and_keeps_its_connection() {
+    let (server, _session) = stopped_at_head(Quirk::None).await;
+    assert_eq!(resets(&server, 1).await, [h2::Reason::CANCEL]);
+    assert_eq!(server.connections(), 1);
+}
+
+#[tokio::test]
+async fn on_head_stops_an_h1_request_by_closing_its_connection() {
+    let (server, _session) = stopped_at_head(Quirk::Http1).await;
+    assert_eq!(server.connections(), 2, "the next request dialed again");
 }

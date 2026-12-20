@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::super::{Body, CONNECTION_SPECIFIC, Command, Open, Responder, Response};
+use super::super::{Body, CONNECTION_SPECIFIC, Charge, Command, Open, Responder, Response};
 use super::inbound::{CANCELLED, Inbound};
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
 use crate::{Error, Field, WindowUpdatePercent};
@@ -28,7 +28,7 @@ pub(super) struct BlockStart {
 }
 
 pub(super) enum Remote {
-    AwaitingHead(Responder, Option<usize>),
+    AwaitingHead(Responder, Option<usize>, Option<Charge>),
     Streaming(Inbound),
     Closed,
 }
@@ -47,12 +47,13 @@ impl Stream {
             request,
             respond,
             buffer,
+            charge,
         }: Open,
         send_window: u32,
         recv_window: RecvWindow,
     ) -> Self {
         Self {
-            remote: Remote::AwaitingHead(respond, buffer),
+            remote: Remote::AwaitingHead(respond, buffer, charge),
             head_request: request.method == "HEAD",
             pending: request.body,
             send_window: i64::from(send_window),
@@ -61,7 +62,7 @@ impl Stream {
     }
 
     pub(super) fn is_cancelled(&self) -> bool {
-        matches!(&self.remote, Remote::AwaitingHead(respond, _) if respond.is_closed())
+        matches!(&self.remote, Remote::AwaitingHead(respond, ..) if respond.is_closed())
     }
 
     pub(super) fn is_buffered(&self) -> bool {
@@ -100,9 +101,16 @@ impl Stream {
 
     pub(super) fn fail(self, error: Error) {
         match self.remote {
-            Remote::AwaitingHead(respond, _) => drop(respond.send(Err(error))),
+            Remote::AwaitingHead(respond, ..) => drop(respond.send(Err(error))),
             Remote::Streaming(inbound) => inbound.fail(error),
             Remote::Closed => {}
+        }
+    }
+
+    /// Notes that part of a DATA frame for the body arrived, before the frame is whole.
+    pub(super) fn touch(&self) {
+        if let Remote::Streaming(inbound) = &self.remote {
+            inbound.touch();
         }
     }
 
@@ -183,11 +191,11 @@ impl Stream {
         let length = content_length(&headers)?;
         let no_content = self.head_request || matches!(status, 204 | 304);
         let remaining = length.filter(|_| !no_content);
-        let buffer = match self.remote {
-            Remote::AwaitingHead(_, buffer) => buffer,
-            Remote::Streaming(_) | Remote::Closed => None,
+        let (buffer, charge) = match &mut self.remote {
+            Remote::AwaitingHead(_, buffer, charge) => (*buffer, charge.take()),
+            Remote::Streaming(_) | Remote::Closed => (None, None),
         };
-        let (mut inbound, events) = Inbound::new(buffer, remaining);
+        let (mut inbound, events) = Inbound::new(buffer, remaining, charge);
         inbound.count(0, start.end_stream)?;
         let body = Body {
             stream_id: start.stream_id,
@@ -201,7 +209,7 @@ impl Stream {
             body,
         };
         let remote = std::mem::replace(&mut self.remote, Remote::Streaming(inbound));
-        if let Remote::AwaitingHead(respond, _) = remote {
+        if let Remote::AwaitingHead(respond, ..) = remote {
             respond.send(Ok(response)).map_err(|_| CANCELLED)?;
         }
         if start.end_stream {

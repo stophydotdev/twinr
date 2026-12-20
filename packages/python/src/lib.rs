@@ -1,6 +1,7 @@
 //! The native half of the `twinr` Python package. Every request crosses into Rust once and runs
 //! on twinr's own tokio runtime with the GIL released; an async request's result comes back to
-//! its event loop through a [`waker::Waker`], so runtime threads never take the GIL.
+//! its event loop through a [`waker::Waker`], so runtime threads never take the GIL. A forked
+//! process gets its own runtime; see [`process`].
 
 mod blocking;
 mod builder;
@@ -8,35 +9,17 @@ mod errors;
 mod limiter;
 mod memory;
 mod options;
+mod process;
 mod response;
 mod session;
 mod waker;
 
-use std::sync::OnceLock;
-
-use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use tokio::runtime::Runtime;
 
 /// Every allocation of the runtime's threads. With glibc's malloc, a response allocated on one
 /// worker and freed on another thread takes an arena lock both sides wait on.
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-
-/// The runtime every session's connections and requests run on, started on first use.
-fn runtime() -> PyResult<&'static Runtime> {
-    if let Some(running) = RUNTIME.get() {
-        return Ok(running);
-    }
-    let started = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("twinr-worker")
-        .build()
-        .map_err(|error| PyRuntimeError::new_err(format!("tokio runtime: {error}")))?;
-    Ok(RUNTIME.get_or_init(|| started))
-}
 
 #[pymodule(gil_used = true, name = "_twinr")]
 fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {

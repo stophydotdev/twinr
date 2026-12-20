@@ -67,7 +67,7 @@ const limiter = new Limiter({ max: 64 });
 const hints: number = new HintMemory().size;
 new Session({ browser: "chrome", os: "linux", hintMemory: new HintMemory() });
 void hints;
-new Session({ browser: "chrome", os: "linux", limiter, lane: "api", timeout: 10, connectTimeout: 2.5, retries: 0, maxBodySize: 1 << 20, maxRedirects: 5, maxConnections: 8, idleTimeout: 60 });
+new Session({ browser: "chrome", os: "linux", limiter, lane: "api", timeout: 10, connectTimeout: 2.5, retries: 0, maxBodySize: 1 << 20, maxRedirects: 5, redirect: "same-origin", sensitiveHeaders: ["x-api-key"], maxConnections: 8, idleTimeout: 60 });
 const snapshot: LimitSnapshot | null = limiter.snapshot("example.com", "api");
 const inFlight: number | undefined = snapshot?.inFlight;
 void inFlight;

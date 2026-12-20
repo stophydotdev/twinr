@@ -1,5 +1,7 @@
 //! Real pages, labelled by hand: `crates/twinr/fixtures/pages/<label>--<site>.gz`, each the
-//! status line, the headers and the body a request to the site's URL got on 2026-12-14, gzipped.
+//! status line, the headers and the body a request to the site's URL got on 2026-12-14 (on
+//! 2026-12-19 for Amazon's continue-shopping page, Reddit's prove-your-humanity page and x.com's
+//! JavaScript shell), gzipped.
 //! Header values that do not bear on a verdict are `1`, cookies keep only their name, and the
 //! machine's address is `203.0.113.7`. A body that would not fit the repository's file size is
 //! cut, and `x-corpus-length` holds its length: it is padded back with spaces, which add no
@@ -12,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use flate2::read::GzDecoder;
 use twinr_h2::Field;
 
-use crate::verdict::{Verdict, classify};
+use crate::verdict::{Vendor, Verdict, classify};
 
 /// Walls no rule recognises yet: an Akamai denial sent as `application/blank`, and a 403 page
 /// behind Cloudflare whose only sign is its wording, which stay [`Verdict::Refused`].
@@ -90,4 +92,29 @@ fn every_real_page_gets_the_verdict_its_label_names() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+fn verdict_of(name: &str) -> Verdict {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pages");
+    let page = capture(&folder.join(format!("{name}.gz")));
+    classify(page.status, &page.headers, &page.body, UNIX_EPOCH)
+}
+
+#[test]
+fn amazon_and_reddit_interstitials_are_walls_and_the_x_shell_is_hollow() {
+    let wall = |vendor, signal| Verdict::Walled { vendor, signal };
+    let cases = [
+        (
+            "wall-amazon--amazon-continue-shopping",
+            wall(Vendor::Amazon, "validate-captcha"),
+        ),
+        (
+            "wall-other--reddit-prove-humanity",
+            wall(Vendor::Other, "reddit-prove-humanity"),
+        ),
+        ("ok--x-javascript-shell", Verdict::Hollow),
+    ];
+    for (name, expected) in cases {
+        assert_eq!(verdict_of(name), expected, "{name}");
+    }
 }

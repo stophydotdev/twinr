@@ -10,6 +10,7 @@ pub(crate) struct Limits {
     pub(crate) timeout: Duration,
     pub(crate) max_connections: usize,
     pub(crate) idle_timeout: Duration,
+    pub(crate) body_idle_timeout: Duration,
     pub(crate) retries: u32,
 }
 
@@ -47,6 +48,15 @@ impl SessionBuilder {
     #[must_use]
     pub const fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.limits.connect_timeout = timeout;
+        self
+    }
+
+    /// How long a response body may go without a byte arriving; 30 seconds by default. A body
+    /// that stalls longer fails with [`Error::BodyIdleTimeout`], before the request's
+    /// [`timeout`](Self::timeout) would end it.
+    #[must_use]
+    pub const fn body_idle_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.body_idle_timeout = timeout;
         self
     }
 

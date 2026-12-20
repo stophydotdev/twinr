@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
+use tokio::time::Instant;
+
 use super::Response;
 use super::body::Whole;
 use crate::Error;
@@ -24,6 +26,7 @@ struct State<T> {
     value: Option<T>,
     waker: Option<Waker>,
     sender_gone: bool,
+    arrived: Option<Instant>,
 }
 
 impl<T> Default for State<T> {
@@ -32,6 +35,7 @@ impl<T> Default for State<T> {
             value: None,
             waker: None,
             sender_gone: false,
+            arrived: None,
         }
     }
 }
@@ -125,6 +129,13 @@ impl<T: Kept> Sender<T> {
         Ok(())
     }
 
+    /// Notes that bytes of what the value is made of arrived now, before it is sent.
+    pub(super) fn arrived(&self) {
+        if let Some(slot) = &self.0 {
+            lock(&slot.state).arrived = Some(Instant::now());
+        }
+    }
+
     /// Whether the receiver is gone, so nothing sent would be read.
     pub(super) fn is_closed(&self) -> bool {
         let slot = self.0.as_ref();
@@ -148,6 +159,11 @@ impl<T: Kept> Drop for Sender<T> {
 }
 
 impl<T: Kept> Receiver<T> {
+    /// When the sender last noted bytes arriving, if it did.
+    pub(super) fn arrived(&self) -> Option<Instant> {
+        self.0.as_ref().and_then(|slot| lock(&slot.state).arrived)
+    }
+
     /// The value if it was sent, without waiting.
     #[cfg(test)]
     pub(super) fn try_recv(&mut self) -> Result<T, Closed> {

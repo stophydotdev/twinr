@@ -10,7 +10,9 @@ use super::SessionBuilder;
 
 impl SessionBuilder {
     /// Shares `budget` with every session using it. By default there is no shared limit.
-    /// Each attempt needs its full body limit free or fails without waiting. A request's
+    /// A body is charged as it arrives and as it decodes, never its whole limit up front; one
+    /// that does not fit fails with [`Error::BodyBudgetExceeded`](crate::Error::BodyBudgetExceeded)
+    /// without waiting. A request's
     /// [`crate::RequestBuilder::max_body_size`] overrides [`Self::max_body_size`].
     #[must_use]
     pub fn body_budget(mut self, budget: &BodyBudget) -> Self {
@@ -46,7 +48,8 @@ impl SessionBuilder {
     /// `--resolve` does, for every port. The addresses still pass the session's
     /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
     /// [`PrivateAddresses::Allow`], or [`PrivateAddresses::AllowPinned`] to keep refusing every
-    /// other host that is not public. Through an `http://` or `socks5h://` proxy, which resolves
+    /// other host that is not public. Through an `http://` proxy `CONNECT` names a pinned
+    /// address unless the session trusts the host; through a `socks5h://` proxy, which resolves
     /// the name itself, a pin answers only the local check made before the tunnel.
     #[must_use]
     pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {

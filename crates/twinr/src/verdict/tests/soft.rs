@@ -52,3 +52,32 @@ fn pages_near_a_soft_wall_are_not_walls() {
         assert_eq!(verdict, expected);
     }
 }
+
+#[test]
+fn a_short_page_with_text_of_its_own_is_not_hollow_whatever_its_noscript_says() {
+    let page = |extra: &str| {
+        format!(
+            "<html><head>{extra}</head><body><h1>Opening hours</h1><p>Mon to Fri, 9 to 5.</p></body></html>"
+        )
+    };
+    for hidden in [
+        "<title>JavaScript is not available</title>",
+        "<noscript>JavaScript is not available</noscript>",
+        "<script>// JavaScript is not available</script>",
+        "<!-- JavaScript is not available -->",
+    ] {
+        assert_eq!(html(200, page(hidden)), Verdict::Ok, "{hidden}");
+    }
+    let shell =
+        "<body><svg></svg><noscript><h1>JavaScript is not available.</h1></noscript></body>";
+    assert_eq!(html(200, shell), Verdict::Hollow);
+    let form = shell.replace(
+        "</body>",
+        "<form action=/search><input name=q></form></body>",
+    );
+    assert_eq!(
+        html(200, &form),
+        Verdict::Ok,
+        "a page with a form shows something to use"
+    );
+}

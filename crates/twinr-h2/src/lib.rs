@@ -29,7 +29,7 @@ use std::{fmt, io, sync::Arc};
 
 use bytes::Bytes;
 
-pub use client::{Body, Client, Driver, Request, Response, connect};
+pub use client::{Body, Charge, Client, Driver, Request, Response, connect};
 use frame::ErrorCode;
 pub use spec::{
     Dependency, FieldName, H2Spec, HeadersPriority, HpackPolicy, Huffman, IndexLimit, Indexing,
@@ -71,6 +71,7 @@ impl fmt::Debug for Field {
 
 /// Why a request or a connection failed.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The transport failed; the connection is gone.
     Io(Arc<io::Error>),

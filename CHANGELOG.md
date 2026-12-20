@@ -6,18 +6,37 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Added
 
+- `RedirectPolicy`: `Follow` (the default), `SameOrigin`, which returns the first 3xx to another origin, or `Manual`, per session or request. Node takes `redirect` and `sensitiveHeaders`, Python `redirect=` and `sensitive_headers=`.
+- `twinr::warm()` builds the bundled roots, trust anchors and wall rules on the caller's thread, which a session otherwise builds on a thread of its own; a process that forks after building a session calls it first. The Python package does.
+- Every npm package, wheel and crate ships `THIRD_PARTY_NOTICES`: the licence of each linked crate and of BoringSSL, and where the profiles came from.
 - `Resend::StaleConnection`: a `GET`, `HEAD` or `OPTIONS` whose pooled connection fails before any response byte, or whose stream it refuses, goes out once more on another connection, as Chrome sends it, without spending a retry.
 
 ### Changed
 
+- `RequestBuilder::on_head` is called with each head's status and headers and returns a `ControlFlow`; `Break` stops the request before that head's body is read, so a caller can refuse a download by its `content-type`. It fails with `Error::Cancelled { status }`, never retried; an HTTP/2 stream is reset with `CANCEL`, an HTTP/1.1 connection closed.
+- Every public error enum in the three crates is `#[non_exhaustive]`.
+- `BodyBudget` charges a body as it arrives and as it decodes, instead of reserving `max_body_size` before each request, so a `HEAD`, 204 or 304 is charged nothing, a peer that announces a large body and stalls holds only what it sent, and a small compressed body cannot decode past the budget. A request that is cancelled, times out or is dropped gives back what it held at once, and a decode nobody waits for stops. A body that does not fit fails with `Error::BodyBudgetExceeded` after its head; `requested` is what it needed. `twinr_h2::Client::send_charged` takes the `Charge` called with each DATA payload.
+- The BoringSSL forks are pinned at `92f4753`, published as 5.6.3, the cc build twinr is tested with; `xtask/package.py` refuses to skip a published fork crate whose files differ.
 - Fewer round trips: a followed redirect's body of up to 16 KiB is read, within 5 s and the deadline, so an HTTP/1.1 connection carries the next hop and an HTTP/2 stream ends without a reset; a proxy's name is resolved through the session's resolver and its 60 s cache, each address but the last given 2 s; the private-address check runs while the proxy is dialed and still passes before any byte reaches it.
 - Dialed sockets send TCP keepalives every 45 s, Chrome's interval.
 - Less work per response: wall markers are searched in the first 16 KiB of a page that is not refused, the only part its rules read; a one-chunk HTTP/1.1 body is kept without a copy; a jar of 180 cookies or fewer skips the per-site purge; a full pool evicts its least recently used connection without sorting every route.
 
 ### Fixed
 
+- A body may stack at most 5 content codings; more fail with `Error::Decode`.
+- A body that stops arriving fails with `Error::BodyIdleTimeout` once no byte of it has come for `body_idle_timeout`, 30 seconds by default, instead of holding the request to its total timeout: `BodyIdleTimeoutError` in Node, `errors.BodyIdleTimeout` in Python. Over HTTP/2 a frame's padding is not progress, a second frame trickling in after a first one is, and a body already whole is read even when no idle time is left.
+- An HTTP/2 peer allowing 0 concurrent streams no longer holds requests to their deadline: the pool dials another connection. The HPACK encoder keeps at most 64 KiB of dynamic table whatever the peer allows.
+- The `Limiter`'s baseline probe ends after 15 seconds even with fewer than 10 samples, instead of holding the site at 3 requests in flight for good, and a sample that arrives after that is not one of its samples.
+- Python: a process forked after twinr started builds its own runtime instead of hanging every request; a session made before the fork raises `RuntimeError` in the child, and closing or dropping it there never waits on a lock the parent held.
+- Node: `Response.text()` decodes in Rust a charset `TextDecoder` refuses, such as `ISO-2022-KR`, instead of throwing.
+- Verdicts: Amazon's "Click the button below to continue shopping" page and Reddit's "Prove your humanity" challenge are walls, and x.com's "JavaScript is not available" shell is hollow; each was `ok`. A page is that shell only when it shows no text and no form, so a short page whose `<noscript>` says the same is not.
 - A DNS lookup cancelled with its request no longer stays in the resolver's cache unanswered, holding a place and pushing out answered hosts.
 - An HTTP/1.1 response head over 256 KiB is refused when its end arrives in the same read, and a whole chunk size line over 4 KiB is refused; trailers are no longer searched from their start on every read.
+
+### Security
+
+- A redirect to another origin drops the caller's `authorization`, `cookie`, `proxy-authorization` and every `SessionBuilder::sensitive_header`; before, only `authorization`.
+- Through an `http://` proxy, `CONNECT` names the address that passed the private-address check, so the proxy cannot resolve the host again to a private one; TLS and `Host` still name the host. A `socks5h://` proxy gets the same address for a host the session does not trust.
 
 ## [0.2.0]
 
@@ -44,82 +63,7 @@ The repository takes the shape of one main crate with its profiles beside it, an
 - Profiles checked against a third-party capture are labelled: `profiles/<browser>/third-party.<os>.json`, separate from the byte captures.
 - `crates/twinr/examples`: a GET with its verdict, a sticky proxy session, a fork with imported cookies, and a crawl.
 
-## [0.1.2]
-
-### Added
-
-- `Session::fork`: a session with its own empty cookie jar that shares everything else, connections included, so independent callers can share a pool without sharing cookies.
-- `RequestBuilder::follow_redirects`: `false` answers a redirect with the redirect itself.
-- `RequestBuilder::proxy` and `RequestBuilder::no_proxy`: one request through another proxy, or none, in place of the session's. The pool keys connections by origin and proxy, credentials included, so a connection opened through one proxy or username never carries a request for another, or a direct one.
-- `RequestBuilder::override_header`: sends a `user-agent`, `accept-language`, `priority` or `sec-ch-ua*` value the persona doesn't, in the persona's slot, for a caller that forwards another client's headers. `header` still refuses them with `Conflict`.
-- `RequestBuilder::on_head`: a callback each response head calls as it arrives, before its body, so a caller racing routes can tell one that answered from one still waiting.
-- `SessionBuilder::connect_to`: dials a host at an address and port of your own, as curl's `--connect-to` does, while `Host` and the TLS server name keep the URL's, as for a test server on a port of its own.
-- `PrivateAddresses::AllowPinned`: refuses private addresses as `Block` does, except at host names pinned with `SessionBuilder::resolve`, so a test server on loopback can sit beside URLs from untrusted users. IP literals and every other name stay refused.
-- Safari 27.2 on macOS: `Browser::Safari`, and `"safari"` in the Node and Python packages, captured from real Safari 27.2 (21625.2.8.18.4) on macOS 26.7.3 over HTTP/2, HTTP/1.1 by TLS and plain `http`, with its link navigations, cookies and form submissions.
-- Templates for a form submitted with `POST`, `navigation_post`, `http1_post` and `http1_insecure_post`, for a browser that orders a form otherwise than a navigation, as Safari does. The capture tool writes them only then.
-- `connection_window_update_percent` in an HTTP/2 spec: when the connection returns received bytes, where that differs from the streams, as Safari returns a stream's past 24% of its window and the connection's past 50%.
-- A BoringSSL patch for Safari's `ClientHello`: its two ECDHE 3DES suites, and a signature algorithm it lists twice.
-
-### Changed
-
-- A failed DNS lookup is `Error::NoSuchHost` when the name has no address, which is not retried, or `Error::ResolverUnavailable` when the resolver gave no answer, which is retried as before; both were `Error::Io`. The Node and Python packages have an error class for each.
-- A TLS spec may list a signature scheme twice, as Safari does: `Invalid::DuplicateSignatureScheme` is gone.
-
-## [0.1.1]
-
-### Fixed
-
-- The `twinr` crate itself is on crates.io: 0.1.0 published its dependencies, then crates.io's limit on new crates refused `twinr`.
-- A release publishes only the crates whose version crates.io doesn't have, so the patched `boring` crates, whose version follows BoringSSL's, are not published twice, and a release that stopped partway can run again.
-- The release no longer ties the staging of `twinr` to one version of the `twinr-capture` dev-dependency.
-
-### Changed
-
-- New README, and new pages on npm, PyPI and crates.io.
-
-## [0.1.0]
-
-The first release.
-
-### Profiles
-
-- Chrome 100 to 159 and Firefox 115 to 162 on Linux, Chrome 145 to 157 on Windows and 145 to 158 on macOS, each a JSON file made from that release's own build and proven in CI against bytes captured from it: the TLS `ClientHello`, HTTP/2 SETTINGS, `WINDOW_UPDATE`, priorities, HPACK, header order, client hints and the HTTP/1.1 head.
-- A setting BoringSSL can't send fails `build` with a typed `Gap`, unless `accept_tls_gaps` lists it.
-- A session can be built from a real browser's `User-Agent`, and its `userAgentData` or `sec-ch-ua*` headers, picking the bundled persona with the same browser, major version and OS, so cookies that browser earned keep working.
-
-### Sessions and requests
-
-- One identity per session: profile, Chrome-faithful cookie jar, connection pool, proxy (`http://`, `socks5://`, `socks5h://`) and locale.
-- HTTP/2 and HTTP/1.1, one HTTP/2 connection per origin as Chrome keeps, strict HTTP/1.1 parsing, gzip, brotli, zstd and deflate.
-- Cookie import and export in the DevTools and Playwright format.
-- Session limits: timeouts, body size on the wire and decoded, redirects, connections, and repeats of failed tries that are safe to repeat.
-- Per-request `timeout`, `header_timeout` and `max_body_size`, with `Error::HeaderTimeout`.
-- `BodyBudget`: a body memory budget shared across sessions, with `Error::BodyBudgetExceeded`.
-- `Response::attempts`: every try with its protocol, connection reuse, time to headers and encoded body bytes.
-- `Limiter`: an adaptive in-flight limit per site and lane, shared across sessions.
-- `HintMemory`: the client hints origins asked for, shared across sessions, so a new session sends them up front as Chrome does on a later visit.
-- `Resolver`: a shared DNS answer cache with coalesced lookups, and `resolve` pins like curl's `--resolve`.
-- Private and loopback addresses refused on every redirect hop.
-- Crawling with scopes, `robots.txt`, sitemaps and checkpoints, behind the `crawl` feature.
-
-### TLS
-
-- Certificates are verified against the bundled Chrome Root Store on every OS, as Chrome does.
-- twinr's BoringSSL is built with every symbol prefixed `TWINR_`, so a binary can also link another BoringSSL, such as `wreq`'s.
-
-### Verdicts
-
-- `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused` and `Throttled { retry_after }` on every response, for Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva, AWS WAF, Fastly, Vercel, Sucuri, Anubis, SiteGround, Hostinger, SafeLine, Amazon, Google, Alibaba and generic captcha gates, including walls served with a 200.
-- `twinr::verdict` judges a response fetched by any client.
-
-### Packages
-
-- `@stophy/twinr` for Node.js 20+, ESM and CommonJS, typed, prebuilt for Linux, macOS and Windows.
-- `twinr` for Python 3.10+, asyncio and `twinr.blocking`, typed, prebuilt for Linux and macOS.
-- One error class per `twinr::Error` variant in each.
+Earlier releases are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 [Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/stophydotdev/twinr/compare/v0.1.2...v0.2.0
-[0.1.2]: https://github.com/stophydotdev/twinr/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/stophydotdev/twinr/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/stophydotdev/twinr/releases/tag/v0.1.0

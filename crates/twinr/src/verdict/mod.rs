@@ -63,7 +63,8 @@ pub enum Vendor {
 pub enum Verdict {
     /// No wall, throttle or empty shell was found.
     Ok,
-    /// A 200 HTML page with no visible content: an empty shell or a JavaScript-only interstitial.
+    /// A 200 HTML page with no visible content: an empty shell, a JavaScript-only interstitial,
+    /// or a page that only says JavaScript is not available.
     Hollow,
     /// A bot wall answered instead of the page.
     Walled {
@@ -107,9 +108,13 @@ pub(crate) fn classify(status: u16, headers: &[Field], body: &[u8], now: SystemT
     match (status, asked) {
         (429, retry_after) | (503, retry_after @ Some(_)) => Verdict::Throttled { retry_after },
         _ if REFUSING_STATUSES.contains(&status) => Verdict::Refused,
-        (200, _) if small && page.looks_like_html() && page.shows_nothing() => Verdict::Hollow,
+        (200, _) if small && page.looks_like_html() && hollow(&page) => Verdict::Hollow,
         _ => Verdict::Ok,
     }
+}
+
+fn hollow(page: &Page<'_>) -> bool {
+    page.shows_nothing() || page.only_asks_for_javascript()
 }
 
 /// Builds the automaton the first verdicts search with, so the first response does not wait for

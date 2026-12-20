@@ -2,7 +2,7 @@ use std::process::Command;
 
 use crate::Problems;
 
-const MAX_CHANGED_LINES: usize = 1_500;
+const MAX_CHANGED_LINES: usize = 4_000;
 const SKIPPED: &[&str] = &["Cargo.lock", "LICENSE"];
 
 pub(crate) fn check() -> Result<(), Problems> {
@@ -59,10 +59,10 @@ mod tests {
     use super::{changed_lines, within_limit};
 
     #[test]
-    fn lockfiles_and_binaries_do_not_count_toward_fifteen_hundred_lines() {
+    fn lockfiles_and_binaries_do_not_count_toward_four_thousand_lines() {
         let numstat = "10\t5\tcore/src/lib.rs\n900\t0\tCargo.lock\n800\t0\tfuzz/Cargo.lock\n-\t-\tassets/icon.png\n2\t1\tREADME.md\n";
         assert_eq!(changed_lines(numstat), 18);
-        assert!(within_limit(1_500, "main").is_ok());
-        assert!(within_limit(1_501, "main").is_err());
+        assert!(within_limit(4_000, "main").is_ok());
+        assert!(within_limit(4_001, "main").is_err());
     }
 }

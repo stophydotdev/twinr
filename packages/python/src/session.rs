@@ -30,12 +30,13 @@ impl Session {
     #[new]
     #[pyo3(signature = (*, browser = None, os = None, **options))]
     fn new(
+        py: Python<'_>,
         browser: Option<&str>,
         os: Option<&str>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
         Ok(Self {
-            held: Held::build(browser, os, options)?,
+            held: Held::build(py, browser, os, options)?,
             last_loop: Mutex::new(None),
         })
     }

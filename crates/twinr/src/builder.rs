@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Once};
-use std::thread;
+use std::sync::Arc;
 use std::time::Duration;
 
 use twinr_tls::{Gap, Roots};
@@ -15,6 +14,7 @@ use crate::locale::Locale;
 use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
+use crate::redirect::RedirectPolicy;
 use crate::resolver::{Names, Pinned, Resolver};
 use crate::session::{Inner, Session};
 use crate::settings::Settings;
@@ -44,17 +44,8 @@ pub struct SessionBuilder {
     body_budget: Option<BodyBudget>,
     limiter: Option<Limiter>,
     hint_memory: Option<HintMemory>,
-}
-
-/// Set once the first session built in this process has started parsing the trust anchors and the
-/// Chrome Root Store and building the verdict automaton on their own thread, while its first
-/// connection is dialed.
-static WARMED: Once = Once::new();
-
-fn warm() {
-    twinr_tls::warm_anchors();
-    twinr_tls::warm_roots();
-    crate::verdict::warm();
+    redirects: RedirectPolicy,
+    sensitive_headers: Vec<String>,
 }
 
 impl SessionBuilder {
@@ -77,6 +68,8 @@ impl SessionBuilder {
             limiter: None,
             body_budget: None,
             hint_memory: None,
+            redirects: RedirectPolicy::Follow,
+            sensitive_headers: Vec::new(),
             limits: Limits {
                 max_redirects: 20,
                 max_body: 20 * 1024 * 1024,
@@ -84,6 +77,7 @@ impl SessionBuilder {
                 timeout: Duration::from_secs(120),
                 max_connections: 256,
                 idle_timeout: Duration::from_secs(300),
+                body_idle_timeout: Duration::from_secs(30),
                 retries: 2,
             },
         }
@@ -191,7 +185,7 @@ impl SessionBuilder {
                 "a direct policy requires direct public connections".into(),
             ));
         }
-        WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
+        warm::in_background();
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
         let templates = templates::templates(&persona, accept_language.as_deref());
@@ -228,6 +222,8 @@ impl SessionBuilder {
                     .map(|limiter| (limiter, self.settings.lane.unwrap_or_default())),
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 hints,
+                redirects: self.redirects,
+                sensitive_headers: self.sensitive_headers,
             }),
             jar: Arc::default(),
         })
@@ -279,8 +275,10 @@ impl SessionBuilder {
 
 mod agent;
 mod limits;
+mod redirects;
 mod shared;
 mod templates;
 #[cfg(test)]
 mod tests;
 mod tls;
+pub(crate) mod warm;

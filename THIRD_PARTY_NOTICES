@@ -1,7 +1,8 @@
 Third-party notices
 
 twinr's profiles are checked against data from other projects. Nothing below is linked into
-twinr's code.
+twinr's code. The crates, npm packages and wheels ship this file after the licences of what they
+do link, BoringSSL and the Rust crates, which `python3 xtask/notices.py` writes.
 
 leyline-http
 https://github.com/manaforged/leyline-http

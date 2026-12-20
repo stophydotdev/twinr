@@ -2,6 +2,7 @@ use std::io;
 
 /// Why a persona failed to load, a session failed to build, or a request failed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The persona file is not persona JSON.
     #[error("persona JSON: {0}")]
@@ -114,6 +115,17 @@ pub enum Error {
     /// [`header_timeout`](crate::RequestBuilder::header_timeout).
     #[error("no response head before the header timeout")]
     HeaderTimeout,
+    /// A response body went longer than its
+    /// [`body_idle_timeout`](crate::RequestBuilder::body_idle_timeout) without a byte arriving.
+    #[error("no byte of the body arrived for {0:?}")]
+    BodyIdleTimeout(std::time::Duration),
+    /// The request's [`on_head`](crate::RequestBuilder::on_head) stopped it at a response head
+    /// with this `status`, before the head's body was read.
+    #[error("on_head stopped the request at a {status} response head")]
+    Cancelled {
+        /// The status of the head it stopped at.
+        status: u16,
+    },
     /// The session's [`Limiter`](crate::Limiter) had no free slot for the site before the
     /// request's timeout, or the site's `Retry-After` outlasts it.
     #[error("no request slot freed for {site} in lane {lane:?} before the timeout")]
@@ -123,14 +135,15 @@ pub enum Error {
         /// The lane the session was given.
         lane: String,
     },
-    /// The shared response body budget cannot admit another attempt.
+    /// The shared response body budget cannot hold this response's body.
     #[error("body budget exhausted: requested {requested} bytes, {available} of {limit} available")]
     BodyBudgetExceeded {
         /// Total budget in bytes.
         limit: usize,
-        /// The attempt's body cap in bytes.
+        /// The bytes the body needed held when it was refused: its declared length, what had
+        /// arrived, or its decoded length.
         requested: usize,
-        /// Bytes available when admission failed.
+        /// Bytes available when it was refused.
         available: usize,
     },
     /// A response body, as it arrived or after a content coding, grew past its limit: the
