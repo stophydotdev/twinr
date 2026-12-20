@@ -1,6 +1,6 @@
 # @stophy/twinr
 
-**The HTTP client for Node.js that looks like a real browser, down to the bytes.**
+The HTTP client for Node.js that looks like a real browser, down to the bytes.
 
 [![npm](https://img.shields.io/npm/v/@stophy/twinr.svg)](https://www.npmjs.com/package/@stophy/twinr) [![CI](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml/badge.svg)](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/twinr/blob/main/LICENSE)
 
@@ -16,7 +16,7 @@ Node.js 20 or later, ESM and CommonJS, written in TypeScript. Prebuilt for Linux
 
 ## Features
 
-- Chrome 100–159 and Firefox 115–162, each checked against bytes captured from the real browser
+- Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each checked against bytes captured from the real browser
 - A verdict on every response, for 17 bot-wall vendors and captcha gates
 - Parallel requests share one HTTP/2 connection, as Chrome's do
 - Sessions built from a real browser's `User-Agent`, for cookie handoff
