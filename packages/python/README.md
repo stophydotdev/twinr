@@ -1,6 +1,6 @@
 # twinr
 
-**The HTTP client for Python that looks like a real browser, down to the bytes.**
+The HTTP client for Python that looks like a real browser, down to the bytes.
 
 [![PyPI](https://img.shields.io/pypi/v/twinr.svg)](https://pypi.org/project/twinr/) [![CI](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml/badge.svg)](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/twinr/blob/main/LICENSE)
 
@@ -16,7 +16,7 @@ Python 3.10 or later on Linux and macOS, fully typed. One abi3 wheel per platfor
 
 ## Features
 
-- Chrome 100–159 and Firefox 115–162, each checked against bytes captured from the real browser
+- Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each checked against bytes captured from the real browser
 - A verdict on every response, for 17 bot-wall vendors and captcha gates
 - asyncio and blocking sessions; concurrent requests share one HTTP/2 connection, as Chrome's do
 - Sessions built from a real browser's `User-Agent`, for cookie handoff
