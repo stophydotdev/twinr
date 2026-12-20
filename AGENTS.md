@@ -45,5 +45,5 @@ Tool configs live in `Cargo.toml` and `.cargo/`.
 
 - Title: `type(scope): what changed`, lowercase. Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `ci`. Scope is the folder (`core`, not `crates`), or `repo` for root files.
 - Body sections: What, Why, How, Proof (command and output, or a screenshot). End with `Built by <model> (<model id>) in <harness>`.
-- One problem per PR, under 3,000 changed lines. `Cargo.lock`, `LICENSE` and deleted files don't count.
+- One problem per PR, under 4,000 changed lines. `Cargo.lock`, `LICENSE` and deleted files don't count.
 - Squash-merge with the PR title.
