@@ -202,3 +202,26 @@ async fn a_socks_proxy_that_never_answers_fails_at_the_connect_timeout() {
         "{stalled:?}"
     );
 }
+
+#[tokio::test]
+async fn socks5h_names_the_checked_address_for_a_host_the_session_does_not_trust() {
+    let server = Server::start(|_| Reply::ok("by checked address")).await;
+    let (proxy, asked) = socks_to(server.port, None).await;
+    let proxy = format!("socks5h://127.0.0.1:{proxy}");
+    let public: std::net::IpAddr = PUBLIC_LITERAL.parse().unwrap();
+    let session = through(&server, &proxy, PrivateAddresses::Block).resolve("h1.test", [public]);
+    let session = session.build().unwrap();
+    let page = session
+        .get(&format!("https://h1.test:{}/", server.port))
+        .send()
+        .await;
+    assert_eq!(page.unwrap().text(), "by checked address");
+    let destination = format!("{PUBLIC_LITERAL}:{}", server.port);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [Asked {
+            destination,
+            login: None
+        }]
+    );
+}

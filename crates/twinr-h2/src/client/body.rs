@@ -132,16 +132,19 @@ impl Body {
 }
 
 /// The next chunk of `body`, or `None` once `idle` passes from this call or from the last byte
-/// of a buffered body arriving, whichever is later, without one.
+/// of a buffered body arriving, whichever is later, without one. The body is asked at least
+/// once, so one already whole is read even when `idle` is zero or the time is up.
 async fn chunk_within(body: &mut Body, idle: Duration) -> Option<Option<Result<Bytes, Error>>> {
     let since = Instant::now();
     let due = |waiting: &Body| waiting.last_arrival().map_or(since, |at| at.max(since)) + idle;
-    while due(body) > Instant::now() {
+    loop {
         if let Ok(next) = tokio::time::timeout_at(due(body), body.chunk()).await {
             return Some(next);
         }
+        if due(body) <= Instant::now() {
+            return None;
+        }
     }
-    None
 }
 
 /// `pieces` as one buffer, copied only when there is more than one.

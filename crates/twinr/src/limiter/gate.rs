@@ -109,13 +109,7 @@ impl Gate {
         if let Some(until) = self.paused_until.filter(|until| *until > now) {
             return Admit::Paused(until);
         }
-        if self
-            .probe
-            .as_ref()
-            .is_some_and(|probe| now >= probe.started + PROBE_MAX)
-        {
-            self.end_probe(now);
-        }
+        self.end_expired_probe(now);
         if self.probe.is_none() && now >= self.next_probe {
             self.probes += 1;
             self.probe = Some(Probe {
@@ -142,6 +136,7 @@ impl Gate {
     }
 
     pub(super) fn release(&mut self, ticket: Ticket, outcome: Outcome, now: Instant) {
+        self.end_expired_probe(now);
         self.in_flight = self.in_flight.saturating_sub(1);
         self.used = now;
         match outcome {
@@ -203,6 +198,18 @@ impl Gate {
         probe.samples += 1;
         probe.total += latency;
         if probe.samples >= PROBE_SAMPLES {
+            self.end_probe(now);
+        }
+    }
+
+    /// Ends a probe that has run [`PROBE_MAX`], so a sample that arrives after it is not one of
+    /// its samples.
+    fn end_expired_probe(&mut self, now: Instant) {
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|probe| now >= probe.started + PROBE_MAX)
+        {
             self.end_probe(now);
         }
     }

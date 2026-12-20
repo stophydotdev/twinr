@@ -4,8 +4,7 @@ use super::stream::{BlockStart, Remote, StreamError, malformed};
 use super::{Conn, Stream};
 use crate::Error;
 use crate::frame::{
-    Continuation, Data, ErrorCode, Frame, FrameError, MAX_31_BIT, Ping, PushPromise, Reset,
-    StreamId,
+    Continuation, Data, ErrorCode, Frame, FrameError, Ping, PushPromise, Reset, StreamId,
 };
 use crate::hpack::HpackError;
 
@@ -41,7 +40,10 @@ impl Conn {
 
     fn on_frames(&mut self, buf: &mut BytesMut, frames_left: &mut usize) -> Result<(), Error> {
         while *frames_left > 0 {
-            match Frame::parse(buf, self.local_max_frame_size) {
+            let parsed = Frame::parse(buf, self.local_max_frame_size);
+            let whole = !matches!(parsed, Ok(None));
+            self.partial_data = self.partial_data.filter(|_| !whole);
+            match parsed {
                 Ok(Some(frame)) => self.on_frame(frame)?,
                 Ok(None) => break,
                 Err(FrameError {
@@ -55,28 +57,6 @@ impl Conn {
         }
         self.on_partial(buf);
         Ok(())
-    }
-
-    /// Notes, for the stream a DATA frame still incomplete in `buf` belongs to, that more of
-    /// its payload arrived since the last read, so a large frame trickling in counts as
-    /// progress before it is whole.
-    fn on_partial(&mut self, buf: &[u8]) {
-        let header: Option<[u8; 9]> = buf.get(..9).and_then(|header| header.try_into().ok());
-        let Some([.., kind, _, a, b, c, d]) = header else {
-            return;
-        };
-        let id = u32::from_be_bytes([a, b, c, d]) & MAX_31_BIT;
-        let seen = (id, buf.len());
-        let grew = self
-            .partial_data
-            .is_none_or(|(at, len)| at != id || len < buf.len());
-        self.partial_data = Some(seen);
-        if kind != 0 || buf.len() == 9 || !grew {
-            return;
-        }
-        if let Some(stream) = StreamId::new(id).and_then(|id| self.streams.get(&id)) {
-            stream.touch();
-        }
     }
 
     fn on_stream_error(

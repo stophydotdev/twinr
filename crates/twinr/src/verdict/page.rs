@@ -3,7 +3,6 @@ use std::cell::OnceCell;
 use super::Vendor;
 use super::html::{Visible, without_byte_order_mark};
 use super::markers::{Found, WALLS, Wall};
-use super::table::GATE_TEXT_BYTES;
 use super::text::{contains_phrase_ci, find_ci, has_edge_id, has_reference_number, starts_with_ci};
 use twinr_h2::Field;
 
@@ -153,15 +152,17 @@ impl<'r> Page<'r> {
     }
 
     /// Whether the page shows nothing but a request to turn JavaScript on: one of
-    /// [`NO_SCRIPT_SHELLS`] in its first 16 KiB and at most [`GATE_TEXT_BYTES`] of text, as x.com
-    /// answers before its script renders anything.
+    /// [`NO_SCRIPT_SHELLS`] in its first 16 KiB, and no visible text and no form, as x.com
+    /// answers before its script renders anything, its words in a `<noscript>` beside a logo.
+    /// A page that shows any text of its own is not a shell, whatever its `<noscript>` says.
     pub(super) fn only_asks_for_javascript(&self) -> bool {
         let body = self.scanned_body();
         let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
         let asks = NO_SCRIPT_SHELLS
             .iter()
             .any(|phrase| find_ci(early, phrase).is_some());
-        asks && self.visible().text <= GATE_TEXT_BYTES
+        let visible = self.visible();
+        asks && visible.text == 0 && !visible.form
     }
 
     fn scanned_body(&self) -> &'r [u8] {

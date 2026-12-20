@@ -222,3 +222,19 @@ fn a_probe_cut_short_keeps_the_samples_it_has() {
     assert!(admitted(&mut gate, start + Duration::from_secs(15)).is_some());
     assert_eq!(gate.baseline, Some(Duration::from_millis(100)));
 }
+
+#[test]
+fn a_sample_that_lands_after_the_probe_expired_is_not_one_of_its_samples() {
+    let start = Instant::now();
+    let mut gate = Gate::new(20, 100, start);
+    let early = admitted(&mut gate, start).unwrap();
+    let late = admitted(&mut gate, start).unwrap();
+    gate.release(early, Outcome::Sample(Duration::from_millis(100)), start);
+    let after_expiry = start + Duration::from_secs(30);
+    gate.release(late, Outcome::Sample(Duration::from_secs(30)), after_expiry);
+    assert_eq!(
+        gate.baseline,
+        Some(Duration::from_millis(100)),
+        "the expired probe ended at the release, with only the sample it had"
+    );
+}

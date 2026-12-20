@@ -129,18 +129,39 @@ def published_files(name, version):
     }
 
 
-def published_from_stage(folder, name, version):
-    """Whether crates.io's `name` `version` was packaged from the fork as staged in `folder`.
+# Files Cargo writes into a crate itself, so they never match a staged file byte for byte.
+GENERATED = {"Cargo.toml", "Cargo.lock", ".cargo_vcs_info.json"}
 
-    Its `Cargo.toml.orig` is the manifest it was staged with, and every other file it holds is
-    byte for byte a staged file; Cargo writes `Cargo.toml` and `Cargo.lock` itself.
-    """
-    staged = STAGE / folder
-    files = published_files(name, version)
-    files["Cargo.toml"] = files.pop("Cargo.toml.orig")
-    files.pop("Cargo.lock", None)
-    files.pop(".cargo_vcs_info.json", None)
-    return all((staged / path).is_file() and (staged / path).read_bytes() == data for path, data in files.items())
+
+def packaged_files(name):
+    """The files `cargo package` would put in the staged crate `name`, by path inside it."""
+    listed = subprocess.check_output(["cargo", "package", "--list", "--allow-dirty", "-p", name], cwd=STAGE, text=True)
+    return set(listed.split())
+
+
+def same_as_stage(published, packaged, staged):
+    """Whether `published`, a crate's files by path, holds exactly the files in `packaged` and
+    each byte for byte as in the folder `staged`: a staged file the crate lacks counts as a
+    difference too. Its `Cargo.toml.orig` is the staged `Cargo.toml`; Cargo writes
+    [`GENERATED`] itself."""
+    held = {path for path in published if path not in GENERATED}
+    if held != {path for path in packaged if path not in GENERATED}:
+        return False
+    source = {path: "Cargo.toml" if path == "Cargo.toml.orig" else path for path in held}
+    return all((staged / source[path]).is_file() and (staged / source[path]).read_bytes() == published[path] for path in held)
+
+
+def published_from_stage(folder, name, version):
+    """Whether crates.io's `name` `version` was packaged from the fork as staged in `folder`."""
+    return same_as_stage(published_files(name, version), packaged_files(name), STAGE / folder)
+
+
+def write_workspace(members, dependencies, workspace):
+    (STAGE / "Cargo.toml").write_text(
+        f'[workspace]\nmembers = {json.dumps(members)}\nresolver = "3"\n'
+        f'[workspace.dependencies]\n{dependencies}\n[workspace.package]{workspace}'
+    )
+    shutil.copyfile(ROOT / "Cargo.lock", STAGE / "Cargo.lock")
 
 
 def staged_version(folder, workspace_version):
@@ -159,6 +180,7 @@ def main():
     stage_libraries()
     workspace = (ROOT / "Cargo.toml").read_text().split("[workspace.package]", 1)[1]
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    write_workspace(list(FORKS + LIBRARIES), dependencies, workspace)
     new, published = [], []
     for folder in FORKS + LIBRARIES:
         name, crate_version = staged_version(folder, version)
@@ -178,11 +200,7 @@ def main():
         for dependent in new:
             manifest = STAGE / dependent / "Cargo.toml"
             manifest.write_text(re.sub(rf'path = "\.\./{folder}", ', "", manifest.read_text()))
-    (STAGE / "Cargo.toml").write_text(
-        f'[workspace]\nmembers = {json.dumps(new)}\nresolver = "3"\n'
-        f'[workspace.dependencies]\n{dependencies}\n[workspace.package]{workspace}'
-    )
-    shutil.copyfile(ROOT / "Cargo.lock", STAGE / "Cargo.lock")
+    write_workspace(new, dependencies, workspace)
     cargo("package", "--workspace", "--registry", "crates-io", "--allow-dirty", cwd=STAGE)
 
 

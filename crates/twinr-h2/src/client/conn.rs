@@ -1,6 +1,7 @@
 mod control;
 pub(super) mod idle;
 mod inbound;
+mod partial;
 mod recv;
 mod stream;
 
@@ -55,7 +56,8 @@ pub(super) struct Conn {
     block: BytesMut,
     idle: IdleFrames,
     held: Vec<StreamId>,
-    /// The stream and the bytes held when a DATA frame was last left incomplete in the buffer.
+    /// The stream, and the payload bytes that had arrived, of the DATA frame last left
+    /// incomplete in the buffer; cleared once a frame is whole.
     partial_data: Option<(u32, usize)>,
 }
 

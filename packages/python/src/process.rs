@@ -14,6 +14,10 @@ use twinr::Resolver;
 static RUNTIME: PerProcess<&'static Runtime> = PerProcess::new();
 static RESOLVER: PerProcess<Resolver> = PerProcess::new();
 
+/// A value built once per process. Its lock is taken only with the GIL held, which the
+/// `Python` token [`get_or_try_init`](Self::get_or_try_init) asks for proves, and never released
+/// inside: Python forks only from the thread holding the GIL, so no other thread is ever inside
+/// the lock when a child is made, and the child never finds it held.
 struct PerProcess<T>(Mutex<Option<(u32, T)>>);
 
 impl<T: Clone> PerProcess<T> {
@@ -25,7 +29,11 @@ impl<T: Clone> PerProcess<T> {
         clippy::mem_forget,
         reason = "a value inherited across fork may refer to threads, tasks or locks of the parent, and dropping it in the child could wait on them forever"
     )]
-    fn get_or_try_init(&self, build: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
+    fn get_or_try_init(
+        &self,
+        _attached: Python<'_>,
+        build: impl FnOnce() -> PyResult<T>,
+    ) -> PyResult<T> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let pid = std::process::id();
         match held.take() {
@@ -44,8 +52,8 @@ impl<T: Clone> PerProcess<T> {
 }
 
 /// The runtime this process's sessions run on, started on first use.
-pub(crate) fn runtime() -> PyResult<&'static Runtime> {
-    RUNTIME.get_or_try_init(|| {
+pub(crate) fn runtime(py: Python<'_>) -> PyResult<&'static Runtime> {
+    RUNTIME.get_or_try_init(py, || {
         let started = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("twinr-worker")
@@ -57,8 +65,8 @@ pub(crate) fn runtime() -> PyResult<&'static Runtime> {
 
 /// The DNS cache this process's sessions share. A parent's could hold a lookup that runtime
 /// started, which the child would wait on forever.
-pub(crate) fn resolver() -> PyResult<Resolver> {
-    RESOLVER.get_or_try_init(|| Ok(Resolver::new()))
+pub(crate) fn resolver(py: Python<'_>) -> PyResult<Resolver> {
+    RESOLVER.get_or_try_init(py, || Ok(Resolver::new()))
 }
 
 /// Who may use a session: only the process that built it. A forked child's copy points at
@@ -69,6 +77,12 @@ pub(crate) struct Owner(u32);
 impl Owner {
     pub(crate) fn current() -> Self {
         Self(std::process::id())
+    }
+
+    /// An owner that is not this process, as a session made before a fork has in the child.
+    #[cfg(test)]
+    pub(crate) const fn another_process() -> Self {
+        Self(0)
     }
 
     pub(crate) fn is_current(&self) -> bool {

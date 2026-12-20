@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Once};
-use std::thread;
+use std::sync::Arc;
 use std::time::Duration;
 
 use twinr_tls::{Gap, Roots};
@@ -47,17 +46,6 @@ pub struct SessionBuilder {
     hint_memory: Option<HintMemory>,
     redirects: RedirectPolicy,
     sensitive_headers: Vec<String>,
-}
-
-/// Set once the first session built in this process has started parsing the trust anchors and the
-/// Chrome Root Store and building the verdict automaton on their own thread, while its first
-/// connection is dialed.
-static WARMED: Once = Once::new();
-
-fn warm() {
-    twinr_tls::warm_anchors();
-    twinr_tls::warm_roots();
-    crate::verdict::warm();
 }
 
 impl SessionBuilder {
@@ -197,7 +185,7 @@ impl SessionBuilder {
                 "a direct policy requires direct public connections".into(),
             ));
         }
-        WARMED.call_once(|| drop(thread::Builder::new().name("twinr-warm".into()).spawn(warm)));
+        warm::in_background();
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
         let templates = templates::templates(&persona, accept_language.as_deref());
@@ -293,3 +281,4 @@ mod templates;
 #[cfg(test)]
 mod tests;
 mod tls;
+pub(crate) mod warm;

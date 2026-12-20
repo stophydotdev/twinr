@@ -7,6 +7,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 ### Added
 
 - `RedirectPolicy`: `Follow` (the default), `SameOrigin`, which returns the first 3xx to another origin, or `Manual`, per session or request. Node takes `redirect` and `sensitiveHeaders`, Python `redirect=` and `sensitive_headers=`.
+- `twinr::warm()` builds the bundled roots, trust anchors and wall rules on the caller's thread, which a session otherwise builds on a thread of its own; a process that forks after building a session calls it first. The Python package does.
 - Every npm package, wheel and crate ships `THIRD_PARTY_NOTICES`: the licence of each linked crate and of BoringSSL, and where the profiles came from.
 - `Resend::StaleConnection`: a `GET`, `HEAD` or `OPTIONS` whose pooled connection fails before any response byte, or whose stream it refuses, goes out once more on another connection, as Chrome sends it, without spending a retry.
 
@@ -14,7 +15,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 - `RequestBuilder::on_head` is called with each head's status and headers and returns a `ControlFlow`; `Break` stops the request before that head's body is read, so a caller can refuse a download by its `content-type`. It fails with `Error::Cancelled { status }`, never retried; an HTTP/2 stream is reset with `CANCEL`, an HTTP/1.1 connection closed.
 - Every public error enum in the three crates is `#[non_exhaustive]`.
-- `BodyBudget` charges a body as it arrives and as it decodes, instead of reserving `max_body_size` before each request, so a `HEAD`, 204 or 304 is charged nothing and a small compressed body cannot decode past the budget. A body that does not fit fails with `Error::BodyBudgetExceeded` after its head; `requested` is what it needed. `twinr_h2::Client::send_charged` takes the `Charge` called with each DATA payload.
+- `BodyBudget` charges a body as it arrives and as it decodes, instead of reserving `max_body_size` before each request, so a `HEAD`, 204 or 304 is charged nothing, a peer that announces a large body and stalls holds only what it sent, and a small compressed body cannot decode past the budget. A request that is cancelled, times out or is dropped gives back what it held at once, and a decode nobody waits for stops. A body that does not fit fails with `Error::BodyBudgetExceeded` after its head; `requested` is what it needed. `twinr_h2::Client::send_charged` takes the `Charge` called with each DATA payload.
 - The BoringSSL forks are pinned at `92f4753`, published as 5.6.3, the cc build twinr is tested with; `xtask/package.py` refuses to skip a published fork crate whose files differ.
 - Fewer round trips: a followed redirect's body of up to 16 KiB is read, within 5 s and the deadline, so an HTTP/1.1 connection carries the next hop and an HTTP/2 stream ends without a reset; a proxy's name is resolved through the session's resolver and its 60 s cache, each address but the last given 2 s; the private-address check runs while the proxy is dialed and still passes before any byte reaches it.
 - Dialed sockets send TCP keepalives every 45 s, Chrome's interval.
@@ -22,19 +23,20 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Fixed
 
-- A body that stops arriving fails with `Error::BodyIdleTimeout` once no byte of it has come for `body_idle_timeout`, 30 seconds by default, instead of holding the request to its total timeout: `BodyIdleTimeoutError` in Node, `errors.BodyIdleTimeout` in Python.
+- A body may stack at most 5 content codings; more fail with `Error::Decode`.
+- A body that stops arriving fails with `Error::BodyIdleTimeout` once no byte of it has come for `body_idle_timeout`, 30 seconds by default, instead of holding the request to its total timeout: `BodyIdleTimeoutError` in Node, `errors.BodyIdleTimeout` in Python. Over HTTP/2 a frame's padding is not progress, a second frame trickling in after a first one is, and a body already whole is read even when no idle time is left.
 - An HTTP/2 peer allowing 0 concurrent streams no longer holds requests to their deadline: the pool dials another connection. The HPACK encoder keeps at most 64 KiB of dynamic table whatever the peer allows.
-- The `Limiter`'s baseline probe ends after 15 seconds even with fewer than 10 samples, instead of holding the site at 3 requests in flight for good.
-- Python: a process forked after twinr started builds its own runtime instead of hanging every request; a session made before the fork raises `RuntimeError` in the child.
+- The `Limiter`'s baseline probe ends after 15 seconds even with fewer than 10 samples, instead of holding the site at 3 requests in flight for good, and a sample that arrives after that is not one of its samples.
+- Python: a process forked after twinr started builds its own runtime instead of hanging every request; a session made before the fork raises `RuntimeError` in the child, and closing or dropping it there never waits on a lock the parent held.
 - Node: `Response.text()` decodes in Rust a charset `TextDecoder` refuses, such as `ISO-2022-KR`, instead of throwing.
-- Verdicts: Amazon's "Click the button below to continue shopping" page and Reddit's "Prove your humanity" challenge are walls, and x.com's "JavaScript is not available" shell is hollow; each was `ok`.
+- Verdicts: Amazon's "Click the button below to continue shopping" page and Reddit's "Prove your humanity" challenge are walls, and x.com's "JavaScript is not available" shell is hollow; each was `ok`. A page is that shell only when it shows no text and no form, so a short page whose `<noscript>` says the same is not.
 - A DNS lookup cancelled with its request no longer stays in the resolver's cache unanswered, holding a place and pushing out answered hosts.
 - An HTTP/1.1 response head over 256 KiB is refused when its end arrives in the same read, and a whole chunk size line over 4 KiB is refused; trailers are no longer searched from their start on every read.
 
 ### Security
 
 - A redirect to another origin drops the caller's `authorization`, `cookie`, `proxy-authorization` and every `SessionBuilder::sensitive_header`; before, only `authorization`.
-- Through an `http://` proxy, `CONNECT` names the address that passed the private-address check, so the proxy cannot resolve the host again to a private one; TLS and `Host` still name the host.
+- Through an `http://` proxy, `CONNECT` names the address that passed the private-address check, so the proxy cannot resolve the host again to a private one; TLS and `Host` still name the host. A `socks5h://` proxy gets the same address for a host the session does not trust.
 
 ## [0.2.0]
 

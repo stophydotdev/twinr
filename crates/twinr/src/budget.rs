@@ -8,11 +8,12 @@ use crate::Error;
 /// A shared allowance for in-flight and retained response bodies. Clones share the same bytes.
 /// Attach it to one or more sessions with [`crate::SessionBuilder::body_budget`].
 ///
-/// A body is charged as it arrives, never its [`crate::RequestBuilder::max_body_size`] up
-/// front: an HTTP/2 body by each DATA payload as the connection receives it, an HTTP/1.1 body
-/// by the length its framing declares and then by each chunk past it, so a `HEAD`, 204 or 304
-/// is charged nothing. A body that does not fit fails with [`Error::BodyBudgetExceeded`] and
-/// gives back what it held; a request cancelled midway gives it back once its stream ends.
+/// A body is charged as it arrives, never its [`crate::RequestBuilder::max_body_size`] nor the
+/// length it announces up front: an HTTP/2 body by each DATA payload as the connection
+/// receives it, an HTTP/1.1 body by each chunk as it is read, so a `HEAD`, 204 or 304 is charged
+/// nothing and a peer that announces a large body and stalls holds only what it sent. A body
+/// that does not fit fails with [`Error::BodyBudgetExceeded`] and gives back what it held; a
+/// request that stops, cancelled, timed out or dropped, gives back what it held at once.
 /// After decoding, the decoded length
 /// counts, until the last handle to the bytes (including a slice) is dropped. This counts
 /// payload bytes, not allocation capacity, temporary decoder buffers or caller copies.
@@ -108,21 +109,31 @@ impl Drop for Reservation {
 }
 
 /// A request's reservation where both the request and its HTTP/2 connection reach it: the
-/// connection grows it by each DATA payload as it arrives, and whichever of them lets go last
-/// gives it back, so a stream reset or a request cancelled midway returns what it held.
-#[derive(Clone)]
-pub(crate) struct Charged(Arc<Mutex<(Option<Reservation>, Option<Error>)>>);
+/// connection grows it by each DATA payload as it arrives. The request's handle, from
+/// [`new`](Self::new), gives it back as soon as the request lets go of it, on a cancel, a
+/// timeout, a redirect or an error, without waiting for the connection to see the stream end;
+/// the connection then charges nothing more.
+pub(crate) struct Charged {
+    shared: Arc<Mutex<(Option<Reservation>, Option<Error>)>>,
+    request: bool,
+}
 
 impl Charged {
     pub(crate) fn new(reservation: Reservation) -> Self {
-        Self(Arc::new(Mutex::new((Some(reservation), None))))
+        Self {
+            shared: Arc::new(Mutex::new((Some(reservation), None))),
+            request: true,
+        }
     }
 
     /// The connection's side: grows the reservation by each payload, and keeps the refusal for
     /// [`take`](Self::take) when the budget cannot hold one.
     pub(crate) fn h2(&self) -> twinr_h2::Charge {
-        let shared = self.clone();
-        twinr_h2::Charge(Box::new(move |bytes| shared.charge(bytes)))
+        let connection = Self {
+            shared: Arc::clone(&self.shared),
+            request: false,
+        };
+        twinr_h2::Charge(Box::new(move |bytes| connection.charge(bytes)))
     }
 
     fn charge(&self, bytes: usize) -> bool {
@@ -143,7 +154,15 @@ impl Charged {
     }
 
     fn lock(&self) -> MutexGuard<'_, (Option<Reservation>, Option<Error>)> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for Charged {
+    fn drop(&mut self) {
+        if self.request {
+            drop(self.take());
+        }
     }
 }
 

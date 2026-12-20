@@ -46,7 +46,7 @@ impl Waker {
     /// Starts `request` on the runtime to resolve `future`, which cancelling then stops.
     pub(crate) fn start(&self, future: &Bound<'_, PyAny>, request: RequestBuilder) -> PyResult<()> {
         let (queue, pending) = (Arc::clone(&self.queue), future.clone().unbind());
-        let task = runtime()?.spawn(async move {
+        let task = runtime(future.py())?.spawn(async move {
             let result = request.send().await;
             queue.finish(pending, result);
         });

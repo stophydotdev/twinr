@@ -4,6 +4,8 @@
 import asyncio
 import os
 import signal
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 
@@ -84,3 +86,26 @@ def test_a_forked_child_gets_its_own_runtime_and_refuses_the_parents_sessions(se
             os._exit(code)
     assert exit_code(pid) == 0, "0 is success; None means the child hung past the deadline"
     assert inherited.get(server.url + "/").content == PAGE
+
+
+
+THREADS_AFTER_FIRST_SESSION = """
+import glob
+import twinr.blocking
+
+twinr.blocking.Session(browser="chrome", os="linux")
+for path in glob.glob("/proc/self/task/*/comm"):
+    try:
+        print(open(path).read().strip())
+    except OSError:
+        pass
+"""
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/task"), reason="lists threads through Linux's /proc")
+def test_the_first_session_builds_its_tables_before_it_returns_not_on_a_thread_a_fork_could_cut() -> None:
+    """gunicorn's `--preload` builds sessions in a fresh process and forks at once. A child that
+    inherited the roots or the wall rules half built by another thread would wait on them
+    forever, so the Python package builds them on the caller's thread, holding the GIL."""
+    ran = subprocess.run([sys.executable, "-c", THREADS_AFTER_FIRST_SESSION], capture_output=True, text=True, check=True)
+    assert "twinr-warm" not in ran.stdout.split("\n")

@@ -9,6 +9,11 @@ use crate::error::Error;
 
 const BROTLI_BUFFER: usize = 4096;
 
+/// The most content codings one body may stack. Each layer's output is held while the next is
+/// decoded, so a long stack such as `gzip, gzip, ...` would hold far more than the budget
+/// charges; real servers send one.
+const MAX_CODINGS: usize = 5;
+
 /// The largest zstd window decoded: 8 MiB, the most RFC 9659 lets an HTTP encoder use and,
 /// inferred from Chromium's `ZstdSourceStream`, the most Chrome accepts. It bounds the memory one
 /// frame header can ask for.
@@ -53,6 +58,10 @@ pub(crate) fn decode_charged(
         })
         .collect();
     match codings {
+        Some(codings) if codings.len() > MAX_CODINGS => Err(Error::Decode {
+            coding: "content-encoding",
+            reason: format!("{} codings, more than {MAX_CODINGS}", codings.len()),
+        }),
         Some(codings) => {
             let undo = |layer: Bytes, coding: &Coding| coding.undo(&layer, limit, &mut *charge);
             codings.iter().rev().try_fold(body, undo)

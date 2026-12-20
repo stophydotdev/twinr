@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
@@ -19,12 +19,17 @@ pub(crate) struct Held {
 }
 
 impl Held {
+    /// Builds the session, first building on this thread, with the GIL held, the tables a
+    /// session would otherwise build on a thread of its own, so a process forked right after,
+    /// as gunicorn's `--preload` forks, never inherits one half built.
     pub(crate) fn build(
+        py: Python<'_>,
         browser: Option<&str>,
         os: Option<&str>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
-        let mut builder = twinr::Session::builder().resolver(&crate::process::resolver()?);
+        twinr::warm();
+        let mut builder = twinr::Session::builder().resolver(&crate::process::resolver(py)?);
         if let Some(browser) = browser {
             builder = builder.browser(named(browser, Browser::ALL, Browser::key, "browser")?);
         }
@@ -101,16 +106,12 @@ impl Held {
         py.import("json")?.call_method1("loads", (text,))
     }
 
-    #[expect(
-        clippy::mem_forget,
-        reason = "a forked child's copy of a session points at sockets and tasks its parent still owns; dropping it would deregister them from the parent's runtime"
-    )]
+    /// Closes the session in the process that built it. In a forked child it does nothing and
+    /// never takes the lock, which a thread of the parent may have held at the fork; the copy
+    /// stays unusable, as [`Owner::check`] refuses it.
     pub(crate) fn close(&self) {
-        let closed = self.lock().take();
         if self.owner.is_current() {
-            drop(closed);
-        } else {
-            std::mem::forget(closed);
+            drop(self.lock().take());
         }
     }
 
@@ -121,15 +122,24 @@ impl Held {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<twinr::Session>> {
-        self.session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl Drop for Held {
+    #[expect(
+        clippy::mem_forget,
+        reason = "a forked child's copy of a session points at sockets and tasks its parent still owns; dropping it would deregister them from the parent's runtime"
+    )]
     fn drop(&mut self) {
-        self.close();
+        if self.owner.is_current() {
+            return self.close();
+        }
+        let inherited = self
+            .session
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::forget(inherited.take());
     }
 }
 
@@ -239,4 +249,37 @@ fn bytes(value: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
         return Ok(text.to_str()?.as_bytes().to_vec());
     }
     Ok(value.cast::<PyBytes>()?.as_bytes().to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    use super::{Held, Mutex};
+    use crate::process::Owner;
+
+    #[test]
+    #[expect(
+        clippy::mem_forget,
+        reason = "a lock guard never released is what a child inherits from a parent thread that held it at the fork"
+    )]
+    fn a_forked_child_closes_and_drops_its_parents_session_without_taking_its_lock() {
+        let held = Arc::new(Held {
+            session: Mutex::new(None),
+            owner: Owner::another_process(),
+        });
+        std::mem::forget(held.session.lock());
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            held.close();
+            drop(held);
+            done.send(()).unwrap();
+        });
+        let waited = finished.recv_timeout(Duration::from_secs(5));
+        assert!(
+            waited.is_ok(),
+            "close or drop waited on a lock held at the fork"
+        );
+    }
 }

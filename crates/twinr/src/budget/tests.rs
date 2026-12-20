@@ -248,3 +248,5 @@ async fn a_decoder_stops_as_soon_as_its_output_outgrows_the_budget() {
     assert!(early, "{refused:?}");
     assert_eq!(budget.available(), 1 << 20);
 }
+
+mod released;

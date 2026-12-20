@@ -18,6 +18,7 @@ mod pr;
 mod profiles;
 mod repo;
 mod roots;
+mod scripts;
 
 use std::io::Write;
 use std::process::{Command, ExitCode};

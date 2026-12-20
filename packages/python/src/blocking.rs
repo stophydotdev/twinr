@@ -24,11 +24,12 @@ impl Session {
     #[new]
     #[pyo3(signature = (*, browser = None, os = None, **options))]
     fn new(
+        py: Python<'_>,
         browser: Option<&str>,
         os: Option<&str>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
-        let held = Held::build(browser, os, options)?;
+        let held = Held::build(py, browser, os, options)?;
         Ok(Self { held })
     }
 
@@ -87,7 +88,7 @@ impl Session {
 }
 
 fn send(py: Python<'_>, request: RequestBuilder) -> PyResult<Response> {
-    let runtime = runtime()?;
+    let runtime = runtime(py)?;
     let result = py.detach(|| runtime.block_on(request.send()));
     result
         .map(Response::new)

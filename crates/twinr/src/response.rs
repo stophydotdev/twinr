@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -68,12 +69,11 @@ impl Response {
             .join(",");
         let encoded_len = response.body.len();
         let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
+        let abandoned = Abandoned::default();
+        let given_up = Arc::clone(&abandoned.0);
         let finish = move || {
             let mut reservation = reservation;
-            let mut charge = |decoded: usize| match reservation.as_mut() {
-                Some(held) if decoded > held.held() => held.grow_to(decoded),
-                _ => Ok(()),
-            };
+            let mut charge = |decoded| hold_decoded(&given_up, reservation.as_mut(), decoded);
             let encoded = std::mem::take(&mut response.body);
             let decoded = decode_charged(encoded, &codings, limit, &mut charge)?;
             response.body = match reservation {
@@ -129,6 +129,34 @@ impl Response {
     }
 }
 
+/// Grows `reservation` to `decoded` bytes, unless the request gave up waiting: then it stops
+/// the decoder.
+fn hold_decoded(
+    given_up: &AtomicBool,
+    reservation: Option<&mut Reservation>,
+    decoded: usize,
+) -> Result<(), Error> {
+    if given_up.load(Relaxed) {
+        return Err(Error::Timeout);
+    }
+    match reservation {
+        Some(held) if decoded > held.held() => held.grow_to(decoded),
+        _ => Ok(()),
+    }
+}
+
+/// Set once the request stops waiting for its body to decode, as it does when dropped at its
+/// timeout: the decoder, on a blocking thread, then stops at its next step and gives back its
+/// reservation instead of finishing a body nobody reads.
+#[derive(Default)]
+struct Abandoned(Arc<AtomicBool>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 /// A response head and its body still to read, over either protocol.
 pub(crate) struct Answer {
     pub(crate) status: u16,
@@ -178,9 +206,9 @@ impl Answer {
 }
 
 /// Reads `body` and the reservation charged for it: an HTTP/2 body's grew by each payload as
-/// the connection received it; an HTTP/1.1 body's is grown here by what its framing says is
-/// coming, then by each chunk past that, so a `HEAD`, 204 or 304 is charged nothing. It fails
-/// once `idle` passes without a byte of the body arriving.
+/// the connection received it; an HTTP/1.1 body's is grown here by each chunk as it arrives,
+/// never by what its framing promises, so a peer that announces 20 MiB and stalls holds none
+/// of the budget. It fails once `idle` passes without a byte of the body arriving.
 async fn read_body(
     body: &mut Body,
     (limit, idle): (usize, Duration),
@@ -211,7 +239,6 @@ async fn read_body(
     if left.is_some_and(|left| left > limit) {
         return Err(Error::BodyTooLarge { limit });
     }
-    hold(left.unwrap_or_default())?;
     let mut first: Option<Bytes> = None;
     let mut all = BytesMut::new();
     while let Some(chunk) = next_within(idle, body.chunk()).await? {

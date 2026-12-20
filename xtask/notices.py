@@ -33,8 +33,9 @@ REPOSITORY_LICENCES = {
     "https://github.com/napi-rs/napi-rs": "napi-rs.LICENSE",
     "https://github.com/dropbox/rust-alloc-no-stdlib": "rust-alloc-no-stdlib.LICENSE",
 }
-# boring-sys builds the BoringSSL tree of this crates.io archive; build/fetch.rs pins its hash.
-BORINGSSL_FETCH = "boring-sys/build/fetch.rs"
+# boring-sys builds the BoringSSL tree of this crates.io archive; build/fetch.rs, beside its
+# Cargo.toml in a git checkout and in a crates.io package alike, pins its hash.
+BORINGSSL_FETCH = "build/fetch.rs"
 RULE = "=" * 100
 
 
@@ -79,11 +80,17 @@ def licence_files(package):
     return files
 
 
+def boringssl_fetch(manifest_path):
+    """The build script of the boring-sys whose `Cargo.toml` is `manifest_path` that pins
+    BoringSSL's archive."""
+    return Path(manifest_path).parent / BORINGSSL_FETCH
+
+
 def boringssl_licence(meta):
     """BoringSSL's LICENSE from the archive boring-sys builds, checked against the SHA-256 its
     build script pins."""
     boring = next(item for item in meta["packages"] if item["name"] == "boring-sys")
-    fetch = (Path(boring["manifest_path"]).parents[1] / BORINGSSL_FETCH).read_text()
+    fetch = boringssl_fetch(boring["manifest_path"]).read_text()
     pinned = {key: re.search(rf'const {key}: &str = "([^"]+)";', fetch).group(1) for key in ("ARCHIVE_URL", "ARCHIVE_SHA256", "TREE")}
     cache = ROOT / "target" / "notices" / pinned["ARCHIVE_URL"].rsplit("/", 1)[1]
     archive = cache.read_bytes() if cache.is_file() else b""

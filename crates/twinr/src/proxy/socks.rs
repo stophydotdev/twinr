@@ -32,8 +32,10 @@ pub(crate) const REFUSED_CREDENTIALS: u16 = 407;
 /// How to reach a target through a SOCKS5 proxy.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Socks5 {
-    /// Whether the proxy resolves the target's name (`socks5h://`), or twinr does and sends it
-    /// an address (`socks5://`).
+    /// Whether the proxy may resolve the target's name (`socks5h://`), or twinr does and sends
+    /// it an address (`socks5://`). The name goes to the proxy only for a host the session
+    /// trusts; any other gets the address that passed the private-address check, as an HTTP
+    /// proxy's `CONNECT` does, so the proxy cannot resolve it again to a private one.
     remote_dns: bool,
     credentials: Option<(Vec<u8>, Vec<u8>)>,
 }
@@ -64,9 +66,10 @@ impl Socks5 {
         self.credentials.is_some()
     }
 
-    /// Opens a tunnel to `target`. With remote DNS the host goes to the proxy by name, after the
-    /// same local check an HTTP `CONNECT` gets; otherwise twinr resolves it, keeps the addresses
-    /// `private` allows and asks the proxy for each in turn until one connects.
+    /// Opens a tunnel to `target`. With remote DNS it gets the same local check an HTTP
+    /// `CONNECT` gets and names the address that passed it, or the host by name when the
+    /// session trusts it; otherwise twinr resolves it, keeps the addresses `private` allows and
+    /// asks the proxy for each in turn until one connects.
     pub(super) async fn connect(
         &self,
         proxy: &Proxy,
@@ -74,8 +77,11 @@ impl Socks5 {
         names: &Names,
     ) -> Result<TcpStream, Error> {
         if self.remote_dns {
-            let destination = destination_by_name(target)?;
-            let (stream, _) = proxy.dial_checked(target, names).await?;
+            let (stream, checked) = proxy.dial_checked(target, names).await?;
+            let destination = match checked {
+                Some(address) => destination_by_address(address),
+                None => destination_by_name(target)?,
+            };
             return self.handshake(stream, &destination).await;
         }
         let mut tried = Err(Error::ProxyRefused(HOST_UNREACHABLE));
