@@ -1,6 +1,6 @@
 # twinr
 
-**The HTTP client that looks like a real browser, down to the bytes.**
+The HTTP client that looks like a real browser, down to the bytes.
 
 [![crates.io](https://img.shields.io/crates/v/twinr.svg)](https://crates.io/crates/twinr) [![docs.rs](https://img.shields.io/docsrs/twinr)](https://docs.rs/twinr) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/twinr/blob/main/LICENSE)
 
@@ -33,7 +33,7 @@ async fn main() -> Result<(), twinr::Error> {
 }
 ```
 
-- **Profiles are data.** Chrome 155–159, Edge 159, Brave 159, Opera 142 and Firefox 160–162 on Linux, Chrome 155–157 on Windows, Chrome 155–158 and Safari 27 on macOS, Safari 27 on iOS, one JSON file per release in `profiles/`, golden-tested against bytes captured from that release.
+- **Profiles are data.** Chrome 155 to 159, Edge 159, Brave 159, Opera 142 and Firefox 160 to 162 on Linux, Chrome 155 to 157 on Windows, Chrome 155 to 158 and Safari 27 on macOS, and Safari 27 on iOS, one JSON file per release in `profiles/`, golden-tested against bytes captured from that release.
 - **No silent differences.** If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with a typed `Gap`.
 - **Verdicts.** `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused` or `Throttled { retry_after }` on every response; `twinr::verdict` judges any client's response the same way.
 - **Cookie handoff.** `SessionBuilder::user_agent` picks the profile a real browser's `User-Agent` names, so cookies it earned keep working.
@@ -45,7 +45,7 @@ Some parts twinr keeps instead of a common crate, because the crate would change
 
 - **Cookie jar.** `cookie_store` has no `Priority` attribute and no Chrome eviction (per-site and per-jar limits, emptied in priority rounds), which `import_cookies` and `export_cookies` keep.
 - **HTTP/1.1 response parser.** `httparse` accepts a head with bare `LF` line endings, which twinr refuses along with obs-folds, bare `CR`, `NUL` and heads past Chrome's 256 KiB.
-- **Resolver.** Chrome on Linux asks `getaddrinfo`, which reports no TTL, and keeps each answer 60 seconds; twinr does the same. `hickory-resolver` would resolve without the system's `nsswitch`, and through an `http://` or `socks5h://` proxy the proxy resolves the name anyway, so the local answer only feeds the private-address check.
+- **Resolver.** Chrome on Linux asks `getaddrinfo`, which reports no TTL, and keeps each answer 60 seconds; twinr does the same. `hickory-resolver` would resolve without the system's `nsswitch`, and the answer that passes the private-address check is the address twinr connects to, through a proxy too.
 
 | Feature | Default | Adds |
 |---|---|---|

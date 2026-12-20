@@ -1,6 +1,6 @@
 # twinr against other browser-impersonating clients
 
-Machine: AMD EPYC 9684X 96-Core Processor, 4 cores, Linux 6.18.66-cloudflare-microvm-2026.12.2. Every number is a median over 5 runs per client (cold start: 10), with the range in brackets in the detailed tables; bold marks the best.
+Machine: a 4-core AMD EPYC cloud VM on Linux 6.18. Every number is a median over 5 runs per client (cold start: 10), with the range in brackets in the detailed tables; bold marks the best.
 
 | Client | Runs through | Version | Newest Chrome vs the real one | req/s, sequential | req/s, 64 in flight, one session | req/s, 32 sessions x 8 in flight | CPU µs/req, 64 in flight | Engine-thread CPU µs/req, 64 in flight | Cold start, ms | KiB per idle session |
 |---|---|---|---|---|---|---|---|---|---|---|
