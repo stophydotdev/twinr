@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Changed
+
+- Less CPU per response: a page is scanned for visible text only once it holds a no-script phrase, a page that is neither refused nor a block page is searched only for the strings its rules can read, with an automaton small enough to stay in cache, and each socket read lands in one reused buffer per thread instead of a fresh 64 KiB allocation. A verdict on a real page takes about half the time, and a request allocates about a tenth of the bytes.
+
 ## [0.2.0]
 
 ### Added

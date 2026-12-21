@@ -8,8 +8,6 @@ use twinr_h2::Field;
 
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 const SMALL_PAGE_BYTES: usize = 16 * 1024;
-/// What a page that only asks for JavaScript says in place of its content.
-const NO_SCRIPT_SHELLS: [&[u8]; 1] = [b"javascript is not available"];
 
 pub(super) struct Rule {
     pub(super) vendor: Vendor,
@@ -125,10 +123,20 @@ impl<'r> Page<'r> {
 
     /// The strings the wall rules search for that the read part of the body holds: all of a
     /// refused page's, and the first 16 KiB of any other, the only part its rules look at.
+    ///
+    /// A page that is neither refused nor a block page is judged only by its first 16 KiB's
+    /// any-page strings and no-script phrases, so only those are searched for.
     fn found(&self) -> Found {
-        *self
-            .found
-            .get_or_init(|| WALLS.find(self.marker_body(), SMALL_PAGE_BYTES))
+        *self.found.get_or_init(|| self.search())
+    }
+
+    fn search(&self) -> Found {
+        let body = self.marker_body();
+        if self.block_page_body().is_empty() {
+            WALLS.find_on_any_page(body, SMALL_PAGE_BYTES)
+        } else {
+            WALLS.find(body, SMALL_PAGE_BYTES)
+        }
     }
 
     fn marker_body(&self) -> &'r [u8] {
@@ -151,18 +159,17 @@ impl<'r> Page<'r> {
         )
     }
 
-    /// Whether the page shows nothing but a request to turn JavaScript on: one of
-    /// [`NO_SCRIPT_SHELLS`] in its first 16 KiB, and no visible text and no form, as x.com
-    /// answers before its script renders anything, its words in a `<noscript>` beside a logo.
-    /// A page that shows any text of its own is not a shell, whatever its `<noscript>` says.
+    /// Whether the page shows nothing but a request to turn JavaScript on: one of the no-script
+    /// phrases [`WALLS`] searches for in its first 16 KiB, and no visible text and no form, as
+    /// x.com answers before its script renders anything, its words in a `<noscript>` beside a
+    /// logo. A page that shows any text of its own is not a shell, whatever its `<noscript>`
+    /// says. The page is scanned for text only once the phrase is found.
     pub(super) fn only_asks_for_javascript(&self) -> bool {
-        let body = self.scanned_body();
-        let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
-        let asks = NO_SCRIPT_SHELLS
-            .iter()
-            .any(|phrase| find_ci(early, phrase).is_some());
+        if self.found().early & WALLS.no_script == 0 {
+            return false;
+        }
         let visible = self.visible();
-        asks && visible.text == 0 && !visible.form
+        visible.text == 0 && !visible.form
     }
 
     fn scanned_body(&self) -> &'r [u8] {
