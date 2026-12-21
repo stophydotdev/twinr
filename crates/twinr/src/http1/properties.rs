@@ -1,6 +1,8 @@
 //! Properties of the HTTP/1.1 response parser: a head and a chunked body read the same however
 //! the bytes are cut into reads, and the size limits hold whatever the cuts.
 
+use std::fmt::Write;
+
 use bytes::BytesMut;
 use proptest::prelude::*;
 
@@ -11,12 +13,9 @@ use super::parse::{Framing, Head, MAX_HEAD};
 /// What a parsed head says, comparable.
 type Read = (u16, Framing, bool, Vec<(Vec<u8>, Vec<u8>)>);
 
-/// `wire` cut at `cuts`, each a fraction of the way through it.
-fn pieces(wire: &[u8], cuts: &[f64]) -> Vec<Vec<u8>> {
-    let mut at: Vec<usize> = cuts
-        .iter()
-        .map(|cut| (cut * wire.len() as f64) as usize)
-        .collect();
+/// `wire` cut at each of `cuts`, taken modulo its length.
+fn pieces(wire: &[u8], cuts: &[usize]) -> Vec<Vec<u8>> {
+    let mut at: Vec<usize> = cuts.iter().map(|cut| cut % (wire.len() + 1)).collect();
     at.extend([0, wire.len()]);
     at.sort_unstable();
     at.windows(2)
@@ -106,10 +105,10 @@ fn head(fields: &[(String, String)], length: usize, padding: usize) -> Vec<u8> {
         .iter()
         .filter(|(name, _)| !framing.contains(&name.to_ascii_lowercase().as_str()))
     {
-        head.push_str(&format!("{name}: {value}\r\n"));
+        write!(head, "{name}: {value}\r\n").unwrap();
     }
     if padding > 0 {
-        head.push_str(&format!("x-pad: {}\r\n", "p".repeat(padding)));
+        write!(head, "x-pad: {}\r\n", "p".repeat(padding)).unwrap();
     }
     head.push_str("\r\n");
     head.into_bytes()
@@ -143,8 +142,8 @@ fn chunks(body: &[u8], sizes: &[usize], trailers: &[(String, String)]) -> Vec<u8
     wire
 }
 
-fn cuts() -> impl Strategy<Value = Vec<f64>> {
-    proptest::collection::vec(0.0..1.0_f64, 0..24)
+fn cuts() -> impl Strategy<Value = Vec<usize>> {
+    proptest::collection::vec(any::<usize>(), 0..24)
 }
 
 proptest! {

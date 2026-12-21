@@ -33,7 +33,7 @@ fn name() -> impl Strategy<Value = String> {
 fn policy() -> impl Strategy<Value = HpackPolicy> {
     let rule = (name(), proptest::option::of(0..64_usize), indexing());
     let rules = proptest::collection::vec(rule, 0..3);
-    let huffman = prop_oneof![
+    let coding = prop_oneof![
         Just(Huffman::Always),
         Just(Huffman::Never),
         Just(Huffman::WhenShorter)
@@ -41,7 +41,7 @@ fn policy() -> impl Strategy<Value = HpackPolicy> {
     let shape = (
         proptest::option::of(table_size()),
         indexing(),
-        huffman,
+        coding,
         any::<bool>(),
         any::<bool>(),
         any::<bool>(),
@@ -90,10 +90,10 @@ fn blocks() -> impl Strategy<Value = Vec<(Option<u32>, Vec<Field>)>> {
     pool.prop_flat_map(move |pool| {
         let count = pool.len();
         let repeated = (0..count).prop_map(move |at| {
-            let (name, value) = &pool[at];
-            Field::new(name.clone(), value.clone())
+            let (name, bytes) = &pool[at];
+            Field::new(name.clone(), bytes.clone())
         });
-        let fresh = (name(), value.clone()).prop_map(|(name, value)| Field::new(name, value));
+        let fresh = (name(), value.clone()).prop_map(|(name, bytes)| Field::new(name, bytes));
         let field = prop_oneof![repeated, fresh];
         let block = proptest::collection::vec(field, 0..32);
         proptest::collection::vec((proptest::option::of(table_size()), block), 1..12)
