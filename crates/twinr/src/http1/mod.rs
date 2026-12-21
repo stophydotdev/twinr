@@ -5,6 +5,8 @@ mod body;
 mod conn;
 mod head;
 mod parse;
+#[cfg(test)]
+mod properties;
 
 use std::io;
 
