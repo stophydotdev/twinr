@@ -36,11 +36,7 @@ pub(crate) fn find_ci(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     };
     let (lower, upper) = (first.to_ascii_lowercase(), first.to_ascii_uppercase());
     let mut from = 0;
-    while let Some(offset) = haystack
-        .get(from..)?
-        .iter()
-        .position(|&byte| byte == lower || byte == upper)
-    {
+    while let Some(offset) = memchr::memchr2(lower, upper, haystack.get(from..)?) {
         let at = from + offset;
         let tail = haystack.get(at + 1..at + 1 + rest.len());
         if tail.is_some_and(|tail| tail.eq_ignore_ascii_case(rest)) {

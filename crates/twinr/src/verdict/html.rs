@@ -46,10 +46,7 @@ impl Visible {
         };
         let mut rest = without_byte_order_mark(body);
         while !rest.is_empty() && !enough(&scan.page) {
-            let at = rest
-                .iter()
-                .position(|&byte| byte == b'<')
-                .unwrap_or(rest.len());
+            let at = memchr::memchr(b'<', rest).unwrap_or(rest.len());
             let (text, markup) = rest.split_at(at);
             scan.text(text);
             rest = scan.markup(markup);
@@ -158,19 +155,19 @@ pub(crate) fn tag_name(bytes: &[u8]) -> &[u8] {
 }
 
 pub(crate) fn tag_end(bytes: &[u8]) -> (&[u8], &[u8]) {
-    let mut open_quote = None;
-    for (index, &byte) in bytes.iter().enumerate() {
-        match (open_quote, byte) {
-            (None, b'>') => {
-                return (
-                    bytes.get(..index).unwrap_or_default(),
-                    bytes.get(index + 1..).unwrap_or_default(),
-                );
-            }
-            (None, b'"' | b'\'') => open_quote = Some(byte),
-            (Some(quote), _) if quote == byte => open_quote = None,
-            _ => {}
+    let mut from = 0;
+    while let Some(tail) = bytes.get(from..)
+        && let Some(offset) = memchr::memchr3(b'>', b'"', b'\'', tail)
+        && let Some((&found, after)) = tail.get(offset..).and_then(<[u8]>::split_first)
+    {
+        let at = from + offset;
+        if found == b'>' {
+            return (bytes.get(..at).unwrap_or_default(), after);
         }
+        let Some(quoted) = memchr::memchr(found, after) else {
+            break;
+        };
+        from = at + quoted + 2;
     }
     (bytes, &[])
 }

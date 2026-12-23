@@ -158,11 +158,10 @@ impl<'r> Page<'r> {
     pub(super) fn only_asks_for_javascript(&self) -> bool {
         let body = self.scanned_body();
         let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
-        let asks = NO_SCRIPT_SHELLS
-            .iter()
-            .any(|phrase| find_ci(early, phrase).is_some());
-        let visible = self.visible();
-        asks && visible.text == 0 && !visible.form
+        let mut phrases = NO_SCRIPT_SHELLS.iter();
+        phrases.any(|phrase| find_ci(early, phrase).is_some())
+            && self.visible().text == 0
+            && !self.visible().form
     }
 
     fn scanned_body(&self) -> &'r [u8] {
