@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import socket
 import threading
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ import trustme
 from hypercorn.asyncio import serve
 from hypercorn.config import Config
 
+os.environ["no_proxy"] = "*"
 FLAKY: list[str] = []
 HINTED: list[str] = []
 PAGE = b"<html><head><title>hi</title></head><body><p>hello from the test server</p></body></html>"
