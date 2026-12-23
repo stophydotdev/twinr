@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{LazyLock, Once, OnceLock};
 use std::thread;
 
@@ -18,9 +19,9 @@ const REFERENCE: &str = "reference";
 /// all of those strings in a single pass over a page. Each of its match states lists every string
 /// that ends there, so stepping it byte by byte finds overlapping strings too.
 ///
-/// The DFA steps fastest but takes about 1.3 ms to build, so it is built on its own thread and
-/// the NFA, built in about a third of that, answers until it is ready. Both are built from the
-/// same strings with the same options, so they find the same strings.
+/// The DFA steps fastest but takes about 1.3 ms to build, so it is built on its own thread once
+/// enough was searched, and the NFA, built in about a third of that, answers until it is ready.
+/// Both are built from the same strings with the same options, so they find the same strings.
 pub(super) struct Walls {
     strings: Vec<&'static str>,
     first: NFA,
@@ -50,6 +51,11 @@ pub(super) static WALLS: LazyLock<Walls> = LazyLock::new(Walls::new);
 
 /// Set once a thread has been started to build the DFA of [`WALLS`].
 static BUILDING: Once = Once::new();
+
+/// Bytes searched before the DFA is there. It is built once they reach [`WORTH_FAST`], so a
+/// process that reads a page or two never builds it.
+static SCANNED: AtomicUsize = AtomicUsize::new(0);
+const WORTH_FAST: usize = 128 * 1024;
 
 impl Walls {
     #[expect(
@@ -116,7 +122,9 @@ impl Walls {
         if let Some(fast) = self.fast.get() {
             return find_with(fast, body, early_end);
         }
-        BUILDING.call_once(|| drop(thread::Builder::new().spawn(|| WALLS.build_fast())));
+        if SCANNED.fetch_add(body.len(), Relaxed) >= WORTH_FAST {
+            BUILDING.call_once(|| drop(thread::Builder::new().spawn(|| WALLS.build_fast())));
+        }
         find_with(&self.first, body, early_end)
     }
 }

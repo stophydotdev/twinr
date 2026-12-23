@@ -185,7 +185,7 @@ impl SessionBuilder {
                 "a direct policy requires direct public connections".into(),
             ));
         }
-        warm::in_background();
+        warm::in_background(&self.roots);
         let persona = self.identity()?;
         let (locale, accept_language) = self.language(&persona)?;
         let templates = templates::templates(&persona, accept_language.as_deref());
