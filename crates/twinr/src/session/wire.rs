@@ -1,13 +1,30 @@
+use std::cell::Cell;
 use std::io::{self, IoSlice};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::task::{Context, Poll, ready};
 
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 
 /// BoringSSL reads each TLS record in two calls, its 5-byte header and then its body, so the
 /// socket is read through a buffer this large to take several records per read.
 const READ_AHEAD: usize = 64 * 1024;
+
+thread_local! {
+    /// The buffer the last connection read on this thread emptied, for the next one to fill.
+    static SPARE: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+}
+
+fn spare() -> Vec<u8> {
+    let mut buffer = SPARE.try_with(Cell::take).unwrap_or_default();
+    buffer.reserve_exact(READ_AHEAD);
+    buffer
+}
+
+fn give_back(mut buffer: Vec<u8>) {
+    buffer.clear();
+    SPARE.try_with(|kept| kept.set(buffer)).ok();
+}
 
 /// A connection's TCP stream, read through a buffer that exists only while bytes wait in it: a
 /// busy connection takes many TLS records per socket read, an idle one holds nothing.
@@ -28,16 +45,14 @@ impl Wire {
     }
 
     fn poll_fill(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.ahead = loop {
-            ready!(self.tcp.poll_read_ready(cx))?;
-            let mut chunk = Vec::with_capacity(READ_AHEAD);
-            match self.tcp.try_read_buf(&mut chunk) {
-                Ok(_) => break chunk,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
-                Err(error) => return Poll::Ready(Err(error)),
-            }
-        };
-        Poll::Ready(Ok(()))
+        let mut chunk = spare();
+        let read = pin!(self.tcp.read_buf(&mut chunk)).poll(cx);
+        if matches!(read, Poll::Ready(Ok(1..))) {
+            self.ahead = chunk;
+        } else {
+            give_back(chunk);
+        }
+        read.map_ok(drop)
     }
 }
 
@@ -59,7 +74,8 @@ impl AsyncRead for Wire {
         out.put_slice(taken);
         wire.start += taken.len();
         if wire.start == wire.ahead.len() {
-            (wire.ahead, wire.start) = (Vec::new(), 0);
+            give_back(std::mem::take(&mut wire.ahead));
+            wire.start = 0;
         }
         Poll::Ready(Ok(()))
     }
