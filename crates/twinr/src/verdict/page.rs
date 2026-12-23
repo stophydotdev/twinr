@@ -65,6 +65,16 @@ impl<'r> Page<'r> {
         }
     }
 
+    /// The first of `walls` this page is.
+    pub(super) fn wall<'w>(&self, walls: &'w [Wall]) -> Option<&'w Wall> {
+        let scanned = self.refused() || self.looks_like_html();
+        let found = if scanned { self.found().anywhere } else { 0 };
+        let mut possible = walls
+            .iter()
+            .filter(|wall| wall.needs == 0 || wall.needs & found != 0);
+        possible.find(|wall| self.passes(wall))
+    }
+
     pub(super) fn passes(&self, wall: &Wall) -> bool {
         let searches = wall.searches.iter();
         let mut tests = wall.rule.requires.iter().zip(searches);

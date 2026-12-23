@@ -93,8 +93,7 @@ pub fn verdict(status: u16, headers: &[Field], body: &[u8]) -> Verdict {
 
 pub(crate) fn classify(status: u16, headers: &[Field], body: &[u8], now: SystemTime) -> Verdict {
     let page = Page::new(status, headers, body);
-    let wall = walls().find(|wall| page.passes(wall));
-    if let Some(wall) = wall {
+    if let Some(wall) = page.wall(&markers::WALLS.rules) {
         return Verdict::Walled {
             vendor: wall.rule.vendor,
             signal: wall.rule.signal,
@@ -123,7 +122,7 @@ pub(crate) fn warm() {
     std::sync::LazyLock::force(&markers::WALLS);
 }
 
-/// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
+#[cfg(test)]
 fn walls() -> impl Iterator<Item = &'static markers::Wall> {
     markers::WALLS.rules.iter()
 }

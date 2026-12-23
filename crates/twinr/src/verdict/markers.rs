@@ -25,6 +25,7 @@ pub(super) struct Walls {
     strings: Vec<&'static str>,
     first: NFA,
     fast: OnceLock<dfa::DFA>,
+    /// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
     pub(super) rules: Vec<Wall>,
 }
 
@@ -32,6 +33,8 @@ pub(super) struct Walls {
 pub(super) struct Wall {
     pub(super) rule: &'static Rule,
     pub(super) searches: Vec<u128>,
+    /// The strings of the first test that searches for any: without one of them the rule fails.
+    pub(super) needs: u128,
 }
 
 /// The strings a page holds: those that end within its first 16 KiB, and those anywhere in the
@@ -64,13 +67,15 @@ impl Walls {
         };
         let rules = table::VENDOR_WALLS.iter().chain(gates::GATES);
         let rules = rules
-            .map(|rule| Wall {
-                rule,
-                searches: rule
-                    .requires
-                    .iter()
-                    .map(|test| mask(*test, &mut bit))
-                    .collect(),
+            .map(|rule| {
+                let tests = rule.requires.iter();
+                let searches: Vec<u128> = tests.map(|test| mask(*test, &mut bit)).collect();
+                let needs = searches.iter().copied().find(|bits| *bits != 0);
+                Wall {
+                    rule,
+                    searches,
+                    needs: needs.unwrap_or_default(),
+                }
             })
             .collect();
         let first = contiguous::Builder::new()
@@ -141,11 +146,15 @@ fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found
     {
         let [state_a, state_b, state_c, state_d] = states;
         states = [
-            search.advance(state_a, byte_a, from_a + step),
-            search.advance(state_b, byte_b, from_b + step),
-            search.advance(state_c, byte_c, from_c + step),
-            search.advance(state_d, byte_d, from_d + step),
+            automaton.next_state(Anchored::No, state_a, byte_a),
+            automaton.next_state(Anchored::No, state_b, byte_b),
+            automaton.next_state(Anchored::No, state_c, byte_c),
+            automaton.next_state(Anchored::No, state_d, byte_d),
         ];
+        search.arrive_all(
+            states,
+            [from_a, from_b, from_c, from_d].map(|from| from + step),
+        );
     }
     for ((from, bytes), state) in lanes.into_iter().zip(states) {
         let rest = bytes.get(d.len()..).unwrap_or_default();
@@ -184,10 +193,27 @@ impl<A: Automaton> Search<'_, A> {
     #[inline]
     fn advance(&mut self, state: StateID, byte: u8, at: usize) -> StateID {
         let next = self.automaton.next_state(Anchored::No, state, byte);
-        if self.automaton.is_special(next) {
-            self.special(next, at);
-        }
+        self.arrive(next, at);
         next
+    }
+
+    /// [`arrive`](Self::arrive) for every lane, after one check: the special states are the
+    /// automaton's lowest, so none is reached when the lowest reached is not.
+    #[inline]
+    fn arrive_all(&mut self, states: [StateID; LANES], at: [usize; LANES]) {
+        let [state_a, state_b, state_c, state_d] = states;
+        let lowest = state_a.min(state_b).min(state_c).min(state_d);
+        if self.automaton.is_special(lowest) {
+            let lanes = states.into_iter().zip(at);
+            lanes.for_each(|(state, end)| self.arrive(state, end));
+        }
+    }
+
+    #[inline]
+    fn arrive(&mut self, state: StateID, at: usize) {
+        if self.automaton.is_special(state) {
+            self.special(state, at);
+        }
     }
 
     #[cold]
