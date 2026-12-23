@@ -6,7 +6,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Changed
 
-- `twinr-tls` and `twinr-h2` are the modules `twinr::tls` and `twinr::h2`, with everything that was public in them, so `twinr_tls::Error` is now `twinr::tls::Error`. A release is four crates: `twinr` and the three patched BoringSSL ones.
+- `twinr-tls` and `twinr-h2` are the modules `twinr::tls` and `twinr::h2`, with everything that was public in them except the unused `twinr_tls::ffi::chacha20_mask`, so `twinr_tls::Error` is now `twinr::tls::Error`. A release is four crates: `twinr` and the three patched BoringSSL ones.
 
 ## [0.2.0]
 
