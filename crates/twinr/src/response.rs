@@ -71,7 +71,7 @@ impl Response {
     /// This response with `encoded` as its body, decoded and classified: on this thread when it
     /// is short and has no coding to undo, else on a blocking one.
     async fn decoded(
-        mut self,
+        self,
         encoded: Bytes,
         reservation: Option<Reservation>,
         limit: usize,
@@ -81,25 +81,28 @@ impl Response {
             .collect::<Vec<_>>()
             .join(",");
         let encoded_len = encoded.len();
-        let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
+        if encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty() {
+            return Ok((self.classified(encoded, reservation)?, encoded_len));
+        }
         let abandoned = Abandoned::default();
         let given_up = Arc::clone(&abandoned.0);
         let finish = move || {
-            let mut reservation = reservation;
-            let mut charge = |decoded| hold_decoded(&given_up, reservation.as_mut(), decoded);
+            let mut held = reservation;
+            let mut charge = |decoded| hold_decoded(&given_up, held.as_mut(), decoded);
             let decoded = decode_charged(encoded, &codings, limit, &mut charge)?;
-            self.body = match reservation {
-                Some(kept) => kept.retain(decoded)?,
-                None => decoded,
-            };
-            let now = SystemTime::now();
-            self.verdict = verdict::classify(self.status, &self.headers, &self.body, now);
-            Ok((self, encoded_len))
+            Ok((self.classified(decoded, held)?, encoded_len))
         };
-        if on_async_worker {
-            return finish();
-        }
         Box::pin(on_blocking_thread(finish)).await
+    }
+
+    fn classified(mut self, body: Bytes, charged: Option<Reservation>) -> Result<Self, Error> {
+        self.body = match charged {
+            Some(kept) => kept.retain(body)?,
+            None => body,
+        };
+        let now = SystemTime::now();
+        self.verdict = verdict::classify(self.status, &self.headers, &self.body, now);
+        Ok(self)
     }
 
     /// The first value of the header `name`, given in lowercase, if it is UTF-8.

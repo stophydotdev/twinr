@@ -142,7 +142,6 @@ impl Inbound {
             }
             Sink::Buffered(buffer) => buffer,
         };
-        buffer.done.arrived();
         let held = buffer.whole.len() + buffer.pieces.len();
         let charged = |charge: &mut Charge| (charge.0)(chunk.len());
         if chunk.len() > buffer.limit.saturating_sub(held)

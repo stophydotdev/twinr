@@ -133,6 +133,8 @@ impl Stream {
         inbound.push(data.payload)?;
         if data.end_stream {
             self.end(None);
+        } else {
+            inbound.touch();
         }
         Ok(())
     }

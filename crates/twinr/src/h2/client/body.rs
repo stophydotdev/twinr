@@ -1,3 +1,6 @@
+use std::future::poll_fn;
+use std::pin::pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -107,12 +110,14 @@ impl Body {
     /// passes without a byte of it arriving: counted from this call, then from each time any
     /// of a DATA frame arrives, a frame still incomplete included.
     pub async fn read_all_within(&mut self, idle: Duration) -> Option<Result<Bytes, Error>> {
-        let mut pieces = Vec::new();
+        let mut first = None;
+        let mut rest = Vec::new();
         loop {
             match chunk_within(self, idle).await? {
-                Some(Ok(chunk)) => pieces.push(chunk),
+                Some(Ok(chunk)) if first.is_none() => first = Some(chunk),
+                Some(Ok(chunk)) => rest.push(chunk),
                 Some(Err(error)) => return Some(Err(error)),
-                None => return Some(Ok(joined(pieces))),
+                None => return Some(Ok(joined(first.unwrap_or_default(), &rest))),
             }
         }
     }
@@ -135,6 +140,10 @@ impl Body {
 /// of a buffered body arriving, whichever is later, without one. The body is asked at least
 /// once, so one already whole is read even when `idle` is zero or the time is up.
 async fn chunk_within(body: &mut Body, idle: Duration) -> Option<Option<Result<Bytes, Error>>> {
+    let arrived = poll_fn(|cx| Poll::Ready(pin!(body.chunk()).poll(cx))).await;
+    if let Poll::Ready(next) = arrived {
+        return Some(next);
+    }
     let since = Instant::now();
     let due = |waiting: &Body| waiting.last_arrival().map_or(since, |at| at.max(since)) + idle;
     loop {
@@ -148,11 +157,17 @@ async fn chunk_within(body: &mut Body, idle: Duration) -> Option<Option<Result<B
 }
 
 /// `pieces` as one buffer, copied only when there is more than one.
-fn joined(pieces: Vec<Bytes>) -> Bytes {
-    match <[Bytes; 1]>::try_from(pieces) {
-        Ok([one]) => one,
-        Err(pieces) => pieces.concat().into(),
+fn joined(first: Bytes, rest: &[Bytes]) -> Bytes {
+    if rest.is_empty() {
+        return first;
     }
+    let len = first.len() + rest.iter().map(Bytes::len).sum::<usize>();
+    let mut all = BytesMut::with_capacity(len);
+    all.extend_from_slice(&first);
+    for piece in rest {
+        all.extend_from_slice(piece);
+    }
+    all.freeze()
 }
 
 impl Drop for Body {
