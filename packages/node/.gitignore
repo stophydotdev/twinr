@@ -5,4 +5,8 @@ index.js
 index.d.ts
 errors.js
 errors.d.ts
+init.js
+init.d.ts
+fetch.js
+fetch.d.ts
 THIRD_PARTY_NOTICES

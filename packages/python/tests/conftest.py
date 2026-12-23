@@ -35,9 +35,10 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
             break
     path = scope["path"]
     status, headers, content = 200, [(b"content-type", b"text/html")], PAGE
-    if path in ("/echo", "/hinted"):
+    if path.startswith(("/echo", "/hinted")):
         seen = [[name.decode(), value.decode()] for name, value in scope["headers"]]
         reply = {"method": scope["method"], "headers": seen, "body": body.decode()}
+        reply["target"] = scope["raw_path"].decode() + "?" + scope["query_string"].decode()
         headers, content = [(b"content-type", b"application/json")], json.dumps(reply).encode()
     if path == "/hinted":
         HINTED.append(path)
@@ -53,6 +54,16 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         content = b"<html><head></head><body></body></html>"
     elif path == "/redirect":
         status, headers = 302, [(b"location", b"/")]
+    elif path == "/loop":
+        status, headers = 302, [(b"location", b"/loop")]
+    elif path == "/to-echo":
+        status, headers = 303, [(b"location", b"/echo"), (b"set-cookie", b"hop=1")]
+    elif path == "/cookies":
+        headers = [*headers, (b"set-cookie", b"a=1; Path=/"), (b"set-cookie", b'b="two"; Path=/; Secure')]
+    elif path == "/missing":
+        status = 404
+    elif path == "/json-latin":
+        headers, content = [(b"content-type", b"application/json")], '{"é": [1, null]}'.encode()
     elif path == "/slow":
         await asyncio.sleep(5)
     elif path == "/flaky":
@@ -65,7 +76,7 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
 @pytest.fixture(scope="session")
 def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     ca = trustme.CA()
-    certificate = ca.issue_cert("localhost")
+    certificate = ca.issue_cert("localhost", "shop.test")
     directory = tmp_path_factory.mktemp("tls")
     certfile, keyfile = directory / "cert.pem", directory / "key.pem"
     certificate.private_key_and_cert_chain_pem.write_to_path(str(certfile))

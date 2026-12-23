@@ -9,6 +9,7 @@ use std::task::Poll;
 use napi::bindgen_prelude::{Either, Either3, FnArgs, Function, spawn};
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi::tokio::sync::watch;
+use napi::tokio::task::AbortHandle;
 use napi::{Env, Error, Result, Status};
 use napi_derive::napi;
 
@@ -135,7 +136,12 @@ impl CompletionQueue {
         })
     }
 
-    pub(crate) fn send(&self, env: Env, id: u32, request: twinr::RequestBuilder) -> Result<()> {
+    pub(crate) fn send(
+        &self,
+        env: Env,
+        id: u32,
+        request: twinr::RequestBuilder,
+    ) -> Result<Running> {
         let pending = self.pending.get();
         if pending == 0 {
             self.queue
@@ -153,8 +159,21 @@ impl CompletionQueue {
             sent.map(Response::new).map_err(|error| to_js(&error))
         };
         let send = unless_stopped(self.stopped.clone(), send);
-        drop(spawn(async move { completion.finish(send.await) }));
-        Ok(())
+        let task = spawn(async move { completion.finish(send.await) });
+        Ok(Running(task.abort_handle()))
+    }
+}
+
+/// A request in flight.
+#[napi]
+pub struct Running(AbortHandle);
+
+#[napi]
+impl Running {
+    /// Stops the request, which then fails as cancelled; one already answered stays answered.
+    #[napi]
+    pub fn abort(&self) {
+        self.0.abort();
     }
 }
 

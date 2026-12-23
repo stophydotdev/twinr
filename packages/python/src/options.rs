@@ -182,12 +182,14 @@ fn redirected(
     policy: Option<&str>,
     sensitive: &[String],
 ) -> PyResult<SessionBuilder> {
-    crate::builder::redirected(builder, policy, sensitive).ok_or_else(|| {
-        let policy = policy.unwrap_or_default();
-        PyValueError::new_err(format!(
-            "no redirect '{policy}'; twinr has follow, same-origin, manual"
-        ))
-    })
+    crate::builder::redirected(builder, policy, sensitive)
+        .ok_or_else(|| no_redirect(policy.unwrap_or_default()))
+}
+
+pub(crate) fn no_redirect(policy: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "no redirect '{policy}'; twinr has follow, same-origin, manual"
+    ))
 }
 
 /// `builder` connecting to each host of `pins` at its addresses in place of asking DNS.
@@ -238,7 +240,7 @@ fn named<T: Copy>(given: &str, all: &[T], key: fn(T) -> &'static str, what: &str
     })
 }
 
-fn seconds(value: &Bound<'_, PyAny>) -> PyResult<Duration> {
+pub(crate) fn seconds(value: &Bound<'_, PyAny>) -> PyResult<Duration> {
     let seconds: f64 = value.extract()?;
     crate::builder::duration(seconds)
         .ok_or_else(|| PyValueError::new_err(format!("not a duration in seconds: {seconds}")))

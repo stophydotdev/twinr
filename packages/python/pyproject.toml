@@ -33,7 +33,7 @@ Issues = "https://github.com/stophydotdev/twinr/issues"
 Documentation = "https://github.com/stophydotdev/twinr/tree/main/packages/python#readme"
 
 [dependency-groups]
-test = ["hypercorn==0.18.0", "mypy==2.4.1", "pytest==9.2.0", "pytest-asyncio==1.3.0", "trustme==1.2.1"]
+test = ["curl_cffi==0.17.1", "hypercorn==0.18.0", "mypy==2.4.1", "pytest==9.2.0", "pytest-asyncio==1.3.0", "trustme==1.2.1"]
 
 [tool.maturin]
 python-source = "python"

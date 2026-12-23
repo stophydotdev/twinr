@@ -166,8 +166,12 @@ class Session:
         body: str | bytes | None = None,
         locale: str | None = None,
         lane: str | None = None,
+        timeout: float | None = None,
+        redirect: Literal["follow", "same-origin", "manual"] | None = None,
+        proxy: str | None = None,
     ) -> asyncio.Future[Response]:
-        """A navigation to `url` with `method`, such as `POST` for a form."""
+        """A navigation to `url` with `method`, such as `POST` for a form. `timeout`, `redirect`
+        and `proxy` replace the session's for this request."""
     def import_cookies(self, cookies: Sequence[Cookie]) -> None:
         """Adds cookies to the jar, such as the clearance a real browser earned; expired ones are
         skipped. Raises `twinr.errors.Cookie` when one breaks the jar's rules, importing none."""
@@ -216,8 +220,12 @@ class BlockingSession:
         body: str | bytes | None = None,
         locale: str | None = None,
         lane: str | None = None,
+        timeout: float | None = None,
+        redirect: Literal["follow", "same-origin", "manual"] | None = None,
+        proxy: str | None = None,
     ) -> Response:
-        """A navigation to `url` with `method`, such as `POST` for a form."""
+        """A navigation to `url` with `method`, such as `POST` for a form. `timeout`, `redirect`
+        and `proxy` replace the session's for this request."""
     def import_cookies(self, cookies: Sequence[Cookie]) -> None:
         """Adds cookies to the jar, such as the clearance a real browser earned; expired ones are
         skipped. Raises `twinr.errors.Cookie` when one breaks the jar's rules, importing none."""

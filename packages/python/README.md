@@ -50,6 +50,28 @@ with Session(browser="chrome", os="linux") as session:
     print(session.get("https://example.com").status)
 ```
 
+## Coming from curl_cffi
+
+```python
+from twinr import requests          # was: from curl_cffi import requests
+
+page = requests.get("https://example.com", impersonate="chrome")
+page.raise_for_status()
+print(page.status_code, page.text, page.verdict)
+```
+
+`twinr.requests` has the common part of curl_cffi's API: the functions, `Session`, `AsyncSession` and `exceptions`. It is not a complete replacement. An argument it does not have, such as `stream`, `ja3`, `files` or `verify=False`, raises `NotImplementedError`. What differs:
+
+- `impersonate` takes only the browsers twinr bundles, and Chrome is the default. An old name such as `chrome131` raises `ImpersonateError`.
+- `impersonate`, `verify` and `max_redirects` are fixed by a session's first request.
+- Chrome runs on Linux unless `twinr_options={"os": "windows"}` says otherwise. The same dict takes every other option of `twinr.Session`.
+- `localhost` and private addresses are refused unless `twinr_options={"allow_private_addresses": True}`.
+- A body past 20 MiB fails; `twinr_options={"max_body_size": ...}` moves the limit.
+- `cookies` given to one request stay in the session, and `session.cookies` is a copy: assign to it to add cookies.
+- A `referer` for another site is cut to its origin, as Chrome does.
+- `text` also reads the page's `<meta charset>`.
+- There are no WebSockets, streaming, `history`, or addresses and sizes on the response.
+
 ## Sessions
 
 ```python

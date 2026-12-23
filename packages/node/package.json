@@ -23,6 +23,16 @@
         "types": "./index.d.ts",
         "default": "./index.js"
       }
+    },
+    "./fetch": {
+      "import": {
+        "types": "./fetch.d.mts",
+        "default": "./fetch.mjs"
+      },
+      "require": {
+        "types": "./fetch.d.ts",
+        "default": "./fetch.js"
+      }
     }
   },
   "files": [
@@ -31,6 +41,12 @@
     "index.d.ts",
     "errors.js",
     "errors.d.ts",
+    "init.js",
+    "init.d.ts",
+    "fetch.js",
+    "fetch.mjs",
+    "fetch.d.ts",
+    "fetch.d.mts",
     "index.d.mts",
     "native.d.ts",
     "THIRD_PARTY_NOTICES"

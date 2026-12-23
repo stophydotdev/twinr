@@ -66,3 +66,20 @@ pub(crate) fn limits(
     }
     Ok(builder)
 }
+
+/// `request` with a timeout and a redirect policy of its own where given.
+pub(crate) fn asked(
+    mut request: twinr::RequestBuilder,
+    timeout: Option<f64>,
+    redirect: Option<&str>,
+) -> Result<twinr::RequestBuilder> {
+    if let Some(timeout) = timeout {
+        request = request.timeout(seconds("timeout", timeout)?);
+    }
+    if let Some(name) = redirect {
+        let policy = crate::builder::redirect(name)
+            .ok_or_else(|| napi::Error::new(Status::InvalidArg, "redirect: no such policy"))?;
+        request = request.redirect_policy(policy);
+    }
+    Ok(request)
+}

@@ -105,15 +105,28 @@ export declare class NativeSession {
    */
   exportCookies(): string
   /**
+   * A session with an empty cookie jar of its own that shares everything else, its
+   * connections included.
+   */
+  fork(): NativeSession
+  /**
    * Sends a navigation and queues its final response for `completions` to deliver under `id`;
-   * it stops when the JavaScript environment that owns `completions` does.
+   * it stops when the JavaScript environment that owns `completions` does, or, when `abortable`,
+   * with what this returns.
    *
    * # Errors
-   * Node may reject referencing the completion queue during shutdown.
+   * Node may reject referencing the completion queue during shutdown, and `init` may hold a
+   * timeout or redirect that is none.
    */
-  send(completions: CompletionQueue, id: number, url: string, init?: RequestInit | undefined | null): void
+  send(completions: CompletionQueue, id: number, url: string, init?: RequestInit | undefined | null, abortable?: boolean | undefined | null): Running | null
 }
 export type Session = NativeSession
+
+/** A request in flight. */
+export declare class Running {
+  /** Stops the request, which then fails as cancelled; one already answered stays answered. */
+  abort(): void
+}
 
 /** A browser twinr bundles profiles for. */
 export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safari' | 'safari-ios'
@@ -159,6 +172,10 @@ export interface RequestInit {
   locale?: string
   /** The lane of the session's limiter that holds it; the session's when left out. */
   lane?: string
+  /** Seconds the request may take in place of the session's `timeout`. */
+  timeout?: number
+  /** Which redirects it follows in place of the session's `redirect`. */
+  redirect?: "follow" | "same-origin" | "manual"
 }
 
 /** How a session is built: `browser` and `os`, or `userAgent`, are required. */

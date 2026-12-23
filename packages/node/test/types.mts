@@ -1,4 +1,5 @@
 import { HintMemory, Limiter, Session, TwinrError, type AnyTwinrError, type TwinrErrorCode, type Browser, type Cookie, type LimitSnapshot, type Os, type Vendor } from "@stophy/twinr";
+import { createFetch, fetch as twinrFetch } from "@stophy/twinr/fetch";
 
 const session = new Session({ browser: "chrome", os: "linux", version: 159, locale: "de-DE" });
 new Session({ browser: "chrome", os: "linux" });
@@ -80,3 +81,9 @@ session.importCookies([{ name: "a", value: "b", domain: "example.com", sameSite:
 // @ts-expect-error sameSite is one of Chrome's three values
 session.importCookies([{ name: "a", value: "b", domain: "example.com", sameSite: "lax" }]);
 void cookies;
+
+const page = await twinrFetch("https://example.com", { method: "POST", body: new URLSearchParams(), signal: AbortSignal.timeout(1) });
+const kind: "ok" | "walled" | "throttled" | "refused" | "hollow" = page.verdict.kind;
+const standard: globalThis.Response = page;
+createFetch({ browser: "firefox", os: "linux" })(new URL("https://example.com"));
+export { kind, standard };

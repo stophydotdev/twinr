@@ -47,6 +47,24 @@ switch (page.verdict.kind) {
 }
 ```
 
+## Coming from fetch
+
+```ts
+import { fetch } from "@stophy/twinr/fetch";
+
+const page = await fetch("https://example.com");
+console.log(page.status, await page.text(), page.verdict.kind);
+```
+
+It takes what `fetch` takes and gives back a standard `Response` with a `verdict`. `createFetch(options)` makes one with a proxy, another browser or any other session option. It is not a complete replacement. What differs:
+
+- It sends as Chrome, so Chrome's own headers go out too.
+- The whole body is read before the promise resolves, and one past 20 MiB fails; `maxBodySize` moves the limit.
+- A request stops after 120 seconds unless `timeout` says otherwise.
+- `localhost` and private addresses are refused unless `allowPrivateAddresses` is true.
+- `dispatcher` throws; give `createFetch` a `proxy`. `cache`, `mode`, `credentials` and `keepalive` do nothing.
+- `clone()` loses `url` and `verdict`.
+
 ## Sessions
 
 A session is one browser identity for life: its profile, cookie jar, connection pool, proxy and locale.

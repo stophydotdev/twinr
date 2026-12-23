@@ -24,6 +24,16 @@ pub(crate) fn addresses(addresses: &[String]) -> Option<Vec<IpAddr>> {
         .collect()
 }
 
+/// The redirect policy `name` names.
+pub(crate) fn redirect(name: &str) -> Option<twinr::RedirectPolicy> {
+    Some(match name {
+        "follow" => twinr::RedirectPolicy::Follow,
+        "same-origin" => twinr::RedirectPolicy::SameOrigin,
+        "manual" => twinr::RedirectPolicy::Manual,
+        _ => return None,
+    })
+}
+
 /// `builder` following the redirects `policy` names (`follow`, `same-origin` or `manual`) and
 /// dropping each of `sensitive` on a redirect to another origin, or `None` for a policy twinr
 /// does not know.
@@ -32,15 +42,8 @@ pub(crate) fn redirected(
     policy: Option<&str>,
     sensitive: &[String],
 ) -> Option<twinr::SessionBuilder> {
-    let policy = match policy {
-        None => None,
-        Some("follow") => Some(twinr::RedirectPolicy::Follow),
-        Some("same-origin") => Some(twinr::RedirectPolicy::SameOrigin),
-        Some("manual") => Some(twinr::RedirectPolicy::Manual),
-        Some(_) => return None,
-    };
     if let Some(policy) = policy {
-        builder = builder.redirect_policy(policy);
+        builder = builder.redirect_policy(redirect(policy)?);
     }
     for name in sensitive {
         builder = builder.sensitive_header(name);

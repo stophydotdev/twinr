@@ -1,6 +1,7 @@
 import type * as Native from "./native";
 import type { Browser, LimitSnapshot, LimiterOptions, Os, SessionOptions as NativeSessionOptions, Vendor, Verdict } from "./native";
 import { type TwinrError, errorClasses } from "./errors";
+import type { Cookie, HeadersInit, RequestInit } from "./init";
 
 export type { Browser, LimiterOptions, LimitSnapshot, Os, Vendor, Verdict };
 export {
@@ -41,6 +42,7 @@ export {
   CheckpointError,
 } from "./errors";
 export type { AnyTwinrError, TwinrErrorCode } from "./errors";
+export type { Cookie, HeadersInit, RequestInit } from "./init";
 
 /**
  * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
@@ -119,41 +121,6 @@ export type SessionOptions = Omit<
     /** Client hints shared between sessions, so origins get the hints they asked for up front. */
     hintMemory?: HintMemory;
   };
-
-/** Request headers, sent after the persona's in this order. */
-export type HeadersInit = ReadonlyArray<readonly [string, string]> | Readonly<Record<string, string>>;
-
-/** What a request sends besides its method and URL. */
-export interface RequestInit {
-  headers?: HeadersInit;
-  /** The locale its `accept-language` asks in, such as `de-DE`; the session's when left out. */
-  locale?: string;
-  /** The lane of the session's limiter that holds it; the session's when left out. */
-  lane?: string;
-  /** Sent with `content-length`; a `POST` or `PUT` without one sends `content-length: 0`. */
-  body?: string | Uint8Array;
-}
-
-/**
- * A cookie in the format of the Chrome DevTools protocol's `Network.Cookie` and Playwright's
- * `cookies()`, so cookies a real browser earned import as they are. Fields such as `size` are
- * ignored.
- */
-export interface Cookie {
-  name: string;
-  value: string;
-  /** `.example.com` for a cookie its subdomains get too, `example.com` for that host only. */
-  domain: string;
-  /** `/` when left out. */
-  path?: string;
-  /** Seconds since the Unix epoch, or `-1` (the default) for a session cookie. */
-  expires?: number;
-  httpOnly?: boolean;
-  secure?: boolean;
-  sameSite?: "Strict" | "Lax" | "None";
-  /** What the jar keeps longest when a site or the jar is full; `Medium` when left out. */
-  priority?: "Low" | "Medium" | "High";
-}
 
 /** A twinr error the addon carried as JSON in a napi `GenericFailure`, else `error` as it is. */
 function typedError(error: unknown): unknown {
@@ -263,6 +230,18 @@ const pairs = (headers: HeadersInit | undefined): Array<[string, string]> | unde
     ? (headers as Array<[string, string]> | undefined)
     : Object.entries(headers as Readonly<Record<string, string>>);
 
+/** `answer`, or `signal`'s reason once it aborts, which stops `running` too. */
+function stoppable(answer: Promise<Response>, running: Native.Running, signal: AbortSignal): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const stop = (): void => {
+      running.abort();
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", stop, { once: true });
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 /**
  * One browser identity for life: one persona, one HTTP/2 connection per origin, one cookie jar.
  * A retry with another identity is a new session.
@@ -271,7 +250,14 @@ export class Session {
   #native: Native.NativeSession;
 
   /** @throws {TwinrError} when the settings contradict each other or the persona. */
-  constructor(options: SessionOptions) {
+  constructor(options: SessionOptions);
+  /** @internal */
+  constructor(options: SessionOptions | Native.NativeSession);
+  constructor(options: SessionOptions | Native.NativeSession) {
+    if (options instanceof native.NativeSession) {
+      this.#native = options;
+      return;
+    }
     const version = options?.version;
     if (version !== undefined && !(Number.isInteger(version) && version >= 0 && version <= 0xffff)) {
       throw new TypeError(`version must be a whole number from 0 to 65535, not ${version}`);
@@ -287,18 +273,29 @@ export class Session {
     }
   }
 
-  #send(url: string, init: Native.RequestInit | undefined): Promise<Response> {
+  /**
+   * A session with an empty cookie jar of its own that shares everything else with this one, its
+   * connections included.
+   */
+  fork(): Session {
+    return new Session(this.#native.fork());
+  }
+
+  #send(url: string, init: Native.RequestInit | undefined, signal?: AbortSignal): Promise<Response> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const id = freeIds.length > 0 ? (freeIds.pop() as number) : resolvers.length;
+    let running: Native.Running | null;
     try {
-      this.#native.send(completions, id, url, init);
+      running = this.#native.send(completions, id, url, init, signal !== undefined);
     } catch (error) {
       freeIds.push(id);
       throw error;
     }
-    return new Promise((resolve, reject) => {
+    const answer = new Promise<Response>((resolve, reject) => {
       resolvers[id] = resolve;
       rejecters[id] = reject;
     });
+    return signal && running ? stoppable(answer, running, signal) : answer;
   }
 
   /**
@@ -332,7 +329,9 @@ export class Session {
       body: init?.body as Native.RequestInit["body"],
       locale: init?.locale,
       lane: init?.lane,
+      timeout: init?.timeout,
+      redirect: init?.redirect,
     };
-    return this.#send(url, sent);
+    return this.#send(url, sent, init?.signal);
   }
 }

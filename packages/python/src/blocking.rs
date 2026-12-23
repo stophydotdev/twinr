@@ -10,6 +10,7 @@ use twinr::RequestBuilder;
 use crate::errors;
 use crate::options::Held;
 use crate::process::runtime;
+use crate::request::asked;
 use crate::response::Response;
 
 /// A browser identity for scripts and notebooks: each request blocks until its [`Response`] is
@@ -48,7 +49,7 @@ impl Session {
         )
     }
 
-    #[pyo3(signature = (method, url, *, headers = None, body = None, locale = None, lane = None))]
+    #[pyo3(signature = (method, url, *, headers = None, body = None, locale = None, lane = None, **options))]
     fn request(
         &self,
         py: Python<'_>,
@@ -58,10 +59,15 @@ impl Session {
         body: Option<&Bound<'_, PyAny>>,
         locale: Option<String>,
         lane: Option<String>,
+        options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Response> {
         send(
             py,
-            crate::builder::settled(self.held.request(method, url, headers, body)?, locale, lane),
+            crate::builder::settled(
+                asked(self.held.request(method, url, headers, body)?, options)?,
+                locale,
+                lane,
+            ),
         )
     }
 

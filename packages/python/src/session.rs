@@ -12,6 +12,7 @@ use pyo3::types::{PyDict, PyMapping};
 use twinr::RequestBuilder;
 
 use crate::options::Held;
+use crate::request::asked;
 use crate::waker::Waker;
 
 static AIO: PyOnceLock<Aio> = PyOnceLock::new();
@@ -56,7 +57,7 @@ impl Session {
         )
     }
 
-    #[pyo3(signature = (method, url, *, headers = None, body = None, locale = None, lane = None))]
+    #[pyo3(signature = (method, url, *, headers = None, body = None, locale = None, lane = None, **options))]
     fn request<'py>(
         &self,
         py: Python<'py>,
@@ -66,10 +67,15 @@ impl Session {
         body: Option<&Bound<'py, PyAny>>,
         locale: Option<String>,
         lane: Option<String>,
+        options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.spawn(
             py,
-            crate::builder::settled(self.held.request(method, url, headers, body)?, locale, lane),
+            crate::builder::settled(
+                asked(self.held.request(method, url, headers, body)?, options)?,
+                locale,
+                lane,
+            ),
         )
     }
 

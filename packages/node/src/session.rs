@@ -4,11 +4,11 @@ use napi::bindgen_prelude::{Buffer, Either};
 use napi::{Env, Result, Status};
 use napi_derive::napi;
 
-use crate::completions::CompletionQueue;
+use crate::completions::{CompletionQueue, Running};
 use crate::error::to_js;
 use crate::limiter::Limiter;
 use crate::memory::HintMemory;
-use crate::options::{identity, limits, resolve_addresses};
+use crate::options::{asked, identity, limits, resolve_addresses};
 use crate::{Browser, Os};
 
 /// How a session is built: `browser` and `os`, or `userAgent`, are required.
@@ -91,6 +91,11 @@ pub struct RequestInit {
     pub locale: Option<String>,
     /// The lane of the session's limiter that holds it; the session's when left out.
     pub lane: Option<String>,
+    /// Seconds the request may take in place of the session's `timeout`.
+    pub timeout: Option<f64>,
+    /// Which redirects it follows in place of the session's `redirect`.
+    #[napi(ts_type = "\"follow\" | \"same-origin\" | \"manual\"")]
+    pub redirect: Option<String>,
 }
 
 /// One browser identity for life, with its own connections and cookie jar.
@@ -182,11 +187,23 @@ impl Session {
             .map_err(|error| napi::Error::from_reason(error.to_string()))
     }
 
+    /// A session with an empty cookie jar of its own that shares everything else, its
+    /// connections included.
+    #[napi]
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        Self {
+            inner: self.inner.fork(),
+        }
+    }
+
     /// Sends a navigation and queues its final response for `completions` to deliver under `id`;
-    /// it stops when the JavaScript environment that owns `completions` does.
+    /// it stops when the JavaScript environment that owns `completions` does, or, when `abortable`,
+    /// with what this returns.
     ///
     /// # Errors
-    /// Node may reject referencing the completion queue during shutdown.
+    /// Node may reject referencing the completion queue during shutdown, and `init` may hold a
+    /// timeout or redirect that is none.
     #[napi]
     pub fn send(
         &self,
@@ -195,19 +212,23 @@ impl Session {
         id: u32,
         url: String,
         init: Option<RequestInit>,
-    ) -> Result<()> {
-        completions.send(env, id, self.request(&url, init))
+        abortable: Option<bool>,
+    ) -> Result<Option<Running>> {
+        let running = completions.send(env, id, self.request(&url, init)?)?;
+        Ok((abortable == Some(true)).then_some(running))
     }
 }
 
 impl Session {
-    fn request(&self, url: &str, init: Option<RequestInit>) -> twinr::RequestBuilder {
+    fn request(&self, url: &str, init: Option<RequestInit>) -> Result<twinr::RequestBuilder> {
         let RequestInit {
             method,
             headers,
             body,
             locale,
             lane,
+            timeout,
+            redirect,
         } = init.unwrap_or_default();
         let request = self.inner.request(method.as_deref().unwrap_or("GET"), url);
         let mut request = crate::builder::settled(request, locale, lane);
@@ -219,6 +240,6 @@ impl Session {
             Some(Either::B(bytes)) => request = request.body(bytes.to_vec()),
             None => {}
         }
-        request
+        asked(request, timeout, redirect.as_deref())
     }
 }

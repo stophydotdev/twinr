@@ -11,5 +11,5 @@
     "rootDir": ".",
     "outDir": "."
   },
-  "files": ["index.ts", "errors.ts"]
+  "files": ["index.ts", "errors.ts", "init.ts", "fetch.ts"]
 }

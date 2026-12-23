@@ -4,8 +4,14 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- `from twinr import requests` in Python and `@stophy/twinr/fetch` in Node.js: twinr behind the common part of curl_cffi's `requests` and the standard `fetch`. Each package's readme lists what differs.
+- One request can have its own `timeout` and `redirect` in Node.js and Python, and its own `proxy` in Python. In Node.js a `signal` stops it, and `Session.fork()` is a session with its own cookies on the same connections.
+
 ### Changed
 
+- twinr sends more requests per second and uses less CPU for each: a repeated head is built once, the answers of one read wake their callers together, and a page is searched for wall text only where it may hold some.
 - `twinr-tls` and `twinr-h2` are the modules `twinr::tls` and `twinr::h2`, with everything that was public in them except the unused `twinr_tls::ffi::chacha20_mask`, so `twinr_tls::Error` is now `twinr::tls::Error`. A release is four crates: `twinr` and the three patched BoringSSL ones.
 
 ## [0.2.0]

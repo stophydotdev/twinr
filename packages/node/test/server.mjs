@@ -25,12 +25,18 @@ function certificate() {
 }
 
 /** An HTTP/2-only TLS server on localhost; `handler(request, response)` answers every request. */
-export async function h2Server(handler) {
+export async function h2Server(handler, options = {}) {
   const tls = certificate();
-  const server = createSecureServer({ ...tls, allowHTTP1: false }, handler);
+  const server = createSecureServer({ ...tls, allowHTTP1: false, ...options }, handler);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  return { url: `https://localhost:${server.address().port}`, ca: tls.cert, close: () => server.close() };
+  const sockets = new Set();
+  server.on("secureConnection", (socket) => sockets.add(socket));
+  const close = () => {
+    server.close();
+    sockets.forEach((socket) => socket.destroy());
+  };
+  return { url: `https://localhost:${server.address().port}`, ca: tls.cert, close };
 }
 
 /** A TLS server that only speaks HTTP/1.1. */
