@@ -125,12 +125,12 @@ def test_the_module_functions_and_the_async_session_answer_alike(server: Server,
 
 
 def test_the_differences_the_readme_lists(pair: "tuple[Any, Any]", shop: str) -> None:
-    referers, kept = [], []
+    trimmed, kept = [], []
     for session in pair:
         page = session.get(shop + "/echo", referer="https://other.test/path?q", cookies={"once": "1"})
-        referers.append(dict(page.json()["headers"])["referer"])
+        trimmed.append(dict(page.json()["headers"])["referer"])
         kept.append(dict(session.get(shop + "/echo").json()["headers"]).get("cookie"))
-    assert referers == ["https://other.test/", "https://other.test/path?q"]
+    assert trimmed == ["https://other.test/", "https://other.test/path?q"]
     assert kept == ["once=1", None]
 
 
