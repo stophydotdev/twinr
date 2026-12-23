@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,11 @@ curl = pytest.importorskip("curl_cffi.requests")
 from curl_cffi import CurlOpt  # noqa: E402
 
 from twinr import Walled, requests  # noqa: E402
+from twinr.requests._convert import chosen_proxy  # noqa: E402
 
 from conftest import Server  # noqa: E402
 
-LOCAL = {"allow_private_addresses": True, "resolve": {"shop.test": ["127.0.0.1"]}}
+LOCAL = {"allow_private_addresses": True, "resolve": {"shop.test": ["127.0.0.1"], "other.test": ["127.0.0.1"]}}
 OWN = {"accept", "cache-control", "accept-encoding", "accept-language", "priority", "upgrade-insecure-requests", "user-agent", "te", "origin"}
 
 
@@ -60,6 +62,9 @@ SENT: "dict[str, tuple[str, str, dict[str, Any]]]" = {
     "cookies": ("GET", "/echo", {"cookies": {"a": "1", "b": "2"}}),
     "empty post": ("POST", "/echo", {}),
     "base64ish": ("GET", "/echo?x=a+b%2Bc", {"params": {"y": "+"}}),
+    "cookie header": ("GET", "/echo", {"headers": {"Cookie": "a=1; b=2=3"}}),
+    "secure cookie": ("GET", "/echo", {"cookies": {"__Secure-a": "1"}}),
+    "number": ("GET", "/echo", {"headers": {"X-Number": 5}}),
     "303": ("POST", "/to-echo", {"data": {"a": 1}}),
 }
 
@@ -122,6 +127,53 @@ def test_the_module_functions_and_the_async_session_answer_alike(server: Server,
     assert [page.json()["body"] for page in asyncio.run(pages())] == ["0", "1", "2", "3", "4"]
     page = requests.get(server.url + "/walled", impersonate="chrome", verify=str(bundle), twinr_options=LOCAL)
     assert isinstance(page.verdict, Walled)
+
+
+def test_one_sites_cookies_never_reach_another(pair: "tuple[Any, Any]", shop: str) -> None:
+    session = pair[0]
+    session.get(shop + "/cookies")
+    session.cookies = {**session.cookies, "x": "1"}
+    other = session.get(shop.replace("shop", "other") + "/echo")
+    assert dict(other.json()["headers"])["cookie"] == "x=1"
+    assert session.cookies == {"a": "1", "b": '"two"', "x": "1"}
+
+
+def test_the_first_requests_may_come_from_threads(pair: "tuple[Any, Any]", shop: str) -> None:
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: pair[0].get(shop + "/echo", cookies={f"c{n}": "1"}), range(8)))
+    assert len(pair[0].cookies) == 8
+
+
+def test_a_failed_request_leaves_the_session_as_it_was(pair: "tuple[Any, Any]", shop: str) -> None:
+    session = pair[0]
+    for refused in ({"verify": False}, {"verify": 0}, {"impersonate": "netscape"}):
+        with pytest.raises((NotImplementedError, requests.RequestsError)):
+            session.get(shop, **refused)
+    with pytest.raises(requests.exceptions.TooManyRedirects):
+        session.get(shop + "/redirect", max_redirects=0)
+    assert session.get(shop, timeout=0, allow_redirects=None).ok
+
+
+def test_twinr_options_hold_and_a_url_login_is_sent(pair: "tuple[Any, Any]", shop: str) -> None:
+    session = requests.Session(verify=pair[0].verify, twinr_options={**LOCAL, "redirect": "manual", "timeout": 0.3})
+    assert session.get(shop + "/redirect").status_code == 302
+    with pytest.raises(requests.exceptions.Timeout):
+        session.get(shop + "/slow")
+    logged = session.get(shop.replace("//", "//me:p%40ss@") + "/echo").json()["headers"]
+    assert ["authorization", "Basic bWU6cEBzcw=="] in logged
+
+
+def test_the_proxy_is_the_one_curl_would_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("https_proxy", "http://env:1")
+    monkeypatch.setenv("no_proxy", "near.test")
+    chosen = {
+        chosen_proxy("https://a.test/", {"http": "http://p:1"}, None, True): "http://env:1",
+        chosen_proxy("https://near.test/", {}, None, True): None,
+        chosen_proxy("https://a.test/", {}, None, False): None,
+        chosen_proxy("https://a.test/", {"all": "socks5://old:pw@p:1"}, ("me", "a@b"), True): "socks5://me:a%40b@p:1",
+        chosen_proxy("https://a.test/", {"all": "u:pw@p:1"}, None, True): "http://u:pw@p:1",
+    }
+    assert all(got == expected for got, expected in chosen.items())
 
 
 def test_the_differences_the_readme_lists(pair: "tuple[Any, Any]", shop: str) -> None:

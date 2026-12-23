@@ -22,7 +22,8 @@ class Headers(MutableMapping[str, "str | None"]):
         if isinstance(headers, Headers):
             self._fields = list(headers._fields)
         elif headers is not None:
-            self._fields = list(headers.items() if isinstance(headers, Mapping) else headers)
+            given = headers.items() if isinstance(headers, Mapping) else headers
+            self._fields = [(name, value if value is None else str(value)) for name, value in given]
 
     def multi_items(self) -> "list[tuple[str, str | None]]":
         """Every field in order, repeated ones apart."""

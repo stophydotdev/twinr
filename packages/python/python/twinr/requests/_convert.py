@@ -64,20 +64,32 @@ def chosen_proxy(url: str, table: Mapping[str, str], login: "Login | None", trus
     """The proxy `table`, or else the environment, names for `url`, with `login` in it."""
     parts = urlsplit(url)
     host = parts.hostname or ""
-    if not table and trust_env and not proxy_bypass_environment(host):
-        table = getproxies_environment()
     names = (f"{parts.scheme}://{host}", f"all://{host}", parts.scheme, "all")
-    proxy = next((table[name] for name in names if table.get(name)), None)
-    if proxy is None or login is None:
-        return proxy
+    around = getproxies_environment() if trust_env and not proxy_bypass_environment(host) else {}
+    proxy = next((given[name] for given in (table, around) for name in names if given.get(name)), None)
+    if proxy is None:
+        return None
     scheme, _, rest = proxy.rpartition("://")
-    return f"{scheme or 'http'}://{quote(login[0], '')}:{quote(login[1], '')}@{rest}"
+    if login is not None:
+        rest = f"{quote(login[0], '')}:{quote(login[1], '')}@{rest.rpartition('@')[2]}"
+    return f"{scheme or 'http'}://{rest}"
 
 
-def proxy_table(proxy: "str | None", proxies: "Mapping[str, str] | None") -> dict[str, str]:
+def proxy_table(proxy: "str | None", proxies: "Mapping[str, str] | None", default: Mapping[str, str]) -> dict[str, str]:
     if proxy and proxies:
         raise TypeError("Cannot specify both 'proxy' and 'proxies'")
-    return {"all": proxy} if proxy else dict(proxies or {})
+    return {"all": proxy} if proxy else dict(default if proxies is None else proxies)
+
+
+def parsed_cookies(line: "str | None") -> dict[str, str]:
+    """The cookies of a `Cookie` header."""
+    pairs = (pair.partition("=") for pair in (line or "").split(";") if pair.strip())
+    return {name.strip(): value.strip() for name, _, value in pairs}
+
+
+def cookie(name: str, value: str, host: str) -> dict[str, Any]:
+    """A cookie for `host` alone."""
+    return {"name": name, "value": value, "domain": host, "secure": name.startswith(("__Secure-", "__Host-"))}
 
 
 def encoded(method: str, data: Any, content: "str | bytes | None", value: Any) -> "tuple[str | bytes | None, str | None]":

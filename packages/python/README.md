@@ -67,8 +67,10 @@ print(page.status_code, page.text, page.verdict)
 - Chrome runs on Linux unless `twinr_options={"os": "windows"}` says otherwise. The same dict takes every other option of `twinr.Session`.
 - `localhost` and private addresses are refused unless `twinr_options={"allow_private_addresses": True}`.
 - A body past 20 MiB fails; `twinr_options={"max_body_size": ...}` moves the limit.
-- `cookies` given to one request stay in the session, and `session.cookies` is a copy: assign to it to add cookies.
+- `cookies` given to one request stay in the session, and `session.cookies` is a copy: assign to it to add cookies. Cookies a site set stay with that site.
 - A `referer` for another site is cut to its origin, as Chrome does.
+- The proxy is chosen from the first URL, so a redirect keeps it, and `NO_PROXY` takes names, not address ranges.
+- `Host`, `Content-Length` and a `User-Agent` or `Accept-Language` that is not the browser's are refused.
 - `text` also reads the page's `<meta charset>`.
 - There are no WebSockets, streaming, `history`, or addresses and sizes on the response.
 

@@ -22,64 +22,21 @@ class RequestException(OSError):
 RequestsError = RequestException
 
 
-class SessionClosed(RequestException):
-    """The session is closed."""
-
-
-class ImpersonateError(RequestException):
-    """twinr has no profile for this `impersonate`."""
-
-
-class HTTPError(RequestException):
-    """`raise_for_status` met a status outside 200 to 399."""
-
-
-class ConnectionError(RequestException):  # noqa: A001
-    """The connection failed."""
-
-
-class DNSError(ConnectionError):
-    """The host did not resolve."""
-
-
-class SSLError(ConnectionError):
-    """The TLS handshake failed."""
-
-
-class CertificateVerifyError(SSLError):
-    """The certificate did not verify."""
-
-
-class ProxyError(RequestException):
-    """The proxy failed or refused."""
-
-
-class Timeout(RequestException):
-    """The request took too long."""
-
-
-class ConnectTimeout(ConnectionError, Timeout):
-    """Connecting took too long."""
-
-
-class TooManyRedirects(RequestException):
-    """The request was redirected too often."""
-
-
-class InvalidURL(RequestException, ValueError):
-    """The URL is none."""
-
-
-class InvalidSchema(RequestException, ValueError):
-    """The URL is not `http` or `https`."""
-
-
-class InvalidHeader(RequestException, ValueError):
-    """A header twinr sets itself or cannot send."""
-
-
-class ContentDecodingError(RequestException):
-    """The body did not decode."""
+class SessionClosed(RequestException): """The session is closed."""
+class ImpersonateError(RequestException): """twinr has no profile for this `impersonate`."""
+class HTTPError(RequestException): """`raise_for_status` met a status outside 200 to 399."""
+class ConnectionError(RequestException): """The connection failed.""" # noqa: A001
+class DNSError(ConnectionError): """The host did not resolve."""
+class SSLError(ConnectionError): """The TLS handshake failed."""
+class CertificateVerifyError(SSLError): """The certificate did not verify."""
+class ProxyError(RequestException): """The proxy failed or refused."""
+class Timeout(RequestException): """The request took too long."""
+class ConnectTimeout(ConnectionError, Timeout): """Connecting took too long."""
+class TooManyRedirects(RequestException): """The request was redirected too often."""
+class InvalidURL(RequestException, ValueError): """The URL is none."""
+class InvalidSchema(RequestException, ValueError): """The URL is not `http` or `https`."""
+class InvalidHeader(RequestException, ValueError): """A header twinr sets itself or cannot send."""
+class ContentDecodingError(RequestException): """The body did not decode."""
 
 
 _NAMES: "dict[type[Exception], type[RequestException]]" = {

@@ -63,7 +63,9 @@ It takes what `fetch` takes and gives back a standard `Response` with a `verdict
 - A request stops after 120 seconds unless `timeout` says otherwise.
 - `localhost` and private addresses are refused unless `allowPrivateAddresses` is true.
 - `dispatcher` throws; give `createFetch` a `proxy`. `cache`, `mode`, `credentials` and `keepalive` do nothing.
-- `clone()` loses `url` and `verdict`.
+- `clone()` loses `url` and `verdict`, `statusText` is empty, and `data:` URLs fail.
+- A cookie a redirect sets goes along to where it leads; none is kept after the call.
+- `host`, `connection`, `content-length` and a `user-agent` or `accept-language` that is not the browser's are refused.
 
 ## Sessions
 

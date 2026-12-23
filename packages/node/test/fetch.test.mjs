@@ -14,6 +14,7 @@ const REPLIES = {
   "/": [200, { "content-type": "text/html; charset=utf-8", "x-many": ["1", "2"], "set-cookie": ["a=1", "b=2"] }, "<p>hi</p>"],
   "/json": [200, { "content-type": "application/json" }, '{"a":[1]}'],
   "/empty": [204, {}, ""],
+  "/named": [200, { "x-many": Buffer.from("日本 é").toString("latin1") }, "x"],
   "/missing": [404, {}, "gone"],
   "/redirect": [302, { location: "/json#part" }, ""],
   "/to-echo": [303, { location: "/echo" }, ""],
@@ -68,6 +69,7 @@ async function same(script) {
 const ASKED = [
   `"/echo?q=a b"`,
   `"/echo", { headers: { "X-One": "1", "x-two": "2" } }`,
+  `"/echo", { headers: { cookie: "a=1; __Secure-b=2=3" } }`,
   `"/echo", { method: "post", body: "text" }`,
   `"/echo", { method: "POST", body: new URLSearchParams({ a: "1 2" }) }`,
   `"/echo", { method: "PUT", body: JSON.stringify({ a: 1 }), headers: { "content-type": "application/json" } }`,
@@ -81,7 +83,7 @@ describe("fetch against Node's own", () => {
     test(`the server hears the same from ${asked}`, () => same(`return (await fetch(url + ${asked})).json()`));
   }
 
-  for (const [path, init] of [["/", "{}"], ["/json", "{}"], ["/empty", "{}"], ["/missing", "{}"], ["/redirect", "{}"], ["/", "{ method: 'HEAD' }"], ["/redirect", "{ redirect: 'manual' }"]]) {
+  for (const [path, init] of [["/", "{}"], ["/json", "{}"], ["/empty", "{}"], ["/named", "{}"], ["/missing", "{}"], ["/redirect", "{}"], ["/", "{ method: 'HEAD' }"], ["/redirect", "{ redirect: 'manual' }"]]) {
     test(`${path} with ${init} reads the same`, () =>
       same(`const page = await fetch(url + "${path}", ${init});
         const { status, ok, url: ended, redirected, bodyUsed } = page;
@@ -108,6 +110,8 @@ describe("twinr's fetch", () => {
     setTimeout(() => stop.abort(new Error("enough")), 50);
     await assert.rejects(asked, /enough/);
     await closed;
+    const stuck = { method: "POST", body: new ReadableStream(), duplex: "half", signal: AbortSignal.timeout(50) };
+    await assert.rejects(ours(server.url, stuck), { name: "TimeoutError" });
   });
 
   test("names the wall, keeps no cookies between calls and refuses a dispatcher", async () => {

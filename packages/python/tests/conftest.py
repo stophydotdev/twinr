@@ -76,7 +76,7 @@ async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
 @pytest.fixture(scope="session")
 def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     ca = trustme.CA()
-    certificate = ca.issue_cert("localhost", "shop.test")
+    certificate = ca.issue_cert("localhost", "shop.test", "other.test")
     directory = tmp_path_factory.mktemp("tls")
     certfile, keyfile = directory / "cert.pem", directory / "key.pem"
     certificate.private_key_and_cert_chain_pem.write_to_path(str(certfile))

@@ -2,6 +2,7 @@
 `from twinr import requests`. It covers the common part of that API, and an argument it does not
 have raises `NotImplementedError`. The package's readme lists what differs."""
 
+from functools import partial
 from typing import Any
 
 from twinr.requests import exceptions, exceptions as errors
@@ -21,29 +22,6 @@ def request(method: str, url: str, *, twinr_options: Any = None, **options: Any)
         return session.request(method, url, **options)
 
 
-def get(url: str, **options: Any) -> Response:
-    return request("GET", url, **options)
-
-
-def head(url: str, **options: Any) -> Response:
-    return request("HEAD", url, **options)
-
-
-def post(url: str, **options: Any) -> Response:
-    return request("POST", url, **options)
-
-
-def put(url: str, **options: Any) -> Response:
-    return request("PUT", url, **options)
-
-
-def patch(url: str, **options: Any) -> Response:
-    return request("PATCH", url, **options)
-
-
-def delete(url: str, **options: Any) -> Response:
-    return request("DELETE", url, **options)
-
-
-def options(url: str, **options: Any) -> Response:
-    return request("OPTIONS", url, **options)
+get, head, post, put, patch, delete, options = (
+    partial(request, verb) for verb in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+)
