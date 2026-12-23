@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use std::time::SystemTime;
 
+use crate::h2::Field;
 use tokio::time::Instant;
-use twinr_h2::Field;
 use url::Url;
 
 use super::{Key, Limiter, Outcome, Ticket, key};

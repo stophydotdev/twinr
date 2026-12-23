@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
+use crate::h2::{FieldName, H2Spec};
+use crate::tls::TlsSpec;
 use serde::{Deserialize, Serialize};
-use twinr_h2::{FieldName, H2Spec};
-use twinr_tls::TlsSpec;
 
 use crate::error::Error;
 use crate::http1::is_token;

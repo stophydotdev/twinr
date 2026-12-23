@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use twinr_tls::{Gap, Roots};
+use crate::tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
 use crate::budget::BodyBudget;

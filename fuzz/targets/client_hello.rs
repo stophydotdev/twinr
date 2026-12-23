@@ -4,7 +4,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use twinr_tls::hello::{ClientHello, ExtensionView, read_client_hello};
+use twinr::tls::hello::{ClientHello, ExtensionView, read_client_hello};
 
 fuzz_target!(|data: &[u8]| {
     let mut records = data;

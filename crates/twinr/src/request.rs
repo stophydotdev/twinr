@@ -2,9 +2,9 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::h2::Field;
 use bytes::Bytes;
 use tokio::time::Instant;
-use twinr_h2::Field;
 use url::Url;
 
 use crate::error::Error;

@@ -1,5 +1,5 @@
+use crate::h2::Field;
 use bytes::Bytes;
-use twinr_h2::Field;
 
 use crate::error::Error;
 use crate::session::Template;
@@ -93,8 +93,8 @@ pub(crate) fn is_token(name: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::h2::Field;
     use bytes::Bytes;
-    use twinr_h2::Field;
 
     use super::{encode, ordered};
     use crate::Error;

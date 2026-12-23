@@ -18,7 +18,7 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::NoServerSessionStorage;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
-use twinr_tls::hello::read_client_hello;
+use twinr::tls::hello::read_client_hello;
 
 use crate::tls::ClientHello;
 use crate::{Capture, Error, http1, http2};
@@ -126,8 +126,7 @@ impl CaptureServer {
     ///
     /// # Errors
     ///
-    /// [`Error::Io`] if accepting fails, [`Error::Hello`] if no whole ClientHello arrives in time,
-    /// [`Error::Fingerprint`] if hashing its fingerprints fails.
+    /// [`Error::Io`] if accepting fails, [`Error::Hello`] if no whole ClientHello arrives in time.
     pub fn capture_next(&self) -> Result<Capture, Error> {
         let (socket, _) = self.listener.accept()?;
         self.connection().capture(socket)
@@ -236,7 +235,7 @@ impl Connection {
         socket.replay.extend(&records.bytes);
         let (mut http2, mut http1) = (None, None);
         let outcome = self.respond(socket, &mut http2, &mut http1);
-        let mut capture = Capture::new(&records, &hello, http2, outcome.err())?;
+        let mut capture = Capture::new(&records, &hello, http2, outcome.err());
         capture.browser = self.browser;
         capture.http1 = http1;
         Ok(capture)

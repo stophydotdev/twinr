@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use twinr_h2::Field;
+use crate::h2::Field;
 use url::{Position, Url};
 
 use crate::persona::Persona;

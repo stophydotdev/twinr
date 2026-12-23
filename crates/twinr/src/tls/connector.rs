@@ -1,0 +1,177 @@
+use std::net::IpAddr;
+use std::sync::Arc;
+
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use crate::tls::check::{self, PROBE_HOST};
+use crate::tls::codepoint::NamedGroup;
+use crate::tls::codepoint::TrustAnchorId;
+use crate::tls::configure::configure;
+use crate::tls::configure::{is_ffdhe, is_known_group, is_tls13};
+use crate::tls::error::Error;
+use crate::tls::ffi::{self, Connection, Context, Stream};
+use crate::tls::gap::Gap;
+use crate::tls::protocol::{Alpn, AlpsCodepoint};
+use crate::tls::roots::Roots;
+use crate::tls::spec::{Extension, ExtensionOrder, TlsSpec};
+use crate::tls::stream::TlsStream;
+
+/// The TLS 1.3 suites in the order BoringSSL offers them on a CPU with AES instructions, as
+/// Chrome does; without them it puts `ChaCha20` first, as Chrome does too, so a spec in this order
+/// keeps that choice.
+const BORINGSSL_TLS13_ORDER: [u16; 3] = [0x1301, 0x1302, 0x1303];
+
+/// Opens TLS connections that send the ClientHello a [`TlsSpec`] describes.
+///
+/// Certificates are always verified, and host names only against the subject alternative names,
+/// as browsers do. Build one per persona and reuse it: every connection shares its context.
+pub struct TlsConnector {
+    context: Arc<Context>,
+    spec: TlsSpec,
+}
+
+impl TlsConnector {
+    /// Builds a connector for `spec` that trusts `roots`, after generating its ClientHello in
+    /// memory and comparing it field by field with `spec`, apart from what varies per connection.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] if the spec contradicts itself, [`Error::Unsupported`] with every gap if
+    /// BoringSSL sends a different ClientHello or none, [`Error::NoRoots`] if `roots` hold
+    /// no certificate, [`Error::Tls`] if BoringSSL refuses a setting.
+    pub fn new(spec: &TlsSpec, roots: &Roots) -> Result<Self, Error> {
+        let mut context = Context::new()?;
+        let mut gaps = configure(&mut context, spec)?;
+        roots.install(&mut context)?;
+        let connector = Self {
+            context: Arc::new(context),
+            spec: spec.clone(),
+        };
+        let probe = connector.connection(PROBE_HOST)?;
+        match check::client_hello(probe) {
+            Ok(hello) => gaps.extend(check::compare(spec, &hello, &gaps)),
+            Err(error) => gaps.push(Gap::NoClientHello(error.to_string())),
+        }
+        if gaps.is_empty() {
+            Ok(connector)
+        } else {
+            Err(Error::Unsupported(gaps))
+        }
+    }
+
+    /// Runs the TLS handshake for `server_name` over `stream`.
+    ///
+    /// `server_name` is verified against the certificate, and sent as SNI when the spec lists
+    /// `server_name` and it is a DNS name: RFC 6066 allows no IP address there, so browsers
+    /// send none.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Certificate`] if verification
+    /// fails, [`Error::Handshake`] for any other failure.
+    pub async fn connect<S>(&self, server_name: &str, stream: S) -> Result<TlsStream<S>, Error>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        let tls = Stream::client(self.connection(server_name)?)?;
+        TlsStream::handshake(stream, tls).await
+    }
+
+    pub(crate) fn connection(&self, server_name: &str) -> Result<Connection, Error> {
+        let mut connection = Connection::new(&self.context)?;
+        let named = server_name.parse::<IpAddr>().is_err();
+        if named && self.spec.extensions.contains(&Extension::ServerName) {
+            connection.set_server_name(server_name)?;
+        }
+        connection.verify_host(server_name)?;
+        let tls13: Vec<u16> = (self.spec.cipher_suites.iter())
+            .filter(|suite| is_tls13(**suite) && ffi::cipher_name(suite.0).is_some())
+            .map(|suite| suite.0)
+            .collect();
+        if !tls13.is_empty() && tls13 != BORINGSSL_TLS13_ORDER {
+            connection.set_tls13_ciphers(&tls13)?;
+        }
+        if self.spec.extension_order == ExtensionOrder::Listed {
+            let kinds = self.spec.extensions.iter().map(|listed| listed.kind().0);
+            let kinds: Vec<u16> = kinds.collect();
+            connection.set_list(ffi::EXTENSION_ORDER, &kinds)?;
+        }
+        (self.spec.extensions.iter())
+            .try_for_each(|extension| per_connection(&mut connection, extension))?;
+        Ok(connection)
+    }
+}
+
+/// Applies what BoringSSL takes only per connection: ALPS, `trust_anchors`, whether GREASE
+/// leads `signature_algorithms`, the groups offered and given key shares, delegated credentials,
+/// `record_size_limit` and ECH GREASE with its shape.
+fn per_connection(connection: &mut Connection, extension: &Extension) -> Result<(), Error> {
+    let codes = |groups: &[NamedGroup], keep: fn(NamedGroup) -> bool| -> Vec<u16> {
+        let kept = groups.iter().filter(|group| keep(**group));
+        kept.map(|group| group.0).collect()
+    };
+    match extension {
+        Extension::ApplicationSettings {
+            codepoint,
+            protocols,
+        } => {
+            connection.set_alps_codepoint(*codepoint == AlpsCodepoint::New);
+            for alps in protocols {
+                connection.add_application_settings(alps.protocol.id(), &alps.settings.0)?;
+            }
+        }
+        Extension::TrustAnchors { ids } => {
+            connection.set_requested_trust_anchors(&TrustAnchorId::wire_list(ids)?)?;
+        }
+        Extension::SignatureAlgorithms { grease, .. } => {
+            connection.set_grease_signature_algorithm(*grease);
+        }
+        Extension::SupportedGroups { groups } if groups.iter().copied().any(is_ffdhe) => {
+            let offered = codes(groups, |group| is_known_group(group) || is_ffdhe(group));
+            connection.set_list(ffi::CLIENT_HELLO_GROUPS, &offered)?;
+        }
+        Extension::KeyShare { groups } if groups.iter().copied().any(is_known_group) => {
+            connection.set_list(ffi::KEY_SHARES, &codes(groups, is_known_group))?;
+        }
+        Extension::DelegatedCredentials { schemes } => {
+            let schemes: Vec<u16> = schemes.iter().map(|scheme| scheme.0).collect();
+            connection.set_list(ffi::DELEGATED_CREDENTIALS, &schemes)?;
+        }
+        Extension::RecordSizeLimit { limit } => connection.set_record_size_limit(*limit)?,
+        Extension::EncryptedClientHello {
+            payload_length,
+            random_aead,
+        } => {
+            connection.set_ech_grease(payload_length.unwrap_or_default(), *random_aead);
+        }
+        Extension::SupportedGroups { .. }
+        | Extension::KeyShare { .. }
+        | Extension::ServerName
+        | Extension::ExtendedMasterSecret
+        | Extension::RenegotiationInfo
+        | Extension::EcPointFormats
+        | Extension::SessionTicket
+        | Extension::Alpn { .. }
+        | Extension::StatusRequest
+        | Extension::SignedCertificateTimestamp
+        | Extension::PskKeyExchangeModes { .. }
+        | Extension::SupportedVersions
+        | Extension::CompressCertificate { .. } => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn known_alpn(chosen: &[u8]) -> Option<Alpn> {
+    [Alpn::H2, Alpn::Http11]
+        .into_iter()
+        .find(|protocol| protocol.id() == chosen)
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod firefox;
+
+#[cfg(test)]
+mod delegated;

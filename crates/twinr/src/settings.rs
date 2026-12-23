@@ -1,5 +1,5 @@
+use crate::h2::Field;
 use bytes::Bytes;
-use twinr_h2::Field;
 
 use crate::error::Error;
 use crate::limiter::Limiter;

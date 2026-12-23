@@ -10,7 +10,7 @@ mod throttle;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use twinr_h2::Field;
+use crate::h2::Field;
 use url::Url;
 
 use super::Vendor::{

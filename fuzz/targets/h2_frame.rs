@@ -5,7 +5,7 @@
 
 use bytes::BytesMut;
 use libfuzzer_sys::fuzz_target;
-use twinr_h2::frame::{Frame, MIN_MAX_FRAME_SIZE};
+use twinr::h2::frame::{Frame, MIN_MAX_FRAME_SIZE};
 
 fuzz_target!(|data: &[u8]| {
     let mut buf = BytesMut::from(data);

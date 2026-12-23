@@ -8,8 +8,12 @@ use crate::Problems;
 const MAX_TOKENS: usize = 3_000;
 const AGENTS_MAX_TOKENS: usize = 1_000;
 const BYTES_PER_TOKEN: usize = 4;
-const UNSAFE_HOME: &str = "crates/twinr-tls/src/ffi.rs";
-const UNSAFE_SUBMODULES: &str = "crates/twinr-tls/src/ffi/";
+const UNSAFE_HOME: &str = "crates/twinr/src/tls/ffi.rs";
+const UNSAFE_SUBMODULES: &str = "crates/twinr/src/tls/ffi/";
+/// BoringSSL's Windows assembly as NASM assembled it, which nobody reads.
+const ASSEMBLED: &str = "crates/twinr-boring-sys/prebuilt/";
+/// Only declares BoringSSL's functions, which is unsafe in itself.
+const UNSAFE_DECLARATIONS: &str = "crates/twinr-boring-sys/src/";
 
 pub(crate) fn check() -> Result<(), Problems> {
     let listed = Command::new("git")
@@ -47,6 +51,9 @@ fn check_file(path: &str) -> Problems {
 }
 
 fn oversized(path: &str, bytes: usize) -> Option<String> {
+    if path.starts_with(ASSEMBLED) {
+        return None;
+    }
     let tokens = bytes / BYTES_PER_TOKEN;
     let (limit, advice) = if path == "AGENTS.md" {
         (
@@ -69,6 +76,7 @@ fn line_problems(path: &str, source: &str) -> Problems {
         }
         if path != UNSAFE_HOME
             && !path.starts_with(UNSAFE_SUBMODULES)
+            && !path.starts_with(UNSAFE_DECLARATIONS)
             && lines.get(index..).is_some_and(allows_unsafe)
         {
             problems.push(format!("{path}:{number}: allows unsafe_code. Unsafe code lives only in {UNSAFE_HOME} and {UNSAFE_SUBMODULES}: add a safe wrapper there."));
@@ -135,18 +143,19 @@ mod tests {
             "fn b() {}",
         ]
         .join("\n");
-        let problems = line_problems("crates/twinr-tls/src/lib.rs", &source);
+        let problems = line_problems("crates/twinr/src/tls.rs", &source);
         assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems[0].starts_with("crates/twinr-tls/src/lib.rs:1:"));
-        assert!(problems[1].starts_with("crates/twinr-tls/src/lib.rs:4:"));
+        assert!(problems[0].starts_with("crates/twinr/src/tls.rs:1:"));
+        assert!(problems[1].starts_with("crates/twinr/src/tls.rs:4:"));
         for home in [
-            "crates/twinr-tls/src/ffi.rs",
-            "crates/twinr-tls/src/ffi/verify.rs",
+            "crates/twinr/src/tls/ffi.rs",
+            "crates/twinr/src/tls/ffi/x509.rs",
+            "crates/twinr-boring-sys/src/lib.rs",
         ] {
             assert_eq!(line_problems(home, &source), Vec::<String>::new());
         }
         assert_eq!(
-            line_problems("crates/twinr-tls/src/ffi_extra.rs", &source).len(),
+            line_problems("crates/twinr/src/tls/ffi_extra.rs", &source).len(),
             2
         );
     }

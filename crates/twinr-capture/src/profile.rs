@@ -11,8 +11,8 @@ mod tls;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use twinr_h2::H2Spec;
-use twinr_tls::TlsSpec;
+use twinr::h2::H2Spec;
+use twinr::tls::TlsSpec;
 
 use crate::capture::fold;
 use crate::http2::HeaderBlock;

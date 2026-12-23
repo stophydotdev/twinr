@@ -1,5 +1,5 @@
-use twinr_tls::hello::kind;
-use twinr_tls::{
+use twinr::tls::hello::kind;
+use twinr::tls::{
     Alpn, AlpsCodepoint, AlpsProtocol, CertCompression, CipherSuite, Extension, ExtensionOrder,
     ExtensionType, NamedGroup, Padding, PskMode, SignatureScheme, TlsSpec, TlsVersion,
     TrustAnchorId,
@@ -17,18 +17,17 @@ pub(super) fn spec(
 ) -> Result<TlsSpec, Error> {
     let listed = |hello: &TlsCapture| -> Vec<Codepoint> {
         let kinds = hello.extensions.iter().map(|view| view.kind);
-        kinds
-            .filter(|kind| !matches!(*kind, Codepoint::Grease | PADDING))
-            .collect()
+        kinds.filter(|kind| *kind != Codepoint::Grease).collect()
     };
     let permuted = hellos.iter().any(|hello| listed(hello) != listed(golden));
-    let padded = hellos
-        .iter()
-        .any(|hello| hello.extensions.iter().any(|view| view.kind == PADDING));
+    let mut sent = hellos.iter().flat_map(|hello| &hello.extensions);
+    if sent.any(|view| view.kind == PADDING) {
+        return Err(unknown("extension", kind::PADDING));
+    }
     let views = golden
         .extensions
         .iter()
-        .filter(|view| !matches!(view.kind, Codepoint::Grease | PADDING));
+        .filter(|view| view.kind != Codepoint::Grease);
     let mut extensions = views
         .map(|view| extension(view, base))
         .collect::<Result<Vec<_>, _>>()?;
@@ -73,11 +72,7 @@ pub(super) fn spec(
         } else {
             ExtensionOrder::Listed
         },
-        padding: if padded {
-            Padding::To512
-        } else {
-            Padding::Never
-        },
+        padding: Padding::Never,
         extensions,
     })
 }

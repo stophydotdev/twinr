@@ -25,7 +25,7 @@ async fn live_the_default_roots_refuse_bad_certificates() {
     let session = chrome().retries(0).build().unwrap();
     for host in ["expired", "wrong.host", "self-signed", "untrusted-root"] {
         let result = past_resets(&session, &format!("https://{host}.badssl.com/")).await;
-        let refused = matches!(result, Err(Error::Tls(twinr_tls::Error::Certificate(_))));
+        let refused = matches!(result, Err(Error::Tls(crate::tls::Error::Certificate(_))));
         assert!(refused, "{host}: {result:?}");
     }
 }
@@ -37,7 +37,7 @@ async fn past_resets(session: &Session, url: &str) -> Result<Response, Error> {
     for _ in 1..BADSSL_TRIES {
         let unreached = matches!(
             result,
-            Err(Error::Tls(twinr_tls::Error::Handshake(_))
+            Err(Error::Tls(crate::tls::Error::Handshake(_))
                 | Error::Io(_)
                 | Error::ConnectTimeout { .. })
         );

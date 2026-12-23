@@ -43,7 +43,7 @@ npm install @stophy/twinr   # Node.js 20+
 pip install twinr           # Python 3.10+
 ```
 
-Prebuilt for Linux (x64 and arm64, glibc and musl), macOS (x64 and arm64), and Windows x64 on npm. A source build needs a C++ compiler and libclang.
+Prebuilt for Linux (x64 and arm64, glibc and musl), macOS (x64 and arm64), and Windows x64 on npm. A source build needs a C++ compiler and `curl`.
 
 ## Features
 

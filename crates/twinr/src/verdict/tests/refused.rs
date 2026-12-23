@@ -1,6 +1,6 @@
 use std::time::{Duration, UNIX_EPOCH};
 
-use twinr_h2::Field;
+use crate::h2::Field;
 
 use super::pages::{CF_1020, FORBIDDEN, HUMAN_TITLE};
 use super::{at, get, html, page, walled};

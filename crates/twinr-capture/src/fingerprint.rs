@@ -1,12 +1,10 @@
 //! JA3, JA4 and Akamai fingerprints of a capture.
 
-use boring::error::ErrorStack;
-use boring::hash::{MessageDigest, hash};
-use boring::sha::sha256;
+use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
-use twinr_tls::hello::{is_grease, kind};
+use sha2::Sha256;
+use twinr::tls::hello::{is_grease, kind};
 
-use crate::Error;
 use crate::http2::{Body, Frame};
 use crate::tls::{ClientHello, Codepoint, ExtensionBody, ExtensionView, Hex};
 
@@ -31,27 +29,23 @@ pub struct Fingerprints {
 
 impl Fingerprints {
     /// Fingerprints `hello` and, when the client sent a whole request that decoded, its frames.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Fingerprint`] if BoringSSL fails to compute a JA3 MD5.
-    pub fn new(hello: &ClientHello, request: Option<&[Frame]>) -> Result<Self, Error> {
+    #[must_use]
+    pub fn new(hello: &ClientHello, request: Option<&[Frame]>) -> Self {
         let (ja3, ja3_sorted) = (ja3(hello, false), ja3(hello, true));
-        Ok(Self {
-            ja3_hash: md5(&ja3)?,
-            ja3_sorted_hash: md5(&ja3_sorted)?,
+        Self {
+            ja3_hash: md5(&ja3),
+            ja3_sorted_hash: md5(&ja3_sorted),
             ja3,
             ja3_sorted,
             ja4: ja4(hello),
             akamai: request.and_then(akamai),
-        })
+        }
     }
 }
 
 /// JA3 is defined as MD5, never relied on for security.
-fn md5(text: &str) -> Result<String, ErrorStack> {
-    let digest = hash(MessageDigest::md5(), text.as_bytes())?;
-    Ok(Hex(digest.to_vec()).to_string())
+fn md5(text: &str) -> String {
+    Hex(Md5::digest(text).to_vec()).to_string()
 }
 
 fn without_grease(values: impl IntoIterator<Item = u16>) -> Vec<u16> {
@@ -179,7 +173,7 @@ fn truncated_hash(mut values: Vec<u16>, algorithms: &[u16]) -> String {
     if !algorithms.is_empty() {
         text = format!("{text}_{}", hex(algorithms));
     }
-    Hex(sha256(text.as_bytes()).into_iter().take(6).collect()).to_string()
+    Hex(Sha256::digest(text).into_iter().take(6).collect()).to_string()
 }
 
 /// The Akamai HTTP/2 fingerprint of the frames through the first request: the first non-ACK
@@ -231,7 +225,7 @@ fn akamai(frames: &[Frame]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use twinr_tls::hello::Extension;
+    use twinr::tls::hello::Extension;
 
     use super::{akamai, ja4, truncated_hash};
     use crate::capture::tests::chromium_156;

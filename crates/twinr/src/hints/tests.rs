@@ -1,5 +1,5 @@
+use crate::h2::Field;
 use bytes::Bytes;
-use twinr_h2::Field;
 use url::Url;
 
 use super::origins::MAX_HINTS;

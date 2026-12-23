@@ -1,0 +1,198 @@
+Offer Safari's ECDHE 3DES suites and signature_algorithms
+
+Safari 27 offers TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA (0xc008) and
+TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA (0xc012) after the RSA suites, and lists
+rsa_pss_rsae_sha384 (0x0805) twice in signature_algorithms. BoringSSL dropped
+the ECDHE 3DES suites and refuses a repeated signature algorithm.
+
+The two suites go back in kCiphers, sorted, and in the legacy group, so a
+cipher list may name them. They reuse the 3DES record code
+TLS_RSA_WITH_3DES_EDE_CBC_SHA still has, so a server that picks one is
+answered, and they stay deprecated: only a list that names them offers them.
+
+SSL_CTX_set_verify_algorithm_prefs_with_repeats sets the verify list as
+SSL_CTX_set_verify_algorithm_prefs does, without refusing a repeat.
+
+SSL_set_grease_signature_algorithm(ssl, 0) keeps the GREASE value out of
+signature_algorithms while GREASE stays on everywhere else, as Safari sends.
+---
+diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
+--- a/include/openssl/prefix_symbols.h
++++ b/include/openssl/prefix_symbols.h
+@@ -2424,6 +2424,8 @@
+ #pragma redefine_extname SSL_set_ocsp_response BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_ocsp_response)
+ #pragma redefine_extname SSL_set_options BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_options)
+ #pragma redefine_extname SSL_set_permute_extensions BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_permute_extensions)
++#pragma redefine_extname SSL_set_grease_signature_algorithm BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_grease_signature_algorithm)
++#pragma redefine_extname SSL_CTX_set_verify_algorithm_prefs_with_repeats BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_CTX_set_verify_algorithm_prefs_with_repeats)
+ #pragma redefine_extname SSL_set_extension_order BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_extension_order)
+ #pragma redefine_extname SSL_set1_client_hello_groups BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set1_client_hello_groups)
+ #pragma redefine_extname SSL_set1_delegated_credential_schemes BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set1_delegated_credential_schemes)
+@@ -5600,6 +5602,8 @@
+ #define SSL_set_ocsp_response BORINGSSL_ADD_PREFIX(SSL_set_ocsp_response)
+ #define SSL_set_options BORINGSSL_ADD_PREFIX(SSL_set_options)
+ #define SSL_set_permute_extensions BORINGSSL_ADD_PREFIX(SSL_set_permute_extensions)
++#define SSL_set_grease_signature_algorithm BORINGSSL_ADD_PREFIX(SSL_set_grease_signature_algorithm)
++#define SSL_CTX_set_verify_algorithm_prefs_with_repeats BORINGSSL_ADD_PREFIX(SSL_CTX_set_verify_algorithm_prefs_with_repeats)
+ #define SSL_set_extension_order BORINGSSL_ADD_PREFIX(SSL_set_extension_order)
+ #define SSL_set1_client_hello_groups BORINGSSL_ADD_PREFIX(SSL_set1_client_hello_groups)
+ #define SSL_set1_delegated_credential_schemes BORINGSSL_ADD_PREFIX(SSL_set1_delegated_credential_schemes)
+diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
+--- a/include/openssl/ssl.h
++++ b/include/openssl/ssl.h
+@@ -1583,6 +1583,8 @@ DEFINE_CONST_STACK_OF(SSL_CIPHER)
+ #define SSL_CIPHER_PSK_WITH_AES_128_CBC_SHA 0x008c
+ #define SSL_CIPHER_PSK_WITH_AES_256_CBC_SHA 0x008d
+ #define SSL_CIPHER_RSA_WITH_3DES_EDE_CBC_SHA 0x000a
++#define SSL_CIPHER_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA 0xc008
++#define SSL_CIPHER_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA 0xc012
+ 
+ // The following constants are not cipher suites, but are used in the protocol
+ // as signalling values.
+@@ -3235,6 +3237,12 @@ OPENSSL_EXPORT int SSL_CTX_set_verify_algorithm_prefs(SSL_CTX *ctx,
+                                                       const uint16_t *prefs,
+                                                       size_t num_prefs);
+ 
++// SSL_CTX_set_verify_algorithm_prefs_with_repeats behaves like
++// `SSL_CTX_set_verify_algorithm_prefs`, but keeps a value `prefs` repeats, as
++// Safari's signature_algorithms lists rsa_pss_rsae_sha384 twice.
++OPENSSL_EXPORT int SSL_CTX_set_verify_algorithm_prefs_with_repeats(
++    SSL_CTX *ctx, const uint16_t *prefs, size_t num_prefs);
++
+ // SSL_set_verify_algorithm_prefs configures `ssl` to use `prefs` as the
+ // preference list when verifying signatures from the peer's long-term key in
+ // TLS 1.2 and up. It returns one on zero on error. `prefs` should not include
+@@ -5687,6 +5695,11 @@ OPENSSL_EXPORT void SSL_CTX_set_permute_extensions(SSL_CTX *ctx, int enabled);
+ // permute extensions. For now, this is only implemented for the ClientHello.
+ OPENSSL_EXPORT void SSL_set_permute_extensions(SSL *ssl, int enabled);
+ 
++// SSL_set_grease_signature_algorithm configures whether `ssl`, as a client with
++// GREASE enabled, puts a GREASE value first in signature_algorithms. It is
++// enabled by default.
++OPENSSL_EXPORT void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled);
++
+ // SSL_set_extension_order configures `ssl`, as a client, to send ClientHello
+ // extensions in the order of `types`. Extensions not listed follow in the
+ // default order. It has no effect while extensions are permuted.
+diff --git a/ssl/extensions.cc b/ssl/extensions.cc
+--- a/ssl/extensions.cc
++++ b/ssl/extensions.cc
+@@ -1030,6 +1030,7 @@ static bool ext_sigalgs_add_clienthello(const SSL_HANDSHAKE *hs, CBB *out,
+   }
+   // Add a fake signature algorithm. See RFC 8701.
+   if (hs->ssl->ctx->grease_enabled &&
++      !hs->config->no_grease_signature_algorithm &&
+       !CBB_add_u16(&sigalgs_cbb,
+                    ssl_get_grease_value(hs, ssl_grease_signature_algorithm))) {
+     return false;
+diff --git a/ssl/internal.h b/ssl/internal.h
+--- a/ssl/internal.h
++++ b/ssl/internal.h
+@@ -3595,6 +3595,10 @@ struct SSL_CONFIG {
+   // padding to clients that request it through the server padding extension.
+   bool server_padding_enabled : 1;
+ 
++  // no_grease_signature_algorithm leaves the GREASE value out of
++  // signature_algorithms when GREASE is enabled.
++  bool no_grease_signature_algorithm = false;
++
+   // ech_grease_random_aead picks the GREASE ECH AEAD at random per connection.
+   bool ech_grease_random_aead = false;
+ 
+diff --git a/ssl/ssl_cipher.cc b/ssl/ssl_cipher.cc
+--- a/ssl/ssl_cipher.cc
++++ b/ssl/ssl_cipher.cc
+@@ -167,6 +167,18 @@ static constexpr SSL_CIPHER kCiphers[] = {
+         SSL_HANDSHAKE_MAC_SHA256,
+     },
+ 
++    // Cipher C008
++    {
++        "ECDHE-ECDSA-DES-CBC3-SHA",
++        "TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA",
++        SSL_CIPHER_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA,
++        SSL_kECDHE,
++        SSL_aECDSA,
++        SSL_3DES,
++        SSL_SHA1,
++        SSL_HANDSHAKE_MAC_DEFAULT,
++    },
++
+     // Cipher C009
+     {
+         TLS1_TXT_ECDHE_ECDSA_WITH_AES_128_CBC_SHA,
+@@ -191,6 +203,18 @@ static constexpr SSL_CIPHER kCiphers[] = {
+         SSL_HANDSHAKE_MAC_DEFAULT,
+     },
+ 
++    // Cipher C012
++    {
++        "ECDHE-RSA-DES-CBC3-SHA",
++        "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA",
++        SSL_CIPHER_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA,
++        SSL_kECDHE,
++        SSL_aRSA_SIGN,
++        SSL_3DES,
++        SSL_SHA1,
++        SSL_HANDSHAKE_MAC_DEFAULT,
++    },
++
+     // Cipher C013
+     {
+         TLS1_TXT_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+@@ -1176,6 +1200,8 @@ bool ssl_create_cipher_list(UniquePtr<SSLCipherPreferenceList> *out_cipher_list,
+       SSL_CIPHER_RSA_WITH_AES_256_CBC_SHA,
+       SSL_CIPHER_PSK_WITH_AES_256_CBC_SHA,
+       SSL_CIPHER_RSA_WITH_3DES_EDE_CBC_SHA,
++      SSL_CIPHER_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA,
++      SSL_CIPHER_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA,
+   };
+ 
+   // Set up a linked list of ciphers.
+diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
+--- a/ssl/ssl_lib.cc
++++ b/ssl/ssl_lib.cc
+@@ -3321,6 +3321,14 @@ void SSL_set_permute_extensions(SSL *ssl, int enabled) {
+   ssl_impl->config->permute_extensions = !!enabled;
+ }
+ 
++void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return;
++  }
++  ssl_impl->config->no_grease_signature_algorithm = !enabled;
++}
++
+ int SSL_set_extension_order(SSL *ssl, const uint16_t *types,
+                             size_t num_types) {
+   auto *ssl_impl = FromOpaque(ssl);
+diff --git a/ssl/ssl_privkey.cc b/ssl/ssl_privkey.cc
+--- a/ssl/ssl_privkey.cc
++++ b/ssl/ssl_privkey.cc
+@@ -594,8 +594,9 @@ static bool sigalgs_unique(Span<const uint16_t> in_sigalgs) {
+   return true;
+ }
+ 
+-static bool set_sigalg_prefs(Array<uint16_t> *out, Span<const uint16_t> prefs) {
+-  if (!sigalgs_unique(prefs)) {
++static bool set_sigalg_prefs(Array<uint16_t> *out, Span<const uint16_t> prefs,
++                             bool allow_repeats = false) {
++  if (!allow_repeats && !sigalgs_unique(prefs)) {
+     return false;
+   }
+ 
+@@ -960,6 +961,13 @@ int SSL_CTX_set_verify_algorithm_prefs(SSL_CTX *ctx, const uint16_t *prefs,
+                           Span(prefs, num_prefs));
+ }
+ 
++int SSL_CTX_set_verify_algorithm_prefs_with_repeats(SSL_CTX *ctx,
++                                                    const uint16_t *prefs,
++                                                    size_t num_prefs) {
++  return set_sigalg_prefs(&FromOpaque(ctx)->verify_sigalgs,
++                          Span(prefs, num_prefs), /*allow_repeats=*/true);
++}
++
+ int SSL_set_verify_algorithm_prefs(SSL *ssl, const uint16_t *prefs,
+                                    size_t num_prefs) {
+   auto *ssl_impl = FromOpaque(ssl);

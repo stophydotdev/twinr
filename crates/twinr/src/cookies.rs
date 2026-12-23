@@ -5,8 +5,8 @@ use std::cmp::Reverse;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::h2::Field;
 use serde::{Deserialize, Serialize};
-use twinr_h2::Field;
 use url::Url;
 
 use crate::error::Error;

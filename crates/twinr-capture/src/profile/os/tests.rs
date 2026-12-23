@@ -1,4 +1,4 @@
-use twinr_h2::hpack::huffman_len;
+use twinr::h2::hpack::huffman_len;
 
 use super::OsProfile;
 use crate::http2::Body;

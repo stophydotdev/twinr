@@ -128,12 +128,12 @@ impl Charged {
 
     /// The connection's side: grows the reservation by each payload, and keeps the refusal for
     /// [`take`](Self::take) when the budget cannot hold one.
-    pub(crate) fn h2(&self) -> twinr_h2::Charge {
+    pub(crate) fn h2(&self) -> crate::h2::Charge {
         let connection = Self {
             shared: Arc::clone(&self.shared),
             request: false,
         };
-        twinr_h2::Charge(Box::new(move |bytes| connection.charge(bytes)))
+        crate::h2::Charge(Box::new(move |bytes| connection.charge(bytes)))
     }
 
     fn charge(&self, bytes: usize) -> bool {

@@ -11,8 +11,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::h2::Field;
 use flate2::read::GzDecoder;
-use twinr_h2::Field;
 
 use crate::verdict::{Vendor, Verdict, classify};
 

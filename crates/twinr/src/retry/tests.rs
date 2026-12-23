@@ -2,9 +2,9 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::h2::Field;
 use bytes::Bytes;
 use tokio::time::Instant;
-use twinr_h2::Field;
 use url::Url;
 
 use super::{Progress, Retries};
@@ -123,7 +123,7 @@ async fn blocks_throttles_and_other_answers_are_never_repeated() {
 #[tokio::test(start_paused = true)]
 async fn a_request_that_may_have_been_processed_is_repeated_only_when_idempotent() {
     let cases: [Case; 7] = [
-        ("POST", || Error::H2(twinr_h2::Error::Refused), Some(0)),
+        ("POST", || Error::H2(crate::h2::Error::Refused), Some(0)),
         (
             "POST",
             || Error::Io(io::Error::from(io::ErrorKind::ConnectionRefused)),
@@ -136,16 +136,16 @@ async fn a_request_that_may_have_been_processed_is_repeated_only_when_idempotent
             },
             Some(1),
         ),
-        ("POST", || Error::H2(twinr_h2::Error::Closed), None),
+        ("POST", || Error::H2(crate::h2::Error::Closed), None),
         (
             "PUT",
             || {
                 let reset = io::Error::from(io::ErrorKind::ConnectionReset);
-                Error::H2(twinr_h2::Error::Io(Arc::new(reset)))
+                Error::H2(crate::h2::Error::Io(Arc::new(reset)))
             },
             None,
         ),
-        ("GET", || Error::H2(twinr_h2::Error::Closed), Some(0)),
+        ("GET", || Error::H2(crate::h2::Error::Closed), Some(0)),
         ("GET", || Error::Timeout, None),
     ];
     for (method, error, waits) in cases {
@@ -169,7 +169,7 @@ async fn a_request_that_may_have_been_processed_is_repeated_only_when_idempotent
 #[tokio::test(start_paused = true)]
 async fn a_budget_of_zero_never_repeats() {
     let mut retries = Retries::new(0, None);
-    let refused = Error::H2(twinr_h2::Error::Refused);
+    let refused = Error::H2(crate::h2::Error::Refused);
     let get = hop("GET");
     let sent_again = retries.after_error(&get, &Progress::start(), refused).await;
     assert!(sent_again.is_err());

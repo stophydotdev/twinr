@@ -1,8 +1,8 @@
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use crate::h2::Client;
 use tokio::sync::watch;
-use twinr_h2::Client;
 
 use super::{Checkout, Dialing, Entry, Pool, Route, Shared, State};
 use crate::http1::Conn;

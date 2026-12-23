@@ -7,8 +7,8 @@ use std::thread;
 static WARMED: Once = Once::new();
 
 fn tables() {
-    twinr_tls::warm_anchors();
-    twinr_tls::warm_roots();
+    crate::tls::warm_anchors();
+    crate::tls::warm_roots();
     crate::verdict::warm();
 }
 

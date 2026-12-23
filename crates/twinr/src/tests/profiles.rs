@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::tls::Roots;
 use twinr_capture::Capture;
-use twinr_tls::Roots;
 
 use crate::{Browser, Persona, PrivateAddresses, Session};
 

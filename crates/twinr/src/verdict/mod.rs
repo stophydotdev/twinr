@@ -10,8 +10,8 @@ mod tests;
 
 use std::time::{Duration, SystemTime};
 
+use crate::h2::Field;
 use page::Page;
-use twinr_h2::Field;
 
 const MAX_HOLLOW_BYTES: usize = 64 * 1024;
 const REFUSING_STATUSES: [u16; 3] = [403, 418, 999];

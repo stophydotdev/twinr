@@ -1,4 +1,4 @@
-use twinr_h2::FieldName;
+use crate::h2::FieldName;
 
 use crate::http1;
 use crate::persona::Persona;

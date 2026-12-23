@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use twinr_h2::Field;
+use crate::h2::Field;
 use url::Url;
 
 use super::super::{Cookie, Jar, Priority};

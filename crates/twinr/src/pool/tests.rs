@@ -51,7 +51,7 @@ async fn an_idle_timeout_past_the_end_of_time_never_expires() {
     let Checkout::Dial(dialing) = pool.checkout(&example) else {
         panic!("the first request dials");
     };
-    let (client, _driver) = twinr_h2::connect(tokio::io::duplex(64).0, &chromium().h2);
+    let (client, _driver) = crate::h2::connect(tokio::io::duplex(64).0, &chromium().h2);
     dialing.open(client);
     assert_eq!(pool.0.lock().next_idle(Duration::MAX), None);
     assert!(matches!(pool.checkout(&example), Checkout::Reuse(_)));
@@ -100,7 +100,7 @@ fn open(pool: &Pool, text: &str) -> impl Sized {
     let Checkout::Dial(dialing) = pool.checkout(&direct(text)) else {
         panic!("{text} dials");
     };
-    let (client, driver) = twinr_h2::connect(tokio::io::duplex(64).0, &chromium().h2);
+    let (client, driver) = crate::h2::connect(tokio::io::duplex(64).0, &chromium().h2);
     dialing.open(client);
     std::thread::sleep(Duration::from_millis(2));
     driver

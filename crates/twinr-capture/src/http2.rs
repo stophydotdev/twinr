@@ -7,10 +7,10 @@ use std::io::{Read, Write};
 
 use bytes::{Buf, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
-use twinr_h2::frame::{
+use twinr::h2::frame::{
     self, Data, ErrorCode, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, StreamId,
 };
-use twinr_h2::hpack::{self, HpackError};
+use twinr::h2::hpack::{self, HpackError};
 pub use view::{Body, Frame, HeaderBlock, HeaderField, Priority, Representation, Setting};
 
 use crate::Error;

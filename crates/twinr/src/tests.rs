@@ -25,9 +25,9 @@ mod tabs;
 
 use std::io::Read;
 
+use crate::tls::Roots;
 use flate2::Compression;
 use flate2::read::{DeflateEncoder, GzEncoder, ZlibEncoder};
-use twinr_tls::Roots;
 
 use crate::{Persona, PrivateAddresses, Session, SessionBuilder};
 

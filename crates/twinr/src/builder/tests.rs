@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use twinr_tls::{Extension, ExtensionType, Gap};
+use crate::tls::{Extension, ExtensionType, Gap};
 
 use super::SessionBuilder;
 use crate::tests::chromium;
@@ -17,7 +17,7 @@ fn a_missing_extension_runs_only_once_accepted() {
     }
     let gap = Gap::MissingExtension(ExtensionType(27));
     let refused = SessionBuilder::new().persona(persona.clone()).build();
-    let Err(Error::Tls(twinr_tls::Error::Unsupported(gaps))) = refused else {
+    let Err(Error::Tls(crate::tls::Error::Unsupported(gaps))) = refused else {
         panic!("{refused:?}");
     };
     assert_eq!(gaps, std::slice::from_ref(&gap));

@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use crate::h2::Field;
 use bytes::{Bytes, BytesMut};
 use tokio::time::Instant;
-use twinr_h2::Field;
 use url::Url;
 
 use crate::budget::{Charged, Reservation};
@@ -166,12 +166,12 @@ pub(crate) struct Answer {
 
 /// A body still on its connection.
 pub(crate) enum Body {
-    H2(twinr_h2::Body),
+    H2(crate::h2::Body),
     H1(http1::Body),
 }
 
-impl From<twinr_h2::Response> for Answer {
-    fn from(response: twinr_h2::Response) -> Self {
+impl From<crate::h2::Response> for Answer {
+    fn from(response: crate::h2::Response) -> Self {
         Self {
             status: response.status,
             headers: response.headers,
@@ -221,7 +221,7 @@ async fn read_body(
             if let Some(refused) = refused {
                 return Err(refused);
             }
-            if let Err(twinr_h2::Error::BodyTooLarge(_)) = read {
+            if let Err(crate::h2::Error::BodyTooLarge(_)) = read {
                 return Err(Error::BodyTooLarge { limit });
             }
             return Ok((read.map_err(Error::H2)?, reservation));
@@ -263,9 +263,9 @@ async fn read_body(
 
 /// A buffered HTTP/2 body whole, unless `idle` passes without a byte of it arriving.
 async fn h2_body(
-    body: &mut twinr_h2::Body,
+    body: &mut crate::h2::Body,
     idle: Duration,
-) -> Result<Result<Bytes, twinr_h2::Error>, Error> {
+) -> Result<Result<Bytes, crate::h2::Error>, Error> {
     body.read_all_within(idle)
         .await
         .ok_or(Error::BodyIdleTimeout(idle))

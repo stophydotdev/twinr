@@ -6,8 +6,8 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - fuzz/**
-      - crates/twinr-h2/**
-      - crates/twinr-tls/**
+      - crates/twinr/src/h2/**
+      - crates/twinr/src/tls/**
       - crates/twinr/src/cookies.rs
       - crates/twinr/src/cookies/**
       - crates/twinr/src/decode.rs

@@ -5,17 +5,17 @@ Rust HTTP client whose TLS, HTTP/2 and headers match a real browser byte for byt
 ## Gates
 
 - `cargo xtask ci` runs every gate CI runs. Done means it exits 0.
-- `cargo xtask repo` runs the fast ones: file size, plain comments, and unsafe code outside `crates/twinr-tls/src/ffi*`.
+- `cargo xtask repo` runs the fast ones: file size, plain comments, and unsafe code outside `crates/twinr/src/tls/ffi*`.
 - `cargo xtask fuzz [seconds]` and `cargo xtask kani` run the fuzz targets and the proofs.
 - Enable the hook once per clone: `git config core.hooksPath .githooks`.
-- `boring-sys` on branch `vendor/boring-5.6.1` carries the BoringSSL patches. `cargo xtask boringssl` checks they apply.
+- `crates/twinr-boring-sys/patches/` holds the BoringSSL patches. A patch that does not apply, or a declaration in `src/bindings.rs` that differs from BoringSSL's headers, fails the build.
 
 Every lint is `deny`. When a lint is wrong for one item, write `#[expect(clippy::name, reason = "...")]` on it and state the constraint.
 
 ## Layout
 
-- `crates/twinr/`: sessions, verdicts and `crawl`, with `profiles/` and `examples/`.
-- `crates/twinr-tls/`: BoringSSL driven by a `TlsSpec`. `crates/twinr-h2/`: HTTP/2 driven by an `H2Spec`. `crates/twinr-capture/`: records real browsers' bytes.
+- `crates/twinr/`: sessions, verdicts and `crawl`, with `profiles/` and `examples/`. `src/tls/` is BoringSSL driven by a `TlsSpec`, `src/h2/` HTTP/2 driven by an `H2Spec`.
+- `crates/twinr-boring-sys/`: the patched BoringSSL and the functions of it twinr calls. `crates/twinr-capture/`: records real browsers' bytes.
 - `fuzz/`: targets for every parser a hostile server feeds, with seeds in `fuzz/seeds/`.
 - `xtask/`: the gates and dev commands. `xtask/src/main.rs` lists them.
 - `packages/node/`: `@stophy/twinr` over napi-rs. `npm run build` writes `twinr.node` and `native.d.ts`; `npm test` runs its tests.
@@ -32,7 +32,7 @@ Every lint is `deny`. When a lint is wrong for one item, write `#[expect(clippy:
 
 ## Code
 
-- Unsafe code lives only in `crates/twinr-tls/src/ffi*`, each item under `#[expect(unsafe_code, reason = "...")]`.
+- Unsafe code lives only in `crates/twinr/src/tls/ffi*`, and BoringSSL's declarations in `crates/twinr-boring-sys/src/`, each item under `#[expect(unsafe_code, reason = "...")]`.
 - `///` docs on public items are the only comments.
 - Keep each file under 3,000 tokens. Split it by job when it grows.
 - Tests sit next to the code in `#[cfg(test)] mod tests`.

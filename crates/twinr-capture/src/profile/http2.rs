@@ -1,7 +1,7 @@
-use twinr_h2::frame::{
+use twinr::h2::frame::{
     Priority, PriorityFrame, Setting, SettingId, StreamId, Weight, WindowIncrement,
 };
-use twinr_h2::{
+use twinr::h2::{
     Dependency, H2Spec, HeadersPriority, HpackPolicy, Indexing, PseudoHeader, PseudoOrder,
 };
 

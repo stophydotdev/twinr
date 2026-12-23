@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use crate::h2::Client;
 use tokio::sync::{Semaphore, SemaphorePermit, watch};
-use twinr_h2::Client;
 use url::{Host, Url};
 
 use crate::error::Error;

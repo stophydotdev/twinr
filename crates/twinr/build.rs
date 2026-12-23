@@ -1,7 +1,9 @@
 //! Bundles `profiles/<browser>/<major>.json`, each browser's `os.json` and each
 //! `<major>.<os>.json` into the crate, and generates the `Browser` and `Os` enums and which
 //! operating systems each version has from what is there. It hands the browser and OS names to the
-//! Node and Python packages' build scripts as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`.
+//! Node and Python packages' build scripts as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`. It
+//! lists the certificates in `roots/` and `anchors/` too, each with its file name, so adding or
+//! dropping one is data only.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -19,7 +21,13 @@ struct Profiles {
 }
 
 fn main() -> BuildResult<()> {
-    let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("profiles");
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
+    let out = PathBuf::from(std::env::var("OUT_DIR")?);
+    for folder in ["roots", "anchors"] {
+        let listed = certificates(&manifest.join(folder))?;
+        fs::write(out.join(format!("{folder}.rs")), listed)?;
+    }
+    let root = manifest.join("profiles");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut browsers = BTreeMap::new();
     let mut systems = BTreeSet::new();
@@ -35,9 +43,25 @@ fn main() -> BuildResult<()> {
     let system_names: Vec<&str> = systems.iter().map(String::as_str).collect();
     println!("cargo::metadata=browsers={}", browser_names.join(","));
     println!("cargo::metadata=systems={}", system_names.join(","));
-    let out = PathBuf::from(std::env::var("OUT_DIR")?).join("catalog.rs");
-    fs::write(out, generate(&browsers, &systems)?)?;
+    fs::write(out.join("catalog.rs"), generate(&browsers, &systems)?)?;
     Ok(())
+}
+
+/// A slice of each `*.der` file's name and bytes in `folder`, in the order of the names.
+fn certificates(folder: &Path) -> BuildResult<String> {
+    println!("cargo::rerun-if-changed={}", folder.display());
+    let files = fs::read_dir(folder)?.map(|entry| entry.map(|entry| entry.path()));
+    let mut files: Vec<PathBuf> = files.collect::<Result<_, _>>()?;
+    files.retain(|path| path.extension().is_some_and(|extension| extension == "der"));
+    files.sort();
+    let mut listed = String::from("&[\n");
+    for path in files {
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let (name, path) = (name.ok_or("a name")?, path.to_str().ok_or("a path")?);
+        writeln!(listed, "    ({name:?}, include_bytes!({path:?})),")?;
+    }
+    listed.push(']');
+    Ok(listed)
 }
 
 impl Profiles {

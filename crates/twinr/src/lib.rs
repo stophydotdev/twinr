@@ -55,6 +55,7 @@ mod decode;
 mod error;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
+pub mod h2;
 mod hints;
 mod http1;
 mod limiter;
@@ -73,8 +74,11 @@ mod session;
 mod settings;
 mod site;
 mod tab;
+pub mod tls;
 mod verdict;
 
+pub use crate::h2::Field;
+pub use crate::tls::{ExtensionType, Gap, Roots};
 pub use address::{PrivateAddresses, is_public};
 pub use budget::BodyBudget;
 pub use builder::SessionBuilder;
@@ -94,8 +98,6 @@ pub use response::Response;
 pub use retry::{Attempt, Protocol, Resend};
 pub use session::Session;
 pub use tab::Tab;
-pub use twinr_h2::Field;
-pub use twinr_tls::{ExtensionType, Gap, Roots};
 pub use url::Url;
 pub use verdict::{Vendor, Verdict, verdict};
 

@@ -1,10 +1,10 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::h2::{Field, Request};
+use crate::tls::TlsConnector;
 use bytes::Bytes;
 use tokio::time::Instant;
-use twinr_h2::{Field, Request};
-use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
 use crate::budget::{BodyBudget, Charged, Reservation};
@@ -261,4 +261,3 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 mod line;
-mod wire;

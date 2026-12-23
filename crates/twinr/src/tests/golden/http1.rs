@@ -2,12 +2,11 @@ use std::fs;
 use std::sync::Arc;
 use std::thread;
 
-use boring::x509::X509;
+use crate::h2::Field;
+use crate::tls::Roots;
 use twinr_capture::Capture;
 use twinr_capture::http1::Http1Request;
 use twinr_capture::server::CaptureServer;
-use twinr_h2::Field;
-use twinr_tls::Roots;
 
 use crate::http1::{encode, ordered, template};
 use crate::session::Template;
@@ -104,7 +103,7 @@ fn navigations_and_forms_match((browser, major): (Browser, u32)) {
     let persona = profile(browser, major);
     let (http1, plain) = captures((browser, major));
     let headers = &persona.headers;
-    let owned = |slots: &[(twinr_h2::FieldName, Option<String>)]| {
+    let owned = |slots: &[(crate::h2::FieldName, Option<String>)]| {
         let slots = slots.iter();
         template(
             &slots
@@ -182,10 +181,7 @@ async fn session_sends_the_capture((browser, major): (Browser, u32)) {
         let host = get.header("host").unwrap();
         let url = format!("{}://{host}/", if secure { "https" } else { "http" });
         let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap().http1());
-        let pem = X509::from_der(server.certificate())
-            .unwrap()
-            .to_pem()
-            .unwrap();
+        let pem = crate::tls::testing::pem(server.certificate());
         let proxy = Proxy::start(server.local_addr().unwrap().port(), None).await;
         let session = Session::builder().persona(profile(browser, major));
         let session = session

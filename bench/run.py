@@ -49,7 +49,7 @@ SCENARIOS = [("sequential", 1, 1), ("64 in flight, one session", 1, 64), ("32 se
 def version(name):
     if name in ("twinr", "twinr-node"):
         git = lambda *args: subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True).stdout.strip()
-        changed = git("status", "--porcelain", "--", "crates/twinr", "crates/twinr-h2", "crates/twinr-tls", "packages/node", "packages/python")
+        changed = git("status", "--porcelain", "--", "crates/twinr", "crates/twinr-boring-sys", "packages/node", "packages/python")
         return f"git {git('rev-parse', '--short', 'HEAD')}" + (" with uncommitted changes" if changed else "")
     if name in ("leyline-http", "wreq"):
         lock = (BENCH / "Cargo.lock").read_text()

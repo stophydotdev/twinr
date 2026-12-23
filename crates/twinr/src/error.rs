@@ -49,7 +49,7 @@ pub enum Error {
     Conflict(String),
     /// The TLS connector could not be built, or a handshake failed.
     #[error("TLS: {0}")]
-    Tls(#[source] twinr_tls::Error),
+    Tls(#[source] crate::tls::Error),
     /// A URL did not parse, or has no host.
     #[error("invalid URL: {0}")]
     InvalidUrl(String),
@@ -167,7 +167,7 @@ pub enum Error {
     H1(#[source] crate::Http1Error),
     /// The HTTP/2 connection or stream failed.
     #[error("HTTP/2: {0}")]
-    H2(#[source] twinr_h2::Error),
+    H2(#[source] crate::h2::Error),
     /// The server redirected more times than the session allows.
     #[error("more than {0} redirects")]
     TooManyRedirects(usize),

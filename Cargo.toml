@@ -1,12 +1,7 @@
 [workspace]
-members = ["crates/twinr", "crates/twinr-capture", "crates/twinr-h2", "crates/twinr-tls", "packages/node", "packages/python", "xtask"]
+members = ["crates/twinr", "crates/twinr-boring-sys", "crates/twinr-capture", "packages/node", "packages/python", "xtask"]
 exclude = ["bench"]
 resolver = "3"
-
-[workspace.dependencies]
-boring = { git = "https://github.com/stophydotdev/twinr", rev = "92f47537b2e0950ac713b79e98f0f71d92f75076", version = "5.6.3" }
-boring-sys = { git = "https://github.com/stophydotdev/twinr", rev = "92f47537b2e0950ac713b79e98f0f71d92f75076", version = "5.6.3" }
-tokio-boring = { git = "https://github.com/stophydotdev/twinr", rev = "92f47537b2e0950ac713b79e98f0f71d92f75076", version = "5.6.3" }
 
 [workspace.package]
 version = "0.2.0"

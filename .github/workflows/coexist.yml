@@ -10,7 +10,8 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
-      - crates/twinr-tls/**
+      - crates/twinr/src/tls/**
+      - crates/twinr-boring-sys/**
       - bench/clients/coexist/**
       - .github/workflows/coexist.yml
   push:

@@ -1,8 +1,8 @@
 use std::io::Write;
 
+use crate::tls::{Roots, TlsConnector};
 use tokio::net::TcpStream;
 use twinr_capture::Capture;
-use twinr_tls::{Roots, TlsConnector};
 
 use super::profiles::{captured, session};
 use super::{chromium, chromium_session};
@@ -136,7 +136,7 @@ async fn alps_from(host: &str) -> Option<usize> {
     let connector = TlsConnector::new(&chromium().tls, &Roots::System).unwrap();
     let socket = TcpStream::connect((host, 443)).await.unwrap();
     let stream = connector.connect(host, socket).await.unwrap();
-    twinr_tls::ffi::peer_application_settings(stream.ssl()).map(<[u8]>::len)
+    stream.peer_application_settings().map(<[u8]>::len)
 }
 
 #[tokio::test]

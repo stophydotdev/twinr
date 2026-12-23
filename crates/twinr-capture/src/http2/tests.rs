@@ -1,6 +1,6 @@
 use bytes::{Bytes, BytesMut};
-use twinr_h2::frame::{Continuation, Frame, Headers, PREFACE, Ping, StreamId};
-use twinr_h2::hpack::{self, Literal, Representation};
+use twinr::h2::frame::{Continuation, Frame, Headers, PREFACE, Ping, StreamId};
+use twinr::h2::hpack::{self, Literal, Representation};
 
 use super::{CLIENT_HINTS, Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE, response_headers};
 use crate::Error;

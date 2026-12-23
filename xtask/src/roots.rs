@@ -1,4 +1,4 @@
-//! `cargo xtask roots [commit]` writes the Chrome Root Store into `crates/twinr-tls/roots/`: one DER
+//! `cargo xtask roots [commit]` writes the Chrome Root Store into `crates/twinr/roots/`: one DER
 //! file per root Chrome trusts for TLS, named for its SHA-256, and `chrome.json`, the Chromium
 //! commit, Chrome version and file hashes it came from. Without a commit it fetches the one
 //! `chrome.json` records again and checks each file against the git blob hash recorded there;
@@ -18,8 +18,8 @@ use crate::Problems;
 
 const CHROMIUM: &str = "https://chromium.googlesource.com/chromium/src/+";
 const STORE: &str = "net/data/ssl/chrome_root_store";
-const ROOTS: &str = "crates/twinr-tls/roots";
-const MANIFEST: &str = "crates/twinr-tls/roots/chrome.json";
+const ROOTS: &str = "crates/twinr/roots";
+const MANIFEST: &str = "crates/twinr/roots/chrome.json";
 const CERTS: &str = "root_store.certs";
 const TEXTPROTO: &str = "root_store.textproto";
 

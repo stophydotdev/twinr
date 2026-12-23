@@ -1,4 +1,4 @@
-use twinr_h2::Field;
+use crate::h2::Field;
 
 /// Which redirects a request follows, set for a session with
 /// [`SessionBuilder::redirect_policy`](crate::SessionBuilder::redirect_policy) and for one request

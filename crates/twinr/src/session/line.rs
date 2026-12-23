@@ -5,14 +5,13 @@ use std::time::Duration;
 
 use socket2::{SockRef, TcpKeepalive};
 
+use crate::h2::{Charge, Client, Driver, Request};
+use crate::tls::{Alpn, TlsStream};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
-use twinr_h2::{Charge, Client, Driver, Request};
-use twinr_tls::{Alpn, TlsStream, ffi, negotiated_alpn};
 use url::Url;
 
 use super::Inner;
-use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::{Checkout, Dialing, Lease, Route};
@@ -52,7 +51,7 @@ impl Line<'_> {
 /// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
 pub(super) enum H2<'pool> {
     Open(Client),
-    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
+    Dialed(Client, Box<Driver<TlsStream<TcpStream>>>, Opening<'pool>),
 }
 
 /// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
@@ -72,7 +71,7 @@ impl Opening<'_> {
 
 /// A connection just dialed, by the protocol the server chose.
 enum Dialed {
-    H2(Client, Box<Driver<TlsStream<Wire>>>),
+    H2(Client, Box<Driver<TlsStream<TcpStream>>>),
     H1(Conn),
 }
 
@@ -130,19 +129,18 @@ impl Inner {
         let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
         SockRef::from(&tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))?;
         if !origin.tls {
-            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
+            return Ok(Dialed::H1(Conn::new(tcp)));
         }
         let tls = self
             .connector
-            .connect(&origin.host, Wire::new(tcp))
+            .connect(&origin.host, tcp)
             .await
             .map_err(Error::Tls)?;
-        let settings = ffi::peer_application_settings(tls.ssl());
-        self.hints.connected(url, settings);
-        if negotiated_alpn(&tls) != Some(Alpn::H2) {
+        self.hints.connected(url, tls.peer_application_settings());
+        if tls.alpn() != Some(Alpn::H2) {
             return Ok(Dialed::H1(Conn::new(tls)));
         }
-        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
+        let (client, driver) = crate::h2::connect(tls, &self.persona.h2);
         Ok(Dialed::H2(client, Box::new(driver)))
     }
 }
@@ -157,7 +155,7 @@ impl H2<'_> {
         request: Request,
         (max_body, charge): (usize, Option<Charge>),
         sent: &mut Option<Instant>,
-    ) -> Result<twinr_h2::Response, Error> {
+    ) -> Result<crate::h2::Response, Error> {
         *sent = Some(Instant::now());
         let (client, driver, opening) = match self {
             Self::Open(client) => {
@@ -185,7 +183,7 @@ async fn buffered(
     request: Request,
     max_body: usize,
     charge: Option<Charge>,
-) -> Result<twinr_h2::Response, twinr_h2::Error> {
+) -> Result<crate::h2::Response, crate::h2::Error> {
     match charge {
         Some(charge) => client.send_charged(request, max_body, charge).await,
         None => client.send_buffered(request, max_body).await,

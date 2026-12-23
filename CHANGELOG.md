@@ -4,6 +4,15 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Changed
+
+- twinr is one crate, `twinr`, and the BoringSSL it links, `twinr-boring-sys`. `twinr-tls` and `twinr-h2` are the modules `twinr::tls` and `twinr::h2`, so `twinr_tls::Error` is `twinr::tls::Error`. A small module of twinr's own replaces `twinr-boring` and `twinr-tokio-boring`.
+- A source build needs a C++ compiler and `curl`, no longer libclang or git. It checks each function twinr declares against BoringSSL's headers.
+
+### Removed
+
+- `Padding::To512`, which no bundled profile used, with the BoringSSL patch behind it, and the Kyber draft groups `0x6399` and `0xfe32`. A persona file that names one fails to build a session.
+
 ## [0.2.0]
 
 ### Added

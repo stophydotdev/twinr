@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
-use twinr_h2::frame::{Frame, PREFACE};
-use twinr_tls::hello::read_client_hello;
+use twinr::h2::frame::{Frame, PREFACE};
+use twinr::tls::hello::read_client_hello;
 
 use super::{CaptureServer, DEADLINE, MAX_CONNECTIONS, provider, slot};
 use crate::capture::tests::chromium_156;

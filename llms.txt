@@ -17,7 +17,7 @@
 - A session never changes profile. To retry after a block, build a new session; twinr never rotates exits or escalates.
 - `Browser::versions_for(os)` lists what was captured; any other version on that OS fails with `Error::NoProfile`, with no fallback to another OS.
 - A locale or `accept-language` that contradicts the profile fails `build` with a conflict.
-- If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with `Error::Tls(twinr_tls::Error::Unsupported(gaps))`, unless `SessionBuilder::accept_tls_gaps` lists it.
+- If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with `Error::Tls(twinr::tls::Error::Unsupported(gaps))`, unless `SessionBuilder::accept_tls_gaps` lists it.
 - Hosts that resolve to private or loopback addresses are refused on every redirect hop; `SessionBuilder::private_addresses` turns that off for tests.
 - Proxies: `http://` (CONNECT), `socks5://`, `socks5h://`, each with optional `user:password@`.
 - Cookies import and export in the Chrome DevTools format.

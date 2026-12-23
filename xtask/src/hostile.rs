@@ -7,7 +7,7 @@ use crate::Problems;
 /// cargo-fuzz needs a nightly; this one is pinned so CI and local runs build the same targets.
 const NIGHTLY: &str = "+nightly-2026-12-10";
 const DEFAULT_SECONDS: u32 = 30;
-const PROVEN_PACKAGES: &[&str] = &["twinr-h2"];
+const PROVEN_PACKAGES: &[&str] = &["twinr"];
 
 /// Runs every target in `fuzz/` for `seconds` each, debug assertions on, from its checked-in
 /// seeds plus whatever earlier runs added to `fuzz/corpus/`. A crash lands in `fuzz/artifacts/`.

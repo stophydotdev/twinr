@@ -12,14 +12,14 @@ use libfuzzer_sys::fuzz_target;
 use tokio::io::{AsyncWriteExt, duplex, sink, split};
 use tokio::runtime::{Builder, Runtime};
 use tokio::time::timeout;
-use twinr_h2::{Client, H2Spec, Request, connect};
+use twinr::h2::{Client, H2Spec, Request, connect};
 
 const PATIENCE: Duration = Duration::from_secs(3600);
 const EMPTY_SETTINGS: [u8; 9] = [0, 0, 0, 4, 0, 0, 0, 0, 0];
 
 static SPEC: LazyLock<Option<H2Spec>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../crates/twinr-h2/testdata/chrome_like.json"
+        "../../crates/twinr/testdata/h2/chrome_like.json"
     ))
     .ok()
 });

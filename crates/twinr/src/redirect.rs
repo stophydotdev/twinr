@@ -1,5 +1,5 @@
+use crate::h2::Field;
 use bytes::Bytes;
-use twinr_h2::Field;
 use url::Url;
 
 use crate::error::Error;
@@ -157,8 +157,8 @@ mod policy;
 
 #[cfg(test)]
 mod tests {
+    use crate::h2::Field;
     use bytes::Bytes;
-    use twinr_h2::Field;
     use url::Url;
 
     use super::ReferrerPolicy::{self, NoReferrer, Origin, SameOrigin, UnsafeUrl};

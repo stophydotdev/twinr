@@ -1,5 +1,5 @@
+use crate::h2::Field;
 use bytes::{Bytes, BytesMut};
-use twinr_h2::Field;
 
 use super::Http1Error;
 use super::head::is_token;

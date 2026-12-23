@@ -4,7 +4,7 @@ use super::Vendor;
 use super::html::{Visible, without_byte_order_mark};
 use super::markers::{Found, WALLS, Wall};
 use super::text::{contains_phrase_ci, find_ci, has_edge_id, has_reference_number, starts_with_ci};
-use twinr_h2::Field;
+use crate::h2::Field;
 
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 const SMALL_PAGE_BYTES: usize = 16 * 1024;

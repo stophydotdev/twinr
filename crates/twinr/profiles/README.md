@@ -8,7 +8,7 @@ One folder per browser, one JSON file per major release. Each profile is checked
  `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS only some versions were captured on, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it.
 
 ## Chrome
-`chrome/` holds Chrome 155 through 159, the newest five releases, one file per major release, each made by `cargo xtask profiles 155..=159` from the release's own build: the last Chrome for Testing build of each major, and Debian's Chromium 156.0.8078.129 for 156. Older releases were dropped in 0.2.0; `cargo xtask profiles` still captures any Chrome from 100 on. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
+`chrome/` holds Chrome 155 through 159, the newest five releases, one file per major release, each made by `cargo xtask profiles 155..=159` from the release's own build: the last Chrome for Testing build of each major, and Debian's Chromium 156.0.8078.129 for 156. Older releases were dropped in 0.2.0; `cargo xtask profiles` still captures any Chrome from 131 on. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
 
 Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Every profile is bundled into the crate.
 

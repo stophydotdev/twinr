@@ -6,7 +6,9 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
-      - crates/twinr-tls/**
+      - crates/twinr/src/tls/**
+      - crates/twinr-boring-sys/**
+      - crates/twinr/roots/**
       - crates/twinr/src/builder/tls.rs
       - crates/twinr/src/tests/roots.rs
       - .github/workflows/roots.yml

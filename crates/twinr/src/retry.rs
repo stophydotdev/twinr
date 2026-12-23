@@ -137,11 +137,11 @@ impl Retries {
                 | Error::ConnectTimeout { .. }
                 | Error::ProxyFailed(_)
         );
-        let refused = matches!(error, Error::H2(twinr_h2::Error::Refused));
+        let refused = matches!(error, Error::H2(crate::h2::Error::Refused));
         let lost = matches!(
             error,
             Error::H2(
-                twinr_h2::Error::Closed | twinr_h2::Error::Io(_) | twinr_h2::Error::GoAway(_)
+                crate::h2::Error::Closed | crate::h2::Error::Io(_) | crate::h2::Error::GoAway(_)
             ) | Error::H1(Http1Error::Lost(_))
         );
         let wait = if undialed {

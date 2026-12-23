@@ -1,5 +1,5 @@
+use crate::h2::Field;
 use bytes::Bytes;
-use twinr_h2::Field;
 use url::Url;
 
 use super::RedirectPolicy::{self, Follow, Manual, SameOrigin};

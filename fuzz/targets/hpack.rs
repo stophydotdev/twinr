@@ -5,7 +5,7 @@
 
 use bytes::Bytes;
 use libfuzzer_sys::fuzz_target;
-use twinr_h2::hpack::{Decoder, Representation};
+use twinr::h2::hpack::{Decoder, Representation};
 
 fuzz_target!(|data: &[u8]| {
     let Some((&[limit, block_len], blocks)) = data.split_first_chunk::<2>() else {

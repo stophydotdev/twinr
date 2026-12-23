@@ -2,7 +2,7 @@ use std::env;
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use twinr_tls::{Extension, Gap, Roots, TlsConnector, TlsSpec};
+use crate::tls::{Extension, Gap, Roots, TlsConnector, TlsSpec};
 
 use super::SessionBuilder;
 use crate::error::Error;
@@ -48,7 +48,7 @@ pub(super) fn connector(
 
 fn build(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConnector, Error> {
     let gaps = match TlsConnector::new(spec, roots) {
-        Err(twinr_tls::Error::Unsupported(gaps)) => gaps,
+        Err(crate::tls::Error::Unsupported(gaps)) => gaps,
         built => return built.map_err(Error::Tls),
     };
     let refused: Vec<Gap> = gaps
@@ -57,7 +57,7 @@ fn build(spec: &TlsSpec, roots: &Roots, accepted: &[Gap]) -> Result<TlsConnector
         .cloned()
         .collect();
     if !refused.is_empty() {
-        return Err(Error::Tls(twinr_tls::Error::Unsupported(refused)));
+        return Err(Error::Tls(crate::tls::Error::Unsupported(refused)));
     }
     let mut sendable = spec.clone();
     for gap in &gaps {

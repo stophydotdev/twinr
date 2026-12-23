@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use twinr_h2::Indexing;
-use twinr_h2::frame::{self, FrameHead, StreamId, kind};
-use twinr_h2::hpack::{self, Literal, LiteralName};
+use twinr::h2::Indexing;
+use twinr::h2::frame::{self, FrameHead, StreamId, kind};
+use twinr::h2::hpack::{self, Literal, LiteralName};
 
 use crate::tls::Hex;
 

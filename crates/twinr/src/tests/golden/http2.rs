@@ -1,6 +1,6 @@
+use crate::h2::hpack::huffman_len;
 use twinr_capture::Capture;
 use twinr_capture::http2::{Frame, HeaderBlock, HeaderField};
-use twinr_h2::hpack::huffman_len;
 
 /// `field` as twinr sends it to the test's server on `port`: the captured `authority`, in the
 /// `:authority` and in a `referer` or `origin` that names it, becomes `localhost:{port}`.

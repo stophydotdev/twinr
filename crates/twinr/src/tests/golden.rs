@@ -11,12 +11,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::thread;
 
-use boring::x509::X509;
+use crate::h2::hpack::huffman_len;
+use crate::tls::Roots;
 use twinr_capture::Capture;
 use twinr_capture::http2::{HeaderField, Representation};
 use twinr_capture::server::CaptureServer;
-use twinr_h2::hpack::huffman_len;
-use twinr_tls::Roots;
 
 use super::chromium_session;
 use crate::{Cookie, Error, Persona, Priority, RequestBuilder, Response, Session, Tab, Url};
@@ -34,10 +33,7 @@ impl Capturing {
     fn start() -> Self {
         let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap());
         let port = server.local_addr().unwrap().port();
-        let pem = X509::from_der(server.certificate())
-            .unwrap()
-            .to_pem()
-            .unwrap();
+        let pem = crate::tls::testing::pem(server.certificate());
         Self {
             server,
             roots: Roots::Pem(pem),

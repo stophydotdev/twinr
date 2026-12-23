@@ -1,5 +1,5 @@
+use crate::tls::{Extension, ExtensionOrder, ExtensionType, TlsSpec};
 use twinr_capture::tls::{Codepoint, Ech, ExtensionBody, ExtensionView, TlsCapture};
-use twinr_tls::{Extension, ExtensionOrder, ExtensionType, TlsSpec};
 
 pub(super) fn order(tls: &TlsCapture) -> Vec<Codepoint> {
     tls.extensions
