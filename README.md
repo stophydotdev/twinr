@@ -21,11 +21,11 @@
   <a href="bench/results.md">Benchmarks</a>
 </p>
 
-If a page loads in your browser but your code gets a 403, the request usually gave itself away before the first header. Bot walls such as Cloudflare, Akamai and DataDome read the TLS handshake, the HTTP/2 frames and the header order, and a `User-Agent` alone doesn't change those.
+If a page loads in your browser but your code gets a 403, the request usually gave itself away before the first header. Bot walls read the TLS handshake, the HTTP/2 frames and the header order, and a `User-Agent` changes none of those.
 
-twinr sends the same TLS `ClientHello`, HTTP/2 settings, header order and client hints as Chrome, Firefox or Safari, byte for byte. Every response also comes with a verdict, so you know when a wall answered instead of the page. [Stophy](https://stophy.dev) uses twinr for every page it reads without a browser.
+twinr sends them as Chrome, Firefox or Safari does, byte for byte. Every response has a verdict, so you know when a wall answered instead of the page.
 
-twinr does not run JavaScript. A wall that scores the page with a script needs a real browser. Pass that browser's cookies and `User-Agent` to a twinr session and continue from there.
+twinr does not run JavaScript. A wall that needs a script needs a real browser: pass that browser's cookies and `User-Agent` to a twinr session and go on from there.
 
 ```ts
 import { Session } from "@stophy/twinr";
@@ -48,17 +48,17 @@ Prebuilt for Linux (x64 and arm64, glibc and musl), macOS (x64 and arm64), and W
 ## Features
 
 - Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each compared in CI with bytes captured from the real browser.
-- A verdict on every response: `Ok`, `Walled`, `Throttled`, `Refused` or `Hollow`. It names the wall, such as Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva or AWS WAF.
+- A verdict on every response, with the name of the wall.
 - One HTTP/2 connection per origin, shared by parallel requests, as Chrome does.
-- Sessions built from a real browser's `User-Agent`, with its cookies imported.
+- Sessions from a real browser's `User-Agent` and cookies.
 - HTTP and SOCKS5 proxies with logins.
-- A per-site concurrency limiter, a shared DNS cache and a shared memory cap for response bodies.
-- Private and loopback addresses are refused on every redirect, and credentials are dropped when a redirect leaves the origin.
-- Its BoringSSL is symbol-prefixed, so it links next to `boring` or `wreq` in one binary.
+- A per-site limiter, a shared DNS cache and a memory cap for response bodies.
+- Private addresses are refused on every redirect, and credentials are dropped when a redirect leaves the origin.
+- It links next to `boring` or `wreq` in one binary.
 
 ## Sessions
 
-A session is one browser identity for its whole life: profile, cookie jar, connection pool, proxy and locale. A retry after a block is a new session, usually with another proxy.
+A session is one browser for life: its profile, cookies, connections, proxy and locale. After a block, retry with a new session.
 
 ```python
 from twinr import Session
@@ -87,7 +87,7 @@ let page = session.get("https://example.com/").send().await?;
 
 ## Compared
 
-64 requests in flight on one session against a local HTTPS server, on one 4-core machine, median of 5 runs. The method is in [bench/method.md](bench/method.md).
+64 requests in flight on one session, a local HTTPS server, one 4-core machine, the median of 5 runs, twinr at commit 6d958fa. How: [bench/method.md](bench/method.md).
 
 | Client | Newest Chrome | Header order | req/s | CPU µs/req | Cold start |
 |---|---|---|--:|--:|--:|
@@ -99,7 +99,7 @@ let page = session.get("https://example.com/").send().await?;
 | primp 2.0.2 | 158 | differs | 20,195 | 86.6 | 89.4 ms |
 | curl_cffi 0.17.1 | 154 | differs | 7,052 | 141.8 | 107.2 ms |
 
-On 27 live sites behind bot walls, fetched once with no retries, twinr got the real page on 13, the same as Chrome after running the page's JavaScript. Per-site results are in [bench/sites-results.md](bench/sites-results.md).
+On 27 live sites, 24 of them behind bot walls, twinr got the real page on 13. So did Chrome after running each page's JavaScript. Each site is in [bench/sites-results.md](bench/sites-results.md).
 
 ## Docs
 
