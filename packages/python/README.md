@@ -1,149 +1,192 @@
 # twinr
 
-The HTTP client for Python that looks like a real browser, down to the bytes.
+[![PyPI](https://img.shields.io/pypi/v/twinr)](https://pypi.org/project/twinr/) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/twinr/) [![CI](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml/badge.svg)](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/stophydotdev/twinr/blob/main/LICENSE)
 
-[![PyPI](https://img.shields.io/pypi/v/twinr.svg)](https://pypi.org/project/twinr/) [![CI](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml/badge.svg)](https://github.com/stophydotdev/twinr/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/twinr/blob/main/LICENSE)
+An HTTP client for Python that sends the same bytes as a real browser. Use it when a page loads in your browser but your code gets a 403.
 
-Its TLS handshake, HTTP/2 frames, header order and client hints match a real Chrome or Firefox byte for byte, and every response tells you whether a bot wall answered instead of the page. It runs on [twinr](https://github.com/stophydotdev/twinr)'s Rust engine, with the GIL released while requests run.
+- **Looks like the browser it names.** The TLS handshake, HTTP/2 frames, header order and client hints are those of Chrome, Edge, Brave, Opera, Firefox or Safari.
+- **Tells you when you are blocked.** Every response has a verdict, which names the bot wall that answered instead of the page.
+- **Fast.** 12 times the requests per second of curl_cffi and 1.3 times those of wreq-python, for less CPU.
+- **Safer by default.** Private addresses are refused after every redirect, and your credentials stay with the site you sent them to.
+- **For asyncio and for scripts.** Two sessions with the same arguments, fully typed.
 
-## Install
+![Requests per second, CPU per request and cold start of twinr, wreq, primp and curl_cffi](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/speed.svg)
 
-```sh
-pip install twinr
-```
+64 requests at once on one session, against a server on the same machine. [Performance](#performance) has the numbers.
 
-Python 3.10 or later on Linux and macOS, fully typed. One abi3 wheel per platform covers every Python from 3.10.
-
-## Features
-
-- Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each checked against bytes captured from the real browser
-- A verdict on every response, for 17 bot-wall vendors and captcha gates
-- asyncio and blocking sessions; concurrent requests share one HTTP/2 connection, as Chrome's do
-- Sessions built from a real browser's `User-Agent`, for cookie handoff
-- HTTP, SOCKS5 and SOCKS5h proxies with login
-- A shared per-site limiter, client-hint memory and DNS cache
+twinr does not run JavaScript. For a page that needs it, use a browser such as [stophwright](https://github.com/stophydotdev/stophwright), then [hand its cookies to twinr](https://github.com/stophydotdev/twinr/blob/main/docs/guide/cookies.md#take-over-from-a-real-browser).
 
 ## Quick start
 
-```python
-from twinr import Ok, Session, Throttled, Walled
-
-async with Session(browser="chrome", os="linux") as session:
-    page = await session.get("https://example.com")
-    match page.verdict:
-        case Ok():
-            print(page.text)
-        case Walled(vendor=vendor, signal=signal):
-            print("blocked by", vendor, signal)
-        case Throttled(retry_after=seconds):
-            print("retry in", seconds)
-        case other:
-            print(page.status, other)   # Refused() or Hollow()
+```bash
+pip install twinr
 ```
-
-For scripts and notebooks, `twinr.blocking.Session` takes the same arguments and returns responses directly:
 
 ```python
 from twinr.blocking import Session
 
-with Session(browser="chrome", os="linux") as session:
-    print(session.get("https://example.com").status)
+session = Session(browser="chrome", os="linux")
+page = session.get("https://quotes.toscrape.com")
+print(page.status, page.verdict)
+print(page.text)
 ```
 
-## Sessions
+A session is one browser for its whole life: its fingerprint, cookies, connections, proxy and language. To try again after a block, make a new one.
+
+`twinr.Session` is the same for `asyncio`:
+
+```python
+import asyncio
+import twinr
+
+async def main():
+    async with twinr.Session(browser="chrome", os="linux") as session:
+        page = await session.get("https://quotes.toscrape.com")
+        print(page.status)
+
+asyncio.run(main())
+```
+
+**Coming from requests, httpx or curl_cffi?** [Switching](https://github.com/stophydotdev/twinr/blob/main/docs/switching.md) lists what to change and what behaves differently.
+
+## Browsers
+
+Chrome 155 to 159 on Linux, 155 to 157 on Windows and 155 to 158 on macOS. Edge 159, Brave 159, Opera 142 and Firefox 160 to 162 on Linux. Safari 27 on macOS and iOS.
+
+You get the newest unless you set `version`.
+
+## Examples
+
+These use the blocking `Session` and the `session` from above. With `twinr.Session`, put `await` before `get` and `request`.
+
+### Know when you are blocked
+
+```python
+from twinr import Hollow, Ok, Refused, Throttled, Walled
+
+page = session.get("https://quotes.toscrape.com")
+match page.verdict:
+    case Ok():
+        print(page.text)
+    case Walled(vendor=vendor, signal=signal):
+        print("blocked by", vendor, signal)
+    case Throttled(retry_after=seconds):
+        print("too fast, wait", seconds)
+    case Refused() | Hollow():
+        print("no page", page.status)
+```
+
+| Verdict | What it means |
+|---|---|
+| `Ok` | No sign of a block. A 404 is `Ok` too, so check the status |
+| `Walled` | A bot wall answered. Names the vendor, such as Cloudflare, Akamai or DataDome, and the rule that matched |
+| `Throttled` | You are too fast. Says how long to wait, if the site did |
+| `Refused` | A 403, 418 or 999 from no wall we know |
+| `Hollow` | A page with nothing to see, usually because it needs JavaScript |
+
+### Send JSON
+
+```python
+import json
+
+page = session.request(
+    "POST",
+    "https://httpbin.org/post",
+    headers={"content-type": "application/json"},
+    body=json.dumps({"q": "shoes"}),
+)
+print(json.loads(page.content)["json"])
+```
+
+### Use a proxy
+
+Match the language to the proxy's country:
 
 ```python
 session = Session(
-    browser="chrome",            # "chrome" | "firefox"
-    os="windows",                # "linux" | "windows" | "macos"
-    version=157,                 # leave it out for the newest
+    browser="chrome",
+    os="windows",
     locale="de-DE",
-    timeout=60,                  # seconds, the whole request
-    connect_timeout=10,
-    max_body_size=10 << 20,
-    retries=2,
-)
-
-page = await session.request(
-    "POST", "https://api.example.com/items",
-    headers={"content-type": "application/json"}, body=b'{"q": "shoes"}',
+    proxy="http://user:pass@proxy.example:8080",
 )
 ```
 
-## Cookie handoff
+`http://`, `socks5://` and `socks5h://` work.
 
-A clearance cookie only keeps working from a client that presents the same browser. Build the session from the browser's own `User-Agent`, then import its cookies in the DevTools or Playwright format:
+### Take over from a real browser
 
-```python
-session = Session(user_agent=await page.evaluate("navigator.userAgent"))
-session.import_cookies(await browser_context.cookies())
-```
-
-A mobile browser, Edge, Opera or any user agent no bundled profile sends raises `twinr.errors.UserAgent`.
-
-## Proxies
+Pass a wall in a browser, then go on without it. The cookies work only for the browser that earned them, so build the session from its user agent. `page` is a page of Playwright or stophwright:
 
 ```python
-Session(browser="chrome", os="linux", proxy="socks5h://user:pass@de.proxy.example:1080")
+def take_over(page):
+    session = Session(user_agent=page.evaluate("navigator.userAgent"))
+    session.import_cookies(page.context.cookies())
+    return session
 ```
 
-## Shared across sessions
+It must be a browser and version from the [list above](#browsers). Headless Playwright calls itself `HeadlessChrome`, which twinr refuses.
+
+### Hold every site to its limit
+
+A `Limiter` learns how many requests at once each site takes, and waits when a site says so. Share one between all your sessions:
 
 ```python
-import twinr
-
-limiter = twinr.Limiter(max=64)        # learns each site's limit, backs off on throttles
-hints = twinr.HintMemory()             # sends the client hints a site asked for up front
-session = twinr.Session(
-    browser="chrome", os="linux",
-    limiter=limiter, lane="search", hint_memory=hints,
-    resolve={"lab.example": ["10.0.0.5"]},   # pin a host, like curl --resolve
-)
+limiter = twinr.Limiter(max=64)
+session = Session(browser="chrome", os="linux", limiter=limiter)
 ```
 
-## Errors
+## Error handling
 
-Bot walls, throttles and 403s are responses with verdicts. Failures are classes in `twinr.errors`, one per cause, all subclassing `twinr.Error`:
+A block, a 404 or a 500 is a response. An error means no response came:
 
 ```python
 from twinr import errors
 
 try:
-    page = await session.get(url)
-except errors.ProxyRefused as refused:
-    print("proxy said", refused.status)
+    page = session.get("https://quotes.toscrape.com")
+except errors.ProxyRefused as error:
+    print("the proxy said", error.status)
 except errors.Timeout:
-    ...
+    print("too slow")
+except errors.Error as error:
+    print("no response:", error)
 ```
 
-## Forking
-
-A process forked after twinr has started, such as a gunicorn worker under `--preload` or a `multiprocessing` child with the `fork` start method, gets its own runtime and DNS cache the first time it uses twinr. Sessions don't carry over: a session made before the fork holds connections that belong to the parent, so using it in the child raises `RuntimeError` at once. Make new sessions, and new event loops, after the fork.
-
-```python
-session = twinr.blocking.Session(browser="chrome", os="linux")   # parent only
-if os.fork() == 0:
-    child = twinr.blocking.Session(browser="chrome", os="linux")
-    child.get(url)                                                # works
-    session.get(url)                                              # RuntimeError
-```
+[Errors](https://github.com/stophydotdev/twinr/blob/main/docs/guide/errors.md) lists them all.
 
 ## Performance
 
-From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): 64 requests in flight on one session, one local HTTPS server, the median of 5 runs.
+| | twinr | wreq-python | primp | curl_cffi |
+|---|---:|---:|---:|---:|
+| Newest Chrome | **159** | 154 | 158 | 154 |
+| Order of the headers | as Chrome | as Chrome | differs | differs |
+| Requests per second, 64 at once | **86,165** | 64,953 | 20,195 | 7,052 |
+| CPU per request | **19.5 µs** | 27.0 µs | 86.6 µs | 141.8 µs |
+| Start Python and read a page | 64.0 ms | **62.8 ms** | 89.4 ms | 107.2 ms |
+| Memory of one idle session | 235 KiB | 106 KiB | 122 KiB | **92 KiB** |
+| Live pages, most behind bot walls | **13 of 27** | 10 of 27 | 11 of 27 | 11 of 27 |
 
-| | twinr | wreq-python 0.13.0 | primp 2.0.2 | curl_cffi 0.17.1 |
-|---|--:|--:|--:|--:|
-| Newest Chrome it matches | 159 | 154 | 158* | 154* |
-| req/s | **86,165** | 64,953 | 20,195 | 7,052 |
-| CPU µs per request | **19.5** | 27.0 | 86.6 | 141.8 |
-| Live sites behind bot walls passed | **13/27** | 10/27 | 11/27 | 11/27 |
-
-\* sends its headers in an order its Chrome doesn't.
+Medians on a server with 4 cores. Memory of idle sessions is where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
 
 ## Documentation
 
-- [Repository](https://github.com/stophydotdev/twinr): profiles, verdicts, benchmarks
-- [llms.txt](https://github.com/stophydotdev/twinr/blob/main/llms.txt) for coding agents
+- [Quick start](https://github.com/stophydotdev/twinr/blob/main/docs/guide/quick-start.md): installing, and reading a first page
+- [Choosing the browser](https://github.com/stophydotdev/twinr/blob/main/docs/guide/browsers.md): which browsers, versions and systems, and the language
+- [Knowing when a site blocked you](https://github.com/stophydotdev/twinr/blob/main/docs/guide/verdicts.md): the five verdicts, and what to do about each
+- [Requests and responses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md): headers, forms, JSON, text and redirects
+- [Cookies and logins](https://github.com/stophydotdev/twinr/blob/main/docs/guide/cookies.md): saving them, and taking over from a real browser
+- [Proxies](https://github.com/stophydotdev/twinr/blob/main/docs/guide/proxies.md): one per session, with its language
+- [Many requests at once](https://github.com/stophydotdev/twinr/blob/main/docs/guide/many-requests.md): parallel requests, and a limit for each site
+- [Addresses you do not trust](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md): private networks, redirects and large bodies
+- [Errors](https://github.com/stophydotdev/twinr/blob/main/docs/guide/errors.md): what can fail, timeouts and retries
+- [Running on a server](https://github.com/stophydotdev/twinr/blob/main/docs/guide/servers.md): platforms, Docker, certificates, forking
+- [Switching](https://github.com/stophydotdev/twinr/blob/main/docs/switching.md) from requests, httpx or curl_cffi
+- [Benchmarks](https://github.com/stophydotdev/twinr/blob/main/docs/benchmarks.md): every number, how we measured it, where we lose and what a site can still notice
+- [llms.txt](https://raw.githubusercontent.com/stophydotdev/twinr/main/llms.txt): a map of all this, for AI tools
+- The other packages: [Node.js](https://github.com/stophydotdev/twinr/blob/main/packages/node/README.md) and [Rust](https://github.com/stophydotdev/twinr/blob/main/crates/twinr/README.md)
 
-MIT licensed. Use twinr to collect public data, test, research and automate your own accounts, within each site's terms and the law where you run it.
+Runs on Linux and macOS, x64 and arm64, with Python 3.10 or later. It does not run on Windows. Use WSL there.
+
+## License
+
+[MIT](https://github.com/stophydotdev/twinr/blob/main/LICENSE). The names twinr and Stophy and the logo are [trademarks](https://github.com/stophydotdev/twinr/blob/main/.github/TRADEMARK.md). Please respect the terms of the websites you visit.

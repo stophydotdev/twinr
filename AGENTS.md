@@ -20,6 +20,7 @@ Every lint is `deny`. When a lint is wrong for one item, write `#[expect(clippy:
 - `xtask/`: the gates and dev commands. `xtask/src/main.rs` lists them.
 - `packages/node/`: `@stophy/twinr` over napi-rs. `npm run build` writes `twinr.node` and `native.d.ts`; `npm test` runs its tests.
 - `packages/python/`: the `twinr` package over PyO3, built with maturin; run `pytest` and `mypy` there.
+- `docs/`: the guide, one page per task in Python, Node.js and Rust. Change it, the package READMEs and `llms.txt` with the API.
 - `crates/twinr/profiles/`: `<browser>/<major>.json` per release, `os.json` for shared OS values, and `*.capture.json` golden bytes from the real browser.
 
 ## Design rules
