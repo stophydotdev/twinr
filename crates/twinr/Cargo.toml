@@ -19,12 +19,15 @@ features = ["crawl"]
 
 [dependencies]
 aho-corasick = "1.1.5"
+boring.workspace = true
+boring-sys.workspace = true
 brotli-decompressor = "6.4.2"
 bytes = "1.12.2"
 cookie = { version = "0.18.3", default-features = false }
 data-encoding = "2.11.1"
 encoding_rs = "0.8.44"
 flate2 = "1.1.11"
+foreign-types = "0.5.0"
 httpdate = "1.0.3"
 memchr = "2.8.4"
 percent-encoding = "2.3.2"
@@ -35,7 +38,7 @@ serde_json = "1.0.157"
 socket2 = "0.6.5"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
-twinr-boring-sys = { path = "../twinr-boring-sys", version = "=6.0.0" }
+tokio-boring.workspace = true
 url = "2.5.9"
 
 [features]
@@ -56,6 +59,10 @@ twinr-capture = { path = "../twinr-capture", version = "0.2.0" }
 [[example]]
 name = "crawl"
 required-features = ["crawl"]
+
+[[example]]
+name = "h2"
+path = "examples/h2/main.rs"
 
 [lints]
 workspace = true

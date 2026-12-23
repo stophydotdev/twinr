@@ -1,21 +1,45 @@
 use std::collections::HashSet;
+use std::io::{self, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use boring::pkey::PKey;
+use boring::ssl::{
+    AlpnError, CertificateCompressionAlgorithm, CertificateCompressor, Ssl, SslAcceptor, SslMethod,
+    select_next_proto,
+};
+use boring::x509::{X509, X509VerifyError};
 use rcgen::{CertificateParams, DnType, KeyPair};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::tls::ffi::testing::{DEPTH_ZERO_SELF_SIGNED, HOSTNAME_MISMATCH, compressions, reason};
-use crate::tls::ffi::{Context, Stream};
 use crate::tls::hello::is_grease;
-use crate::tls::testing::{chromium_156, hello, pem, replaced};
-use crate::tls::{Alpn, AlpsCodepoint, Error, Roots, TlsConnector, TlsSpec, TlsStream};
+use crate::tls::testing::{chromium_156, hello, replaced};
+use crate::tls::{
+    Alpn, AlpsCodepoint, Error, Roots, TlsConnector, TlsSpec, TlsStream, ffi, negotiated_alpn,
+};
 
 const SERVER_SETTINGS: &[u8] = b"server settings";
 
+#[derive(Clone, Default)]
+struct Counter(Arc<AtomicUsize>);
+
+impl CertificateCompressor for Counter {
+    const ALGORITHM: CertificateCompressionAlgorithm = CertificateCompressionAlgorithm::BROTLI;
+    const CAN_COMPRESS: bool = true;
+    const CAN_DECOMPRESS: bool = false;
+
+    fn compress<W: Write>(&self, input: &[u8], output: &mut W) -> io::Result<()> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        let params = brotli::enc::BrotliEncoderParams::default();
+        brotli::BrotliCompress(&mut &input[..], output, &params).map(|_| ())
+    }
+}
+
 struct Server {
     certificate_pem: Vec<u8>,
-    context: Arc<Context>,
+    compressions: Counter,
+    acceptor: SslAcceptor,
     alps: Option<AlpsCodepoint>,
 }
 
@@ -25,15 +49,23 @@ impl Server {
         let names: Vec<String> = san.then(|| host.to_owned()).into_iter().collect();
         let mut params = CertificateParams::new(names).unwrap();
         params.distinguished_name.push(DnType::CommonName, host);
-        let certificate = params.self_signed(&key).unwrap();
-        let mut context = Context::server(Alpn::H2).unwrap();
-        context
-            .set_identity(certificate.der(), &key.serialize_der())
+        let certificate = X509::from_der(params.self_signed(&key).unwrap().der()).unwrap();
+        let compressions = Counter::default();
+        let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+        let private_key = PKey::private_key_from_der(&key.serialize_der()).unwrap();
+        acceptor.set_private_key(&private_key).unwrap();
+        acceptor.set_certificate(&certificate).unwrap();
+        acceptor.set_alpn_select_callback(|_, offered| {
+            select_next_proto(b"\x02h2", offered).ok_or(AlpnError::NOACK)
+        });
+        let counting = compressions.clone();
+        acceptor
+            .add_certificate_compression_algorithm(counting)
             .unwrap();
-        context.compress_certificates().unwrap();
         Self {
-            certificate_pem: pem(certificate.der()),
-            context: Arc::new(context),
+            certificate_pem: certificate.to_pem().unwrap(),
+            compressions,
+            acceptor: acceptor.build(),
             alps,
         }
     }
@@ -50,14 +82,16 @@ impl Server {
     ) -> (Result<TlsStream<TcpStream>, Error>, Option<Vec<u8>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let alps = self
-            .alps
-            .map(|codepoint| (codepoint == AlpsCodepoint::New, SERVER_SETTINGS));
-        let tls = Stream::server(&self.context, alps).unwrap();
+        let mut ssl = Ssl::new(self.acceptor.context()).unwrap();
+        if let Some(codepoint) = self.alps {
+            ffi::set_alps_use_new_codepoint(&mut ssl, codepoint == AlpsCodepoint::New);
+            ffi::add_application_settings(&mut ssl, b"h2", SERVER_SETTINGS).unwrap();
+        }
         let peer = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
-            let stream = TlsStream::handshake(socket, tls).await.ok()?;
-            stream.peer_application_settings().map(<[u8]>::to_vec)
+            let builder = tokio_boring::SslStreamBuilder::new(ssl, socket);
+            let stream = builder.accept().await.ok()?;
+            ffi::peer_application_settings(stream.ssl()).map(<[u8]>::to_vec)
         });
         let connector = TlsConnector::new(spec, &roots).unwrap();
         let socket = TcpStream::connect(address).await.unwrap();
@@ -75,14 +109,13 @@ async fn handshakes_decompress_the_certificate_and_send_the_spec_alps_settings_a
             ("\"new\"", &codepoint),
             (r#""settings": """#, r#""settings": "c0ffee""#),
         ]);
-        let before = compressions();
         let (stream, sent) = server
             .handshake(&spec, server.roots(), "example.test")
             .await;
         let stream = stream.unwrap();
-        assert_eq!(stream.alpn(), Some(Alpn::H2));
-        assert_eq!(compressions() - before, 1);
-        let received = stream.peer_application_settings();
+        assert_eq!(negotiated_alpn(&stream), Some(Alpn::H2));
+        assert_eq!(server.compressions.0.load(Ordering::SeqCst), 1);
+        let received = ffi::peer_application_settings(stream.ssl());
         assert_eq!(received, alps.map(|_| SERVER_SETTINGS), "{alps:?}");
         assert_eq!(sent, alps.map(|_| vec![0xc0, 0xff, 0xee]), "{alps:?}");
     }
@@ -97,22 +130,27 @@ async fn untrusted_misnamed_or_common_name_only_certificates_are_rejected() {
             &named,
             Roots::System,
             "example.test",
-            DEPTH_ZERO_SELF_SIGNED,
+            X509VerifyError::DEPTH_ZERO_SELF_SIGNED_CERT,
         ),
-        (&named, named.roots(), "other.test", HOSTNAME_MISMATCH),
+        (
+            &named,
+            named.roots(),
+            "other.test",
+            X509VerifyError::HOSTNAME_MISMATCH,
+        ),
         (
             &common_name_only,
             common_name_only.roots(),
             "example.test",
-            HOSTNAME_MISMATCH,
+            X509VerifyError::HOSTNAME_MISMATCH,
         ),
     ];
     for (server, roots, host, expected) in cases {
         let (result, _) = server.handshake(&chromium_156(), roots, host).await;
         let error = result.err().unwrap();
         assert!(
-            matches!(error, Error::Certificate(refusal) if refusal == reason(expected)),
-            "{error} is not {expected}"
+            matches!(error, Error::Certificate(reason) if reason == expected.error_string()),
+            "{error} is not {expected:?}"
         );
     }
 }

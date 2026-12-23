@@ -9,20 +9,24 @@
 
 use std::sync::LazyLock;
 
-use crate::tls::ffi::{Certificate, Store};
+use boring::x509::X509;
+use boring::x509::store::{X509Store, X509StoreBuilder};
 
 /// Each root's SHA-256 in hex and its certificate in DER, which parses in half the time PEM does.
 pub(super) const CHROME: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/roots.rs"));
 
 /// A store of every root in [`CHROME`], built once per process; `None` if BoringSSL could not
 /// allocate it or a root does not parse, which the tests rule out.
-static STORE: LazyLock<Option<Store>> = LazyLock::new(|| {
-    let roots = CHROME.iter().map(|(_, der)| Certificate::from_der(der));
-    Store::new(roots).ok()
+static STORE: LazyLock<Option<X509Store>> = LazyLock::new(|| {
+    let mut store = X509StoreBuilder::new().ok()?;
+    for (_, der) in CHROME {
+        store.add_cert(X509::from_der(der).ok()?).ok()?;
+    }
+    Some(store.build())
 });
 
 /// The store, shared by every connector that trusts Chrome's roots.
-pub(super) fn store() -> Option<&'static Store> {
+pub(super) fn store() -> Option<&'static X509Store> {
     STORE.as_ref()
 }
 

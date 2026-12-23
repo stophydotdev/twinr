@@ -1,24 +1,29 @@
 //! A list BoringSSL refuses stays at its default, for the self-check to report.
 
+use boring::ssl::{SslCipher, SslContextBuilder, SslOptions, SslSignatureAlgorithm};
+
 use crate::tls::anchors;
 use crate::tls::codepoint::{
     CipherSuite, ExtensionType, NamedGroup, SignatureScheme, TrustAnchorId,
 };
+use crate::tls::compress::{Brotli, Zlib};
 use crate::tls::error::{Error, Invalid};
-use crate::tls::ffi::{Context, cipher_name};
+use crate::tls::ffi;
 use crate::tls::gap::Gap;
 use crate::tls::hello::kind;
-use crate::tls::protocol::Alpn;
+use crate::tls::protocol::{Alpn, CertCompression};
 use crate::tls::spec::{Extension, ExtensionOrder, TlsSpec};
 
 /// Group names `SSL_CTX_set1_curves_list` accepts, from `kNamedGroups` in `ssl/ssl_key_share.cc`.
-const GROUP_NAMES: [(u16, &str); 6] = [
+const GROUP_NAMES: [(u16, &str); 8] = [
     (0x0017, "P-256"),
     (0x0018, "P-384"),
     (0x0019, "P-521"),
     (0x001d, "X25519"),
     (0x11ec, "X25519MLKEM768"),
     (0x0202, "MLKEM1024"),
+    (0x6399, "X25519Kyber768Draft00"),
+    (0xfe32, "P256Kyber768Draft00"),
 ];
 
 /// Whether `suite` is a TLS 1.3 suite, which BoringSSL orders per connection.
@@ -38,47 +43,54 @@ pub(crate) const fn is_ffdhe(group: NamedGroup) -> bool {
     matches!(group.0, 0x0100..=0x0104)
 }
 
-pub(crate) fn configure(context: &mut Context, spec: &TlsSpec) -> Result<Vec<Gap>, Error> {
+pub(crate) fn configure(
+    builder: &mut SslContextBuilder,
+    spec: &TlsSpec,
+) -> Result<Vec<Gap>, Error> {
     validate(spec)?;
-    context.set_grease(spec.grease);
-    context.set_versions(spec.min_version.wire(), spec.max_version.wire())?;
-    context.set_permute_extensions(spec.extension_order == ExtensionOrder::Permuted);
+    builder.set_grease_enabled(spec.grease);
+    builder.set_min_proto_version(Some(spec.min_version.boring()))?;
+    builder.set_max_proto_version(Some(spec.max_version.boring()))?;
+    builder.set_permute_extensions(spec.extension_order == ExtensionOrder::Permuted);
     if !spec.extensions.contains(&Extension::SessionTicket) {
-        context.disable_tickets();
+        builder.set_options(SslOptions::NO_TICKET);
     }
-    let mut gaps = cipher_suites(context, &spec.cipher_suites);
+    let mut gaps = cipher_suites(builder, &spec.cipher_suites);
     for extension in &spec.extensions {
-        gaps.extend(extension_settings(context, extension)?);
+        gaps.extend(extension_settings(builder, extension)?);
     }
     Ok(gaps)
 }
 
 /// Sets the suites below TLS 1.3; each connection orders those of TLS 1.3 itself.
-fn cipher_suites(context: &mut Context, suites: &[CipherSuite]) -> Vec<Gap> {
+fn cipher_suites(builder: &mut SslContextBuilder, suites: &[CipherSuite]) -> Vec<Gap> {
     let mut gaps = Vec::new();
     let mut below_tls13 = Vec::new();
     for suite in suites {
-        match cipher_name(suite.0) {
+        match SslCipher::from_value(suite.0) {
             Some(_) if is_tls13(*suite) => {}
-            Some(name) => below_tls13.push(name),
+            Some(cipher) => below_tls13.push(cipher.name()),
             None => gaps.push(Gap::CipherSuite(*suite)),
         }
     }
     if !below_tls13.is_empty() {
-        context.set_ciphers(&below_tls13.join(":")).ok();
+        builder.set_strict_cipher_list(&below_tls13.join(":")).ok();
     }
     gaps
 }
 
-fn extension_settings(context: &mut Context, extension: &Extension) -> Result<Vec<Gap>, Error> {
+fn extension_settings(
+    builder: &mut SslContextBuilder,
+    extension: &Extension,
+) -> Result<Vec<Gap>, Error> {
     match extension {
-        Extension::SupportedGroups { groups } => return Ok(curves(context, groups)),
+        Extension::SupportedGroups { groups } => return Ok(curves(builder, groups)),
         Extension::SignatureAlgorithms { schemes, .. } => {
-            return Ok(verify_algorithms(context, schemes));
+            return Ok(verify_algorithms(builder, schemes));
         }
         Extension::CompressCertificate { algorithms } => {
             for algorithm in algorithms {
-                context.add_decompressor(*algorithm)?;
+                decompressor(builder, *algorithm)?;
             }
         }
         Extension::Alpn { protocols } => {
@@ -89,11 +101,11 @@ fn extension_settings(context: &mut Context, extension: &Extension) -> Result<Ve
                     u8::try_from(id.len()).into_iter().chain(id.iter().copied())
                 })
                 .collect();
-            context.set_alpn(&wire)?;
+            builder.set_alpn_protos(&wire)?;
         }
-        Extension::StatusRequest => context.enable_ocsp_stapling(),
-        Extension::SignedCertificateTimestamp => context.enable_signed_cert_timestamps(),
-        Extension::TrustAnchors { ids } => anchors::install(context, ids),
+        Extension::StatusRequest => builder.enable_ocsp_stapling(),
+        Extension::SignedCertificateTimestamp => builder.enable_signed_cert_timestamps(),
+        Extension::TrustAnchors { ids } => anchors::install(builder, ids),
         Extension::ServerName
         | Extension::ExtendedMasterSecret
         | Extension::RenegotiationInfo
@@ -110,7 +122,7 @@ fn extension_settings(context: &mut Context, extension: &Extension) -> Result<Ve
     Ok(Vec::new())
 }
 
-fn curves(context: &mut Context, groups: &[NamedGroup]) -> Vec<Gap> {
+fn curves(builder: &mut SslContextBuilder, groups: &[NamedGroup]) -> Vec<Gap> {
     let name = |group: &NamedGroup| GROUP_NAMES.iter().find(|(id, _)| *id == group.0);
     let unknown = |group: &&NamedGroup| name(group).is_none() && !is_ffdhe(**group);
     let names: Vec<&str> = groups
@@ -119,7 +131,7 @@ fn curves(context: &mut Context, groups: &[NamedGroup]) -> Vec<Gap> {
         .map(|(_, name)| *name)
         .collect();
     if !names.is_empty() {
-        context.set_groups(&names.join(":")).ok();
+        builder.set_curves_list(&names.join(":")).ok();
     }
     groups
         .iter()
@@ -128,15 +140,28 @@ fn curves(context: &mut Context, groups: &[NamedGroup]) -> Vec<Gap> {
         .collect()
 }
 
-fn verify_algorithms(context: &mut Context, schemes: &[SignatureScheme]) -> Vec<Gap> {
-    let (known, unknown): (Vec<&SignatureScheme>, Vec<_>) =
-        (schemes.iter()).partition(|scheme| context.knows_scheme(scheme.0));
+fn verify_algorithms(builder: &mut SslContextBuilder, schemes: &[SignatureScheme]) -> Vec<Gap> {
+    let algorithm = |scheme: &SignatureScheme| SslSignatureAlgorithm::from(scheme.0);
+    let (known, unknown): (Vec<&SignatureScheme>, Vec<_>) = schemes.iter().partition(|scheme| {
+        builder
+            .set_verify_algorithm_prefs(&[algorithm(scheme)])
+            .is_ok()
+    });
     let known: Vec<u16> = known.into_iter().map(|scheme| scheme.0).collect();
-    context.set_schemes(&known).ok();
+    ffi::set_verify_algorithms(builder, &known).ok();
     unknown
         .into_iter()
         .map(|scheme| Gap::SignatureScheme(*scheme))
         .collect()
+}
+
+fn decompressor(builder: &mut SslContextBuilder, algorithm: CertCompression) -> Result<(), Error> {
+    match algorithm {
+        CertCompression::Brotli => builder.add_certificate_compression_algorithm(Brotli)?,
+        CertCompression::Zlib => builder.add_certificate_compression_algorithm(Zlib)?,
+        CertCompression::Zstd => ffi::add_zstd_decompression(builder)?,
+    }
+    Ok(())
 }
 
 fn validate(spec: &TlsSpec) -> Result<(), Invalid> {

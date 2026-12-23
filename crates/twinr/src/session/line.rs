@@ -6,12 +6,13 @@ use std::time::Duration;
 use socket2::{SockRef, TcpKeepalive};
 
 use crate::h2::{Charge, Client, Driver, Request};
-use crate::tls::{Alpn, TlsStream};
+use crate::tls::{Alpn, TlsStream, ffi, negotiated_alpn};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use url::Url;
 
 use super::Inner;
+use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::{Checkout, Dialing, Lease, Route};
@@ -51,7 +52,7 @@ impl Line<'_> {
 /// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
 pub(super) enum H2<'pool> {
     Open(Client),
-    Dialed(Client, Box<Driver<TlsStream<TcpStream>>>, Opening<'pool>),
+    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
 }
 
 /// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
@@ -71,7 +72,7 @@ impl Opening<'_> {
 
 /// A connection just dialed, by the protocol the server chose.
 enum Dialed {
-    H2(Client, Box<Driver<TlsStream<TcpStream>>>),
+    H2(Client, Box<Driver<TlsStream<Wire>>>),
     H1(Conn),
 }
 
@@ -129,15 +130,16 @@ impl Inner {
         let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
         SockRef::from(&tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))?;
         if !origin.tls {
-            return Ok(Dialed::H1(Conn::new(tcp)));
+            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
         }
         let tls = self
             .connector
-            .connect(&origin.host, tcp)
+            .connect(&origin.host, Wire::new(tcp))
             .await
             .map_err(Error::Tls)?;
-        self.hints.connected(url, tls.peer_application_settings());
-        if tls.alpn() != Some(Alpn::H2) {
+        let settings = ffi::peer_application_settings(tls.ssl());
+        self.hints.connected(url, settings);
+        if negotiated_alpn(&tls) != Some(Alpn::H2) {
             return Ok(Dialed::H1(Conn::new(tls)));
         }
         let (client, driver) = crate::h2::connect(tls, &self.persona.h2);

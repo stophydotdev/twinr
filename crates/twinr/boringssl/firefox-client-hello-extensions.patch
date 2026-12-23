@@ -54,7 +54,7 @@ diff --git a/ssl/encrypted_client_hello.cc b/ssl/encrypted_client_hello.cc
 diff --git a/ssl/extensions.cc b/ssl/extensions.cc
 --- a/ssl/extensions.cc
 +++ b/ssl/extensions.cc
-@@ -2744,7 +2744,11 @@ static bool ext_supported_groups_add_clienthello(const SSL_HANDSHAKE *hs,
+@@ -2791,7 +2791,11 @@ static bool ext_supported_groups_add_clienthello(const SSL_HANDSHAKE *hs,
      return false;
    }
  
@@ -67,7 +67,7 @@ diff --git a/ssl/extensions.cc b/ssl/extensions.cc
      if (is_post_quantum_group(group) && hs->max_version < TLS1_3_VERSION) {
        continue;
      }
-@@ -3289,7 +3293,22 @@ static bool ext_quic_transport_params_add_serverhello_legacy(SSL_HANDSHAKE *hs,
+@@ -3336,7 +3340,22 @@ static bool ext_quic_transport_params_add_serverhello_legacy(SSL_HANDSHAKE *hs,
  static bool ext_delegated_credential_add_clienthello(
      const SSL_HANDSHAKE *hs, CBB *out, CBB *out_compressible,
      ssl_client_hello_type_t type) {
@@ -91,7 +91,7 @@ diff --git a/ssl/extensions.cc b/ssl/extensions.cc
  }
  
  static bool ext_delegated_credential_parse_clienthello(SSL_HANDSHAKE *hs,
-@@ -4089,6 +4108,62 @@ static bool ext_server_cert_type_add_serverhello(SSL_HANDSHAKE *hs, CBB *out) {
+@@ -4136,6 +4155,62 @@ static bool ext_server_cert_type_add_serverhello(SSL_HANDSHAKE *hs, CBB *out) {
  }
  
  // kExtensions contains all the supported extensions.
@@ -154,7 +154,7 @@ diff --git a/ssl/extensions.cc b/ssl/extensions.cc
  static const struct tls_extension kExtensions[] = {
      {
          TLSEXT_TYPE_server_name,
-@@ -4317,6 +4392,13 @@ static const struct tls_extension kExtensions[] = {
+@@ -4364,6 +4439,13 @@ static const struct tls_extension kExtensions[] = {
          ext_server_padding_parse_clienthello,
          ext_server_padding_add_serverhello,
      },
@@ -168,7 +168,7 @@ diff --git a/ssl/extensions.cc b/ssl/extensions.cc
  };
  
  #define kNumExtensions (sizeof(kExtensions) / sizeof(struct tls_extension))
-@@ -4328,9 +4410,41 @@ static_assert(kNumExtensions <=
+@@ -4375,9 +4457,41 @@ static_assert(kNumExtensions <=
                    sizeof(((SSL_HANDSHAKE *)nullptr)->extensions.received) * 8,
                "too many extensions for received bitset");
  
@@ -211,7 +211,7 @@ diff --git a/ssl/extensions.cc b/ssl/extensions.cc
    }
  
    static_assert(kNumExtensions <= UINT8_MAX,
-@@ -4365,6 +4479,36 @@ static const struct tls_extension *tls_extension_find(uint32_t *out_index,
+@@ -4412,6 +4526,36 @@ static const struct tls_extension *tls_extension_find(uint32_t *out_index,
    return nullptr;
  }
  

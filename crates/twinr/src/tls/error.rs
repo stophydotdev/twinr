@@ -1,7 +1,8 @@
 use std::fmt;
 
+use boring::error::ErrorStack;
+
 use crate::tls::codepoint::ExtensionType;
-use crate::tls::ffi::ErrorStack;
 use crate::tls::gap::Gap;
 use crate::tls::protocol::{Alpn, CertCompression};
 

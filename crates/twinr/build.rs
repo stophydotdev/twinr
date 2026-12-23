@@ -2,7 +2,7 @@
 //! `<major>.<os>.json` into the crate, and generates the `Browser` and `Os` enums and which
 //! operating systems each version has from what is there. It hands the browser and OS names to the
 //! Node and Python packages' build scripts as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`. It
-//! lists the certificates in `roots/` and `anchors/` too, each with its file name, so adding or
+//! lists the certificates in `roots/` too, each with its file name, so adding or
 //! dropping one is data only.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,10 +23,7 @@ struct Profiles {
 fn main() -> BuildResult<()> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let out = PathBuf::from(std::env::var("OUT_DIR")?);
-    for folder in ["roots", "anchors"] {
-        let listed = certificates(&manifest.join(folder))?;
-        fs::write(out.join(format!("{folder}.rs")), listed)?;
-    }
+    fs::write(out.join("roots.rs"), certificates(&manifest.join("roots"))?)?;
     let root = manifest.join("profiles");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut browsers = BTreeMap::new();

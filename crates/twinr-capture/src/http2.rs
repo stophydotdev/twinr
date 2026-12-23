@@ -1,5 +1,5 @@
 //! The HTTP/2 half of a capture: the client's bytes up to its first request, decoded frame by
-//! frame with `twinr-h2`.
+//! frame with `twinr::h2`.
 
 mod view;
 

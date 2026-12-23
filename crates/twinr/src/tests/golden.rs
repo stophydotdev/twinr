@@ -13,6 +13,7 @@ use std::thread;
 
 use crate::h2::hpack::huffman_len;
 use crate::tls::Roots;
+use boring::x509::X509;
 use twinr_capture::Capture;
 use twinr_capture::http2::{HeaderField, Representation};
 use twinr_capture::server::CaptureServer;
@@ -33,7 +34,10 @@ impl Capturing {
     fn start() -> Self {
         let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap());
         let port = server.local_addr().unwrap().port();
-        let pem = crate::tls::testing::pem(server.certificate());
+        let pem = X509::from_der(server.certificate())
+            .unwrap()
+            .to_pem()
+            .unwrap();
         Self {
             server,
             roots: Roots::Pem(pem),

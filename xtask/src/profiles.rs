@@ -16,7 +16,7 @@ use record::Window;
 
 use crate::Problems;
 
-const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox|edge|brave|opera] <from>..=<to> (Chrome 131 or later, Firefox 115 or later)
+const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox|edge|brave|opera] <from>..=<to> (Chrome 100 or later, Firefox 115 or later)
        cargo xtask capture [chrome|firefox|edge|brave|opera] <major> <directory> [--headful]
        cargo xtask land [chrome|firefox|edge|brave|opera] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
 const LINUX: &str = "linux";

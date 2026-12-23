@@ -11,7 +11,7 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - crates/twinr/src/tls/**
-      - crates/twinr-boring-sys/**
+      - crates/twinr/boringssl/**
       - bench/clients/coexist/**
       - .github/workflows/coexist.yml
   push:

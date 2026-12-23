@@ -2,6 +2,10 @@ use std::future::poll_fn;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::tls::{Roots, ffi};
+use boring::pkey::PKey;
+use boring::ssl::{AlpnError, Ssl, SslAcceptor, SslMethod, select_next_proto};
+use boring::x509::X509;
 use bytes::Bytes;
 use h2::RecvStream;
 use h2::server::SendResponse;
@@ -9,9 +13,6 @@ use tokio::net::{TcpListener, TcpStream};
 
 use super::chromium_session;
 use crate::hints::tests::alps;
-use crate::tls::ffi::{Context, Stream};
-use crate::tls::testing::pem;
-use crate::tls::{Alpn, Roots, TlsStream};
 use crate::{Browser, Os, PrivateAddresses, Session, SessionBuilder};
 
 static CERTIFIED: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
@@ -106,7 +107,7 @@ pub(crate) struct Server {
 }
 
 struct Shared {
-    context: Arc<Context>,
+    acceptor: SslAcceptor,
     handler: Box<dyn Fn(&Seen) -> Reply + Send + Sync>,
     quirk: Quirk,
     alps: Vec<u8>,
@@ -154,19 +155,26 @@ impl Server {
                 certified.signing_key.serialize_der(),
             )
         });
-        let alpn = if quirk == Quirk::Http1 {
-            Alpn::Http11
+        let certificate = X509::from_der(certificate).unwrap();
+        let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+        acceptor.set_certificate(&certificate).unwrap();
+        acceptor
+            .set_private_key(&PKey::private_key_from_pkcs8(key).unwrap())
+            .unwrap();
+        let alpn: &[u8] = if quirk == Quirk::Http1 {
+            b"\x08http/1.1"
         } else {
-            Alpn::H2
+            b"\x02h2"
         };
-        let mut context = Context::server(alpn).unwrap();
-        context.set_identity(certificate, key).unwrap();
+        acceptor.set_alpn_select_callback(move |_, offered| {
+            select_next_proto(alpn, offered).ok_or(AlpnError::NOACK)
+        });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let origin = format!("https://localhost:{port}");
         let settings = hints.map(|hints| alps(&[(&origin, hints)]));
         let shared = Arc::new(Shared {
-            context: Arc::new(context),
+            acceptor: acceptor.build(),
             handler: Box::new(handler),
             quirk,
             alps: settings.unwrap_or_default(),
@@ -177,7 +185,7 @@ impl Server {
         });
         let server = Self {
             port,
-            roots: Roots::Pem(pem(certificate)),
+            roots: Roots::Pem(certificate.to_pem().unwrap()),
             shared: Arc::clone(&shared),
         };
         tokio::spawn(accept(listener, shared));
@@ -246,12 +254,16 @@ async fn connection(tcp: TcpStream, shared: Arc<Shared>) {
 }
 
 async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
-    let alps = (!shared.alps.is_empty()).then_some((true, shared.alps.as_slice()));
-    let tls = Stream::server(&shared.context, alps).unwrap();
-    let Ok(tls) = TlsStream::handshake(tcp, tls).await else {
+    let mut ssl = Ssl::new(shared.acceptor.context()).unwrap();
+    if !shared.alps.is_empty() {
+        ffi::set_alps_use_new_codepoint(&mut ssl, true);
+        ffi::add_application_settings(&mut ssl, b"h2", &shared.alps).unwrap();
+    }
+    let accepting = tokio_boring::SslStreamBuilder::new(ssl, tcp).accept();
+    let Ok(tls) = accepting.await else {
         return;
     };
-    if tls.alpn() != Some(Alpn::H2) {
+    if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
         return http1::serve(tls, Arc::clone(shared)).await;
     }
     let mut builder = h2::server::Builder::new();

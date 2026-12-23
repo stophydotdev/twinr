@@ -3,10 +3,13 @@ mod chrome;
 use std::path::Path;
 use std::{env, fs};
 
+use boring::ssl::SslContextBuilder;
+use boring::x509::X509;
+use boring::x509::store::X509StoreBuilder;
+
 pub use chrome::warm_roots;
 
 use crate::tls::error::Error;
-use crate::tls::ffi::{Certificate, Context, Store};
 
 /// `X509_CERT_FILE` in BoringSSL's `crypto/x509/x509_def.cc`, read when `SSL_CERT_FILE` is unset.
 const DEFAULT_CERT_FILE: &str = "/etc/ssl/cert.pem";
@@ -36,25 +39,28 @@ pub enum Roots {
 }
 
 impl Roots {
-    pub(crate) fn install(&self, context: &mut Context) -> Result<(), Error> {
+    pub(crate) fn install(&self, builder: &mut SslContextBuilder) -> Result<(), Error> {
         let pem = match self {
             Self::Chrome => {
-                context.set_store(chrome::store().ok_or(Error::NoRoots)?);
+                builder.set_cert_store_ref(chrome::store().ok_or(Error::NoRoots)?);
                 return Ok(());
             }
             Self::System if system_file_holds_a_root() || system_dirs_hold_a_root() => {
-                context.set_default_verify_paths()?;
+                builder.set_default_verify_paths()?;
                 return Ok(());
             }
             Self::System => return Err(Error::NoRoots),
             Self::Pem(pem) => pem,
         };
-        let certificates = Certificate::from_pem_bundle(pem)?;
+        let certificates = X509::stack_from_pem(pem)?;
         if certificates.is_empty() {
             return Err(Error::NoRoots);
         }
-        let store = Store::new(certificates.into_iter().map(Ok))?;
-        context.set_store(&store);
+        let mut store = X509StoreBuilder::new()?;
+        for certificate in certificates {
+            store.add_cert(certificate)?;
+        }
+        builder.set_cert_store(store.build());
         Ok(())
     }
 }

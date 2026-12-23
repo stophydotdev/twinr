@@ -51,4 +51,4 @@ Some parts twinr keeps instead of a common crate, because the crate would change
 |---|---|---|
 | `crawl` | off | `twinr::crawl`: scopes, `robots.txt`, sitemaps and checkpoints |
 
-Building needs a C++ compiler and `curl` for BoringSSL, no CMake, libclang or git; set `BORING_BSSL_PATH` to reuse one built with `BORING_BSSL_INSTALL_DIR`. [`examples/`](https://github.com/stophydotdev/twinr/tree/main/crates/twinr/examples) has a GET with its verdict, a sticky proxy session, a fork with imported cookies and a crawl. The [repository](https://github.com/stophydotdev/twinr) has the Node.js and Python packages and the benchmarks. MIT licensed.
+Building needs a C++ compiler and libclang for BoringSSL, no CMake; set `BORING_BSSL_PATH` to reuse one built with `BORING_BSSL_INSTALL_DIR`. [`examples/`](https://github.com/stophydotdev/twinr/tree/main/crates/twinr/examples) has a GET with its verdict, a sticky proxy session, a fork with imported cookies and a crawl. The [repository](https://github.com/stophydotdev/twinr) has the Node.js and Python packages and the benchmarks. MIT licensed.

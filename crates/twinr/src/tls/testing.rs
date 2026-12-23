@@ -1,16 +1,6 @@
 use crate::tls::hello::ClientHello;
 use crate::tls::{AlpsCodepoint, Error, Gap, Roots, TlsConnector, TlsSpec, check};
 
-/// The PEM block for a DER certificate.
-pub(crate) fn pem(der: &[u8]) -> Vec<u8> {
-    let lines: Vec<String> = der
-        .chunks(48)
-        .map(|chunk| data_encoding::BASE64.encode(chunk))
-        .collect();
-    let body = lines.join("\n");
-    format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n").into_bytes()
-}
-
 pub(crate) const CHROMIUM_156: &str = include_str!("../../testdata/tls/chromium-156-linux.json");
 
 pub(crate) fn chromium_156() -> TlsSpec {
@@ -47,7 +37,7 @@ pub(crate) fn gaps(spec: &TlsSpec) -> Vec<Gap> {
 }
 
 pub(crate) fn hello(connector: &TlsConnector, host: &str) -> ClientHello {
-    check::client_hello(connector.connection(host).unwrap()).unwrap()
+    check::client_hello(connector.ssl(host).unwrap()).unwrap()
 }
 
 pub(crate) const FIREFOX_153: &str = include_str!("../../testdata/tls/firefox-153-linux.json");

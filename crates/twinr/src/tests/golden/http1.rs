@@ -4,6 +4,7 @@ use std::thread;
 
 use crate::h2::Field;
 use crate::tls::Roots;
+use boring::x509::X509;
 use twinr_capture::Capture;
 use twinr_capture::http1::Http1Request;
 use twinr_capture::server::CaptureServer;
@@ -181,7 +182,10 @@ async fn session_sends_the_capture((browser, major): (Browser, u32)) {
         let host = get.header("host").unwrap();
         let url = format!("{}://{host}/", if secure { "https" } else { "http" });
         let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap().http1());
-        let pem = crate::tls::testing::pem(server.certificate());
+        let pem = X509::from_der(server.certificate())
+            .unwrap()
+            .to_pem()
+            .unwrap();
         let proxy = Proxy::start(server.local_addr().unwrap().port(), None).await;
         let session = Session::builder().persona(profile(browser, major));
         let session = session

@@ -1,5 +1,5 @@
 use crate::tls::check::{PROBE_HOST, compare};
-use crate::tls::hello::is_grease;
+use crate::tls::hello::{is_grease, kind};
 use crate::tls::spec::Extension;
 use crate::tls::testing::{alps_at, chromium_156, gaps, hello, replaced, without};
 use crate::tls::{
@@ -106,6 +106,7 @@ fn what_stock_boringssl_sends_otherwise_is_named() {
             vec![
                 "sends cipher suites GREASE 0xc02b 0xc02f 0xc02c 0xc030 0xcca9 0xcca8 0xc013 0xc014 0x009c 0x009d 0x002f 0x0035",
                 "sends other supported_groups",
+                "sends other signature_algorithms",
                 "cannot send application_settings (0x44cd)",
                 "cannot send encrypted_client_hello (0xfe0d)",
             ],
@@ -308,4 +309,26 @@ fn safaris_ecdhe_3des_suites_and_repeated_scheme_go_out_as_listed() {
         schemes.windows(6).any(|at| at == repeated),
         "{schemes:02x?}"
     );
+}
+
+#[test]
+fn a_short_client_hello_pads_to_512_bytes_only_when_the_spec_says_so() {
+    let classical = [
+        (SUPPORTED_GROUPS, r#"["0x001d", "0x0017", "0x0018"]"#),
+        (KEY_SHARES, r#"["0x001d"]"#),
+    ];
+    let trimmed = |edits: &[(&str, &str)]| without(replaced(edits), &[0xca34, 0xfe0d]);
+    let unpadded = trimmed(&classical);
+    let padded = trimmed(&[classical[0], classical[1], (r#""never""#, r#""to512""#)]);
+    let length = |spec: &TlsSpec| {
+        let sent = hello(
+            &TlsConnector::new(spec, &Roots::System).unwrap(),
+            PROBE_HOST,
+        );
+        let padding = sent.extension(kind::PADDING).map(<[u8]>::len);
+        (sent.to_bytes().unwrap().len(), padding)
+    };
+    let (short, none) = length(&unpadded);
+    assert!((0x100..0x200).contains(&short) && none.is_none(), "{short}");
+    assert_eq!(length(&padded), (0x200, Some(0x200 - short - 4)));
 }

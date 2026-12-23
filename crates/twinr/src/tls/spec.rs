@@ -41,13 +41,14 @@ pub enum ExtensionOrder {
     Permuted,
 }
 
-/// When the ClientHello carries a `padding` extension (type 21): never, for no current browser
-/// pads. The setting stays so a persona file that names it keeps loading.
+/// When the ClientHello carries a `padding` extension (type 21).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Padding {
-    /// Never.
+    /// Never, as Chrome sends.
     Never,
+    /// Pads a ClientHello of 256 to 511 bytes to 512, as NSS and older BoringSSL do (RFC 7685).
+    To512,
 }
 
 /// One ClientHello extension and the values it carries.

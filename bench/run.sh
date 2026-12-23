@@ -20,6 +20,7 @@ fresh_venv() {
 
 [ -f "$bench/Cargo.lock" ] || cp "$bench/../Cargo.lock" "$bench/Cargo.lock"
 cd "$bench/.."
+cargo xtask boringssl
 CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
   --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench -p leyline-bench -p wreq-bench
 

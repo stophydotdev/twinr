@@ -1,24 +1,54 @@
+use std::io::{self, Read, Write};
+
+use boring::ssl::{HandshakeError, Ssl};
+
 use crate::tls::codepoint::{ExtensionType, TrustAnchorId};
 use crate::tls::error::Error;
-use crate::tls::ffi::{Connection, Step, Stream};
 use crate::tls::gap::Gap;
 use crate::tls::hello::{
     self, ClientHello, Codepoint, Ech, ExtensionBody, ExtensionView, is_grease,
 };
 use crate::tls::protocol::TlsVersion;
-use crate::tls::spec::{Extension, ExtensionOrder, TlsSpec};
+use crate::tls::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
 pub(crate) const PROBE_HOST: &str = "probe.invalid";
 const AEAD_AES_128_GCM: u16 = 1;
 const AEAD_CHACHA20: u16 = 3;
 
-/// The ClientHello `connection` sends.
-pub(crate) fn client_hello(connection: Connection) -> Result<ClientHello, Error> {
-    let mut stream = Stream::client(connection)?;
-    if let Step::Failed(errors) = stream.handshake() {
-        return Err(Error::Handshake(errors.to_string()));
+#[derive(Default)]
+struct Silent(Vec<u8>);
+
+impl Read for Silent {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::WouldBlock.into())
     }
-    hello::read_client_hello(&mut stream.pipe().outgoing.as_slice())
+}
+
+impl Write for Silent {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) fn client_hello(ssl: Ssl) -> Result<ClientHello, Error> {
+    let written = match ssl.connect(Silent::default()) {
+        Err(HandshakeError::WouldBlock(waiting)) => waiting.get_ref().0.clone(),
+        Err(HandshakeError::SetupFailure(stack)) => return Err(Error::Tls(stack)),
+        Err(HandshakeError::Failure(failed)) => {
+            return Err(Error::Handshake(failed.error().to_string()));
+        }
+        Ok(_) => {
+            return Err(Error::Handshake(
+                "a silent peer completed the handshake".to_owned(),
+            ));
+        }
+    };
+    hello::read_client_hello(&mut written.as_slice())
         .and_then(|records| ClientHello::parse(&records.message))
         .map_err(|error| Error::Handshake(format!("unreadable ClientHello: {error}")))
 }
@@ -65,7 +95,14 @@ pub(crate) fn compare(spec: &TlsSpec, hello: &ClientHello, refused: &[Gap]) -> V
         && !spec.grease
         && sent.iter().any(|extension| extension.data.is_empty());
     let padded = hello.extension(hello::kind::PADDING).is_some();
-    if padded || may_pad {
+    let short = hello
+        .to_bytes()
+        .is_ok_and(|message| (0x100..0x200).contains(&message.len()));
+    let unfollowed = match spec.padding {
+        Padding::Never => padded || may_pad,
+        Padding::To512 => short,
+    };
+    if unfollowed {
         gaps.push(Gap::Padding);
     }
     gaps

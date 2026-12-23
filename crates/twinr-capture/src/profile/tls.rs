@@ -17,17 +17,18 @@ pub(super) fn spec(
 ) -> Result<TlsSpec, Error> {
     let listed = |hello: &TlsCapture| -> Vec<Codepoint> {
         let kinds = hello.extensions.iter().map(|view| view.kind);
-        kinds.filter(|kind| *kind != Codepoint::Grease).collect()
+        kinds
+            .filter(|kind| !matches!(*kind, Codepoint::Grease | PADDING))
+            .collect()
     };
     let permuted = hellos.iter().any(|hello| listed(hello) != listed(golden));
-    let mut sent = hellos.iter().flat_map(|hello| &hello.extensions);
-    if sent.any(|view| view.kind == PADDING) {
-        return Err(unknown("extension", kind::PADDING));
-    }
+    let padded = hellos
+        .iter()
+        .any(|hello| hello.extensions.iter().any(|view| view.kind == PADDING));
     let views = golden
         .extensions
         .iter()
-        .filter(|view| view.kind != Codepoint::Grease);
+        .filter(|view| !matches!(view.kind, Codepoint::Grease | PADDING));
     let mut extensions = views
         .map(|view| extension(view, base))
         .collect::<Result<Vec<_>, _>>()?;
@@ -72,7 +73,11 @@ pub(super) fn spec(
         } else {
             ExtensionOrder::Listed
         },
-        padding: Padding::Never,
+        padding: if padded {
+            Padding::To512
+        } else {
+            Padding::Never
+        },
         extensions,
     })
 }

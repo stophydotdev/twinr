@@ -56,7 +56,7 @@ impl Browser {
     /// The oldest major twinr captures.
     pub(crate) const fn oldest(self) -> u32 {
         match self {
-            Self::Chrome => 131,
+            Self::Chrome => 100,
             Self::Firefox => 115,
             Self::Edge | Self::Brave => 159,
             Self::Opera => 142,

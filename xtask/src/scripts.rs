@@ -18,16 +18,15 @@ mod tests {
     }
 
     #[test]
-    fn the_notices_take_boringssls_licence_from_the_archive_the_build_pins() {
-        let pinned = python(
+    fn boringssl_is_pinned_by_the_fetch_script_beside_boring_sys_wherever_it_was_unpacked() {
+        let found = python(
             "import notices\n\
-             pin = notices.boringssl_pin()\n\
-             print(pin['ARCHIVE_URL'].rsplit('/', 1)[1], len(pin['ARCHIVE_SHA256']), pin['TREE'])",
+             print(notices.boringssl_fetch('/git/checkouts/twinr-abc/92f4753/boring-sys/Cargo.toml'))\n\
+             print(notices.boringssl_fetch('/registry/src/index/twinr-boring-sys-5.6.3/Cargo.toml'))",
         );
-        assert_eq!(
-            pinned,
-            "boring-sys-5.6.1.crate 64 boring-sys-5.6.1/deps/boringssl\n"
-        );
+        let expected = "/git/checkouts/twinr-abc/92f4753/boring-sys/build/fetch.rs\n\
+                        /registry/src/index/twinr-boring-sys-5.6.3/build/fetch.rs\n";
+        assert_eq!(found, expected);
     }
 
     #[test]

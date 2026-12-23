@@ -7,7 +7,6 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - crates/twinr/**
-      - crates/twinr-boring-sys/**
       - packages/**
       - .github/workflows/bindings.yml
   push:

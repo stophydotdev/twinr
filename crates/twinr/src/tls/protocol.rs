@@ -1,3 +1,4 @@
+use boring::ssl::SslVersion;
 use serde::{Deserialize, Serialize};
 
 /// A TLS protocol version.
@@ -18,6 +19,15 @@ pub enum TlsVersion {
 }
 
 impl TlsVersion {
+    pub(crate) fn boring(self) -> SslVersion {
+        match self {
+            Self::Tls10 => SslVersion::TLS1,
+            Self::Tls11 => SslVersion::TLS1_1,
+            Self::Tls12 => SslVersion::TLS1_2,
+            Self::Tls13 => SslVersion::TLS1_3,
+        }
+    }
+
     /// The version's codepoint, such as `0x0304` for TLS 1.3.
     #[must_use]
     pub const fn wire(self) -> u16 {

@@ -8,12 +8,15 @@ credentials (RFC 9345). SSL_set_record_size_limit sends record_size_limit
 (RFC 8449). SSL_set_ech_grease_shape fixes the GREASE ECH payload length and
 picks its AEAD at random, as NSS does.
 
-The extensions and delegated-credentials patches implement them.
+The extensions and delegated-credentials patches implement them. All apply
+on top of boring-pq.patch from boring-sys 5.6.1 and
+legacy-chrome-client-hello.patch; `cargo xtask boringssl` applies them in
+order.
 ---
 diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
 --- a/include/openssl/prefix_symbols.h
 +++ b/include/openssl/prefix_symbols.h
-@@ -2424,6 +2424,11 @@
+@@ -2425,6 +2425,11 @@
  #pragma redefine_extname SSL_set_ocsp_response BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_ocsp_response)
  #pragma redefine_extname SSL_set_options BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_options)
  #pragma redefine_extname SSL_set_permute_extensions BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_permute_extensions)
@@ -25,7 +28,7 @@ diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
  #pragma redefine_extname SSL_set_private_key_method BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_private_key_method)
  #pragma redefine_extname SSL_set_psk_client_callback BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_psk_client_callback)
  #pragma redefine_extname SSL_set_psk_server_callback BORINGSSL_ADD_USER_LABEL_AND_PREFIX(SSL_set_psk_server_callback)
-@@ -5595,6 +5600,11 @@
+@@ -5598,6 +5603,11 @@
  #define SSL_set_ocsp_response BORINGSSL_ADD_PREFIX(SSL_set_ocsp_response)
  #define SSL_set_options BORINGSSL_ADD_PREFIX(SSL_set_options)
  #define SSL_set_permute_extensions BORINGSSL_ADD_PREFIX(SSL_set_permute_extensions)
@@ -40,9 +43,9 @@ diff --git a/include/openssl/prefix_symbols.h b/include/openssl/prefix_symbols.h
 diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
 --- a/include/openssl/ssl.h
 +++ b/include/openssl/ssl.h
-@@ -5687,6 +5687,62 @@ OPENSSL_EXPORT void SSL_CTX_set_permute_extensions(SSL_CTX *ctx, int enabled);
- // permute extensions. For now, this is only implemented for the ClientHello.
- OPENSSL_EXPORT void SSL_set_permute_extensions(SSL *ssl, int enabled);
+@@ -5700,6 +5700,62 @@ OPENSSL_EXPORT void SSL_set_client_hello_padding(SSL *ssl, int enabled);
+ // enabled by default.
+ OPENSSL_EXPORT void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled);
  
 +// SSL_set_extension_order configures `ssl`, as a client, to send ClientHello
 +// extensions in the order of `types`. Extensions not listed follow in the
@@ -131,10 +134,10 @@ diff --git a/ssl/internal.h b/ssl/internal.h
  // ssl_setup_pre_shared_keys computes the offered client PSKs and saves them in
  // `hs`. It returns true on success and false on failure.
  bool ssl_setup_pre_shared_keys(SSL_HANDSHAKE *hs);
-@@ -3583,6 +3594,29 @@ struct SSL_CONFIG {
-   // server_padding_enabled is true iff the server is willing to send additional
-   // padding to clients that request it through the server padding extension.
-   bool server_padding_enabled : 1;
+@@ -3596,6 +3607,29 @@ struct SSL_CONFIG {
+   // no_grease_signature_algorithm leaves the GREASE value out of
+   // signature_algorithms when GREASE is enabled.
+   bool no_grease_signature_algorithm : 1;
 +
 +  // ech_grease_random_aead picks the GREASE ECH AEAD at random per connection.
 +  bool ech_grease_random_aead = false;
@@ -164,8 +167,8 @@ diff --git a/ssl/internal.h b/ssl/internal.h
 diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
 --- a/ssl/ssl_lib.cc
 +++ b/ssl/ssl_lib.cc
-@@ -3321,6 +3321,61 @@ void SSL_set_permute_extensions(SSL *ssl, int enabled) {
-   ssl_impl->config->permute_extensions = !!enabled;
+@@ -3342,6 +3342,61 @@ void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled) {
+   ssl_impl->config->no_grease_signature_algorithm = !enabled;
  }
  
 +int SSL_set_extension_order(SSL *ssl, const uint16_t *types,

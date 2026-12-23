@@ -1,4 +1,4 @@
-//! The TLS half of a capture, read with `twinr-tls`'s ClientHello parser, re-exported here.
+//! The TLS half of a capture, read with `twinr::tls`'s ClientHello parser, re-exported here.
 
 use serde::{Deserialize, Serialize};
 pub use twinr::tls::hello::{

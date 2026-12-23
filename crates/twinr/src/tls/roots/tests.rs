@@ -1,10 +1,11 @@
 use std::fmt::Write as _;
 use std::fs;
 
+use boring::nid::Nid;
+use boring::x509::X509;
+
 use super::chrome::{CHROME, store};
 use super::holds_hashed_certificate;
-use crate::tls::ffi::Certificate;
-use crate::tls::ffi::testing::sha256;
 
 const MANIFEST: &str = include_str!("../../../roots/chrome.json");
 
@@ -13,14 +14,22 @@ const ISRG_ROOT_X1: &str = "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee
 const DIGICERT_GLOBAL_ROOT_G2: &str =
     "cb3ccbb76031e5e0138f8dd39a23f9de47ffc35e43c1144cea27d46a5ab1cb5f";
 
+fn common_name(certificate: &X509) -> String {
+    let mut names = certificate.subject_name().entries_by_nid(Nid::COMMONNAME);
+    let name = names.next().and_then(|entry| entry.data().as_utf8().ok());
+    name.map_or_else(String::new, |name| name.to_string())
+}
+
 #[test]
 fn every_chrome_root_parses_under_its_own_sha256_and_the_count_matches_the_source() {
     for (name, der) in CHROME {
-        Certificate::from_der(der).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let hex = sha256(der).iter().fold(String::new(), |mut hex, byte| {
-            write!(hex, "{byte:02x}").unwrap();
-            hex
-        });
+        X509::from_der(der).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let hex = boring::sha::sha256(der)
+            .iter()
+            .fold(String::new(), |mut hex, byte| {
+                write!(hex, "{byte:02x}").unwrap();
+                hex
+            });
         assert_eq!(hex, *name);
     }
     let manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
@@ -44,7 +53,7 @@ fn the_chrome_store_holds_todays_roots_and_not_the_distrusted_ones() {
     }
     let names: Vec<String> = CHROME
         .iter()
-        .map(|(_, der)| Certificate::from_der(der).unwrap().common_name())
+        .map(|(_, der)| common_name(&X509::from_der(der).unwrap()))
         .collect();
     assert!(names.iter().any(|name| name == "ISRG Root X1"), "{names:?}");
     for distrusted in [

@@ -261,3 +261,4 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 mod line;
+mod wire;

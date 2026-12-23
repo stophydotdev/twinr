@@ -29,9 +29,10 @@ pub enum Gap {
     /// BoringSSL starts no handshake with these settings, for this reason: a TLS 1.0 only
     /// spec whose suites all need TLS 1.2, for instance.
     NoClientHello(String),
-    /// BoringSSL pads: with GREASE off and extensions permuted it adds a one-byte `padding`
-    /// extension whenever an empty extension lands last, which
-    /// [`Padding::Never`](crate::tls::Padding::Never) forbids.
+    /// BoringSSL does not follow the spec's padding policy: with GREASE off and extensions
+    /// permuted it adds a one-byte `padding` extension whenever an empty extension lands last,
+    /// which [`Padding::Never`](crate::tls::Padding::Never) forbids, or it left a ClientHello that
+    /// [`Padding::To512`](crate::tls::Padding::To512) pads between 256 and 511 bytes.
     Padding,
 }
 

@@ -7,15 +7,16 @@ use crate::Problems;
 const CRATE: &str = "boring-sys";
 const BORING_REPO: &str = "cloudflare/boring";
 const OSV: &str = "https://api.osv.dev/v1/query";
-/// Where twinr-boring-sys pins the boring-sys release whose BoringSSL it builds, which no lockfile
-/// names, so `cargo deny` never asks about it.
-const PINNED: &str = "crates/twinr-boring-sys/build/source.rs";
+/// The crates twinr builds from its `vendor/boring-5.6.1` branch, which `cargo deny` skips as
+/// git packages, so their crates.io releases of the same version are asked about instead.
+const FORKED: [&str; 3] = ["boring", "boring-sys", "tokio-boring"];
 const DENY_OUTPUT_CHARS: usize = 20_000;
 
 pub(crate) fn run() -> Result<(), Problems> {
-    let source = fs::read_to_string(PINNED).map_err(|error| vec![format!("{PINNED}: {error}")])?;
+    let lock =
+        fs::read_to_string("Cargo.lock").map_err(|error| vec![format!("Cargo.lock: {error}")])?;
     let version =
-        pinned_version(&source).ok_or_else(|| vec![format!("{PINNED} pins no {CRATE}")])?;
+        locked_version(&lock, CRATE).ok_or_else(|| vec![format!("Cargo.lock has no {CRATE}")])?;
     let boring = vcs_commit(&crate_file(version, ".cargo_vcs_info.json")?)
         .ok_or_else(|| vec![format!("{CRATE} {version} records no git commit")])?;
     let tree = command(
@@ -32,11 +33,14 @@ pub(crate) fn run() -> Result<(), Problems> {
     })?;
     let query = format!(r#"{{"commit":"{boringssl}"}}"#);
     let osv = command("curl", &["-fsS", "--retry", "3", "-d", &query, OSV])?;
-    let package = format!(
-        r#"{{"package":{{"name":"{CRATE}","ecosystem":"crates.io"}},"version":"{version}"}}"#
-    );
-    let answer = command("curl", &["-fsS", "--retry", "3", "-d", &package, OSV])?;
-    let listed = osv_ids(&answer);
+    let mut forked = Vec::new();
+    for name in FORKED {
+        let package = format!(
+            r#"{{"package":{{"name":"{name}","ecosystem":"crates.io"}},"version":"{version}"}}"#
+        );
+        let answer = command("curl", &["-fsS", "--retry", "3", "-d", &package, OSV])?;
+        forked.extend(osv_ids(&answer));
+    }
     let deny = Command::new("cargo")
         .args(["deny", "--all-features", "check", "advisories"])
         .output()
@@ -50,7 +54,7 @@ pub(crate) fn run() -> Result<(), Problems> {
             boringssl: &boringssl,
         },
         &osv_ids(&osv),
-        &listed,
+        &forked,
         deny_output.as_deref(),
     );
     if found.is_empty() {
@@ -106,10 +110,13 @@ fn crate_file(version: &str, member: &str) -> Result<String, Problems> {
     }
 }
 
-/// The version in `const TREE: &str = "boring-sys-<version>/deps/boringssl";`.
-fn pinned_version(source: &str) -> Option<&str> {
-    let (_, rest) = source.split_once("const TREE: &str = \"boring-sys-")?;
-    Some(rest.split_once('/')?.0)
+fn locked_version<'a>(lock: &'a str, name: &str) -> Option<&'a str> {
+    let mut lines = lock.lines();
+    lines.find(|line| *line == format!("name = \"{name}\""))?;
+    lines
+        .next()?
+        .strip_prefix("version = \"")?
+        .strip_suffix('"')
 }
 
 fn vcs_commit(info: &str) -> Option<String> {
@@ -136,7 +143,7 @@ fn osv_ids(response: &str) -> Vec<String> {
 fn report(
     revision: &Revision<'_>,
     osv: &[String],
-    listed: &[String],
+    forked: &[String],
     deny: Option<&str>,
 ) -> String {
     let mut sections = Vec::new();
@@ -158,11 +165,11 @@ fn report(
             links(osv)
         ));
     }
-    if !listed.is_empty() {
+    if !forked.is_empty() {
         sections.push(format!(
-            "## {CRATE}\n\n{CRATE} {}, whose BoringSSL twinr builds, is listed under {}.\n",
+            "## boring crates\n\nboring, boring-sys and tokio-boring {}, which twinr builds from its vendor/boring-5.6.1 branch, are listed under {}.\n",
             revision.version,
-            links(listed)
+            links(forked)
         ));
     }
     if let Some(deny) = deny {
@@ -176,13 +183,14 @@ fn report(
 
 #[cfg(test)]
 mod tests {
-    use super::{Revision, osv_ids, pinned_version, report, submodule_commit, vcs_commit};
+    use super::{Revision, locked_version, osv_ids, report, submodule_commit, vcs_commit};
 
     #[test]
-    fn the_pinned_version_is_the_one_in_the_tree_the_build_unpacks() {
-        let source = include_str!("../../crates/twinr-boring-sys/build/source.rs");
-        assert_eq!(pinned_version(source), Some("5.6.1"));
-        assert_eq!(pinned_version("const TREE: &str = \"deps\";"), None);
+    fn the_locked_version_is_the_one_under_the_crate_name() {
+        let lock = "[[package]]\nname = \"boring\"\nversion = \"5.6.1\"\n\n[[package]]\nname = \"boring-sys\"\nversion = \"5.6.2\"\n";
+        assert_eq!(locked_version(lock, "boring-sys"), Some("5.6.2"));
+        assert_eq!(locked_version(lock, "boring"), Some("5.6.1"));
+        assert_eq!(locked_version(lock, "ring"), None);
     }
 
     #[test]
@@ -222,7 +230,7 @@ mod tests {
             &["RUSTSEC-3".to_owned()],
             Some("error[vulnerability]"),
         );
-        assert!(found.contains("boring-sys 5.6.1, whose"));
+        assert!(found.contains("boring-sys and tokio-boring 5.6.1"));
         assert!(found.contains("RUSTSEC-3"));
         assert!(found.contains("BoringSSL d3bf"));
         assert!(found.contains("OSV-1"));

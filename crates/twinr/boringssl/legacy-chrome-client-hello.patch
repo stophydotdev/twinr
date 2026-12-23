@@ -1,0 +1,171 @@
+Pad a ClientHello to 512 bytes and leave GREASE out of signature_algorithms
+
+SSL_set_client_hello_padding(ssl, 1) restores the RFC 7685 padding BoringSSL
+removed in eae46df1e6c1df0556ee4106bcab75657eb8181e: a cleartext ClientHello
+of 256 to 511 bytes is padded to 512, as Chrome 100 to 123 sent.
+
+SSL_set_grease_signature_algorithm(ssl, 0) keeps the GREASE value out of
+signature_algorithms while GREASE stays on everywhere else, as Chrome 100 to
+151 sent.
+
+Applies on top of boring-pq.patch from boring-sys 5.6.1. The boring-sys twinr
+builds with, on the vendor/boring-5.6.1 branch, applies both; `cargo xtask
+boringssl` checks its copy is this file.
+---
+diff --git a/include/openssl/ssl.h b/include/openssl/ssl.h
+index 67b6537..d6ab03a 100644
+--- a/include/openssl/ssl.h
++++ b/include/openssl/ssl.h
+@@ -5689,6 +5689,17 @@ OPENSSL_EXPORT void SSL_CTX_set_permute_extensions(SSL_CTX *ctx, int enabled);
+ // permute extensions. For now, this is only implemented for the ClientHello.
+ OPENSSL_EXPORT void SSL_set_permute_extensions(SSL *ssl, int enabled);
+ 
++// SSL_set_client_hello_padding configures whether `ssl`, as a client, pads a
++// cleartext ClientHello of 256 to 511 bytes to 512 bytes with the padding
++// extension (RFC 7685), as BoringSSL did before it dropped this padding. It is
++// disabled by default.
++OPENSSL_EXPORT void SSL_set_client_hello_padding(SSL *ssl, int enabled);
++
++// SSL_set_grease_signature_algorithm configures whether `ssl`, as a client with
++// GREASE enabled, puts a GREASE value first in signature_algorithms. It is
++// enabled by default.
++OPENSSL_EXPORT void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled);
++
+ // SSL_max_seal_overhead returns the maximum overhead, in bytes, of sealing a
+ // record with `ssl`.
+ OPENSSL_EXPORT size_t SSL_max_seal_overhead(const SSL *ssl);
+diff --git a/ssl/extensions.cc b/ssl/extensions.cc
+index 2df6fbc..1460739 100644
+--- a/ssl/extensions.cc
++++ b/ssl/extensions.cc
+@@ -1053,6 +1053,7 @@ static bool ext_sigalgs_add_clienthello(const SSL_HANDSHAKE *hs, CBB *out,
+   }
+   // Add a fake signature algorithm. See RFC 8701.
+   if (hs->ssl->ctx->grease_enabled &&
++      !hs->config->no_grease_signature_algorithm &&
+       !CBB_add_u16(&sigalgs_cbb,
+                    ssl_get_grease_value(hs, ssl_grease_signature_algorithm))) {
+     return false;
+@@ -2000,6 +2001,26 @@ static bool should_offer_psk(const SSL_HANDSHAKE *hs,
+          type != ssl_client_hello_outer;
+ }
+ 
++// ext_pre_shared_key_clienthello_length returns the number of bytes
++// `ext_pre_shared_key_add_clienthello` will write.
++static size_t ext_pre_shared_key_clienthello_length(
++    const SSL_HANDSHAKE *hs, ssl_client_hello_type_t type) {
++  if (!should_offer_psk(hs, type)) {
++    return 0;
++  }
++  // Type, length, and the identities and binders length prefixes.
++  size_t len = 2 + 2 + 2 + 2;
++  for (const auto &psk : hs->pre_shared_keys) {
++    const auto *imported = std::get_if<SSLImportedPSK>(&psk);
++    size_t identity_len =
++        imported != nullptr ? imported->imported_identity.size()
++                            : std::get<UniquePtr<SSLSession>>(psk)->ticket.size();
++    // Identity, obfuscated_ticket_age and binder.
++    len += 2 + identity_len + 4 + 1 + EVP_MD_size(ssl_pre_shared_key_hash(psk));
++  }
++  return len;
++}
++
+ // ext_pre_shared_key_add_clienthello writes a pre_shared_key extension to
+ // `out_extensions` and flushes `out_client_hello`, invalidating
+ // `out_extensions`. `out_extensions` must be a child of `out_client_hello`.
+@@ -4523,6 +4544,7 @@ bool ssl_add_clienthello_tlsext(SSL_HANDSHAKE *hs, CBB *out, CBB *out_encoded,
+ 
+   assert(out_encoded == nullptr);  // Only ClientHelloInner needs two outputs.
+   SSLImpl *const ssl = hs->ssl;
++  const size_t len_before_extensions = SSL3_HM_HEADER_LENGTH + CBB_len(out);
+   CBB extensions;
+   if (!CBB_add_u16_length_prefixed(out, &extensions)) {
+     OPENSSL_PUT_ERROR(SSL, ERR_R_INTERNAL_ERROR);
+@@ -4575,12 +4597,26 @@ bool ssl_add_clienthello_tlsext(SSL_HANDSHAKE *hs, CBB *out, CBB *out_encoded,
+   // intolerant to the last extension being zero-length. See
+   // https://crbug.com/363583.
+   bool offering_psk = should_offer_psk(hs, type);
+-  if (!offering_psk && last_was_empty && !SSL_is_dtls(ssl) &&
+-      !SSL_is_quic(ssl) && !ssl->s3->used_hello_retry_request) {
+-    if (!add_padding_extension(&extensions, TLSEXT_TYPE_padding, 1)) {
+-      return false;
++  size_t padding_len = 0;
++  if (!SSL_is_dtls(ssl) && !SSL_is_quic(ssl) &&
++      !ssl->s3->used_hello_retry_request) {
++    if (!offering_psk && last_was_empty) {
++      padding_len = 1;
++    }
++    // Pad a ClientHello of 256 to 511 bytes, which some F5 terminators cannot
++    // read, to 512 bytes. See RFC 7685.
++    const size_t len = len_before_extensions + 2 + CBB_len(&extensions) +
++                       ext_pre_shared_key_clienthello_length(hs, type);
++    const size_t padded_len = padding_len == 0 ? len : len + 4 + padding_len;
++    if (hs->config->client_hello_padding && padded_len > 0xff &&
++        padded_len < 0x200) {
++      padding_len = 0x200 - len >= 4 + 1 ? 0x200 - len - 4 : 1;
+     }
+   }
++  if (padding_len != 0 &&
++      !add_padding_extension(&extensions, TLSEXT_TYPE_padding, padding_len)) {
++    return false;
++  }
+ 
+   // The PSK extension must be last, including after the padding.
+   size_t psk_len;
+diff --git a/ssl/internal.h b/ssl/internal.h
+index 0872532..7bfdf18 100644
+--- a/ssl/internal.h
++++ b/ssl/internal.h
+@@ -3588,6 +3588,14 @@ struct SSL_CONFIG {
+   // server_padding_enabled is true iff the server is willing to send additional
+   // padding to clients that request it through the server padding extension.
+   bool server_padding_enabled : 1;
++
++  // client_hello_padding is whether a cleartext ClientHello of 256 to 511 bytes
++  // is padded to 512 bytes.
++  bool client_hello_padding : 1;
++
++  // no_grease_signature_algorithm leaves the GREASE value out of
++  // signature_algorithms when GREASE is enabled.
++  bool no_grease_signature_algorithm : 1;
+ };
+ 
+ // From RFC 8446, used in determining PSK modes.
+diff --git a/ssl/ssl_lib.cc b/ssl/ssl_lib.cc
+index 78b8778..c475e7f 100644
+--- a/ssl/ssl_lib.cc
++++ b/ssl/ssl_lib.cc
+@@ -578,7 +578,9 @@ SSL_CONFIG::SSL_CONFIG(SSLImpl *ssl_arg)
+       permute_extensions(false),
+       disable_second_keyshare(false),
+       alps_use_new_codepoint(true),
+-      server_padding_enabled(false) {
++      server_padding_enabled(false),
++      client_hello_padding(false),
++      no_grease_signature_algorithm(false) {
+   assert(ssl);
+ }
+ 
+@@ -3324,6 +3326,22 @@ void SSL_set_permute_extensions(SSL *ssl, int enabled) {
+   ssl_impl->config->permute_extensions = !!enabled;
+ }
+ 
++void SSL_set_client_hello_padding(SSL *ssl, int enabled) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return;
++  }
++  ssl_impl->config->client_hello_padding = !!enabled;
++}
++
++void SSL_set_grease_signature_algorithm(SSL *ssl, int enabled) {
++  auto *ssl_impl = FromOpaque(ssl);
++  if (!ssl_impl->config) {
++    return;
++  }
++  ssl_impl->config->no_grease_signature_algorithm = !enabled;
++}
++
+ int32_t SSL_get_ticket_age_skew(const SSL *ssl) {
+   return FromOpaque(ssl)->s3->ticket_age_skew;
+ }
