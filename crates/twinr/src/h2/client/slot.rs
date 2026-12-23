@@ -125,7 +125,7 @@ impl<T: Kept> Sender<T> {
             state.waker.take()
         };
         give_back(slot);
-        waker.into_iter().for_each(Waker::wake);
+        waker.into_iter().for_each(wake);
         Ok(())
     }
 
@@ -154,7 +154,7 @@ impl<T: Kept> Drop for Sender<T> {
             state.waker.take()
         };
         give_back(slot);
-        waker.into_iter().for_each(Waker::wake);
+        waker.into_iter().for_each(wake);
     }
 }
 
@@ -213,6 +213,55 @@ impl<T: Kept> Drop for Receiver<T> {
             give_back(slot);
         }
     }
+}
+
+thread_local! {
+    /// The receivers to wake once [`together`] ends, while it runs on this thread.
+    static WAITING: RefCell<Option<Vec<Waker>>> = const { RefCell::new(None) };
+}
+
+/// Runs `sends`, wakes the receivers of what it sent only after it, and tells whether there were
+/// any. A receiver whose next value is sent right behind the first wakes once for both, and the
+/// requests that follow many answers come together too.
+pub(super) fn together<R>(sends: impl FnOnce() -> R) -> (R, bool) {
+    let _wakes = Wakes::start();
+    let sent = sends();
+    (sent, wake_waiting())
+}
+
+struct Wakes;
+
+impl Wakes {
+    fn start() -> Self {
+        WAITING.with_borrow_mut(|waiting| {
+            waiting.get_or_insert_default();
+        });
+        Self
+    }
+}
+
+impl Drop for Wakes {
+    fn drop(&mut self) {
+        wake_waiting();
+    }
+}
+
+fn wake_waiting() -> bool {
+    let waiting = WAITING.with_borrow_mut(Option::take).unwrap_or_default();
+    let any = !waiting.is_empty();
+    waiting.into_iter().for_each(Waker::wake);
+    any
+}
+
+fn wake(waker: Waker) {
+    let kept = WAITING.with_borrow_mut(|waiting| match waiting {
+        Some(waiting) => {
+            waiting.push(waker);
+            None
+        }
+        None => Some(waker),
+    });
+    kept.into_iter().for_each(Waker::wake);
 }
 
 /// Lets go of one end's hold on `slot`. The end that lets go last empties the slot and keeps

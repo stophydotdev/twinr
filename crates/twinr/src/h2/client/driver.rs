@@ -11,11 +11,13 @@ use tokio::time::{Sleep, sleep};
 
 use super::Command;
 use super::conn::{Conn, refuse};
+use super::slot::together;
 use crate::h2::Error;
 
 const READ_CHUNK: usize = 16 * 1024;
 const COMMAND_BUDGET: usize = 64;
 const READ_PAUSE: usize = 1 << 20;
+const READ_PER_WRITE: usize = 32 * 1024;
 
 /// How long a closing connection may take to write what it still holds, its GOAWAY included,
 /// and shut down. Past it the transport is dropped, so a peer that stops reading cannot keep the
@@ -37,9 +39,19 @@ pub struct Driver<T> {
     commands: mpsc::UnboundedReceiver<Command>,
     read_buf: BytesMut,
     frames_left: usize,
+    arrived: usize,
     unflushed: bool,
-    deferred: bool,
+    turn: Turn,
     phase: Phase,
+}
+
+/// Whether the driver may let other tasks run once before requests go out: when a poll starts, and
+/// again when a read answered requests, whose callers may send more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    MayWait,
+    Waited,
+    Spent,
 }
 
 enum Phase {
@@ -59,8 +71,9 @@ impl<T> Driver<T> {
             commands,
             read_buf: BytesMut::new(),
             frames_left: FRAMES_PER_POLL,
+            arrived: 0,
             unflushed: false,
-            deferred: false,
+            turn: Turn::MayWait,
             phase: Phase::Open,
         }
     }
@@ -82,19 +95,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let driver = self.get_mut();
-        if !driver.deferred
-            && matches!(driver.phase, Phase::Open)
-            && !driver.conn.is_idle()
-            && driver.conn.out.is_empty()
-            && !driver.commands.is_empty()
-            && pin!(tokio::task::yield_now()).poll(cx).is_pending()
-        {
-            driver.deferred = true;
-            return Poll::Pending;
-        }
-        driver.deferred = false;
         driver.frames_left = FRAMES_PER_POLL;
-        while !driver.is_closing() && driver.frames_left > 0 && driver.step(cx) {}
+        if driver.turn != Turn::Waited {
+            driver.turn = Turn::MayWait;
+        }
+        while !driver.is_closing() && driver.frames_left > 0 && driver.pass(cx) {}
         if !driver.is_closing() && driver.frames_left == 0 {
             cx.waker().wake_by_ref();
         }
@@ -103,12 +108,29 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
 }
 
 impl<T> Driver<T> {
+    /// Whether to let the runtime's other tasks run once before requests go out, so those sent
+    /// at about the same time share a write. A request on an idle connection never waits.
+    fn waits_for_more(&self) -> bool {
+        self.turn == Turn::MayWait
+            && matches!(self.phase, Phase::Open)
+            && !self.conn.is_idle()
+            && self.conn.out.is_empty()
+            && !self.commands.is_empty()
+    }
+
     const fn is_closing(&self) -> bool {
         matches!(self.phase, Phase::Closing { .. })
     }
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
+    /// Whether another pass may find more to do.
+    fn pass(&mut self, cx: &mut Context<'_>) -> bool {
+        let waits = self.waits_for_more() && pin!(tokio::task::yield_now()).poll(cx).is_pending();
+        self.turn = if waits { Turn::Waited } else { Turn::Spent };
+        !waits && self.step(cx)
+    }
+
     /// A request sent before the first pass goes out right after the preface, ahead of any
     /// SETTINGS ACK, as Chromium sends it.
     fn step(&mut self, cx: &mut Context<'_>) -> bool {
@@ -124,7 +146,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             }
         }
         self.conn.open_queued();
-        let read = self.poll_read(cx);
+        let (read, answered) = together(|| self.read_arrived(cx));
+        if answered {
+            self.turn = Turn::MayWait;
+        }
         if self.is_closing() {
             return true;
         }
@@ -142,6 +167,24 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             self.close(Ok(()));
         }
         handled > 0 || read || written
+    }
+
+    /// Handles what arrived, about [`READ_PER_WRITE`] bytes at most or until one read asks for a
+    /// write, so the requests that follow many small answers share a write and a large body never
+    /// holds up flow control.
+    fn read_arrived(&mut self, cx: &mut Context<'_>) -> bool {
+        let held = self.conn.out.len();
+        self.arrived = 0;
+        let mut read = false;
+        while self.arrived < READ_PER_WRITE
+            && self.conn.out.len() == held
+            && !self.is_closing()
+            && self.frames_left > 0
+            && self.poll_read(cx)
+        {
+            read = true;
+        }
+        read
     }
 
     fn poll_read(&mut self, cx: &mut Context<'_>) -> bool {
@@ -163,7 +206,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             Ok(0) => self.peer_gone(Some(
                 self.conn.peer_go_away.map_or(Error::Closed, Error::GoAway),
             )),
-            Ok(_) => self.on_bytes(),
+            Ok(len) => {
+                self.arrived += len;
+                self.on_bytes();
+            }
             Err(error) => self.peer_gone(Some(Error::Io(error.into()))),
         }
         true
