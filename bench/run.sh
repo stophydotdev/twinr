@@ -22,7 +22,7 @@ fresh_venv() {
 cd "$bench/.."
 cargo xtask boringssl
 CARGO_TARGET_DIR="$bench/../target" cargo build --release --quiet \
-  --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench -p leyline-bench
+  --manifest-path "$bench/Cargo.toml" -p bench-server -p twinr-bench -p leyline-bench -p wreq-bench
 
 (cd "$bench/../packages/node" && npm install --silent --no-audit --no-fund && npm run --silent build)
 fresh_venv "$env_dir/twinr" || true

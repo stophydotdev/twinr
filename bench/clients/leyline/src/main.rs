@@ -1,3 +1,6 @@
+//! `leyline-bench <scenario> ...` runs the scenarios [`bench_harness`] lists through leyline-http
+//! with its newest Chrome on Linux.
+//!
 //! `leyline-bench page <url> <prefix>` fetches one page through leyline-http with its newest Chrome
 //! on Linux, a fresh session and no retries, and writes `<prefix>.head` and `<prefix>.body` as every
 //! client does for `bench/sites.py`. HTTP/3 is left out: a fresh session's first request goes over
@@ -9,22 +12,42 @@ use std::fmt::Write as _;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
-use leyline::{Browser, Platform, Session};
-
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
+use bench_harness::{BoxError, Client, scenario};
+use leyline::{Browser, Platform, Session, Tls};
 
 fn main() -> Result<(), BoxError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [scenario, url, prefix] = args.as_slice() else {
-        return Err("usage: leyline-bench page <url> <prefix>".into());
-    };
-    if scenario != "page" {
-        return Err(format!("unknown scenario {scenario}").into());
-    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(page(url, prefix))
+    runtime.block_on(async {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        if scenario::<Leyline>(&args).await? {
+            return Ok(());
+        }
+        let ["page", url, prefix] = args.as_slice() else {
+            return Err("usage: leyline-bench run|cold|burst|idle|page ...".into());
+        };
+        page(url, prefix).await
+    })
+}
+
+#[derive(Clone)]
+struct Leyline(Session);
+
+impl Client for Leyline {
+    fn trusting(ca: Vec<u8>) -> Result<Self, BoxError> {
+        let tls = Tls::new().env_roots(false).system_roots(false).ca_pem(ca);
+        let builder = Session::builder().tls(tls);
+        let builder = builder.browser(Browser::Chrome159);
+        Ok(Self(builder.platform(Platform::Linux).build()?))
+    }
+
+    async fn get(&self, url: &str) -> Option<(u16, usize)> {
+        let page = self.0.get(url).await.ok()?;
+        let status = page.status().as_u16();
+        Some((status, page.bytes().await.ok()?.len()))
+    }
 }
 
 async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {
@@ -40,7 +63,7 @@ async fn page(url: &str, prefix: &str) -> Result<(), BoxError> {
         builder = builder.resolve(host, ipv4);
     }
     let session = builder
-        .browser(Browser::Chrome158)
+        .browser(Browser::Chrome159)
         .platform(Platform::Linux)
         .timeout(Duration::from_secs(30))
         .retry(0)

@@ -12,6 +12,7 @@ bench/run.sh installs the clients. SERVER_CPUS and CLIENT_CPUS set CPU affinity.
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -33,6 +34,8 @@ PYTHON = BENCH / "clients/python"
 
 CLIENTS = {
     "twinr": {"binding": "Rust API", "engine": "all", "cmd": [ROOT / "target/release/twinr-bench"]},
+    "leyline-http": {"binding": "Rust API", "engine": "all", "cmd": [ROOT / "target/release/leyline-bench"]},
+    "wreq": {"binding": "Rust API", "engine": "all", "cmd": [ROOT / "target/release/wreq-bench"]},
     "twinr-python": {"binding": "Python", "engine": "twinr-worker", "cmd": [ENV / "twinr/bin/python", PYTHON / "bench_twinr.py"]},
     "curl_cffi": {"binding": "Python", "engine": None, "cmd": [ENV / "curl_cffi/bin/python", PYTHON / "bench_curl_cffi.py"]},
     "wreq-python": {"binding": "Python", "engine": "wreq-python", "cmd": [ENV / "wreq/bin/python", PYTHON / "bench_wreq.py"]},
@@ -48,6 +51,9 @@ def version(name):
         git = lambda *args: subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True).stdout.strip()
         changed = git("status", "--porcelain", "--", "crates/twinr", "crates/twinr-h2", "crates/twinr-tls", "packages/node", "packages/python")
         return f"git {git('rev-parse', '--short', 'HEAD')}" + (" with uncommitted changes" if changed else "")
+    if name in ("leyline-http", "wreq"):
+        lock = (BENCH / "Cargo.lock").read_text()
+        return re.search(rf'name = "{name}"\nversion = "([^"]+)"', lock).group(1)
     if name == "twinr-python":
         return version("twinr") + " (Python wheel)"
     if name == "wreq-js":

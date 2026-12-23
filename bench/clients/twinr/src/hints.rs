@@ -3,9 +3,10 @@
 
 use std::time::Instant;
 
+use bench_harness::{BoxError, Target};
 use twinr::{HintMemory, Roots};
 
-use crate::{BoxError, Target, builder};
+use crate::builder;
 
 /// Milliseconds from building a session to its first full response, and the requests it took.
 async fn first_response(

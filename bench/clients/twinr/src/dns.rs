@@ -3,9 +3,10 @@
 
 use std::time::Instant;
 
+use bench_harness::{BoxError, Target};
 use twinr::{Resolver, Roots};
 
-use crate::{BoxError, Target, builder};
+use crate::builder;
 
 /// Milliseconds from building a session on `resolver` to its first full response.
 async fn first_response(target: &Target, resolver: &Resolver) -> Result<f64, BoxError> {

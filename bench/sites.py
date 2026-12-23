@@ -23,7 +23,7 @@ CHROME = os.environ.get("CHROME")
 """Chrome for Testing's binary: the real browser, the ceiling row, runs only when it is set."""
 AFTER_JS = "chrome after JS"
 RELEASE = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release"
-CLIENTS = {**CLIENTS, "twinr": {"cmd": [RELEASE / "twinr-bench"]}, "leyline-http": {"cmd": [RELEASE / "leyline-bench"]},
+CLIENTS = {**{name: client for name, client in CLIENTS.items() if name != "wreq"}, "twinr": {"cmd": [RELEASE / "twinr-bench"]}, "leyline-http": {"cmd": [RELEASE / "leyline-bench"]},
            **({"chrome": {"cmd": ["node", BENCH / "clients/node/bench_chrome.mjs"]}} if CHROME else {})}
 EXCERPT_BYTES = 2048
 PER_HOST_GAP = 5.0
@@ -108,10 +108,7 @@ def one_round(names, sites, markers, workdir, last_hit, proxy):
 def client_version(name):
     if name in ("chrome", AFTER_JS):
         return subprocess.run([CHROME, "--version"], capture_output=True, text=True).stdout.strip()
-    if name != "leyline-http":
-        return version(name)
-    lock = (BENCH / "Cargo.lock").read_text()
-    return re.search(r'name = "leyline-http"\nversion = "([^"]+)"', lock).group(1)
+    return version(name)
 
 
 def run(names, round_count, gap, workdir, proxy_env=None, resume=False):

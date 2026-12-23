@@ -1,0 +1,15 @@
+[package]
+name = "wreq-bench"
+description = "wreq's side of the benchmark: the scenarios every client runs, through its Rust API."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bench-harness = { path = "../harness" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+wreq = { version = "0.16.5", features = ["brotli", "cookies", "deflate", "gzip", "zstd"] }
+wreq-util = "0.2.1"
+
+[lints]
+workspace = true

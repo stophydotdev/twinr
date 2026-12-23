@@ -6,9 +6,8 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
+use bench_harness::BoxError;
 use twinr::{Browser, Field, Os, Session, Verdict, verdict};
-
-use crate::BoxError;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PROXY: &str = "BENCH_PROXY";

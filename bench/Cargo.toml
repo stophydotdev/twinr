@@ -1,5 +1,5 @@
 [workspace]
-members = ["clients/leyline", "clients/twinr", "server"]
+members = ["clients/harness", "clients/leyline", "clients/twinr", "clients/wreq", "server"]
 resolver = "3"
 
 [workspace.package]
