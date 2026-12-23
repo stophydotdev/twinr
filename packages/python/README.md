@@ -182,7 +182,7 @@ Medians on a server with 4 cores. Memory of idle sessions is where we lose. The 
 - [Running on a server](https://github.com/stophydotdev/twinr/blob/main/docs/guide/servers.md): platforms, Docker, certificates, forking
 - [Switching](https://github.com/stophydotdev/twinr/blob/main/docs/switching.md) from requests, httpx or curl_cffi
 - [Benchmarks](https://github.com/stophydotdev/twinr/blob/main/docs/benchmarks.md): every number, how we measured it, where we lose and what a site can still notice
-- [llms.txt](https://raw.githubusercontent.com/stophydotdev/twinr/main/llms.txt): a map of all this, for AI tools
+- [llms-full.txt](https://raw.githubusercontent.com/stophydotdev/twinr/main/llms-full.txt): all of it in one file, for AI tools
 - The other packages: [Node.js](https://github.com/stophydotdev/twinr/blob/main/packages/node/README.md) and [Rust](https://github.com/stophydotdev/twinr/blob/main/crates/twinr/README.md)
 
 Runs on Linux and macOS, x64 and arm64, with Python 3.10 or later. It does not run on Windows. Use WSL there.

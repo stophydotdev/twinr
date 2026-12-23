@@ -33,6 +33,7 @@ const CI_STEPS: &[&str] = &[
     "cargo deny check",
     "cargo-machete .",
     "typos",
+    "python3 xtask/llms.py --check",
     "cargo build --locked --package twinr",
     "python3 xtask/notices.py target/notices/THIRD_PARTY_NOTICES",
 ];

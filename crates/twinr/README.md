@@ -89,7 +89,7 @@ A common crate would change what twinr sends or accepts:
 - [Running on a server](https://github.com/stophydotdev/twinr/blob/main/docs/guide/servers.md): platforms, Docker, certificates, building
 - [Switching](https://github.com/stophydotdev/twinr/blob/main/docs/switching.md) from reqwest or wreq
 - [Benchmarks](https://github.com/stophydotdev/twinr/blob/main/docs/benchmarks.md): every number, how we measured it, where we lose and what a site can still notice
-- [llms.txt](https://raw.githubusercontent.com/stophydotdev/twinr/main/llms.txt): a map of all this, for AI tools
+- [llms-full.txt](https://raw.githubusercontent.com/stophydotdev/twinr/main/llms-full.txt): all of it in one file, for AI tools
 - The other packages: [Python](https://github.com/stophydotdev/twinr/blob/main/packages/python/README.md) and [Node.js](https://github.com/stophydotdev/twinr/blob/main/packages/node/README.md)
 
 Tested on Linux and macOS, and on Windows. Needs Rust 1.100 or later.

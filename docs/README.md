@@ -26,4 +26,4 @@ One page for each task. Each shows Python, Node.js and Rust where all three can 
 
 ## For AI tools
 
-[`llms.txt`](../llms.txt) is a short map of these pages, with the rules that prevent mistakes.
+[`llms.txt`](../llms.txt) is a short map of these pages, with the rules that prevent mistakes. [`llms-full.txt`](../llms-full.txt) is all of them in one file: give it to a coding agent. `python3 xtask/llms.py` writes it again after a change.

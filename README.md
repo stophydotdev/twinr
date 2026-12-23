@@ -118,7 +118,7 @@ A wall often answers with a normal status. The verdict tells you:
 - [Running on a server](docs/guide/servers.md): platforms, Docker, certificates, forking
 - [Switching](docs/switching.md) from requests, httpx, curl_cffi or fetch
 - [Benchmarks](docs/benchmarks.md): every number, how we measured it, where we lose and what a site can still notice
-- [llms.txt](llms.txt): a map of all this, for AI tools
+- [llms-full.txt](llms-full.txt): all of it in one file, for AI tools
 
 More about each package: [Python](packages/python/README.md), [Node.js](packages/node/README.md), [Rust](crates/twinr/README.md) and its [API reference](https://docs.rs/twinr). What changed: [changelog](CHANGELOG.md).
 

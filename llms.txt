@@ -2,6 +2,8 @@
 
 > An HTTP client for scraping, for Python, Node.js and Rust, on one Rust engine. Its TLS handshake, HTTP/2 frames, header order and client hints are those of a real browser, and every response has a verdict that says whether a bot wall answered. It does not run JavaScript.
 
+All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twinr/main/llms-full.txt
+
 ## Install
 
 - Python 3.10 or later, on Linux and macOS: `pip install twinr`
