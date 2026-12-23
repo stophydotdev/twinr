@@ -130,10 +130,11 @@ impl Stream {
             Remote::Closed => return Err(closed("DATA after END_STREAM")),
         };
         inbound.count(data.payload.len(), data.end_stream)?;
+        let progress = !data.payload.is_empty();
         inbound.push(data.payload)?;
         if data.end_stream {
             self.end(None);
-        } else {
+        } else if progress {
             inbound.touch();
         }
         Ok(())

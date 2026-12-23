@@ -215,6 +215,7 @@ impl<T: Kept> Drop for Receiver<T> {
 
 thread_local! {
     /// The receivers to wake once [`together`] ends, while it runs on this thread.
+    /// A thread that is shutting down has none and wakes at once.
     static WAITING: RefCell<Option<Vec<Waker>>> = const { RefCell::new(None) };
 }
 
@@ -231,9 +232,10 @@ struct Wakes;
 
 impl Wakes {
     fn start() -> Self {
-        WAITING.with_borrow_mut(|waiting| {
-            waiting.get_or_insert_default();
-        });
+        let begin = |waiting: &RefCell<Option<Vec<Waker>>>| {
+            waiting.borrow_mut().get_or_insert_default();
+        };
+        WAITING.try_with(begin).ok();
         Self
     }
 }
@@ -245,21 +247,25 @@ impl Drop for Wakes {
 }
 
 fn wake_waiting() -> bool {
-    let waiting = WAITING.with_borrow_mut(Option::take).unwrap_or_default();
+    let waiting = WAITING
+        .try_with(RefCell::take)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let any = !waiting.is_empty();
     waiting.into_iter().for_each(Waker::wake);
     any
 }
 
 fn wake(waker: Waker) {
-    let kept = WAITING.with_borrow_mut(|waiting| match waiting {
-        Some(waiting) => {
-            waiting.push(waker);
-            None
+    let mut waker = Some(waker);
+    let keep = |waiting: &RefCell<Option<Vec<Waker>>>| {
+        if let Some(waiting) = waiting.borrow_mut().as_mut() {
+            waiting.extend(waker.take());
         }
-        None => Some(waker),
-    });
-    kept.into_iter().for_each(Waker::wake);
+    };
+    WAITING.try_with(keep).ok();
+    waker.into_iter().for_each(Waker::wake);
 }
 
 /// Lets go of one end's hold on `slot`. The end that lets go last empties the slot and keeps

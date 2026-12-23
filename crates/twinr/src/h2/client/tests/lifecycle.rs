@@ -213,3 +213,27 @@ async fn invalid_requests_are_rejected_before_sending() {
         assert!(matches!(error, Error::InvalidRequest(_)), "{error:?}");
     }
 }
+
+thread_local! {
+    static RUNTIME: tokio::runtime::Runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+}
+
+#[test]
+fn a_runtime_dropped_as_its_thread_ends_fails_its_requests_without_a_panic() {
+    let asking = async {
+        let (client, mut peer) = start(&chrome_like(), &[]).await;
+        for stream_id in [1, 3, 5, 7] {
+            drop(send(&client, get("/")));
+            peer.expect_headers(stream_id).await;
+        }
+        tokio::spawn(async move {
+            let _peer = peer;
+            std::future::pending::<()>().await;
+        });
+    };
+    let thread = std::thread::spawn(|| RUNTIME.with(|runtime| runtime.block_on(asking)));
+    thread.join().unwrap();
+}

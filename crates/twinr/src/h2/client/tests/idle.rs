@@ -123,6 +123,26 @@ async fn padding_trickling_in_without_payload_is_not_progress() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn whole_frames_without_payload_are_not_progress() {
+    for pad_len in [None, Some(9)] {
+        let (_client, peer, read) = answered().await;
+        let started = Instant::now();
+        let empty = Frame::Data(Data {
+            stream_id: super::peer::id(1),
+            payload: Bytes::new(),
+            end_stream: false,
+            pad_len,
+        });
+        let empties = std::iter::repeat_n(pieces(&empty).concat().into(), 9);
+        let trickle = tokio::spawn(trickled(peer, empties.collect(), IDLE / 3));
+        let (got, at) = read.await.unwrap();
+        assert!(got.is_none(), "{got:?}");
+        assert_eq!(at, started + IDLE, "{pad_len:?}");
+        trickle.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_body_already_whole_is_read_even_with_no_idle_time_left() {
     let (client, mut peer) = start(&chrome_like(), &[]).await;
     let asking = client.clone();

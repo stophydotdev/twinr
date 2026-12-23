@@ -3,9 +3,8 @@ use std::thread;
 
 use crate::tls::Roots;
 
-/// Set once the trust anchors, the Chrome Root Store and the verdict automaton are built or
-/// being built: by [`warm`] on its caller's thread, or by the first session built in this
-/// process on a thread of their own while its first connection is dialed.
+/// Set once the tables are built or being built: by [`warm`] on its caller's thread, or by the
+/// first session built in this process on a thread of their own while it dials.
 static WARMED: Once = Once::new();
 
 fn tables(bundled_roots: bool) {
@@ -20,9 +19,11 @@ fn tables(bundled_roots: bool) {
 /// the bundled roots and trust anchors and the wall rules, which [`SessionBuilder::build`](crate::SessionBuilder::build)
 /// otherwise starts building on a thread of its own. A process that forks after building a
 /// session, as gunicorn's `--preload` does, calls this before it: a child forked while that
-/// thread was building a table would wait on it forever. Only the first call does any work.
+/// thread was building a table would wait on it forever. It returns once all are built, whoever
+/// builds them; only the first call does any work.
 pub fn warm() {
-    WARMED.call_once(|| tables(true));
+    WARMED.call_once(|| ());
+    tables(true);
 }
 
 /// Starts building the tables on a thread of their own, unless they are built or being built,

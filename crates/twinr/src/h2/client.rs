@@ -113,19 +113,21 @@ impl Client {
     ) -> impl Future<Output = Result<Response, Error>> + Send + use<'_> {
         let queued = self.queue((request, prepared), buffer, charge);
         async move {
-            let (mut waiting, response) = queued?;
+            let (response, mut waiting) = queued?;
             let answer = response.await;
             waiting.0 = None;
             answer.map_err(|_| Error::Closed)?
         }
     }
 
+    /// The receiver comes first, so it is gone by the time [`Waiting`] asks the driver to look for
+    /// requests nobody waits for.
     fn queue(
         &self,
         (request, prepared): (Request, Option<Prepared>),
         buffer: Option<usize>,
         charge: Option<Charge>,
-    ) -> Result<(Waiting<'_>, slot::Receiver<Result<Response, Error>>), Error> {
+    ) -> Result<(slot::Receiver<Result<Response, Error>>, Waiting<'_>), Error> {
         request.validate()?;
         if let Some(prepared) = &prepared {
             prepared.checked.clone()?;
@@ -140,7 +142,7 @@ impl Client {
         });
         let sent = self.commands.send(Command::Open(open));
         sent.map_err(|_| Error::Refused)?;
-        Ok((Waiting(Some(&self.commands)), response))
+        Ok((response, Waiting(Some(&self.commands))))
     }
 
     /// Whether the connection still takes new requests: false once the peer sent GOAWAY, the
