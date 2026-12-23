@@ -119,7 +119,7 @@ impl<'a> Scan<'a> {
         let closes = !(raw || is(&VOID) || attrs.last() == Some(&b'/'));
         if let Some(hidden) = self.hidden.as_mut() {
             hidden.depth += usize::from(closes && hidden.tag.eq_ignore_ascii_case(name));
-        } else if hides(attrs) {
+        } else if (closes || is(&MEDIA)) && hides(attrs) {
             self.hidden = closes.then_some(Hidden {
                 tag: name,
                 depth: 1,
