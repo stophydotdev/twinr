@@ -1243,13 +1243,17 @@ name = "twinr"
 version = "0.2.0"
 dependencies = [
  "aho-corasick",
+ "boring",
+ "boring-sys",
  "brotli-decompressor",
  "bytes",
  "cookie",
  "data-encoding",
  "encoding_rs",
  "flate2",
+ "foreign-types",
  "httpdate",
+ "memchr",
  "percent-encoding",
  "psl",
  "ruzstd",
@@ -1258,34 +1262,8 @@ dependencies = [
  "socket2",
  "thiserror",
  "tokio",
- "twinr-h2",
- "twinr-tls",
- "url",
-]
-
-[[package]]
-name = "twinr-h2"
-version = "0.2.0"
-dependencies = [
- "bytes",
- "memchr",
- "serde",
- "tokio",
-]
-
-[[package]]
-name = "twinr-tls"
-version = "0.2.0"
-dependencies = [
- "boring",
- "boring-sys",
- "brotli-decompressor",
- "flate2",
- "foreign-types",
- "ruzstd",
- "serde",
- "tokio",
  "tokio-boring",
+ "url",
 ]
 
 [[package]]
