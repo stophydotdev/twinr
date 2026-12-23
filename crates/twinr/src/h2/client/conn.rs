@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
-use super::{BodyEvent, Command, Open, Request, Responder};
+use super::{BodyEvent, Command, Open, Responder};
 use crate::h2::frame::{
     ErrorCode, Frame, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Priority, Reset, SettingId,
     StreamId, WindowIncrement, WindowUpdate, encode_field_block,
@@ -164,7 +164,7 @@ impl Conn {
         let headers = Headers {
             stream_id,
             priority: self.priority(),
-            block: self.encode_head(&open.request),
+            block: self.encode_head(&open),
             end_stream: open.request.body.is_empty(),
             end_headers: true,
             pad_len: None,
@@ -175,7 +175,8 @@ impl Conn {
         self.streams.insert(stream_id, stream);
     }
 
-    fn encode_head(&mut self, request: &Request) -> Bytes {
+    fn encode_head(&mut self, open: &Open) -> Bytes {
+        let request = &open.request;
         let pseudo = self.pseudo_order.get().map(|pseudo| {
             let value = match pseudo {
                 PseudoHeader::Method => &request.method,
@@ -191,6 +192,10 @@ impl Conn {
             .iter()
             .map(|field| (&field.name, &field.value));
         self.encoder.encode(pseudo.chain(fields), &mut self.block);
+        if let Some(prepared) = &open.prepared {
+            self.encoder
+                .encode_shared(&prepared.fields, &mut self.block);
+        }
         self.block.split().freeze()
     }
 

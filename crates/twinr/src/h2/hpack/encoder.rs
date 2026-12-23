@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 use super::{DEFAULT_TABLE_SIZE, DynamicTable, encode_int, encode_string, static_table};
@@ -24,6 +26,19 @@ pub(crate) struct Encoder {
     owed_update: Option<(usize, usize)>,
     /// The table size the peer was last told, which decides what is worth indexing.
     announced: usize,
+    /// Moves on whenever the table or its announced size changes, and with them how a field is
+    /// encoded.
+    generation: u64,
+    repeated: Option<Repeated>,
+}
+
+/// The last list encoded that left the table as it was, and its bytes: the same list encodes to
+/// them again until the table changes.
+#[derive(Debug)]
+struct Repeated {
+    fields: Arc<[Field]>,
+    generation: u64,
+    block: Vec<u8>,
 }
 
 impl Encoder {
@@ -33,6 +48,8 @@ impl Encoder {
             policy,
             owed_update: None,
             announced: DEFAULT_TABLE_SIZE,
+            generation: 0,
+            repeated: None,
         };
         encoder.set_peer_table_size(u32::try_from(DEFAULT_TABLE_SIZE).unwrap_or(u32::MAX));
         encoder
@@ -43,6 +60,7 @@ impl Encoder {
         let capacity = usize::try_from(capped).unwrap_or(usize::MAX);
         if capacity != self.announced {
             self.announced = capacity;
+            self.generation += 1;
             self.table.set_capacity(capacity.min(MAX_TABLE_SIZE));
             let smallest = self
                 .owed_update
@@ -67,6 +85,25 @@ impl Encoder {
         for (name, value) in fields {
             self.encode_sent(name, value, dst);
         }
+    }
+
+    /// Encodes `fields` after the pairs [`encode`](Self::encode) began the block with.
+    pub(crate) fn encode_shared(&mut self, fields: &Arc<[Field]>, dst: &mut BytesMut) {
+        let current = |kept: &&Repeated| {
+            kept.generation == self.generation && Arc::ptr_eq(&kept.fields, fields)
+        };
+        if let Some(kept) = self.repeated.as_ref().filter(current) {
+            return dst.extend_from_slice(&kept.block);
+        }
+        let (start, generation) = (dst.len(), self.generation);
+        for field in fields.iter() {
+            self.encode_sent(&field.name, &field.value, dst);
+        }
+        self.repeated = (generation == self.generation).then(|| Repeated {
+            fields: Arc::clone(fields),
+            generation,
+            block: dst.get(start..).unwrap_or_default().to_vec(),
+        });
     }
 
     fn encode_sent(&mut self, name: &Bytes, value: &Bytes, dst: &mut BytesMut) {
@@ -109,6 +146,7 @@ impl Encoder {
         encode_string(value, self.policy.use_huffman(value), dst);
         if indexing == Indexing::Incremental {
             self.table.insert(Field::new(name.clone(), value.clone()));
+            self.generation += 1;
         }
     }
 

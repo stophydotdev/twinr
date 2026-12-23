@@ -48,6 +48,7 @@ impl Stream {
             respond,
             buffer,
             charge,
+            prepared: _,
         }: Open,
         send_window: u32,
         recv_window: RecvWindow,
@@ -180,7 +181,8 @@ impl Stream {
                 "101 Switching Protocols is not allowed in HTTP/2",
             ));
         }
-        let headers = fields.split_off(1);
+        fields.remove(0);
+        let headers = fields;
         check_regular(&headers)?;
         if (100..200).contains(&status) && start.end_stream {
             return Err(malformed("informational response ends the stream"));

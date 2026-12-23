@@ -1,11 +1,8 @@
-use std::future::{Future, poll_fn};
-use std::pin::pin;
-use std::task::Poll;
 use std::time::Duration;
 
 use socket2::{SockRef, TcpKeepalive};
 
-use crate::h2::{Charge, Client, Driver, Request};
+use crate::h2::{Charge, Client, Driver, Prepared, Request};
 use crate::tls::{Alpn, TlsStream, ffi, negotiated_alpn};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
@@ -154,40 +151,21 @@ impl H2<'_> {
     /// connection.
     pub(super) async fn send(
         self,
-        request: Request,
+        request: (Request, Option<Prepared>),
         (max_body, charge): (usize, Option<Charge>),
         sent: &mut Option<Instant>,
     ) -> Result<crate::h2::Response, Error> {
         *sent = Some(Instant::now());
-        let (client, driver, opening) = match self {
-            Self::Open(client) => {
-                let response = buffered(&client, request, max_body, charge).await;
-                return response.map_err(Error::H2);
+        let response = match self {
+            Self::Open(client) => client.open(request, Some(max_body), charge).await,
+            Self::Dialed(client, driver, opening) => {
+                let sending = client.clone();
+                let response = sending.open(request, Some(max_body), charge);
+                tokio::spawn(*driver);
+                opening.open(client);
+                response.await
             }
-            Self::Dialed(client, driver, opening) => (client, driver, opening),
-        };
-        let sending = client.clone();
-        let mut response = pin!(buffered(&sending, request, max_body, charge));
-        let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
-        tokio::spawn(*driver);
-        opening.open(client);
-        let response = match queued {
-            Poll::Ready(done) => done,
-            Poll::Pending => response.await,
         };
         response.map_err(Error::H2)
-    }
-}
-
-/// `request` on `client`, its body buffered up to `max_body` and charged by `charge` if given.
-async fn buffered(
-    client: &Client,
-    request: Request,
-    max_body: usize,
-    charge: Option<Charge>,
-) -> Result<crate::h2::Response, crate::h2::Error> {
-    match charge {
-        Some(charge) => client.send_charged(request, max_body, charge).await,
-        None => client.send_buffered(request, max_body).await,
     }
 }

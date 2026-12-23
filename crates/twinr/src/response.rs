@@ -43,60 +43,63 @@ pub struct Response {
 }
 
 impl Response {
-    pub(crate) async fn read(
+    pub(crate) fn read(
         url: Url,
         answer: Answer,
         (limit, idle): (usize, Duration),
         charged: Option<Charged>,
-    ) -> Result<(Self, usize), Error> {
+    ) -> impl Future<Output = Result<(Self, usize), Error>> + Send {
         let Answer {
             status,
             headers,
             mut body,
         } = answer;
-        let (read, reservation) = read_body(&mut body, (limit, idle), charged.as_ref()).await?;
-        let mut response = Self {
+        let response = Self {
             url,
             status,
             headers,
-            body: read,
+            body: Bytes::new(),
             verdict: Verdict::Ok,
             attempts: Vec::new(),
         };
-        let codings = response
+        async move {
+            let (read, held) = read_body(&mut body, (limit, idle), charged.as_ref()).await?;
+            response.decoded(read, held, limit).await
+        }
+    }
+
+    /// This response with `encoded` as its body, decoded and classified: on this thread when it
+    /// is short and has no coding to undo, else on a blocking one.
+    async fn decoded(
+        mut self,
+        encoded: Bytes,
+        reservation: Option<Reservation>,
+        limit: usize,
+    ) -> Result<(Self, usize), Error> {
+        let codings = self
             .values("content-encoding")
             .collect::<Vec<_>>()
             .join(",");
-        let encoded_len = response.body.len();
+        let encoded_len = encoded.len();
         let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
         let abandoned = Abandoned::default();
         let given_up = Arc::clone(&abandoned.0);
         let finish = move || {
             let mut reservation = reservation;
             let mut charge = |decoded| hold_decoded(&given_up, reservation.as_mut(), decoded);
-            let encoded = std::mem::take(&mut response.body);
             let decoded = decode_charged(encoded, &codings, limit, &mut charge)?;
-            response.body = match reservation {
+            self.body = match reservation {
                 Some(kept) => kept.retain(decoded)?,
                 None => decoded,
             };
             let now = SystemTime::now();
-            response.verdict =
-                verdict::classify(response.status, &response.headers, &response.body, now);
-            Ok((response, encoded_len))
+            self.verdict = verdict::classify(self.status, &self.headers, &self.body, now);
+            Ok((self, encoded_len))
         };
         if on_async_worker {
             return finish();
         }
-        let pending = Arc::new(Mutex::new(Some(finish)));
-        let queued = Arc::downgrade(&pending);
-        tokio::task::spawn_blocking(move || {
-            let job = queued.upgrade().ok_or(Error::Timeout)?;
-            let run = job.lock().unwrap_or_else(PoisonError::into_inner).take();
-            run.ok_or(Error::Timeout)?()
-        })
-        .await
-        .map_err(|failed| Error::Io(io::Error::other(failed)))?
+        Box::pin(on_blocking_thread(finish)).await
     }
 
     /// The first value of the header `name`, given in lowercase, if it is UTF-8.
@@ -127,6 +130,21 @@ impl Response {
             .filter(move |field| field.name == name)
             .filter_map(|field| std::str::from_utf8(&field.value).ok())
     }
+}
+
+/// Runs `job` on a blocking thread, unless the caller is gone before its turn comes.
+async fn on_blocking_thread<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let pending = Arc::new(Mutex::new(Some(job)));
+    let queued = Arc::downgrade(&pending);
+    let ran = tokio::task::spawn_blocking(move || {
+        let kept = queued.upgrade().ok_or(Error::Timeout)?;
+        let run = kept.lock().unwrap_or_else(PoisonError::into_inner).take();
+        run.ok_or(Error::Timeout)?()
+    });
+    ran.await
+        .map_err(|failed| Error::Io(io::Error::other(failed)))?
 }
 
 /// Grows `reservation` to `decoded` bytes, unless the request gave up waiting: then it stops

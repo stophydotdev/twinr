@@ -191,7 +191,7 @@ impl RequestBuilder {
             overrides.insert(0, accept_language);
         }
         let laned = self.settings.limiter(inner)?;
-        let first = Hop {
+        let mut hop = Hop {
             headers: overridden(checked(self.headers, inner)?, overrides)?,
             method: self.method,
             url: self.url?,
@@ -225,7 +225,7 @@ impl RequestBuilder {
             body_idle: (self.body_idle_timeout).unwrap_or(inner.limits.body_idle_timeout),
             on_head: self.on_head.as_deref(),
         };
-        let following = Box::pin(follow(inner, first, sending, deadline));
+        let following = follow(inner, &mut hop, &sending, deadline);
         tokio::time::timeout(timeout, following)
             .await
             .map_err(|_| Error::Timeout)?

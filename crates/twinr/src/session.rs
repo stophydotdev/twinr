@@ -23,6 +23,7 @@ use crate::request::RequestBuilder;
 use crate::resolver::Names;
 use crate::response::{Answer, Body};
 use crate::site::is_trustworthy;
+pub(crate) use head::{Head, Heads};
 use line::Line;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
@@ -62,6 +63,7 @@ pub(crate) struct Inner {
     pub(crate) hints: AcceptCh,
     pub(crate) redirects: crate::RedirectPolicy,
     pub(crate) sensitive_headers: Vec<String>,
+    pub(crate) heads: Heads,
 }
 
 impl Session {
@@ -174,22 +176,25 @@ impl Inner {
         let (authority, path) = pseudo_headers(&hop.url);
         let is_late =
             |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
+        let steady = !hints_late && late.is_empty();
         let navigation = self.navigation_template(&hop.method);
         let (conn, lease) = match line {
             Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
-                let headers = send_late(http1::ordered(navigation, &[], fields), is_late);
-                let hints = hint_names(&headers);
+                let order = |given| send_late(http1::ordered(navigation, &[], given), is_late);
+                let kind = steady.then(|| hop.method == "POST");
+                let head = self.heads.get(kind, fields, order);
+                let method = method_bytes(&hop.method);
                 let request = Request {
-                    headers,
                     body: hop.body.clone(),
-                    ..Request::new(hop.method.clone(), "https", authority, path)
+                    ..Request::new(method, "https", authority, path)
                 };
+                let request = (request, Some(head.prepared.clone()));
                 let charge = charged.map(Charged::h2);
                 let response = line.send(request, (max_body, charge), sent).await?;
                 return Ok(Exchanged {
                     response: response.into(),
-                    hints,
+                    head,
                 });
             }
         };
@@ -200,14 +205,14 @@ impl Inner {
         *sent = Some(Instant::now());
         let park = Box::new(move |parked| lease.put(parked));
         let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
-        let (head, body) = exchanged.map_err(Error::H1)?;
+        let (answered, body) = exchanged.map_err(Error::H1)?;
         let response = Answer {
-            status: head.status,
-            headers: head.fields(),
+            status: answered.status,
+            headers: answered.fields(),
             body: Body::H1(body),
         };
-        let hints = hint_names(&headers);
-        Ok(Exchanged { response, hints })
+        let head = Head::new(headers);
+        Ok(Exchanged { response, head })
     }
 
     /// The HTTP/2 template a navigation by `method` follows: the persona's `POST` one when it has
@@ -241,15 +246,20 @@ impl Inner {
     }
 }
 
-/// A response head and the names of the client hints its request sent.
+/// A response head and the head of the request it answers.
 pub(crate) struct Exchanged {
     pub(crate) response: Answer,
-    pub(crate) hints: Vec<Bytes>,
+    pub(crate) head: Arc<Head>,
 }
 
-fn hint_names(headers: &[Field]) -> Vec<Bytes> {
-    let hints = headers.iter().filter(|field| is_client_hint(field));
-    hints.map(|field| field.name.clone()).collect()
+/// `method` for a request, the common ones without a copy.
+fn method_bytes(method: &str) -> Bytes {
+    let common = ["GET", "POST", "HEAD"].into_iter();
+    let common = common.map(str::as_bytes).map(Bytes::from_static);
+    let mut named = common.filter(|common| common == method);
+    named
+        .next()
+        .unwrap_or_else(|| Bytes::copy_from_slice(method.as_bytes()))
 }
 
 /// `:authority` and `:path` as browsers send them: the port only when it is not 443, and the path
@@ -260,5 +270,6 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
     (authority.to_owned(), path.to_owned())
 }
 
+mod head;
 mod line;
 mod wire;

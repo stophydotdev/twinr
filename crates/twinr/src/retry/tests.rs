@@ -36,10 +36,18 @@ fn page(status: u16, retry_after: Option<&str>, verdict: Verdict) -> Response {
     }
 }
 
+async fn after_page(retries: &mut Retries, hop: &Hop, answer: Response) -> Option<Response> {
+    match retries.settled(hop, &Progress::start(), answer) {
+        Ok(page) => Some(page),
+        Err(wait) => {
+            retries.again(wait).await;
+            None
+        }
+    }
+}
+
 async fn again(retries: &mut Retries, method: &str, answer: Response) -> bool {
-    let last = retries
-        .after_page(&hop(method), &Progress::start(), answer)
-        .await;
+    let last = after_page(retries, &hop(method), answer).await;
     last.is_none()
 }
 
@@ -65,9 +73,7 @@ async fn gateway_failures_wait_one_then_two_seconds_and_never_past_the_deadline(
     );
     let before_last = Instant::now();
     let answer = page(522, None, Verdict::Ok);
-    let last = retries
-        .after_page(&hop("GET"), &Progress::start(), answer)
-        .await;
+    let last = after_page(&mut retries, &hop("GET"), answer).await;
     assert_eq!(before_last.elapsed(), Duration::ZERO);
     assert!(Instant::now() < deadline);
     let attempts = last.map_or_default(|answered| answered.attempts);
@@ -111,9 +117,7 @@ async fn blocks_throttles_and_other_answers_are_never_repeated() {
     ] {
         let mut retries = Retries::new(2, None);
         let answer = page(status, None, verdict);
-        let last = retries
-            .after_page(&hop("GET"), &Progress::start(), answer)
-            .await;
+        let last = after_page(&mut retries, &hop("GET"), answer).await;
         let attempts = last.map(|answered| answered.attempts.len());
         assert_eq!(attempts, Some(1), "{status} {verdict:?}");
     }
@@ -174,9 +178,7 @@ async fn a_budget_of_zero_never_repeats() {
     let sent_again = retries.after_error(&get, &Progress::start(), refused).await;
     assert!(sent_again.is_err());
     let gateway = page(502, None, Verdict::Ok);
-    let last = retries
-        .after_page(&hop("GET"), &Progress::start(), gateway)
-        .await;
+    let last = after_page(&mut retries, &hop("GET"), gateway).await;
     assert_eq!(last.map(|answered| answered.attempts.len()), Some(1));
 }
 

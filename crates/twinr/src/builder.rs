@@ -224,6 +224,7 @@ impl SessionBuilder {
                 hints,
                 redirects: self.redirects,
                 sensitive_headers: self.sensitive_headers,
+                heads: crate::session::Heads::default(),
             }),
             jar: Arc::default(),
         })

@@ -170,22 +170,20 @@ impl Retries {
     }
 
     /// Records a try at `hop` that read `page`. Returns `page`, with every try listed, when it
-    /// is the answer; waits and returns `None` when a gateway failed and the method is safe to
-    /// send again.
-    pub(crate) async fn after_page(
+    /// is the answer, and otherwise how long to wait [`again`](Self::again) when a gateway failed
+    /// and the method is safe to send again.
+    pub(crate) fn settled(
         &mut self,
         hop: &Hop,
         progress: &Progress,
         mut page: Response,
-    ) -> Option<Response> {
+    ) -> Result<Response, Duration> {
         self.answered(&hop.url, progress, page.status);
         if let Some(wait) = self.gateway_wait(hop, &page) {
-            drop(page);
-            self.again(wait).await;
-            return None;
+            return Err(wait);
         }
         page.attempts = std::mem::take(&mut self.attempts);
-        Some(page)
+        Ok(page)
     }
 
     fn gateway_wait(&self, hop: &Hop, page: &Response) -> Option<Duration> {
@@ -207,7 +205,8 @@ impl Retries {
         self.left > 0 && fits
     }
 
-    async fn again(&mut self, wait: Duration) {
+    /// Spends a retry and waits before it.
+    pub(crate) async fn again(&mut self, wait: Duration) {
         self.left -= 1;
         if !wait.is_zero() {
             self.backoffs += 1;

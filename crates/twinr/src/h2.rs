@@ -29,6 +29,7 @@ use std::{fmt, io, sync::Arc};
 
 use bytes::Bytes;
 
+pub(crate) use client::Prepared;
 pub use client::{Body, Charge, Client, Driver, Request, Response, connect};
 use frame::ErrorCode;
 pub use spec::{

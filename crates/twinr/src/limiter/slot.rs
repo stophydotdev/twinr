@@ -19,7 +19,7 @@ const OVERLOADED: [u16; 7] = [429, 502, 503, 504, 521, 522, 524];
 /// gives its place back. Without a limiter it holds nothing.
 #[derive(Debug)]
 pub(crate) struct Slot {
-    held: Option<(Limiter, Key, Ticket)>,
+    held: Option<Box<(Limiter, Key, Ticket)>>,
     deadline: Option<Instant>,
     /// When the request went out on an established connection; set again for a resend.
     pub(crate) sent: Option<Instant>,
@@ -40,8 +40,8 @@ impl Slot {
         let held = match bound {
             Some((limiter, lane)) => {
                 let key = key(url.host_str().unwrap_or_default(), lane);
-                let ticket = limiter.acquire(&key, deadline).await?;
-                Some((limiter.clone(), key, ticket))
+                let ticket = Box::pin(limiter.acquire(&key, deadline)).await?;
+                Some(Box::new((limiter.clone(), key, ticket)))
             }
             None => None,
         };
@@ -97,7 +97,8 @@ impl Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        if let Some((limiter, key, ticket)) = self.held.take() {
+        if let Some(held) = self.held.take() {
+            let (limiter, key, ticket) = *held;
             limiter.release(&key, ticket, self.outcome(Instant::now()));
         }
     }

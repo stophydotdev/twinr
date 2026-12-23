@@ -6,6 +6,7 @@ mod slot;
 #[cfg(test)]
 mod tests;
 
+use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -52,15 +53,19 @@ pub struct Client {
 impl Client {
     /// Sends `request` and waits for the response head; the body then streams through
     /// [`Response::body`]. Requests beyond the peer's concurrency limit wait in a queue until a
-    /// stream closes. Dropping the future before the head arrives cancels the request: a
+    /// stream closes. The request is queued by this call, before its future is polled, and
+    /// dropping the future before the head arrives cancels it: a
     /// queued one leaves the queue, and an open stream is reset with CANCEL.
     ///
     /// # Errors
     ///
     /// [`Error::InvalidRequest`] before anything is sent, [`Error::Refused`] when the
     /// connection takes no new streams, and otherwise whatever ended the stream or connection.
-    pub async fn send(&self, request: Request) -> Result<Response, Error> {
-        self.open(request, None, None).await
+    pub fn send(
+        &self,
+        request: Request,
+    ) -> impl Future<Output = Result<Response, Error>> + Send + use<'_> {
+        self.open((request, None), None, None)
     }
 
     /// Sends `request` like [`Client::send`], but the connection collects the body itself and
@@ -72,8 +77,12 @@ impl Client {
     ///
     /// As [`Client::send`]; reading the body fails with [`Error::BodyTooLarge`] once it grows
     /// past `limit` bytes, after the stream is reset with CANCEL.
-    pub async fn send_buffered(&self, request: Request, limit: usize) -> Result<Response, Error> {
-        self.open(request, Some(limit), None).await
+    pub fn send_buffered(
+        &self,
+        request: Request,
+        limit: usize,
+    ) -> impl Future<Output = Result<Response, Error>> + Send + use<'_> {
+        self.open((request, None), Some(limit), None)
     }
 
     /// Sends `request` like [`Client::send_buffered`], and has the connection call `charge`
@@ -84,35 +93,54 @@ impl Client {
     /// # Errors
     ///
     /// As [`Client::send_buffered`].
-    pub async fn send_charged(
+    pub fn send_charged(
         &self,
         request: Request,
         limit: usize,
         charge: Charge,
-    ) -> Result<Response, Error> {
-        self.open(request, Some(limit), Some(charge)).await
+    ) -> impl Future<Output = Result<Response, Error>> + Send + use<'_> {
+        self.open((request, None), Some(limit), Some(charge))
     }
 
-    async fn open(
+    /// Queues the request at once, `prepared`'s fields after its own, so the future returned
+    /// holds only the wait for its answer.
+    /// The body is buffered up to `buffer` bytes when given, and charged by `charge` when given.
+    pub(crate) fn open(
         &self,
-        request: Request,
+        (request, prepared): (Request, Option<Prepared>),
         buffer: Option<usize>,
         charge: Option<Charge>,
-    ) -> Result<Response, Error> {
+    ) -> impl Future<Output = Result<Response, Error>> + Send + use<'_> {
+        let queued = self.queue((request, prepared), buffer, charge);
+        async move {
+            let (mut waiting, response) = queued?;
+            let answer = response.await;
+            waiting.0 = None;
+            answer.map_err(|_| Error::Closed)?
+        }
+    }
+
+    fn queue(
+        &self,
+        (request, prepared): (Request, Option<Prepared>),
+        buffer: Option<usize>,
+        charge: Option<Charge>,
+    ) -> Result<(Waiting<'_>, slot::Receiver<Result<Response, Error>>), Error> {
         request.validate()?;
+        if let Some(prepared) = &prepared {
+            prepared.checked.clone()?;
+        }
         let (respond, response) = slot::channel();
         let open = Box::new(Open {
             request,
+            prepared,
             respond,
             buffer,
             charge,
         });
         let sent = self.commands.send(Command::Open(open));
         sent.map_err(|_| Error::Refused)?;
-        let mut waiting = Waiting(Some(&self.commands));
-        let answer = response.await;
-        waiting.0 = None;
-        answer.map_err(|_| Error::Closed)?
+        Ok((Waiting(Some(&self.commands)), response))
     }
 
     /// Whether the connection still takes new requests: false once the peer sent GOAWAY, the
@@ -140,8 +168,25 @@ enum Command {
     Cancelled,
 }
 
+/// Header fields many requests share, checked once. They go out after the request's own.
+#[derive(Clone, Debug)]
+pub(crate) struct Prepared {
+    fields: Arc<[Field]>,
+    checked: Result<(), Error>,
+}
+
+impl Prepared {
+    pub(crate) fn new(fields: Vec<Field>) -> Self {
+        Self {
+            checked: fields.iter().try_for_each(check_field),
+            fields: fields.into(),
+        }
+    }
+}
+
 struct Open {
     request: Request,
+    prepared: Option<Prepared>,
     respond: Responder,
     buffer: Option<usize>,
     charge: Option<Charge>,

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytes::{Bytes, BytesMut};
 
 use super::{
@@ -159,6 +161,31 @@ fn a_firefox_like_policy_names_the_last_entry_and_keeps_literals_and_big_fields_
     firefox.set_peer_table_size(100);
     let small = encode(&mut firefox, &[Field::new("x-a", "1")]);
     assert_eq!(small, b"\x3f\x45\x00\x03x-a\x011");
+}
+
+#[test]
+fn a_shared_list_encodes_as_the_same_fields_do_whatever_happened_to_the_table() {
+    shared_agrees(firefox_like(), firefox_like());
+    shared_agrees(encoder(None, Vec::new()), encoder(None, Vec::new()));
+}
+
+fn shared_agrees(mut repeating: Encoder, mut plain: Encoder) {
+    let head = ["user-agent", "accept", "cookie"].map(|name| Field::new(name, "a=1; b=2"));
+    let shared: [Arc<[Field]>; 2] = [head.clone().into(), head.into()];
+    for step in 0..60 {
+        let evicting = Field::new("x-big", format!("{step}{}", "x".repeat(900)));
+        let first = &[evicting][..usize::from(step % 7 == 6)];
+        if step % 13 == 12 {
+            let size = u32::try_from(step * 100).unwrap();
+            repeating.set_peer_table_size(size);
+            plain.set_peer_table_size(size);
+        }
+        let mut block = BytesMut::from(&encode(&mut repeating, first)[..]);
+        let list = &shared[usize::from(step % 11 == 5)];
+        repeating.encode_shared(list, &mut block);
+        let whole = [first, list].concat();
+        assert_eq!(block, encode(&mut plain, &whole), "step {step}");
+    }
 }
 
 #[test]
