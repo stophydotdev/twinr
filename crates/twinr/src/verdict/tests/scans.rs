@@ -1,9 +1,10 @@
 use super::EARLY_BYTES;
 use super::pages::{AKAMAI_REFERENCE, CF_CHALLENGE, HOME, IMPERVA_INCIDENT};
 use super::pages::{HOLLOW, SHOWN};
+use crate::verdict::glance::needed;
 use crate::verdict::html::{Visible, attributes, declares};
 use crate::verdict::markers::{WALLS, searched};
-use crate::verdict::page::Test;
+use crate::verdict::page::{Page, Test};
 use crate::verdict::text::{contains_phrase_ci, find_ci, has_edge_id, has_reference_number};
 use crate::verdict::walls;
 
@@ -111,6 +112,26 @@ fn one_pass_finds_each_wall_string_where_a_search_of_each_would() {
             agrees_with_find_ci(*test, mask, body, found.anywhere);
             agrees_with_find_ci(*test, mask, early, found.early);
         }
+    }
+}
+
+#[test]
+fn the_first_look_misses_no_string_a_rule_needs_wherever_it_is() {
+    for string in walls().flat_map(|wall| needed(wall.rule)) {
+        for before in (3_990..4_110).chain([0, 1, 255, 8_050, 8_090]) {
+            let page = format!("{}{}", " ".repeat(before), string.to_ascii_uppercase());
+            assert!(WALLS.may_hold(page.as_bytes()), "{string} after {before}");
+        }
+    }
+    assert!(!WALLS.may_hold(HOME.as_bytes()));
+}
+
+#[test]
+fn a_rule_that_names_statuses_names_only_refusals() {
+    for test in walls().flat_map(|wall| wall.rule.requires) {
+        let Test::Status(codes) = test else { continue };
+        let refused = |code: &u16| Page::new(*code, &[], b"").refused();
+        assert!(codes.iter().all(refused), "{codes:?}");
     }
 }
 

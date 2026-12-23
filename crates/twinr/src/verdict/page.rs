@@ -136,12 +136,15 @@ impl<'r> Page<'r> {
     /// The strings the wall rules search for that the read part of the body holds: all of a
     /// refused page's, and the first 16 KiB of any other, the only part its rules look at.
     fn found(&self) -> Found {
-        *self
-            .found
-            .get_or_init(|| WALLS.find(self.marker_body(), SMALL_PAGE_BYTES))
+        let body = self.marker_body();
+        let search = || {
+            let held = self.refused() || WALLS.may_hold(body);
+            held.then(|| WALLS.find(body, SMALL_PAGE_BYTES))
+        };
+        *self.found.get_or_init(|| search().unwrap_or_default())
     }
 
-    fn marker_body(&self) -> &'r [u8] {
+    pub(super) fn marker_body(&self) -> &'r [u8] {
         let body = self.scanned_body();
         let early = body.get(..SMALL_PAGE_BYTES).unwrap_or(body);
         if self.refused() { body } else { early }
@@ -190,7 +193,7 @@ impl<'r> Page<'r> {
         body.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'<')
     }
 
-    fn refused(&self) -> bool {
+    pub(super) fn refused(&self) -> bool {
         self.status >= 400 || self.status == 202
     }
 

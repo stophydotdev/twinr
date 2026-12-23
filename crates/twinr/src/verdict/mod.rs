@@ -1,4 +1,5 @@
 mod gates;
+mod glance;
 pub(crate) mod html;
 mod markers;
 mod page;

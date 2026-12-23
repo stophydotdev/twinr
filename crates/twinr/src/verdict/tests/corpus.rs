@@ -14,6 +14,10 @@ use std::time::UNIX_EPOCH;
 use crate::h2::Field;
 use flate2::read::GzDecoder;
 
+use crate::verdict::glance::needed;
+use crate::verdict::markers::WALLS;
+use crate::verdict::page::Page;
+use crate::verdict::text::find_ci;
 use crate::verdict::{Vendor, Verdict, classify};
 
 /// Walls no rule recognises yet: an Akamai denial sent as `application/blank`, and a 403 page
@@ -92,6 +96,23 @@ fn every_real_page_gets_the_verdict_its_label_names() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_page_the_first_look_clears_holds_no_string_a_rule_needs() {
+    let needs = || WALLS.rules.iter().flat_map(|wall| needed(wall.rule));
+    let (mut cleared, mut read) = (0, 0);
+    for page in pages().iter().filter(|page| page.status == 200) {
+        let judged = Page::new(page.status, &page.headers, &page.body);
+        let body = judged.marker_body();
+        let holds = |string: &&&str| find_ci(body, string.as_bytes()).is_some();
+        let held = needs().find(holds);
+        let clear = !WALLS.may_hold(body);
+        assert!(!clear || held.is_none(), "{}: {held:?}", page.name);
+        cleared += usize::from(clear);
+        read += 1;
+    }
+    assert!(cleared * 10 > read * 8, "{cleared} of {read}");
 }
 
 fn verdict_of(name: &str) -> Verdict {

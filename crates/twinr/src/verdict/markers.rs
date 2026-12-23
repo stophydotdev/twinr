@@ -6,6 +6,7 @@ use aho_corasick::automaton::{Automaton, StateID};
 use aho_corasick::nfa::contiguous::{self, NFA};
 use aho_corasick::{Anchored, dfa};
 
+use super::glance::Glance;
 use super::page::{Rule, Test};
 use super::{gates, table};
 
@@ -26,6 +27,7 @@ pub(super) struct Walls {
     strings: Vec<&'static str>,
     first: NFA,
     fast: OnceLock<dfa::DFA>,
+    glance: Option<Glance>,
     /// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.
     pub(super) rules: Vec<Wall>,
 }
@@ -71,8 +73,7 @@ impl Walls {
                     .filter(|at| *at < u128::BITS)
                     .expect("at most 128 strings to search for")
         };
-        let rules = table::VENDOR_WALLS.iter().chain(gates::GATES);
-        let rules = rules
+        let rules = all_rules()
             .map(|rule| {
                 let tests = rule.requires.iter();
                 let searches: Vec<u128> = tests.map(|test| mask(*test, &mut bit)).collect();
@@ -90,6 +91,7 @@ impl Walls {
             .build(&strings)
             .expect("the rule tables' strings build an automaton");
         Self {
+            glance: Glance::new(all_rules()),
             strings,
             first,
             fast: OnceLock::new(),
@@ -110,6 +112,13 @@ impl Walls {
                 .build(&self.strings)
                 .expect("the rule tables' strings build a DFA")
         });
+    }
+
+    /// Whether `body`, of a page that was not refused, may hold a string some rule needs there.
+    /// `false` is certain, and what most pages get, for a fraction of what
+    /// [`find`](Self::find) costs.
+    pub(super) fn may_hold(&self, body: &[u8]) -> bool {
+        self.glance.as_ref().is_none_or(|glance| glance.sees(body))
     }
 
     /// The strings `body` holds, searched without regard to ASCII case, each wherever it
@@ -232,6 +241,10 @@ impl<A: Automaton> Search<'_, A> {
             self.found.early |= ending * u128::from(at < self.early_end);
         }
     }
+}
+
+fn all_rules() -> impl Iterator<Item = &'static Rule> {
+    table::VENDOR_WALLS.iter().chain(gates::GATES)
 }
 
 fn index_of(strings: &mut Vec<&'static str>, string: &'static str) -> usize {
