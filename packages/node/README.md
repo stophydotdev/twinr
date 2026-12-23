@@ -141,18 +141,6 @@ try {
 }
 ```
 
-## Performance
-
-From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): 64 requests in flight on one session, one local HTTPS server, the median of 5 runs.
-
-| | @stophy/twinr | wreq-js 3.3.0 |
-|---|--:|--:|
-| Newest Chrome it matches | 159 | 149 |
-| req/s | **58,312** | 39,470 |
-| CPU µs per request | **25.0** | 46.4 |
-| Cold start | **64.8 ms** | 74.6 ms |
-| Live sites behind bot walls passed | **13/27** | 12/27 |
-
 ## Documentation
 
 - [Repository](https://github.com/stophydotdev/twinr): profiles, verdicts, benchmarks

@@ -150,19 +150,6 @@ if os.fork() == 0:
     session.get(url)                                              # RuntimeError
 ```
 
-## Performance
-
-From twinr's [bench/results.md](https://github.com/stophydotdev/twinr/blob/main/bench/results.md): 64 requests in flight on one session, one local HTTPS server, the median of 5 runs.
-
-| | twinr | wreq-python 0.13.0 | primp 2.0.2 | curl_cffi 0.17.1 |
-|---|--:|--:|--:|--:|
-| Newest Chrome it matches | 159 | 154 | 158* | 154* |
-| req/s | **86,165** | 64,953 | 20,195 | 7,052 |
-| CPU µs per request | **19.5** | 27.0 | 86.6 | 141.8 |
-| Live sites behind bot walls passed | **13/27** | 10/27 | 11/27 | 11/27 |
-
-\* sends its headers in an order its Chrome doesn't.
-
 ## Documentation
 
 - [Repository](https://github.com/stophydotdev/twinr): profiles, verdicts, benchmarks

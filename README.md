@@ -87,19 +87,9 @@ let page = session.get("https://example.com/").send().await?;
 
 ## Compared
 
-64 requests in flight on one session, a local HTTPS server, one 4-core machine, the median of 5 runs, twinr at commit 6d958fa. How: [bench/method.md](bench/method.md).
-
-| Client | Newest Chrome | Header order | req/s | CPU µs/req | Cold start |
-|---|---|---|--:|--:|--:|
-| twinr, Rust | 159 | matches | 102,999 | 17.3 | 8.2 ms |
-| twinr, Python | 159 | matches | 86,165 | 19.5 | 64.0 ms |
-| twinr, Node.js | 159 | matches | 58,312 | 25.0 | 64.8 ms |
-| wreq-python 0.13.0 | 154 | matches | 64,953 | 27.0 | 62.8 ms |
-| wreq-js 3.3.0 | 149 | matches | 39,470 | 46.4 | 74.6 ms |
-| primp 2.0.2 | 158 | differs | 20,195 | 86.6 | 89.4 ms |
-| curl_cffi 0.17.1 | 154 | differs | 7,052 | 141.8 | 107.2 ms |
-
 On 27 live sites, 24 of them behind bot walls, twinr got the real page on 13. So did Chrome after running each page's JavaScript. Each site is in [bench/sites-results.md](bench/sites-results.md).
+
+Speed against other clients is in [bench/results.md](bench/results.md), with the build each number comes from.
 
 ## Docs
 
