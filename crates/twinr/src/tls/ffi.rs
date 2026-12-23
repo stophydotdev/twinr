@@ -12,10 +12,8 @@ use boring::error::ErrorStack;
 use boring::ssl::{SslContextBuilder, SslRef};
 use foreign_types::ForeignTypeRef;
 
-mod chacha;
 mod verify;
 
-pub use chacha::chacha20_mask;
 pub use verify::verify_with_intermediates;
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server

@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
+use std::thread::LocalKey;
 
 use tokio::time::Instant;
 
@@ -45,17 +46,11 @@ type Free<T> = Vec<Arc<Slot<T>>>;
 
 /// What a slot carries, each kind with its own free list on every thread.
 pub(super) trait Kept: Sized + Send + 'static {
-    /// Runs `use_free` on this thread's free list, unless the thread is shutting down.
-    fn with_free<R>(use_free: impl FnOnce(&mut Free<Self>) -> R) -> Option<R>;
-}
+    fn free() -> &'static LocalKey<RefCell<Free<Self>>>;
 
-impl Kept for Result<Response, Error> {
+    /// Runs `use_free` on this thread's free list, unless the thread is shutting down.
     fn with_free<R>(use_free: impl FnOnce(&mut Free<Self>) -> R) -> Option<R> {
-        thread_local! {
-            static FREE: RefCell<Free<Result<Response, Error>>> =
-                const { RefCell::new(Vec::new()) };
-        }
-        let free = FREE.try_with(|free| {
+        let free = Self::free().try_with(|free| {
             free.try_borrow_mut()
                 .ok()
                 .map(|mut free| use_free(&mut free))
@@ -64,18 +59,21 @@ impl Kept for Result<Response, Error> {
     }
 }
 
-impl Kept for Result<Whole, Error> {
-    fn with_free<R>(use_free: impl FnOnce(&mut Free<Self>) -> R) -> Option<R> {
+impl Kept for Result<Response, Error> {
+    fn free() -> &'static LocalKey<RefCell<Free<Self>>> {
         thread_local! {
-            static FREE: RefCell<Free<Result<Whole, Error>>> =
-                const { RefCell::new(Vec::new()) };
+            static FREE: RefCell<Free<Result<Response, Error>>> = const { RefCell::new(Vec::new()) };
         }
-        let free = FREE.try_with(|free| {
-            free.try_borrow_mut()
-                .ok()
-                .map(|mut free| use_free(&mut free))
-        });
-        free.ok().flatten()
+        &FREE
+    }
+}
+
+impl Kept for Result<Whole, Error> {
+    fn free() -> &'static LocalKey<RefCell<Free<Self>>> {
+        thread_local! {
+            static FREE: RefCell<Free<Result<Whole, Error>>> = const { RefCell::new(Vec::new()) };
+        }
+        &FREE
     }
 }
 
