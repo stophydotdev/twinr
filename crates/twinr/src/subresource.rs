@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::hints::is_client_hint;
 use crate::persona::{HeaderOrders, Persona, SubresourceKind, Subresources, names};
 use crate::session::Template;
-use crate::site::Relation;
+use crate::site::{Relation, is_trustworthy};
 
 /// Which cookies a page's [`fetch`](crate::Tab::fetch) sends and keeps, as the `credentials`
 /// option of JavaScript's `fetch()` says.
@@ -69,6 +69,17 @@ impl Subresource {
         if persona.subresources.is_none() {
             let persona = persona.name.clone();
             return Err(Error::NoSubresources { persona });
+        }
+        Ok(())
+    }
+
+    /// Refuses mixed content, as Chrome does: a page on `https` requests nothing over plain `http`
+    /// but from a loopback host.
+    pub(crate) fn check_target(&self, url: &Url) -> Result<(), Error> {
+        let page = self.page.as_ref();
+        if page.is_some_and(|page| page.scheme() == "https") && !is_trustworthy(url) {
+            let reason = "a page on https cannot request http://".to_owned();
+            return Err(Error::Conflict(reason));
         }
         Ok(())
     }

@@ -68,6 +68,9 @@ pub(crate) async fn follow(
     let mut via = None;
     let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
+        if let Some(sent) = sending.subresource {
+            sent.check_target(&hop.url)?;
+        }
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
         let charged = inner.reserve_body().map(Charged::new);

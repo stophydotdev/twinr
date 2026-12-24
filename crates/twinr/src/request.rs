@@ -157,7 +157,7 @@ impl RequestBuilder {
     /// Sets the body, sent with `content-length`. A `POST` or `PUT` without one sends
     /// `content-length: 0`, as Chromium's `HttpNetworkTransaction` does.
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
-        self.body = Ok(body.into());
+        self.body = self.body.and(Ok(body.into()));
         self
     }
 

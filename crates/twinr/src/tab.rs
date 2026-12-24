@@ -91,7 +91,8 @@ impl Tab {
     ///
     /// Without an open page [`send`](RequestBuilder::send) fails with [`Error::NoPage`], and with
     /// [`Error::NoSubresources`] when the persona holds no capture of its browser's fetches.
-    /// `origin`, `referer`, `accept-encoding` and `sec-fetch-*` are the browser's to set.
+    /// `origin`, `referer`, `accept-encoding` and `sec-fetch-*` are the browser's to set. A page on
+    /// `https` that asks for `http://`, or is redirected there, fails with [`Error::Conflict`].
     ///
     /// twinr sends no CORS preflight and hides no response a page could not read. Chrome asks
     /// another origin with `OPTIONS` before a method, `content-type` or header CORS does not list

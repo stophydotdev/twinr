@@ -194,3 +194,30 @@ async fn a_persona_captured_without_page_requests_names_itself_in_the_error() {
     );
     assert_eq!(server.connections(), 0);
 }
+
+#[tokio::test]
+async fn an_https_page_requests_nothing_over_plain_http() {
+    let server = Server::start(site).await;
+    let tab = server.chrome().build().unwrap().tab();
+    tab.set_page(Some(page(&server.url("/"))));
+    for request in [
+        tab.fetch("POST", "http://example.com/").body("secret"),
+        tab.script("http://example.com/app.js"),
+        tab.fetch("GET", "/to?http://example.com/"),
+    ] {
+        let mixed = request.send().await;
+        assert!(matches!(mixed, Err(Error::Conflict(_))), "{mixed:?}");
+    }
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[tokio::test]
+async fn a_misused_navigation_fails_whatever_body_it_is_given_after() {
+    let server = Server::start(site).await;
+    let session = server.chrome().build().unwrap();
+    let post = session.post(&server.url("/"));
+    let misused = post.credentials(Credentials::Omit).form(&[("a", "b")]);
+    let failed = misused.send().await;
+    assert!(matches!(failed, Err(Error::Conflict(_))), "{failed:?}");
+    assert_eq!(server.seen().len(), 0);
+}

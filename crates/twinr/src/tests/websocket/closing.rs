@@ -1,6 +1,6 @@
 use tokio::time::Instant;
 
-use super::peer::{Peer, frame};
+use super::peer::{DEFLATE, Peer, frame};
 use super::{failure, open};
 use crate::{Closed, WebSocketError};
 
@@ -15,6 +15,11 @@ async fn closing_drops_late_messages_and_returns_the_servers_answer() {
     assert_eq!((sent.len(), sent[0].first), (1, 0x88));
     let told = [&3001_u16.to_be_bytes()[..], b"done"].concat();
     assert_eq!(sent[0].payload, told);
+
+    let broken = [frame(0xc1, &[0xff; 3]), frame(0x88, b"")].concat();
+    let inflated = Peer::start(DEFLATE, broken).await;
+    let uninflated = open(&inflated).await.close(1000, "").await.unwrap();
+    assert_eq!(uninflated.code, 1005);
 
     let silent = Peer::start("", frame(0x88, b"")).await;
     let uncoded = open(&silent).await.close(1005, "").await.unwrap();

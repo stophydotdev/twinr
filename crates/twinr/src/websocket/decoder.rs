@@ -32,6 +32,7 @@ pub(crate) struct Decoder {
     limit: usize,
     inflater: Option<Inflater>,
     partial: Option<Partial>,
+    dropping: bool,
 }
 
 /// A message whose last frame has not come.
@@ -47,7 +48,13 @@ impl Decoder {
             limit,
             inflater,
             partial: None,
+            dropping: false,
         }
+    }
+
+    /// Drops every message from here on, whole or not, without decompressing it.
+    pub(super) fn drop_messages(&mut self) {
+        (self.partial, self.dropping) = (None, true);
     }
 
     /// Takes the next event off the front of `unread`, or `None` until more bytes come. A frame
@@ -67,6 +74,7 @@ impl Decoder {
             Opcode::Close => Some(Event::Close(closed(&payload)?)),
             Opcode::Ping => Some(Event::Ping(payload)),
             Opcode::Pong => None,
+            Opcode::Continuation | Opcode::Text | Opcode::Binary if self.dropping => None,
             Opcode::Continuation | Opcode::Text | Opcode::Binary => {
                 self.data(header, payload)?.map(Event::Message)
             }

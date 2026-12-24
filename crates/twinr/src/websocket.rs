@@ -201,6 +201,7 @@ impl WebSocket {
             return self.closed.ok_or_else(|| WebSocketError::Closed.into());
         }
         control(&mut self.io.out, Opcode::Close, &sent.payload()).map_err(WebSocketError::Lost)?;
+        self.decoder.drop_messages();
         let answered = timeout(CLOSING, self.answered()).await;
         let closed = answered.map_err(|_| WebSocketError::CloseTimeout)??;
         timeout(DISCONNECTING, self.io.disconnected()).await.ok();
