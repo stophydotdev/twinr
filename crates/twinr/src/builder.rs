@@ -13,6 +13,7 @@ use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
 use crate::limiter::Limiter;
 use crate::locale::Locale;
+use crate::network::Hooks;
 use crate::persona::Persona;
 use crate::pool::Pool;
 use crate::proxy::Proxy;
@@ -232,6 +233,7 @@ impl SessionBuilder {
             }),
             jar: Arc::default(),
             cache: self.cache.map(Cache::new),
+            hooks: Hooks::default(),
         })
     }
 

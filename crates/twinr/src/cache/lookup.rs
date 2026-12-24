@@ -97,7 +97,11 @@ impl Lookup {
         let fresh = found
             .as_ref()
             .is_some_and(|entry| entry.is_fresh(SystemTime::now()));
-        let fresh = fresh && selected && mode == CacheMode::Default;
+        let fresh = match mode {
+            CacheMode::Default => fresh && selected,
+            CacheMode::ForceCache | CacheMode::OnlyIfCached => selected,
+            CacheMode::Revalidate | CacheMode::Reload | CacheMode::NoStore => false,
+        };
         if hop.method == "HEAD" && !fresh {
             return None;
         }

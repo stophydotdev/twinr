@@ -18,8 +18,9 @@ use crate::http1;
 use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::{Hop, Outgoing};
+use crate::network::{Hooks, Track};
 use crate::persona::Persona;
-use crate::pool::{Origin, Pool, Route};
+use crate::pool::{Lease, Origin, Pool, Route};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
 use crate::resolver::Names;
@@ -40,6 +41,7 @@ pub struct Session {
     pub(crate) inner: Arc<Inner>,
     pub(crate) jar: Arc<Jar>,
     pub(crate) cache: Option<Arc<Cache>>,
+    pub(crate) hooks: Hooks,
 }
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
@@ -96,6 +98,7 @@ impl Session {
             inner: Arc::clone(&self.inner),
             jar: Arc::default(),
             cache: self.cache.as_deref().map(Cache::fork),
+            hooks: Hooks::default(),
         }
     }
 
@@ -175,6 +178,7 @@ impl Inner {
             charged,
             placed,
             progress,
+            track,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
         let route = Route {
@@ -182,7 +186,7 @@ impl Inner {
             proxy: proxy.cloned(),
             private,
         };
-        let line = self.line(&route, &hop.url).await?;
+        let line = self.line(&route, &hop.url, progress).await?;
         progress.connection = Some(line.connection());
         let late = if page.is_some() || frame.is_some() {
             Vec::new()
@@ -206,6 +210,7 @@ impl Inner {
                 };
                 framed(&self.persona, None, (&mut headers, frame));
                 let headers = placed(headers);
+                track.sent(&headers);
                 let hints = hint_names(&headers);
                 let request = Request {
                     headers,
@@ -230,58 +235,30 @@ impl Inner {
         };
         framed(&self.persona, Some(trustworthy), (&mut headers, frame));
         let headers = placed(headers);
-        let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
-        *sent = Some(Instant::now());
-        let park = Box::new(move |parked| lease.put(parked));
-        let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
-        let (head, body) = exchanged.map_err(Error::H1)?;
-        let response = Answer {
-            status: head.status,
-            headers: head.fields(),
-            body: Body::H1(body),
-        };
-        let hints = hint_names(&headers);
-        Ok(Exchanged { response, hints })
+        over_http1(hop, (&path, &headers), (conn, lease), (track, sent)).await
     }
+}
 
-    /// Whether the persona's browser writes a reload's `cache-control` ahead of its other headers:
-    /// its navigations then have a slot for it.
-    fn reloads_first(&self) -> bool {
-        let mut slots = self.templates.navigation.iter();
-        slots.any(|(name, _)| name == "cache-control")
-    }
-
-    /// The HTTP/2 template a navigation by `method` follows: the persona's `POST` one when it has
-    /// one, else its navigation template.
-    fn navigation_template(&self, method: &str) -> &Template {
-        let templates = &self.templates;
-        if method == "POST" && !templates.navigation_post.is_empty() {
-            &templates.navigation_post
-        } else {
-            &templates.navigation
-        }
-    }
-
-    /// The HTTP/1.1 template for a navigation by `method` to `url`: the plain `http` one unless
-    /// the origin is potentially trustworthy, and its `POST` one when the persona has one.
-    fn http1_template(&self, method: &str, url: &Url, origin: &Origin) -> Result<&Template, Error> {
-        let templates = &self.templates;
-        let (get, post) = if is_trustworthy(url) {
-            (&templates.http1, &templates.http1_post)
-        } else {
-            (&templates.http1_insecure, &templates.http1_insecure_post)
-        };
-        let template = if method == "POST" && !post.is_empty() {
-            post
-        } else {
-            get
-        };
-        if template.is_empty() {
-            let (origin, persona) = (origin.authority(), self.persona.name.clone());
-            return Err(Error::Http1 { origin, persona });
-        }
-        Ok(template)
-    }
+/// Sends `hop` with `headers` on `conn`, which `lease` takes back once the response is read.
+async fn over_http1(
+    hop: &Hop,
+    (path, headers): (&str, &[Field]),
+    (conn, lease): (http1::Conn, Lease),
+    (track, sent): (&Track, &mut Option<Instant>),
+) -> Result<Exchanged, Error> {
+    let request = http1::encode(&hop.method, path, headers, &hop.body)?;
+    track.sent(headers);
+    *sent = Some(Instant::now());
+    let park = Box::new(move |parked| lease.put(parked));
+    let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
+    let (head, body) = exchanged.map_err(Error::H1)?;
+    let response = Answer {
+        status: head.status,
+        headers: head.fields(),
+        body: Body::H1(body),
+    };
+    let hints = hint_names(headers);
+    Ok(Exchanged { response, hints })
 }
 
 /// A response head and the names of the client hints its request sent.
@@ -304,6 +281,7 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 mod line;
+mod templates;
 mod tickets;
 mod websocket;
 mod wire;

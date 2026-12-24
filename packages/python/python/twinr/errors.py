@@ -190,6 +190,14 @@ class Overloaded(Error):
     lane: str
 
 
+class NotCached(Error):
+    """A request for what is cached alone asked for what the cache does not hold."""
+
+
+class Blocked(Error):
+    """The caller's interception decided the request does not go out."""
+
+
 class NoPage(Error):
     """A tab was asked for a page's request with no page open."""
 

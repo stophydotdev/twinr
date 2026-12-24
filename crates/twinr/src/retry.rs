@@ -32,6 +32,7 @@ pub(crate) struct Progress {
     pub(crate) connection: Option<(Protocol, bool)>,
     time_to_headers: Option<Duration>,
     pub(crate) encoded_body_len: Option<usize>,
+    timing: Timing,
 }
 
 impl Progress {
@@ -41,11 +42,27 @@ impl Progress {
             connection: None,
             time_to_headers: None,
             encoded_body_len: None,
+            timing: Timing::default(),
         }
     }
 
-    pub(crate) fn headed(&mut self) {
+    pub(crate) fn headed(&mut self, sent: Option<Instant>) {
         self.time_to_headers = Some(self.started.elapsed());
+        self.timing.sent = sent.map(|sent| sent.saturating_duration_since(self.started));
+    }
+
+    pub(crate) fn attempt(&self, url: &Url, result: Result<u16, Arc<Error>>) -> Attempt {
+        Attempt {
+            url: url.clone(),
+            result,
+            elapsed: self.started.elapsed(),
+            protocol: self.connection.map(|(protocol, _)| protocol),
+            connection_reused: self.connection.map(|(_, reused)| reused),
+            time_to_headers: self.time_to_headers,
+            encoded_body_len: self.encoded_body_len,
+            timing: self.timing,
+            resent: None,
+        }
     }
 }
 
@@ -69,6 +86,8 @@ pub struct Attempt {
     /// `None` for an unread body, `Some(0)` for an empty body read to completion or one from the
     /// session's cache.
     pub encoded_body_len: Option<usize>,
+    /// How long each step before the response took.
+    pub timing: Timing,
     /// Why this try was sent again without spending a retry.
     pub resent: Option<Resend>,
 }
@@ -227,21 +246,10 @@ impl Retries {
     }
 
     fn record(&mut self, url: &Url, progress: &Progress, result: Result<u16, Arc<Error>>) {
-        let url = url.clone();
-        let elapsed = progress.started.elapsed();
         if self.attempts.is_empty() {
             self.attempts.reserve_exact(1);
         }
-        self.attempts.push(Attempt {
-            url,
-            result,
-            elapsed,
-            protocol: progress.connection.map(|(protocol, _)| protocol),
-            connection_reused: progress.connection.map(|(_, reused)| reused),
-            time_to_headers: progress.time_to_headers,
-            encoded_body_len: progress.encoded_body_len,
-            resent: None,
-        });
+        self.attempts.push(progress.attempt(url, result));
     }
 }
 
@@ -250,6 +258,10 @@ impl Retries {
 pub(crate) fn idempotent(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
+
+mod timing;
+pub(crate) use timing::Step;
+pub use timing::{Span, Timing};
 
 #[cfg(test)]
 mod tests;

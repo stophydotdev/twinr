@@ -41,6 +41,8 @@ export {
   InvalidHeaderError,
   CookieError,
   CheckpointError,
+  NotCachedError,
+  BlockedError,
   NoPageError,
   NoSubresourcesError,
   CorsError,

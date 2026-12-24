@@ -1,10 +1,13 @@
 use std::time::Duration;
 
+use bytes::Bytes;
+
 use super::{Following, Outgoing};
 use crate::budget::Charged;
 use crate::cache::{CacheMode, Placed};
 use crate::error::Error;
 use crate::limiter::Slot;
+use crate::network::{RequestKind, Track};
 use crate::retry::Progress;
 use crate::session::Exchanged;
 use crate::subresource::{Kind, Sent};
@@ -21,13 +24,25 @@ impl Following<'_> {
         ) else {
             return Ok(false);
         };
-        let kept = sending.cache_mode == CacheMode::Default;
+        let kept = matches!(
+            sending.cache_mode,
+            CacheMode::Default | CacheMode::ForceCache
+        );
         let Some(ask) = page.asks(inner, hop, kept) else {
             return Ok(false);
         };
         let preflight = ask.preflight(hop);
+        let track = Track::new(sending.track.hooks.clone());
+        if track.hears() {
+            let mut request = self.request(&track, RequestKind::Preflight);
+            (request.method, request.headers) = (preflight.method.clone(), Vec::new());
+            request.body = Bytes::new();
+            track.started(&request);
+        }
         let mut progress = Progress::start();
-        let mut slot = Slot::take(sending.limiter, &hop.url, self.deadline).await?;
+        let mut slot = Slot::take(sending.limiter, &hop.url, self.deadline)
+            .await
+            .inspect_err(|error| track.ended(Err(Some(error))))?;
         let charged = inner.reserve_body().map(Charged::new);
         let outgoing = Outgoing {
             fields: page.preflight_fields(&preflight),
@@ -40,15 +55,19 @@ impl Following<'_> {
             charged: charged.as_ref(),
             placed: Placed::new(sending.cache_mode, Vec::new()),
             progress: &mut progress,
+            track: &track,
         };
         let exchange = inner.exchange(&preflight, outgoing, &mut slot.sent);
         let answer = match headed(sending.header_timeout, exchange).await {
             Ok(exchanged) => exchanged.response,
             Err(Error::PrivateAddress { host, .. }) => {
                 let via = self.via.take();
-                return Err(Error::PrivateAddress { host, via });
+                let error = Error::PrivateAddress { host, via };
+                track.ended(Err(Some(&error)));
+                return Err(error);
             }
             Err(error) => {
+                track.ended(Err(Some(&error)));
                 drop(charged);
                 drop(slot);
                 let retries = &mut self.retries;
@@ -56,7 +75,13 @@ impl Following<'_> {
                 return Ok(true);
             }
         };
-        progress.headed();
+        progress.headed(slot.sent);
+        track.answered(
+            &preflight.url,
+            &progress,
+            (answer.status, &answer.headers, None),
+        );
+        track.ended(Ok(()));
         slot.answered(answer.status, &answer.headers);
         if let Some(asking) = &mut self.navigation.page {
             asking.allow(inner, &ask, (&hop.url, answer.status, &answer.headers))?;

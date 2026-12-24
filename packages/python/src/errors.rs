@@ -87,6 +87,8 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::InvalidHeader(_) => ("InvalidHeader", vec![]),
         Error::Cookie(_) => ("Cookie", vec![]),
         Error::Checkpoint(_) => ("Checkpoint", vec![]),
+        Error::NotCached => ("NotCached", vec![]),
+        Error::Blocked => ("Blocked", vec![]),
         Error::NoPage => ("NoPage", vec![]),
         Error::NoSubresources { persona } => ("NoSubresources", fields!(py; persona = persona)),
         Error::Cors {
