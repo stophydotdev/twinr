@@ -113,22 +113,28 @@ async fn a_redirected_fetch_names_its_origin_as_the_fetch_standard_does() {
 }
 
 #[tokio::test]
-async fn a_fetch_method_in_lowercase_is_sent_and_redirected_as_the_browser_writes_it() {
+async fn a_method_in_lowercase_is_sent_and_redirected_as_the_browser_writes_it() {
     let (own, other) = (Server::start(site).await, Server::start(site).await);
-    let tab = own.chrome().build().unwrap().tab();
+    let session = own.chrome().build().unwrap();
+    let tab = session.tab();
     tab.set_page(Some(page(&own.url("/"))));
     let login = format!("/found?{}", other.url("/landing"));
     status(tab.fetch("post", &login).json(&json!({"password": "p"}))).await;
+    status(session.request("post", &own.url(&login)).body("p=p")).await;
     status(tab.fetch("patch", "/patch")).await;
     let sent = own.seen();
     let methods: Vec<&str> = sent.iter().map(|seen| seen.method.as_str()).collect();
-    assert_eq!(methods, ["POST", "patch"], "fetch leaves patch as written");
-    let landed = other.seen().remove(0);
     assert_eq!(
-        (landed.method.as_str(), &landed.body[..]),
-        ("GET", &b""[..])
+        methods,
+        ["POST", "POST", "patch"],
+        "patch goes out as written"
     );
-    assert_eq!(landed.header("content-type"), "-");
+    let landed = other.seen();
+    assert_eq!(landed.len(), 2);
+    for seen in landed {
+        assert_eq!((seen.method.as_str(), &seen.body[..]), ("GET", &b""[..]));
+        assert_eq!(seen.header("content-type"), "-");
+    }
 }
 
 #[tokio::test]

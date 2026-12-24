@@ -102,7 +102,8 @@ impl Session {
         self.request("POST", url)
     }
 
-    /// A navigation to `url` with `method`.
+    /// A navigation to `url` with `method`. `delete`, `get`, `head`, `options`, `post` and `put` are
+    /// sent in uppercase, as browsers send them.
     pub fn request(&self, method: &str, url: &str) -> RequestBuilder {
         RequestBuilder::new(self.clone(), method, url)
     }

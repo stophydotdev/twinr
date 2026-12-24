@@ -9,9 +9,6 @@ use crate::response::Response;
 use crate::session::Session;
 use crate::subresource::{Credentials, Kind, Subresource};
 
-/// The methods the Fetch standard normalizes to uppercase.
-const NORMALIZED: [&str; 6] = ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"];
-
 /// A browser tab over a [`Session`]: it keeps the page it has open, so each navigation from it is
 /// a link click or a form submission from that page, as Chrome sends one. `referer` follows the
 /// page's `referrer-policy`, and `origin`, `sec-fetch-site` and `SameSite` cookies follow from
@@ -116,10 +113,6 @@ impl Tab {
     /// # }
     /// ```
     pub fn fetch(&self, method: &str, url: &str) -> RequestBuilder {
-        let normalized = NORMALIZED
-            .into_iter()
-            .find(|name| name.eq_ignore_ascii_case(method));
-        let method = normalized.unwrap_or(method);
         self.subresource(method, url, Kind::Fetch(Credentials::default()))
     }
 
