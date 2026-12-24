@@ -40,6 +40,8 @@ pub(super) struct Zstd<R> {
     hash: Option<XxHash64>,
     /// The checksum of the frame that ended, until everything it held was given out.
     checksum: Option<u32>,
+    /// The bytes the frame still owes of the size it declares, when it declares one.
+    owed: Option<u64>,
     window: usize,
     /// Decoded bytes wait in the decoder.
     behind: bool,
@@ -67,6 +69,7 @@ impl<R: BufRead> Zstd<R> {
             next: Next::Frame,
             hash: None,
             checksum: None,
+            owed: None,
             window: 0,
             behind: false,
             flushed: None,
@@ -99,14 +102,38 @@ impl<R: BufRead> Zstd<R> {
         Ok(true)
     }
 
-    /// Refuses a frame that ended if what it gave out does not match its checksum, as `libzstd`
-    /// does for Chrome.
+    /// Refuses a frame that ended and gave everything out if that does not match its declared size
+    /// or its checksum, as `libzstd` does for Chrome.
     fn verify(&mut self) -> io::Result<()> {
-        let (Some(checksum), Some(hash)) = (self.checksum.take(), &self.hash) else {
+        if !matches!(self.next, Next::Frame) {
             return Ok(());
-        };
-        if hash.finish() & u64::from(u32::MAX) != u64::from(checksum) {
+        }
+        if self.owed.take().is_some_and(|owed| owed != 0) {
+            return Err(io::Error::other(
+                "a zstd frame does not hold its declared size",
+            ));
+        }
+        let hash = self
+            .hash
+            .take()
+            .map(|hash| hash.finish() & u64::from(u32::MAX));
+        if hash != self.checksum.take().map(u64::from) {
             return Err(io::Error::other("a zstd frame does not match its checksum"));
+        }
+        Ok(())
+    }
+
+    /// Counts `given` as given out.
+    fn account(&mut self, given: &[u8]) -> io::Result<()> {
+        if let Some(hash) = &mut self.hash {
+            hash.write(given);
+        }
+        if let Some(owed) = &mut self.owed {
+            let left = owed.checked_sub(given.len().try_into().unwrap_or(u64::MAX));
+            *owed = left.ok_or_else(|| io::Error::other("a zstd frame over its declared size"))?;
+        }
+        if self.ready.is_empty() && !self.is_collectable() {
+            self.verify()?;
         }
         Ok(())
     }
@@ -137,6 +164,9 @@ impl<R: BufRead> Zstd<R> {
         }
         self.gather(5)?;
         let descriptor = self.part.get(4).copied().unwrap_or_default();
+        if descriptor & 8 != 0 {
+            return Err(io::Error::other("a zstd frame with its reserved bit set"));
+        }
         let one_segment = descriptor & 0x20 != 0;
         let dictionary = (1 << (descriptor & 3)) >> 1;
         let size = match descriptor >> 6 {
@@ -152,6 +182,7 @@ impl<R: BufRead> Zstd<R> {
             let base = 1_usize << (10 + (window >> 3));
             base + base / 8 * usize::from(window & 7)
         };
+        self.owed = (size != 0).then(|| self.decoder.content_size());
         self.hash = (descriptor & 4 != 0).then(|| XxHash64::with_seed(0));
         self.part.clear();
         self.flushed = None;
@@ -257,9 +288,7 @@ impl<R: BufRead> Read for Zstd<R> {
             self.ready.copy_to_slice(front);
             taken
         };
-        if let Some(hash) = &mut self.hash {
-            hash.write(buf.get(..taken).unwrap_or_default());
-        }
+        self.account(buf.get(..taken).unwrap_or_default())?;
         Ok(taken)
     }
 }
