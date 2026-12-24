@@ -189,6 +189,12 @@ impl Storing {
         self.cache.insert(self.key, self.entry, &self.loading);
     }
 
+    pub(crate) fn keep(storing: Option<Self>, body: &[u8]) {
+        if let Some(storing) = storing {
+            storing.whole(body);
+        }
+    }
+
     /// Keeps a redirect that was followed, whose body nobody read.
     pub(crate) fn redirect(mut self) {
         let framing = |field: &Field| {
