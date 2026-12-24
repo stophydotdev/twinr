@@ -200,4 +200,6 @@ fn failed(coding: &'static str, error: &dyn std::fmt::Display) -> Error {
 }
 
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod tests;

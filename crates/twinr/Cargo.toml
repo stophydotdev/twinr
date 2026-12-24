@@ -51,6 +51,7 @@ serde_json = "1.0.157"
 brotli = "9.1.5"
 h2 = "0.4.21"
 http = "1.6.0"
+proptest = { version = "1", default-features = false, features = ["std"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
 tokio-boring.workspace = true

@@ -12,6 +12,8 @@ mod static_table;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod rfc_examples;
 #[cfg(test)]
 mod tests;
