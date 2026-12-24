@@ -6,7 +6,9 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use twinr_h2::Field;
 
+use crate::budget::BodyBudget;
 use crate::response::{Answer, Body};
+pub(crate) use filling::Filling;
 use key::Key;
 pub(crate) use key::Partition;
 pub(crate) use lookup::{Asked, Lookup, Storing};
@@ -51,6 +53,7 @@ const FIELD: usize = size_of::<Field>();
 /// One jar's responses, the least recently used dropped first once they outgrow `max` bytes.
 pub(crate) struct Cache {
     max: usize,
+    filling: BodyBudget,
     state: Mutex<State>,
 }
 
@@ -91,7 +94,12 @@ struct Loading {
 impl Cache {
     pub(crate) fn new(max: usize) -> Arc<Self> {
         let state = Mutex::default();
-        Arc::new(Self { max, state })
+        let filling = BodyBudget::new(max);
+        Arc::new(Self {
+            max,
+            filling,
+            state,
+        })
     }
 
     /// An empty cache of the same size.
@@ -232,6 +240,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+mod filling;
 mod freshness;
 mod headers;
 mod key;

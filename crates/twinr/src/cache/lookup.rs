@@ -68,7 +68,7 @@ pub(crate) struct Lookup {
 
 /// A response to keep once its body is whole.
 pub(crate) struct Storing {
-    cache: Arc<Cache>,
+    pub(super) cache: Arc<Cache>,
     key: Key,
     loading: Arc<Loading>,
     entry: Entry,
@@ -187,6 +187,12 @@ impl Storing {
     pub(crate) fn whole(mut self, body: &[u8]) {
         self.entry.body = Bytes::copy_from_slice(body);
         self.cache.insert(self.key, self.entry, &self.loading);
+    }
+
+    pub(crate) fn keep(storing: Option<Self>, body: &[u8]) {
+        if let Some(storing) = storing {
+            storing.whole(body);
+        }
     }
 
     /// Keeps a redirect that was followed, whose body nobody read.

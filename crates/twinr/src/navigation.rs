@@ -132,7 +132,7 @@ impl<'a> Following<'a> {
             part: self.sending.max_body,
             idle: self.sending.body_idle,
         };
-        let held = (headed.charged, headed.slot);
+        let held = (headed.charged, headed.slot, headed.storing);
         let mut stream = ResponseStream::new(self.hop.url, headed.answer, limits, held)?;
         stream.attempts = self.retries.attempts;
         stream.cached = headed.cached;
