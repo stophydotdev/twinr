@@ -135,18 +135,17 @@ impl Lookup {
             answered: SystemTime::now(),
         };
         let conditional = !self.validators().is_empty();
-        if let Some(found) = self.found.filter(|_| conditional && answer.status == 304) {
+        let renews = conditional && answer.status == 304;
+        if let Some(found) = self.found.clone().filter(|_| renews) {
             let headers = updated(&found.headers, answer.headers.clone());
             answer.drain(deadline).await;
             let renewed = entry(found.status, &headers, found.body.clone());
-            let mut answer = renewed.answer("GET");
-            answer.headers = headers;
-            if renewed.is_useful() {
-                self.cache.insert(self.key, renewed, &self.loading);
-            } else {
-                self.cache.remove(&self.key);
-            }
-            return (answer, Some(Cached::Revalidated), None);
+            let served = Answer {
+                headers,
+                ..renewed.answer("GET")
+            };
+            self.keep(renewed);
+            return (served, Some(Cached::Revalidated), None);
         }
         if answer.status >= 500 {
             return (answer, None, None);
@@ -160,6 +159,15 @@ impl Lookup {
             entry,
         });
         (answer, None, storing)
+    }
+
+    /// Puts a `renewed` response in the place of the one found, or drops both.
+    fn keep(self, renewed: Entry) {
+        if renewed.is_useful() {
+            self.cache.insert(self.key, renewed, &self.loading);
+        } else {
+            self.cache.remove(&self.key);
+        }
     }
 }
 

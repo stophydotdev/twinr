@@ -39,40 +39,41 @@ fn sent(seen: &Seen) -> Vec<String> {
     shown.collect()
 }
 
+type Captured = BTreeMap<String, BTreeMap<String, Vec<String>>>;
+
 #[tokio::test]
 async fn validators_and_reload_headers_go_where_chromium_sends_them() {
-    let captured: BTreeMap<String, BTreeMap<String, Vec<String>>> =
-        serde_json::from_str(CAPTURED).unwrap();
+    let captured: Captured = serde_json::from_str(CAPTURED).unwrap();
     for (protocol, quirk) in [("h2", Quirk::None), ("h1", Quirk::Http1)] {
-        let server = Server::start_with(quirk, stale).await;
-        let session = server.chrome().cache(1 << 20).build().unwrap();
-        let tab = session.tab();
-        let url = server.url("/");
-        tab.open(&url).await.unwrap();
-        let page = || {
-            let request = session.get(&url).header("referer", url.clone());
-            request.header("sec-fetch-user", "")
-        };
-        let fetch = || tab.fetch("GET", &url);
-        let mut cases: Vec<(&str, RequestBuilder)> = vec![
-            ("fetch", fetch()),
-            ("fetch no-cache", fetch().cache_mode(CacheMode::Revalidate)),
-            ("fetch reload", fetch().cache_mode(CacheMode::Reload)),
-            ("fetch no-store", fetch().cache_mode(CacheMode::NoStore)),
-        ];
-        cases.push(("navigation", page()));
-        cases.push((
-            "navigation reload",
-            page().cache_mode(CacheMode::Revalidate),
-        ));
-        for (name, request) in cases {
-            request.send().await.unwrap();
-            let mut ours = sent(server.seen().last().unwrap());
-            ours.retain(|name| name != "sec-fetch-user");
-            let theirs = captured[protocol][name].iter();
-            let theirs: Vec<String> = theirs.map(|line| lowered(line)).collect();
-            assert_eq!(ours, theirs, "{protocol} {name}");
-        }
+        sends_as_captured(quirk, &captured[protocol]).await;
+    }
+}
+
+async fn sends_as_captured(quirk: Quirk, captured: &BTreeMap<String, Vec<String>>) {
+    let server = Server::start_with(quirk, stale).await;
+    let session = server.chrome().cache(1 << 20).build().unwrap();
+    let tab = session.tab();
+    let url = server.url("/");
+    tab.open(&url).await.unwrap();
+    let navigation = |mode| {
+        let request = session.get(&url).header("referer", url.clone());
+        request.header("sec-fetch-user", "").cache_mode(mode)
+    };
+    let fetch = |mode| tab.fetch("GET", &url).cache_mode(mode);
+    let cases: [(&str, RequestBuilder); 6] = [
+        ("fetch", fetch(CacheMode::Default)),
+        ("fetch no-cache", fetch(CacheMode::Revalidate)),
+        ("fetch reload", fetch(CacheMode::Reload)),
+        ("fetch no-store", fetch(CacheMode::NoStore)),
+        ("navigation", navigation(CacheMode::Default)),
+        ("navigation reload", navigation(CacheMode::Revalidate)),
+    ];
+    for (name, request) in cases {
+        request.send().await.unwrap();
+        let mut ours = sent(server.seen().last().unwrap());
+        ours.retain(|header| header != "sec-fetch-user");
+        let theirs: Vec<String> = captured[name].iter().map(|line| lowered(line)).collect();
+        assert_eq!(ours, theirs, "{name} {captured:?}");
     }
 }
 
@@ -104,7 +105,7 @@ fn headers_are_cased_for_http1_and_never_sent_twice() {
     ];
     assert_eq!(names(placed().among(http1, true)), expected);
     let set = fields("accept: */*\ncache-control: no-store\npriority: u=0\nte: trailers");
-    let expected = [
+    let http2 = [
         "accept",
         "cache-control",
         "pragma",
@@ -112,7 +113,7 @@ fn headers_are_cased_for_http1_and_never_sent_twice() {
         "priority",
         "te",
     ];
-    assert_eq!(names(placed().among(set, false)), expected);
+    assert_eq!(names(placed().among(set, false)), http2);
 }
 
 async fn asked(session: &Session, url: &str, mode: CacheMode) -> Option<Cached> {

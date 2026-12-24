@@ -39,7 +39,11 @@ fuzz_target!(|data: &[u8]| {
         left = rest;
     }
     let (streamed, failed) = decode_streamed(&chunks, coding, limit);
-    assert!(streamed.len() <= limit, "{} bytes past {limit}", streamed.len());
+    assert!(
+        streamed.len() <= limit,
+        "{} bytes past {limit}",
+        streamed.len()
+    );
     match decode(Bytes::copy_from_slice(body), coding, limit) {
         Ok(whole) => {
             assert!(whole.len() <= limit, "{} bytes past {limit}", whole.len());

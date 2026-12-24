@@ -9,7 +9,7 @@ use url::{Position, Url};
 
 use crate::budget::{BodyBudget, Charged, Reservation};
 use crate::builder::{Limits, SessionBuilder, Templates};
-use crate::cache::{Cache, Placed};
+use crate::cache::Cache;
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
 use crate::hints::{AcceptCh, is_client_hint, send_late};
