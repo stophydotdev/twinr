@@ -71,24 +71,6 @@ jobs:
       - name: Firefox's libraries
         if: runner.os == 'Linux' && inputs.browser == 'firefox'
         run: sudo apt-get update -q && sudo apt-get install -yq libdbus-glib-1-2 libgtk-3-0t64
-      - name: The newest Google Chrome, unless the machine has this major
-        if: runner.os != 'Linux' && inputs.browser == 'chrome'
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            chrome='/c/Program Files/Google/Chrome/Application'
-            ls "$chrome" | grep -q "^$MAJOR\." && exit 0
-            curl -fsSLo chrome.msi https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi
-            MSYS2_ARG_CONV_EXCL='*' msiexec /i chrome.msi /qn /norestart
-            ls "$chrome"
-          else
-            app='/Applications/Google Chrome.app'
-            "$app/Contents/MacOS/Google Chrome" --version | grep -q " $MAJOR\." && exit 0
-            curl -fsSLo chrome.dmg https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
-            hdiutil attach -quiet -nobrowse -mountpoint chrome-dmg chrome.dmg
-            rm -rf "$app" && cp -R 'chrome-dmg/Google Chrome.app' /Applications/
-            hdiutil detach -quiet chrome-dmg
-            "$app/Contents/MacOS/Google Chrome" --version
-          fi
       - name: Capture headless
         run: |
           os=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
