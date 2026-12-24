@@ -9,8 +9,8 @@ https://github.com/manaforged/leyline-http
 Copyright (c) 2026 Manaforge Technologies, LLC
 License: MIT
 
-Its Edge, Brave and Opera captures, from crates/leyline/profiles/captures/, cross-checked the
-JA4 and Akamai fingerprints of twinr's own captures.
+leyline-http's Edge, Brave and Opera captures, from crates/leyline/profiles/captures/,
+cross-checked the JA4 and Akamai fingerprints of twinr's own captures.
 crates/twinr/profiles/safari-ios/ comes from its capture of Safari 27.0 on a real iPhone,
 safari-ios-27.0-iphone16,2-device.json: the user agent, and the fields third-party.ios.json
 holds.

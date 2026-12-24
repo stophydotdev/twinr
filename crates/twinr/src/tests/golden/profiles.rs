@@ -7,7 +7,7 @@ use twinr_tls::Padding;
 use super::{Capturing, matches};
 use crate::tests::os_captures;
 use crate::tests::profiles::{byte_captured, captured, directory, profile, session};
-use crate::{Browser, Session};
+use crate::{Browser, PrivateAddresses, Session};
 
 /// How many connections may go by before one draws the browser's ECH GREASE payload length; each
 /// misses with odds 3 in 4.
@@ -74,6 +74,7 @@ async fn every_os_we_captured_sends_what_its_browser_sent_there() {
             .os(os)
             .version(major)
             .roots(capturing.roots.clone())
+            .private_addresses(PrivateAddresses::Allow)
             .build()
             .unwrap();
         let sent = capturing.capture(&session, Session::get).await;
