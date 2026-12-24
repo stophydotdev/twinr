@@ -14,6 +14,9 @@ fn site(seen: &Seen) -> Reply {
     if let Some(location) = seen.path.strip_prefix("/to?") {
         return Reply::status(307).with("location", location);
     }
+    if let Some(location) = seen.path.strip_prefix("/found?") {
+        return Reply::status(302).with("location", location);
+    }
     let reply = Reply::ok("ok");
     match seen.path.as_str() {
         "/set" => COOKIES
@@ -107,6 +110,31 @@ async fn a_redirected_fetch_names_its_origin_as_the_fetch_standard_does() {
             format!("GET /to site=same-site origin={origin} storage=- cookie=-"),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_method_in_lowercase_is_sent_and_redirected_as_the_browser_writes_it() {
+    let (own, other) = (Server::start(site).await, Server::start(site).await);
+    let session = own.chrome().build().unwrap();
+    let tab = session.tab();
+    tab.set_page(Some(page(&own.url("/"))));
+    let login = format!("/found?{}", other.url("/landing"));
+    status(tab.fetch("post", &login).json(&json!({"password": "p"}))).await;
+    status(session.request("post", &own.url(&login)).body("p=p")).await;
+    status(tab.fetch("patch", "/patch")).await;
+    let sent = own.seen();
+    let methods: Vec<&str> = sent.iter().map(|seen| seen.method.as_str()).collect();
+    assert_eq!(
+        methods,
+        ["POST", "POST", "patch"],
+        "patch goes out as written"
+    );
+    let landed = other.seen();
+    assert_eq!(landed.len(), 2);
+    for seen in landed {
+        assert_eq!((seen.method.as_str(), &seen.body[..]), ("GET", &b""[..]));
+        assert_eq!(seen.header("content-type"), "-");
+    }
 }
 
 #[tokio::test]

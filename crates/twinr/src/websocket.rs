@@ -35,8 +35,8 @@ const TOO_LARGE: u16 = 1009;
 const BROKE_PROTOCOL: u16 = 1002;
 const NO_CODE: u16 = 1005;
 const MAX_REASON: usize = 123;
-/// Pongs a server leaves unread past this many bytes are not queued.
-const MAX_PONGS: usize = 64 * 1024;
+/// Past this many unsent bytes no pong is queued, and a message waits for them to go out.
+const MAX_UNSENT: usize = 64 * 1024;
 
 /// A message, whole, whichever frames carried it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,7 +101,7 @@ impl Closed {
 ///
 /// [`send`](Self::send) and [`receive`](Self::receive) may be cancelled, by `select!` or a
 /// timeout, without losing or repeating a byte. No task runs behind it: pings are answered while
-/// either is awaited.
+/// [`receive`](Self::receive) is awaited.
 pub struct WebSocket {
     io: Io,
     decoder: Decoder,
@@ -136,7 +136,8 @@ impl WebSocket {
 
     /// Sends one message and waits until the operating system has all of it. A cancelled `send`
     /// has queued its message whole: what is left of it goes out with the next call to either
-    /// method.
+    /// method. While more than 64 KiB of earlier messages are still unsent, `send` waits for them
+    /// first, and one cancelled then has queued nothing.
     ///
     /// # Errors
     ///
@@ -146,6 +147,9 @@ impl WebSocket {
     pub async fn send(&mut self, message: impl Into<Message>) -> Result<(), Error> {
         if self.ended {
             return Err(WebSocketError::Closed.into());
+        }
+        if self.io.out.len() > MAX_UNSENT {
+            self.io.flush().await.map_err(WebSocketError::Lost)?;
         }
         let message = message.into();
         self.queue(&message).map_err(WebSocketError::Lost)?;
@@ -163,6 +167,7 @@ impl WebSocket {
     /// ends without a close frame, and [`WebSocketError::Closed`] after any of these.
     pub async fn receive(&mut self) -> Result<Option<Message>, Error> {
         if self.ended {
+            self.hang_up().await;
             let clean = self.closed.is_some().then_some(None);
             return clean.ok_or_else(|| WebSocketError::Closed.into());
         }
@@ -171,13 +176,17 @@ impl WebSocket {
             Err(closed) => closed,
         };
         self.ended = true;
-        let answer = control(&mut self.io.out, Opcode::Close, &closed.payload());
+        control(&mut self.io.out, Opcode::Close, &closed.payload()).ok();
         self.closed = Some(closed);
-        if answer.is_ok() {
-            timeout(DISCONNECTING, self.io.disconnected()).await.ok();
-        }
-        self.io.discard();
+        self.hang_up().await;
         Ok(None)
+    }
+
+    /// Lets the server close TCP first, then gives up the connection. If it is cancelled, the next
+    /// [`receive`](Self::receive) finishes it.
+    async fn hang_up(&mut self) {
+        timeout(DISCONNECTING, self.io.disconnected()).await.ok();
+        self.io.discard();
     }
 
     /// Closes the socket as a page's `close(code, reason)` does and returns how the server
@@ -243,7 +252,7 @@ impl WebSocket {
     }
 
     fn pong(&mut self, payload: &[u8]) -> Result<(), Error> {
-        if self.io.out.len() >= MAX_PONGS {
+        if self.io.out.len() >= MAX_UNSENT {
             return Ok(());
         }
         let queued = control(&mut self.io.out, Opcode::Pong, payload);
