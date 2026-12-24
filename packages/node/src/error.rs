@@ -41,6 +41,10 @@ pub enum ErrorCode {
     InvalidHeader,
     Cookie,
     Checkpoint,
+    NoPage,
+    NoSubresources,
+    Json,
+    WebSocket,
 }
 
 /// Carries a `twinr::Error` to `index.js`, which raises the typed error class for its `code`.
@@ -115,6 +119,10 @@ fn describe(error: &twinr::Error) -> Option<(ErrorCode, Value)> {
         E::InvalidHeader(_) => (C::InvalidHeader, none),
         E::Cookie(_) => (C::Cookie, none),
         E::Checkpoint(_) => (C::Checkpoint, none),
+        E::NoPage => (C::NoPage, none),
+        E::NoSubresources { persona } => (C::NoSubresources, json!({ "persona": persona })),
+        E::Json(_) => (C::Json, none),
+        E::WebSocket(_) => (C::WebSocket, none),
         _ => return None,
     })
 }

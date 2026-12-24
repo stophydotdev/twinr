@@ -6,10 +6,7 @@ use url::Url;
 use super::{Context, Cookie, Jar, Priority, SameSite};
 use crate::Error;
 
-const TYPED: Context = Context {
-    same_site: true,
-    safe: true,
-};
+const TYPED: Context = Context::SameSite;
 
 const EXPORTED: &str = r#"[
   {"name": "cf_clearance", "value": "abc", "domain": ".example.com", "path": "/", "expires": 4102444800.5,
@@ -147,7 +144,11 @@ fn same_site_rules_follow_the_navigation() {
     let at = |same_site, safe, when| {
         let header = jar.header(
             &url("https://example.com/"),
-            Context { same_site, safe },
+            if same_site {
+                Context::SameSite
+            } else {
+                Context::CrossSiteNavigation { safe }
+            },
             when,
         );
         header.unwrap_or_default()

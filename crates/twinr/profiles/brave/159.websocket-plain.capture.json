@@ -1,0 +1,11 @@
+{
+  "browser": "Brave Browser 159.1.101.67 unknown",
+  "http2": null,
+  "http1": [
+    {
+      "head": "GET /chat?room=1 HTTP/1.1\r\nHost: h1.test:22051\r\nConnection: Upgrade\r\nPragma: no-cache\r\nCache-Control: no-cache\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36\r\nUpgrade: websocket\r\nOrigin: http://h1.test:22051\r\nSec-WebSocket-Version: 13\r\nAccept-Encoding: gzip, deflate\r\nAccept-Language: en-US,en;q=0.5\r\nCookie: twinr=1\r\nSec-WebSocket-Key: zx9rvLNtqHi9jAiFCSVucw==\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\nSec-WebSocket-Protocol: chat, v2\r\n\r\n",
+      "body": "c187a532fa5a6f7a37936c35fac185bbaa3e9771aa2f97bbc18a85202670af09e9bcae723e49a120c2863165cbaf5305af553e658886c967e8ffca8f8c90a702"
+    }
+  ],
+  "error": null
+}

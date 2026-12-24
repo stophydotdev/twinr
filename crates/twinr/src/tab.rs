@@ -1,18 +1,19 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use url::Url;
-use url::form_urlencoded::Serializer;
 
 use crate::error::Error;
 use crate::redirect::ReferrerPolicy;
 use crate::request::RequestBuilder;
 use crate::response::Response;
 use crate::session::Session;
+use crate::subresource::{Credentials, Kind, Subresource};
 
 /// A browser tab over a [`Session`]: it keeps the page it has open, so each navigation from it is
 /// a link click or a form submission from that page, as Chrome sends one. `referer` follows the
 /// page's `referrer-policy`, and `origin`, `sec-fetch-site` and `SameSite` cookies follow from
-/// the `referer`. Clones share the open page.
+/// the `referer`. Its page's own requests, [`fetch`](Self::fetch) and [`script`](Self::script),
+/// leave it open. Clones share the open page.
 #[derive(Clone, Debug)]
 pub struct Tab {
     session: Session,
@@ -80,10 +81,60 @@ impl Tab {
     /// [`RequestBuilder::send`] fails with.
     pub async fn submit(&self, action: &str, fields: &[(&str, &str)]) -> Result<Response, Error> {
         let (target, page) = self.resolve(action)?;
-        let body = Serializer::new(String::new()).extend_pairs(fields).finish();
-        let request = self.session.request("POST", target.as_str());
-        let request = request.header("content-type", "application/x-www-form-urlencoded");
-        self.navigate(Self::from(request.body(body), page)).await
+        let request = self.session.post(target.as_str()).form(fields);
+        self.navigate(Self::from(request, page)).await
+    }
+
+    /// A `fetch()` or `XMLHttpRequest` with `method` to `url`, resolved against the open page, as
+    /// that page's JavaScript sends one: `sec-fetch-*`, `origin`, `referer`, `priority`, cookies
+    /// and the HTTP/2 priority follow from the page. The tab stays on it.
+    ///
+    /// Without an open page [`send`](RequestBuilder::send) fails with [`Error::NoPage`], and with
+    /// [`Error::NoSubresources`] when the persona holds no capture of its browser's fetches.
+    /// `origin`, `referer`, `accept-encoding` and `sec-fetch-*` are the browser's to set.
+    ///
+    /// twinr sends no CORS preflight and hides no response a page could not read. Chrome asks
+    /// another origin with `OPTIONS` before a method, `content-type` or header CORS does not list
+    /// as safe, JSON among them, and a site can miss that request.
+    ///
+    /// ```no_run
+    /// # async fn run(session: twinr::Session) -> Result<(), twinr::Error> {
+    /// let tab = session.tab();
+    /// tab.open("https://example.com/cart").await?;
+    /// let added = tab
+    ///     .fetch("POST", "/api/cart")
+    ///     .json(&["sku-1", "sku-2"])
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn fetch(&self, method: &str, url: &str) -> RequestBuilder {
+        self.subresource(method, url, Kind::Fetch(Credentials::default()))
+    }
+
+    /// Loads the classic script at `url`, resolved against the open page, as a
+    /// `<script src>` that blocks the parser does. It fails as [`fetch`](Self::fetch) does.
+    pub fn script(&self, url: &str) -> RequestBuilder {
+        self.subresource("GET", url, Kind::Script)
+    }
+
+    /// Loads the classic script at `url` as one that does not block the parser: a
+    /// `<script async>` or `<script defer>`, or one another script inserted. Chrome gives it a
+    /// lower priority than [`script`](Self::script).
+    pub fn async_script(&self, url: &str) -> RequestBuilder {
+        self.subresource("GET", url, Kind::AsyncScript)
+    }
+
+    fn subresource(&self, method: &str, url: &str, kind: Kind) -> RequestBuilder {
+        let (url, page) = match self.resolve(url) {
+            Ok((url, page)) => (Ok(url), page),
+            Err(error) => (Err(error), self.page()),
+        };
+        let policy = page.as_ref().and_then(|page| page.policy);
+        let page = page.map(|page| page.url);
+        let sent = Subresource { kind, page };
+        RequestBuilder::from_page(self.session.clone(), method, url, sent).referrer_policy(policy)
     }
 
     fn page(&self) -> Option<Page> {

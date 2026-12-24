@@ -6,6 +6,7 @@
 
 - `Session`: one browser identity for life (profile, cookie jar, connection pool, proxy, locale). Build with `Session::builder().browser(Browser::Chrome).os(Os::Linux).version(159).build()?`; leave out `version` for the newest captured on that OS. `Browser::Firefox` works the same way; Firefox sends no client hints. Clone it across tasks.
 - `RequestBuilder`: `session.get(url)` or `session.request(method, url)`, then `.header(name, value)`, `.body(bytes)`, `.send().await`.
+- `Tab`: `session.tab()`, then `open(url)`, `follow(url)` or `submit(action, fields)` navigate from the open page; `fetch(method, url)`, `script(url)` and `async_script(url)` return the `RequestBuilder` of a request that page makes (Chrome on Linux captures only, no CORS preflight), with `.json(&value)` and `.credentials(Credentials::Include)` on a fetch.
 - `Response`: public fields `url`, `status`, `verdict`; `header(name)`, `text()`.
 - `Verdict`: `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused`, `Throttled { retry_after }`. `twinr::verdict(status, headers, body)` judges a response fetched by any client.
 - `Error`: one variant per failure, such as `NoProfile`, `Conflict`, `PrivateAddress`, `Overloaded`.

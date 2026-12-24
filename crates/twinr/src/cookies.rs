@@ -75,10 +75,15 @@ const fn session_end() -> f64 {
     -1.0
 }
 
+/// What a request is to the site of the cookies it may send.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Context {
-    pub(crate) same_site: bool,
-    pub(crate) safe: bool,
+pub(crate) enum Context {
+    /// From the same site, or a navigation the user typed.
+    SameSite,
+    /// A navigation from another site, `safe` when its method is.
+    CrossSiteNavigation { safe: bool },
+    /// A request an open page of another site makes.
+    CrossSitePage,
 }
 
 /// It follows RFC 6265bis as Chrome does: a cookie's identity is its name, domain, host-only flag
@@ -129,7 +134,18 @@ impl Jar {
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }
 
+    /// Keeps the cookies a navigation or a request to the page's own site was answered with.
     pub(crate) fn remember(&self, url: &Url, headers: &[Field], now: SystemTime) {
+        self.keep(url, headers, (now, false));
+    }
+
+    /// Keeps the cookies a page's request to another site was answered with: only those marked
+    /// `SameSite=None`, as Chrome refuses the rest there.
+    pub(crate) fn remember_cross_site(&self, url: &Url, headers: &[Field], now: SystemTime) {
+        self.keep(url, headers, (now, true));
+    }
+
+    fn keep(&self, url: &Url, headers: &[Field], (now, cross_site): (SystemTime, bool)) {
         let lines = headers.iter().filter(|field| field.name == "set-cookie");
         let mut lines = lines
             .filter_map(|field| std::str::from_utf8(&field.value).ok())
@@ -138,7 +154,10 @@ impl Jar {
             return;
         }
         let mut cookies = self.lock();
-        for cookie in lines.filter_map(|line| rules::parse(line, url, now)) {
+        for cookie in lines
+            .filter_map(|line| rules::parse(line, url, now))
+            .filter(|cookie| !cross_site || cookie.same_site == Some(SameSite::None))
+        {
             let kept = is_trustworthy(url) || !rules::overlays_secure(&cookies, &cookie);
             kept.then(|| set(&mut cookies, cookie, now));
         }

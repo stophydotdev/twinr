@@ -3,11 +3,12 @@
 
 use std::time::SystemTime;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use url::Url;
 
 use crate::cookies::{Context, Jar};
-use crate::{Cookie, Error, Field};
+use crate::websocket::fuzz_decoder;
+use crate::{Cookie, Error, Field, Message};
 
 /// Undoes `content_encoding` on `body`, refusing any layer that decodes past `limit` bytes.
 ///
@@ -37,10 +38,7 @@ pub fn remember(url: &Url, set_cookie: &[&[u8]]) -> Remembered {
         .map(|line| Field::new("set-cookie", Bytes::copy_from_slice(line)))
         .collect();
     jar.remember(url, &headers, now);
-    let context = Context {
-        same_site: true,
-        safe: true,
-    };
+    let context = Context::SameSite;
     Remembered {
         header: jar.header(url, context, now),
         cookies: jar.export(),
@@ -57,4 +55,23 @@ pub fn import(cookies: Vec<Cookie>) -> Result<Vec<Cookie>, Error> {
     let jar = Jar::default();
     jar.import(cookies)?;
     Ok(jar.export())
+}
+
+/// Feeds `chunks` of a server's WebSocket bytes, one read each, to a decoder that agreed on
+/// `extension`, and returns the messages it made and whether it refused what came next.
+#[must_use]
+pub fn websocket(extension: &str, limit: usize, chunks: &[&[u8]]) -> (Vec<Message>, bool) {
+    let mut decoder = fuzz_decoder(extension, limit);
+    let (mut unread, mut messages) = (BytesMut::new(), Vec::new());
+    for chunk in chunks {
+        unread.extend_from_slice(chunk);
+        loop {
+            match decoder.next(&mut unread) {
+                Ok(Some(event)) => messages.extend(event.message()),
+                Ok(None) => break,
+                Err(_) => return (messages, true),
+            }
+        }
+    }
+    (messages, false)
 }

@@ -101,10 +101,7 @@ fn a_cookie_sent_recently_outlives_older_ones() {
         (0..180).map(|index| Field::new("set-cookie", format!("c{index}=1; Path=/p{index}")));
     lines.for_each(|line| jar.remember(&page(), &[line], now));
     let sent = Url::parse("https://example.com/p0").unwrap();
-    let context = super::super::Context {
-        same_site: true,
-        safe: true,
-    };
+    let context = super::super::Context::SameSite;
     jar.header(&sent, context, now + Duration::from_secs(1));
     let line = Field::new("set-cookie", "new=1".to_owned());
     jar.remember(&page(), &[line], now + Duration::from_secs(2));

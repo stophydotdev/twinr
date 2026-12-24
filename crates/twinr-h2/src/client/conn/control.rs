@@ -1,3 +1,7 @@
+use std::collections::BTreeMap;
+
+use bytes::BytesMut;
+
 use super::recv::protocol;
 use super::{Conn, MAX_WINDOW};
 use crate::Error;
@@ -77,5 +81,22 @@ impl Conn {
         if go_away.code != ErrorCode::NO_ERROR {
             self.peer_go_away = Some(go_away.code);
         }
+    }
+
+    /// Frees the buffers frames are written into and the stream map's last node, which the next
+    /// request allocates again, so an idle connection holds none.
+    pub(crate) fn release_buffers(&mut self) {
+        if self.out.is_empty() {
+            self.out = BytesMut::new();
+        }
+        self.block = BytesMut::new();
+        if self.streams.is_empty() {
+            self.streams = BTreeMap::new();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn allocated(&self) -> usize {
+        self.out.capacity() + self.block.capacity()
     }
 }

@@ -77,8 +77,7 @@ impl Conn {
         request: &[u8],
         head_request: bool,
     ) -> Result<(Head, Body), Http1Error> {
-        self.io.write_all(request).await.map_err(Http1Error::Lost)?;
-        self.io.flush().await.map_err(Http1Error::Lost)?;
+        self.send(request).await?;
         let (mut scanned, mut received) = (0, 0);
         let head = loop {
             match Head::take(&mut self.unread, &mut scanned, head_request)? {
@@ -89,6 +88,11 @@ impl Conn {
         };
         let body = Body::new(self, park, head.framing, head.keep_alive);
         Ok((head, body))
+    }
+
+    async fn send(&mut self, request: &[u8]) -> Result<(), Http1Error> {
+        self.io.write_all(request).await.map_err(Http1Error::Lost)?;
+        self.io.flush().await.map_err(Http1Error::Lost)
     }
 
     /// Reads more of a response head of which `received` bytes came so far.
@@ -113,6 +117,8 @@ fn informational(status: u16) -> Result<(), Http1Error> {
     let refused = Http1Error::Malformed("101 switching protocols, never asked for");
     (!switching).then_some(()).ok_or(refused)
 }
+
+mod upgrade;
 
 #[cfg(test)]
 mod tests;

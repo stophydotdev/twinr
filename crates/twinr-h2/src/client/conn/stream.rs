@@ -1,9 +1,12 @@
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
 use super::super::{Body, CONNECTION_SPECIFIC, Charge, Command, Open, Responder, Response};
 use super::inbound::{CANCELLED, Inbound};
-use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, WindowIncrement};
+use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, Weight, WindowIncrement};
 use crate::{Error, Field, WindowUpdatePercent};
 
 #[cfg(kani)]
@@ -39,6 +42,23 @@ pub(super) struct Stream {
     pub(super) send_window: i64,
     pub(super) recv_window: RecvWindow,
     head_request: bool,
+    weight: Option<Weight>,
+}
+
+/// The stream a request of `weight` depends on as Chromium's `Http2PriorityDependencies` picks it:
+/// of the open streams at least as heavy, the last opened of the lightest. A stream that names no
+/// weight weighs `default`.
+pub(super) fn latest_as_heavy(
+    streams: &BTreeMap<StreamId, Stream>,
+    weight: Weight,
+    default: Weight,
+) -> Option<StreamId> {
+    let weighed = streams
+        .iter()
+        .map(|(id, stream)| (stream.weight.unwrap_or(default).get(), *id));
+    let heavy = weighed.filter(|(open, _)| *open >= weight.get());
+    let parent = heavy.min_by_key(|(open, id)| (*open, Reverse(id.get())));
+    parent.map(|(_, id)| id)
 }
 
 impl Stream {
@@ -55,6 +75,7 @@ impl Stream {
         Self {
             remote: Remote::AwaitingHead(respond, buffer, charge),
             head_request: request.method == "HEAD",
+            weight: request.weight,
             pending: request.body,
             send_window: i64::from(send_window),
             recv_window,

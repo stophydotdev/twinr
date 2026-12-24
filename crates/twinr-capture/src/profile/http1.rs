@@ -101,7 +101,7 @@ fn agrees(template: &Slots, form: &Http1Request) -> bool {
 
 /// Adds a null slot for each of `names` the template lacks and `wanted` takes, after the nearest
 /// name before it in `names` that the template has, or else before the nearest after it.
-fn place(template: &mut Slots, names: &[&str], wanted: impl Fn(&str) -> bool) {
+pub(super) fn place(template: &mut Slots, names: &[&str], wanted: impl Fn(&str) -> bool) {
     let at = |slots: &Slots, name: &str| {
         let mut slots = slots.iter();
         slots.position(|(slot, _)| slot.eq_ignore_ascii_case(name))

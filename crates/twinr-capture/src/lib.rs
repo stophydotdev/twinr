@@ -1,6 +1,7 @@
 //! Records the TLS, HTTP/2 and HTTP/1.1 bytes a real browser sends, as golden data for twinr's
 //! browser profiles.
 
+mod answers;
 mod capture;
 pub mod fingerprint;
 pub mod http1;
@@ -8,6 +9,7 @@ pub mod http2;
 pub mod profile;
 pub mod server;
 pub mod tls;
+pub mod websocket;
 
 use std::io;
 

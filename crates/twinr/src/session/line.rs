@@ -111,10 +111,35 @@ impl Inner {
     }
 
     /// Dials `route`'s origin, through its proxy if it has one: plain TCP for `http`, which speaks HTTP/1.1, and TLS for `https`, which
-    /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does. Every
+    /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does, and
+    /// resumes where the persona's browser would. Every
     /// path is checked against the session's [`PrivateAddresses`](crate::PrivateAddresses) here,
     /// before the protocol is chosen, so none dials an address the policy refuses.
     async fn dial(&self, route: &Route, url: &Url) -> Result<Dialed, Error> {
+        let origin = &route.origin;
+        let tcp = self.tcp(route).await?;
+        if !origin.tls {
+            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
+        }
+        let tls = if self.persona.tls.resumption {
+            let tickets = self.tickets.on(route, &self.connector);
+            tickets.connect(Wire::new(tcp)).await
+        } else {
+            self.connector.connect(&origin.host, Wire::new(tcp)).await
+        };
+        let tls = tls.map_err(Error::Tls)?;
+        let settings = ffi::peer_application_settings(tls.ssl());
+        self.hints.connected(url, settings);
+        if negotiated_alpn(&tls) != Some(Alpn::H2) {
+            return Ok(Dialed::H1(Conn::new(tls)));
+        }
+        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
+        Ok(Dialed::H2(client, Box::new(driver)))
+    }
+
+    /// A TCP connection to `route`'s origin, or a tunnel to it through the route's proxy, once
+    /// its address passes the session's private-address check.
+    pub(super) async fn tcp(&self, route: &Route) -> Result<TcpStream, Error> {
         let origin = &route.origin;
         let tcp = if let Some(proxy) = &route.proxy {
             let agent = self.persona.navigation_header("user-agent");
@@ -129,21 +154,7 @@ impl Inner {
         tcp.set_nodelay(true)?;
         let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
         SockRef::from(&tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))?;
-        if !origin.tls {
-            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
-        }
-        let tls = self
-            .connector
-            .connect(&origin.host, Wire::new(tcp))
-            .await
-            .map_err(Error::Tls)?;
-        let settings = ffi::peer_application_settings(tls.ssl());
-        self.hints.connected(url, settings);
-        if negotiated_alpn(&tls) != Some(Alpn::H2) {
-            return Ok(Dialed::H1(Conn::new(tls)));
-        }
-        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
-        Ok(Dialed::H2(client, Box::new(driver)))
+        Ok(tcp)
     }
 }
 

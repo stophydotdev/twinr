@@ -39,6 +39,10 @@ export {
   InvalidHeaderError,
   CookieError,
   CheckpointError,
+  NoPageError,
+  NoSubresourcesError,
+  JsonError,
+  WebSocketError,
 } from "./errors";
 export type { AnyTwinrError, TwinrErrorCode } from "./errors";
 

@@ -256,3 +256,19 @@ fn a_table_capped_below_what_the_peer_allows_still_decodes_field_for_field() {
     }
     assert!(capped.table.size <= 64 * 1024);
 }
+
+#[test]
+fn table_entries_do_not_pin_the_read_buffer() {
+    let mut read = BytesMut::with_capacity(16 * 1024);
+    let capacity = read.capacity();
+    let mut plain = encoder(None, Vec::new());
+    let field = Field::new("x-name", "value");
+    plain.encode([(&field.name, &field.value)], &mut read);
+    let mut decoder = Decoder::new(4_096);
+    let mut fields = Vec::new();
+    decoder.decode(read.split().freeze(), &mut fields).unwrap();
+    assert_eq!(fields, std::slice::from_ref(&field));
+    fields.clear();
+    assert!(read.try_reclaim(capacity));
+    assert_eq!(decode(&mut decoder, &[0xbe]).unwrap(), [field]);
+}
