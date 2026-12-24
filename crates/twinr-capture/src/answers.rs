@@ -28,11 +28,21 @@ const post = (url, headers) => send(url, {method: 'POST', headers, body: '{\"q\"
 const SCRIPTS: &str = "<!doctype html><title>twinr capture</title><script src=/script></script>
 <script src=//cross.test:PORT/cross-script></script><script async src=/async-script></script>\n";
 
+/// How a page the server answers with may open a `WebSocket`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Sockets {
+    #[default]
+    Http1,
+    /// By extended `CONNECT`, on the connection that brought the page.
+    ExtendedConnect,
+}
+
 /// What the capture server says to a request, apart from the form page HTTP/1.1 serves.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Answers {
     pub(crate) client_hints: bool,
     pub(crate) subresources: bool,
+    pub(crate) sockets: Sockets,
 }
 
 impl Answers {

@@ -10,6 +10,7 @@ use crate::locale::Locale;
 
 pub(crate) use subresources::names;
 pub use subresources::{HeaderOrders, SubresourceKind, Subresources};
+pub use websocket::WebSocketH2;
 
 const CREDENTIALS: [&str; 3] = ["cookie", "authorization", "proxy-authorization"];
 
@@ -87,6 +88,10 @@ pub struct HeaderTemplates {
     /// for a persona whose handshake was not captured, which then opens no WebSocket.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub websocket: Vec<(String, Option<String>)>,
+    /// How a WebSocket opens on an HTTP/2 connection whose server allows it; `None` for a persona
+    /// captured without one, which then opens each on an HTTP/1.1 connection of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub websocket_h2: Option<WebSocketH2>,
 }
 
 impl Persona {
@@ -142,32 +147,7 @@ impl Persona {
         if let Some(sent) = &self.subresources {
             sent.check(&self.headers)?;
         }
-        self.check_websocket()
-    }
-
-    fn check_websocket(&self) -> Result<(), String> {
-        let slots = &self.headers.websocket;
-        if slots.is_empty() {
-            return Ok(());
-        }
-        let unfit = |(name, value): &&(String, Option<String>)| {
-            let named = slots
-                .iter()
-                .filter(|(slot, _)| slot.eq_ignore_ascii_case(name));
-            named.count() > 1 || !fits_http1(&(name.as_str(), value.as_deref()))
-        };
-        if let Some((name, _)) = slots.iter().find(unfit) {
-            return Err(format!("the websocket template cannot send {name}"));
-        }
-        let open = |name: &str| {
-            let mut named = slots.iter();
-            named.any(|(slot, value)| slot.eq_ignore_ascii_case(name) && value.is_none())
-        };
-        let required = ["host", "origin", "cookie", "sec-websocket-key"];
-        let missing = required.into_iter().find(|name| !open(name));
-        missing.map_or(Ok(()), |name| {
-            Err(format!("the websocket template has no {name} slot"))
-        })
+        websocket::check(&self.headers)
     }
 
     /// Checks an HTTP/1.1 template, `secure` when it is sent client hints; an empty one is a
@@ -243,3 +223,4 @@ fn fits_http1((name, value): &(&str, Option<&str>)) -> bool {
 mod subresources;
 #[cfg(test)]
 mod tests;
+mod websocket;

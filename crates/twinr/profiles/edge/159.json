@@ -39,7 +39,7 @@
     "hpack": {
       "max_table_size": null,
       "default_indexing": "incremental",
-      "rules": [{"name": ":method", "indexing": "without_indexing"}, {"name": ":scheme", "indexing": "without_indexing"}, {"name": ":path", "indexing": "without_indexing"}],
+      "rules": [{"name": ":method", "indexing": "without_indexing"}, {"name": ":scheme", "indexing": "without_indexing"}, {"name": ":path", "indexing": "without_indexing"}, {"name": ":protocol", "indexing": "without_indexing"}],
       "huffman": "when_shorter",
       "split_cookies": true
     },
@@ -147,6 +147,7 @@
       ["Sec-WebSocket-Key", null],
       ["Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits"],
       ["Sec-WebSocket-Protocol", null]
-    ]
+    ],
+    "websocket_h2": {"weight": 147, "max_data": 16375}
   }
 }

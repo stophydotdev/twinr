@@ -1,9 +1,10 @@
 //! `twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der]
-//! [--client-hints] [--http1] [--subresources] [--resume | --resume-tls12]` serves HTTPS, and plain
+//! [--client-hints] [--http1] [--extended-connect] [--subresources] [--resume | --resume-tls12]` serves HTTPS, and plain
 //! HTTP on the same port, and writes one JSON capture per connection. Open
 //! `https://localhost:8443/` in the browser to capture, telling it to accept the certificate or to
 //! trust the authority `--trust` writes in DER.
-//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2. `--subresources` serves pages that fetch
+//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2. `--extended-connect` lets the page at
+//! `/websocket` open its sockets over HTTP/2. `--subresources` serves pages that fetch
 //! and load scripts. `--resume` issues session tickets, so the browser's second connection resumes;
 //! `--resume-tls12` does it over TLS 1.2.
 //!
@@ -32,14 +33,15 @@ use twinr_capture::Capture;
 use twinr_capture::profile::{OsProfile, Profile, Subresources};
 use twinr_capture::server::CaptureServer;
 
-const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der] [--client-hints] [--http1] [--subresources] [--resume | --resume-tls12]
+const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der] [--client-hints] [--http1] [--extended-connect] [--subresources] [--resume | --resume-tls12]
        twinr-capture profile --base PROFILE [--browser NAME] --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...
        twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE] CAPTURE...
        twinr-capture subresources --profile PROFILE --golden NAME DIRECTORY";
 
-const SWITCHES: [&str; 5] = [
+const SWITCHES: [&str; 6] = [
     "--client-hints",
     "--http1",
+    "--extended-connect",
     "--subresources",
     "--resume",
     "--resume-tls12",
@@ -86,6 +88,9 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     if switches.contains("--http1") {
         server = server.http1();
+    }
+    if switches.contains("--extended-connect") {
+        server = server.extended_connect();
     }
     if switches.contains("--subresources") {
         server = server.subresources();

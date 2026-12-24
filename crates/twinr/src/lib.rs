@@ -94,7 +94,9 @@ pub use hints::HintMemory;
 pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
-pub use persona::{HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources};
+pub use persona::{
+    HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources, WebSocketH2,
+};
 pub use redirect::RedirectPolicy;
 pub use request::RequestBuilder;
 pub use resolver::Resolver;
