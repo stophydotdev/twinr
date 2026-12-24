@@ -69,6 +69,22 @@ async fn a_page_that_changes_its_url_keeps_its_referrer_policy() {
 }
 
 #[test]
+fn a_page_that_changes_its_url_keeps_its_cookie_path() {
+    let session = crate::tests::chromium_session(crate::Roots::default());
+    let tab = session.build().unwrap().tab();
+    let page = |url: &str| tab.set_page(Some(Url::parse(url).unwrap()));
+    page("https://example.com/start/p");
+    tab.set_cookie("deep=1; Path=/deep").unwrap();
+    tab.update_url("/deep/er/x").unwrap();
+    tab.set_cookie("pushed=1").unwrap();
+    assert_eq!(tab.cookie().unwrap(), "pushed=1");
+    page("https://example.com/start/z");
+    assert_eq!(tab.cookie().unwrap(), "pushed=1");
+    page("https://example.com/deep/z");
+    assert_eq!(tab.cookie().unwrap(), "deep=1");
+}
+
+#[test]
 fn a_page_takes_no_url_of_another_origin() {
     let session = crate::tests::chromium_session(crate::Roots::default());
     let tab = session.build().unwrap().tab();

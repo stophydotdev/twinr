@@ -705,6 +705,28 @@ Brave sends Chrome's user agent, so twinr takes it for Chrome. To get Brave, pas
 
 `session.fork()` is a session with no cookies of its own yet. It shares the connections, proxy and limits of the first, but neither sees the other's cookies.
 
+## Read and write cookies as a page's script, in Rust
+
+If you run a page's JavaScript yourself, give it `document.cookie` through the `Tab` that has the page open:
+
+```rust,no_run
+use twinr::Session;
+
+async fn scripted(session: &Session) -> Result<(), twinr::Error> {
+    let tab = session.tab();
+    tab.open("https://example.com/").await?;
+    println!("{}", tab.cookie()?);
+    tab.set_cookie("theme=dark; Path=/; Max-Age=3600")?;
+    tab.set_cookie("theme=; Path=/; Max-Age=0")?;
+    Ok(())
+}
+```
+
+- `cookie()` leaves out `HttpOnly` cookies, and any that belong to another domain or path.
+- `set_cookie(..)` sets one cookie, which the next requests carry. An expired one deletes the cookie with the same name, domain and path.
+- As in a browser, a cookie the page may not set is ignored without an error. A script cannot set, replace or delete an `HttpOnly` cookie.
+- In a `tab.frame()?` of another site's page, both see only `SameSite=None` cookies.
+
 <!-- docs/guide/proxies.md -->
 
 # Proxies

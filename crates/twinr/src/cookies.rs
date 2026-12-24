@@ -1,6 +1,9 @@
+mod date;
 mod evict;
+mod line;
 mod partition;
 mod rules;
+mod script;
 
 use std::cell::LazyCell;
 use std::cmp::Reverse;
@@ -121,6 +124,16 @@ impl Jar {
         (context, within): (Context, Option<&Ancestors>),
         now: SystemTime,
     ) -> Option<String> {
+        self.pairs(url, (context, within, now), |_| true)
+    }
+
+    /// The cookies that go to `url` and are `shown`, in the order and form of a `cookie` header.
+    fn pairs(
+        &self,
+        url: &Url,
+        (context, within, now): (Context, Option<&Ancestors>, SystemTime),
+        shown: impl Fn(&Cookie) -> bool,
+    ) -> Option<String> {
         let mut cookies = self.lock();
         if cookies.is_empty() {
             return None;
@@ -132,7 +145,8 @@ impl Jar {
         };
         let sent = cookies
             .iter_mut()
-            .filter(|stored| rules::goes_to(stored, url, context, now) && shares(stored));
+            .filter(|stored| shown(&stored.cookie) && shares(stored))
+            .filter(|stored| rules::goes_to(stored, url, context, now));
         let mut sent: Vec<&Cookie> = sent
             .map(|stored| {
                 stored.accessed = now;
@@ -142,7 +156,10 @@ impl Jar {
         sent.sort_by_key(|cookie| Reverse(cookie.path.len()));
         let pairs: Vec<String> = sent
             .iter()
-            .map(|c| format!("{}={}", c.name, c.value))
+            .map(|c| match c.name.as_str() {
+                "" => c.value.clone(),
+                name => format!("{name}={}", c.value),
+            })
             .collect();
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }

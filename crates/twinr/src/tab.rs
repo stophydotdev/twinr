@@ -25,6 +25,7 @@ pub struct Tab {
 #[derive(Clone, Debug)]
 struct Page {
     document: Document,
+    loaded: Url,
     policy: Option<ReferrerPolicy>,
 }
 
@@ -51,6 +52,7 @@ impl Tab {
     /// when it handed over its cookies, under Chrome's default referrer policy; `None` closes it.
     pub fn set_page(&self, url: Option<Url>) {
         let page = url.map(|url| Page {
+            loaded: url.clone(),
             document: self.document(url),
             policy: None,
         });
@@ -210,4 +212,5 @@ fn resolved(page: Option<&Page>, url: &str) -> Result<Url, Error> {
     target.map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}")))
 }
 
+mod cookie;
 mod navigate;

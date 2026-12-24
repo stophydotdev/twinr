@@ -84,7 +84,8 @@ impl Tab {
     /// Gives the open page the URL `url`, resolved against its own, without a request, as
     /// `history.pushState`, `history.replaceState` and a link to a `#fragment` do. What the page
     /// sends from then on has the new URL as its `referer`, under the referrer policy it came with,
-    /// and a [`frame`](Self::frame) stays in the pages above it.
+    /// and a [`frame`](Self::frame) stays in the pages above it. As in Chrome,
+    /// [`cookie`](Self::cookie) and [`set_cookie`](Self::set_cookie) keep to the URL it loaded from.
     ///
     /// # Errors
     ///
@@ -155,6 +156,7 @@ impl Tab {
     fn show(&self, url: &Url, headers: &[Field]) {
         let page = Page {
             document: self.document(url.clone()),
+            loaded: url.clone(),
             policy: ReferrerPolicy::from_headers(headers),
         };
         *self.page.lock().unwrap_or_else(PoisonError::into_inner) = Some(page);
