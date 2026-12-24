@@ -42,7 +42,7 @@ fn request(tab: &Tab, path: &str, url: &str) -> RequestBuilder {
     let ajax = |request: RequestBuilder| request.header("x-requested-with", "XMLHttpRequest");
     let accept = |request: RequestBuilder| request.header("accept", "application/json");
     match path {
-        "/get" => tab.fetch("GET", url),
+        "/get" | "/cross-frame-own" => tab.fetch("GET", url),
         "/post" | "/cross-post" => tab.fetch("POST", url).json(&body),
         "/cross-put" => tab.fetch("PUT", url),
         "/cross-custom" => ajax(accept(tab.fetch("GET", url))).header("x-a", "1"),
@@ -57,7 +57,6 @@ fn request(tab: &Tab, path: &str, url: &str) -> RequestBuilder {
         "/font" | "/cross-font" => tab.load(Load::Font, url),
         "/events" | "/cross-events" => tab.load(Load::Events, url),
         "/worker" => tab.load(Load::Worker, url),
-        "/cross-frame-own" => tab.fetch("GET", url),
         "/post-custom" => ajax(token(tab.fetch("POST", url).json(&body))),
         "/accept-get" => ajax(token(accept(tab.fetch("GET", url)))),
         "/accept-post" => token(accept(tab.fetch("POST", url).json(&body))),
@@ -277,9 +276,10 @@ async fn every_captured_page_request_goes_out_as_its_browser_sent_it() {
         every_profile().filter(|(browser, major)| profile(*browser, *major).subresources.is_some());
     let captured: Vec<(Browser, u32)> = captured.collect();
     assert!(captured.contains(&(Browser::Chrome, 159)));
-    for profile in captured {
-        for golden in Subresources::golden_names() {
-            matches(profile, golden).await;
-        }
+    let goldens = Subresources::golden_names();
+    for (golden, of) in
+        goldens.flat_map(|golden| captured.iter().map(move |of| (golden.clone(), of)))
+    {
+        matches(*of, golden).await;
     }
 }

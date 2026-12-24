@@ -210,9 +210,9 @@ fn subresources(args: &[String]) -> Result<(), Box<dyn Error>> {
     } else {
         fs::write(&page, made.json)?;
     }
-    for (golden, sent) in made.goldens {
+    for (group, sent) in made.goldens {
         let json = serde_json::to_string_pretty(&sent)? + "\n";
-        fs::write(format!("{name}.{golden}.json"), json)?;
+        fs::write(format!("{name}.{group}.json"), json)?;
     }
     Ok(())
 }

@@ -58,15 +58,15 @@ async fn a_cached_answer_still_needs_leave_and_a_reload_asks_for_it_again() {
     let server = Server::start(site).await;
     let session = server.chrome().cache(1 << 20).build().unwrap();
     let (tab, url) = (on(&session, PAGE), server.url("/open"));
-    let mut served = Vec::new();
+    let mut from = Vec::new();
     for mode in [CacheMode::Default, CacheMode::Default, CacheMode::Reload] {
         let get = tab.fetch("GET", &url).header("x-token", "1");
-        served.push(get.cache_mode(mode).send().await.unwrap().cached);
+        from.push(get.cache_mode(mode).send().await.unwrap().cached);
     }
-    assert_eq!(served, [None, FRESH, None]);
+    assert_eq!(from, [None, FRESH, None]);
     let seen = server.seen();
     let sent = seen.iter();
-    let sent = sent.map(|seen| (seen.method.as_str(), seen.header("cache-control")));
+    let sent = sent.map(|one| (one.method.as_str(), one.header("cache-control")));
     let asked = [("OPTIONS", "-"), ("GET", "-")];
     let again = [("OPTIONS", "no-cache"), ("GET", "no-cache")];
     assert_eq!(sent.collect::<Vec<_>>(), [asked, again].concat());
@@ -79,11 +79,9 @@ async fn a_frame_and_a_page_keep_the_same_url_apart() {
     let url = server.url("/framed");
     assert_eq!(session.tab().open(&url).await.unwrap().cached, None);
     let tops = [&url, PAGE, "https://example.org/"];
-    for top in tops {
-        for expected in [None, FRESH] {
-            let frame = on(&session, top).frame().unwrap();
-            assert_eq!(frame.open(&url).await.unwrap().cached, expected, "{top}");
-        }
+    for (top, expected) in tops.into_iter().flat_map(|top| [(top, None), (top, FRESH)]) {
+        let frame = on(&session, top).frame().unwrap();
+        assert_eq!(frame.open(&url).await.unwrap().cached, expected, "{top}");
     }
     assert_eq!(session.tab().open(&url).await.unwrap().cached, FRESH);
 }

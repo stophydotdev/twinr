@@ -88,8 +88,8 @@ async fn an_unsafe_request_asks_once_while_the_leave_holds() {
         (preflight.header("x-token"), preflight.header("cookie")),
         ("-", "-")
     );
-    let refused = refusal(tab.fetch("PATCH", &url)).await;
-    assert_eq!(refused, (Some(204), CorsError::Method("PATCH".to_owned())));
+    let method = refusal(tab.fetch("PATCH", &url)).await;
+    assert_eq!(method, (Some(204), CorsError::Method("PATCH".to_owned())));
     let refused = refusal(tab.fetch("GET", &url).header("x-other", "1")).await;
     assert_eq!(
         refused,
@@ -205,8 +205,8 @@ async fn each_redirect_is_checked_asked_for_and_taints_the_origin() {
     );
     let named = second.url("/open").replace("://", "://user@");
     let named = first.url(&format!("/to?{named}"));
-    let refused = refusal(tab.fetch("GET", &named)).await;
-    assert_eq!(refused, (None, CorsError::RedirectCredentials));
+    let credentials = refusal(tab.fetch("GET", &named)).await;
+    assert_eq!(credentials, (None, CorsError::RedirectCredentials));
 }
 
 #[tokio::test]
@@ -272,7 +272,7 @@ async fn a_proxy_chosen_for_one_request_carries_its_preflight_too() {
     let proxy = Proxy::start(server.port, None).await;
     let tab = at(&server);
     let put = tab.fetch("PUT", &server.url("/open"));
-    answer(put.proxy(&proxy.url())).await;
+    answer(put.proxy(proxy.url())).await;
     assert_eq!(sent(&server), ["OPTIONS /open", "PUT /open"]);
     assert_eq!((proxy.connects().len(), server.connections()), (1, 1));
 }

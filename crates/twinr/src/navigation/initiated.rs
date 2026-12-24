@@ -55,7 +55,7 @@ impl<'a> Navigation<'a> {
         let initiator = initiator(&hop.headers)?;
         let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
         let origin = initiator.as_ref().filter(|_| unsafe_method);
-        let origin = origin.map(|page| Field::new("origin", page.ascii_serialization()));
+        let origin = origin.map(|by| Field::new("origin", by.ascii_serialization()));
         let post = &inner.persona.headers.post;
         let form = post.iter().filter(|_| hop.method == "POST");
         let form = form.map(|(name, value)| Field::new(name.as_str().to_owned(), value.clone()));
@@ -181,16 +181,15 @@ impl<'a> Navigation<'a> {
         let hinted = self
             .frame
             .is_none_or(|frame| frame.within.top_relation(&hop.url) == Relation::SameOrigin);
-        for hint in inner.hints.fields(&hop.url, &inner.persona) {
-            if hinted {
-                add(&mut fields, hint);
-            }
+        let hints = hinted.then(|| inner.hints.fields(&hop.url, &inner.persona));
+        for hint in hints.into_iter().flatten() {
+            add(&mut fields, hint);
         }
         let captured = inner.persona.subresources.iter();
-        let own = captured.filter(|_| self.frame.is_some());
-        for (name, value) in own.flat_map(|captured| &captured.frame) {
-            let own = Field::new(name.as_str().to_owned(), value.clone());
-            add(&mut fields, own);
+        let framed = captured.filter(|_| self.frame.is_some());
+        for (name, value) in framed.flat_map(|of| &of.frame) {
+            let field = Field::new(name.as_str().to_owned(), value.clone());
+            add(&mut fields, field);
         }
         fields
     }

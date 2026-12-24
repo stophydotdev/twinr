@@ -243,11 +243,12 @@ impl Subresources {
             http1_insecure: Orders::new(&insecure?, None)?,
         };
         let mut goldens = BTreeMap::new();
-        for (mode, captures) in captures {
-            for (group, paths) in GOLDENS {
-                let golden = Page::new(captures).golden(mode, paths)?;
-                goldens.insert(format!("{mode}.{group}"), golden);
-            }
+        let groups = captures
+            .iter()
+            .flat_map(|sent| GOLDENS.map(|group| (sent, group)));
+        for ((mode, sent), (group, paths)) in groups {
+            let golden = Page::new(sent).golden(mode, paths)?;
+            goldens.insert(format!("{mode}.{group}"), golden);
         }
         Ok(Self {
             json: fold(&serde_json::to_string_pretty(&data)?),
@@ -270,16 +271,10 @@ impl Orders {
             ..Self::default()
         };
         if let Some(hinted) = hinted {
-            let joined = |paths: &[&str], rest: &str| {
-                let own = paths.iter().filter(|path| !is_cross(path)).copied();
-                let own: Vec<&str> = own.collect();
-                let rest: Vec<String> = rest.split(", ").map(str::to_owned).collect();
-                Ok::<_, Error>(hinted.order(&own, &rest)?.join(", "))
-            };
-            orders.hinted = joined(&PLAIN, &order.join(", "))?;
-            orders.hinted_accept = joined(&ACCEPT, &order.join(", "))?;
-            orders.hinted_origin = joined(&ORIGIN, &orders.origin)?;
-            orders.hinted_events = joined(&EVENTS, &orders.events)?;
+            orders.hinted = hinted.own_order(&PLAIN, &order.join(", "))?;
+            orders.hinted_accept = hinted.own_order(&ACCEPT, &order.join(", "))?;
+            orders.hinted_origin = hinted.own_order(&ORIGIN, &orders.origin)?;
+            orders.hinted_events = hinted.own_order(&EVENTS, &orders.events)?;
         }
         orders.order = order.join(", ");
         Ok(orders)

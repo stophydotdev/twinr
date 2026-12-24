@@ -152,7 +152,7 @@ fn is_form_type(value: &[u8]) -> bool {
 /// Whether `value` is one range with a start, such as `bytes=0-499` or `bytes=500-`.
 fn is_simple_range(value: &[u8]) -> bool {
     let range = std::str::from_utf8(value).ok();
-    let range = range.and_then(|value| value.strip_prefix("bytes=")?.split_once('-'));
+    let range = range.and_then(|range| range.strip_prefix("bytes=")?.split_once('-'));
     let digits = |text: &str| {
         let whole = text.bytes().all(|byte| byte.is_ascii_digit());
         whole.then(|| text.parse::<i64>().ok()).flatten()
@@ -282,16 +282,23 @@ impl Leaves {
         let entries = &mut found.1;
         let key = (origin.to_owned(), spec(url).to_owned());
         if entries.len() >= MAX_PER_SITE && !entries.contains_key(&key) {
-            entries.retain(|_, kept| kept.until > now);
-            if entries.len() >= MAX_PER_SITE {
-                let purged: Vec<_> = entries.keys().take(PURGED_PER_SITE).cloned().collect();
-                purged.iter().for_each(|key| drop(entries.remove(key)));
-            }
+            make_room(entries, now);
         }
         entries.insert(key, leave);
         sites.push(found);
         if sites.len() > MAX_SITES {
             sites.remove(0);
+        }
+    }
+}
+
+/// Drops what has run out, and some of what is left when that frees no place.
+fn make_room(entries: &mut Entries, now: Instant) {
+    entries.retain(|_, kept| kept.until > now);
+    if entries.len() >= MAX_PER_SITE {
+        let purged: Vec<_> = entries.keys().take(PURGED_PER_SITE).cloned().collect();
+        for key in &purged {
+            entries.remove(key);
         }
     }
 }

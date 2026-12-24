@@ -52,27 +52,27 @@ impl<'a> Sent<'a> {
         for field in &mut fields {
             let mut recased = self.kind.http1_names.iter();
             let recased = recased.find(|name| name.as_bytes().eq_ignore_ascii_case(&field.name));
-            if let Some(name) = recased {
-                field.name = Bytes::from(name.clone());
-            }
+            let name = recased.map(|name| Bytes::from(name.clone()));
+            field.name = name.unwrap_or_else(|| field.name.clone());
         }
         fields
     }
 
-    /// The order the request follows, `hinted` when it carries the hints its origin asked for, and
-    /// `accepts` when the page set its `accept`.
-    fn order(self, orders: &HeaderOrders, hinted: bool, accepts: bool) -> &str {
-        let (plain, asked) = match self.sends {
+    /// The order the request follows, and the one it follows when it carries the hints its origin
+    /// asked for. It `accepts` when the page set its `accept`.
+    fn order(self, orders: &HeaderOrders, accepts: bool) -> (&String, Option<&String>) {
+        match self.sends {
             Kind::Preflight => (&orders.preflight, None),
             Kind::Load(Load::Worker) => (&orders.worker, None),
             Kind::Load(Load::Module | Load::Font) => {
                 (&orders.origin, orders.hinted_origin.as_ref())
             }
             Kind::Load(Load::Events) => (&orders.events, orders.hinted_events.as_ref()),
-            _ if accepts => (&orders.accept, orders.hinted_accept.as_ref()),
-            _ => (&orders.order, orders.hinted.as_ref()),
-        };
-        asked.filter(|_| hinted).unwrap_or(plain)
+            Kind::Fetch(_) | Kind::Load(_) if accepts => {
+                (&orders.accept, orders.hinted_accept.as_ref())
+            }
+            Kind::Fetch(_) | Kind::Load(_) => (&orders.order, orders.hinted.as_ref()),
+        }
     }
 
     /// The fields a page's request sends: every name of the order that `given`, the kind or else
@@ -89,7 +89,8 @@ impl<'a> Sent<'a> {
         let asked = |field: &Field| is_client_hint(field) && !listed(&orders.order, field);
         let hinted = given.iter().any(asked);
         let accepts = given.iter().any(|field| field.name == "accept");
-        let order = self.order(orders, hinted, accepts);
+        let (plain, with_hints) = self.order(orders, accepts);
+        let order = with_hints.filter(|_| hinted).unwrap_or(plain);
         let bodiless = given
             .iter()
             .any(|field| field.name == "content-length" && field.value == "0");

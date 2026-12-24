@@ -16,7 +16,7 @@ use crate::redirect::{self, Redirects, ReferrerPolicy};
 use crate::request::OnHead;
 use crate::response::{Answer, Response, ResponseStream, StreamLimits};
 use crate::retry::{Progress, Resend, Retries, idempotent};
-use crate::session::{Exchanged, Inner};
+use crate::session::Inner;
 use crate::subresource::{Sent, Subresource};
 pub(crate) use initiated::Frame;
 use initiated::Navigation;
@@ -271,12 +271,14 @@ pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> 
         slot.read(&read);
         drop(slot);
         let retries = &mut request.retries;
-        if let Some(mut read) = retries.after_page(&request.hop, &progress, read).await {
-            if let Some(page) = &request.navigation.page {
-                page.show(&mut read);
-            }
-            return Ok(read);
+        let done = retries.after_page(&request.hop, &progress, read).await;
+        let Some(mut response) = done else {
+            continue;
+        };
+        if let Some(page) = &request.navigation.page {
+            page.show(&mut response);
         }
+        return Ok(response);
     }
 }
 

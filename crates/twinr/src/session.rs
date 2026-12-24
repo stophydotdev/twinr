@@ -143,6 +143,12 @@ impl fmt::Debug for Session {
     }
 }
 
+/// The `content-length` of a request that has a body or whose method calls for one.
+fn content_length(hop: &Hop) -> Option<Field> {
+    let sized = !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT");
+    sized.then(|| Field::new("content-length", hop.body.len().to_string()))
+}
+
 impl Inner {
     pub(crate) fn reserve_body(&self) -> Option<Reservation> {
         self.body_budget.as_ref().map(BodyBudget::nothing)
@@ -184,9 +190,7 @@ impl Inner {
             self.hints.frame_fields(&hop.url, &self.persona, &fields)
         };
         fields.extend(late.iter().cloned());
-        if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
-            fields.push(Field::new("content-length", hop.body.len().to_string()));
-        }
+        fields.extend(content_length(hop));
         let (authority, path) = pseudo_headers(&hop.url);
         let is_late = |field: &Field| {
             is_client_hint(field) && (hints_late || late.iter().any(|late| late.name == field.name))

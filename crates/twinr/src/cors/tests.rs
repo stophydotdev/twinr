@@ -71,8 +71,8 @@ fn a_preflight_asks_for_the_method_and_the_unsafe_headers_sorted() {
     assert_eq!(asked.headers, ["authorization", "x-b"]);
     let languages = "de".repeat(64);
     let safe = vec![("content-language", languages.as_str()); 9];
-    let asked = ask("GET", &safe).unwrap();
-    assert_eq!(asked.headers, ["content-language"], "1024 bytes are safe");
+    let long = ask("GET", &safe).unwrap();
+    assert_eq!(long.headers, ["content-language"], "1024 bytes are safe");
 }
 
 #[test]
@@ -159,12 +159,11 @@ async fn leave_is_kept_as_long_as_chrome_keeps_it_and_no_longer() {
 async fn hostile_servers_cannot_grow_what_is_kept() {
     let (leaves, now) = (Leaves::default(), Instant::now());
     let given = leave(&[("access-control-allow-methods", "PUT")], false).unwrap();
-    for site in 0..200 {
+    for asked in 0..200 * 40 {
+        let (site, path) = (asked / 40, asked % 40);
         let site = format!("https://{site}.test");
-        for path in 0..40 {
-            let key = (&*site, ORIGIN, &url(&path.to_string()));
-            leaves.keep(key, given.clone(), now);
-        }
+        let key = (&*site, ORIGIN, &url(&path.to_string()));
+        leaves.keep(key, given.clone(), now);
     }
     let kept = leaves.0.lock().unwrap();
     assert_eq!(kept.len(), super::preflight::MAX_SITES);
@@ -172,9 +171,9 @@ async fn hostile_servers_cannot_grow_what_is_kept() {
     drop(kept);
     let put = ask("PUT", &[]).unwrap();
     let long = url(&"a".repeat(1100));
-    let key = ("https://a.test", ORIGIN, &long);
-    leaves.keep(key, given, now);
-    assert!(!leaves.cover(key, (&put, false), now));
+    let far = ("https://a.test", ORIGIN, &long);
+    leaves.keep(far, given, now);
+    assert!(!leaves.cover(far, (&put, false), now));
     let names = vec!["x-a"; 2000].join(",");
     let lines = [
         ("access-control-allow-methods", "PUT"),

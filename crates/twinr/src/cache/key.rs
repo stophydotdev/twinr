@@ -15,9 +15,15 @@ pub(crate) type Partition = (Url, Url);
 pub(super) struct Key {
     pub(super) url: String,
     pub(super) sites: (String, String),
-    pub(super) framed: bool,
-    pub(super) crossed: bool,
+    pub(super) apart: Option<Apart>,
     pub(super) anonymous: bool,
+}
+
+/// The navigations kept apart from every other request for the same URL.
+#[derive(PartialEq, Eq, Hash)]
+pub(super) enum Apart {
+    Frame,
+    CrossSite,
 }
 
 impl Key {
@@ -43,12 +49,12 @@ impl Key {
                 Credentials::SameOrigin => !from("same-origin"),
                 Credentials::Include => false,
             });
-        let framed = asked.frame.is_some();
+        let crossed = asked.subresource.is_none() && from("cross-site");
+        let crossed = crossed.then_some(Apart::CrossSite);
         Some(Self {
             url: address(url),
             sites: (schemeful_site(&sites.0)?, schemeful_site(&sites.1)?),
-            framed,
-            crossed: asked.subresource.is_none() && !framed && from("cross-site"),
+            apart: asked.frame.map(|_| Apart::Frame).or(crossed),
             anonymous,
         })
     }

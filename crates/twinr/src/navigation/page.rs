@@ -133,21 +133,21 @@ impl<'a> PageRequest<'a> {
         let origin = self.sent.origin(&self.page, self.relation, named);
         fields.extend(origin.map(|origin| Field::new("origin", origin)));
         let here = self.document.within.relation(&hop.url);
+        let context = match here {
+            Relation::CrossSite => Context::CrossSitePage,
+            Relation::SameOrigin | Relation::SameSite => Context::SameSite,
+        };
         if self.credentialed() {
-            let context = if here == Relation::CrossSite {
-                Context::CrossSitePage
-            } else {
-                Context::SameSite
-            };
             let cookie = jar.header(&hop.url, context, SystemTime::now());
             fields.extend(cookie.map(|cookie| Field::new("cookie", cookie)));
         }
         if here == Relation::CrossSite && self.includes() {
             fields.extend(third_party(inner));
         }
-        if here == Relation::SameOrigin {
-            let hints = inner.hints.fields(&hop.url, &inner.persona);
-            hints.into_iter().for_each(|hint| add(&mut fields, hint));
+        let hinted = here == Relation::SameOrigin;
+        let hints = hinted.then(|| inner.hints.fields(&hop.url, &inner.persona));
+        for hint in hints.into_iter().flatten() {
+            add(&mut fields, hint);
         }
         fields
     }

@@ -15,12 +15,14 @@ impl Following<'_> {
     /// again. A request that goes past the cache never uses leave given earlier.
     pub(super) async fn ask(&mut self) -> Result<bool, Error> {
         let (inner, sending, hop) = (self.inner, &self.sending, &self.hop);
-        let captured = inner.persona.subresources.as_ref();
-        let page = self.navigation.page.as_ref().zip(captured);
+        let (Some(page), Some(captured)) = (
+            self.navigation.page.as_ref(),
+            inner.persona.subresources.as_ref(),
+        ) else {
+            return Ok(false);
+        };
         let kept = sending.cache_mode == CacheMode::Default;
-        let asked = page
-            .and_then(|(page, captured)| Some((page.asks(inner, hop, kept)?, (page, captured))));
-        let Some((ask, (page, captured))) = asked else {
+        let Some(ask) = page.asks(inner, hop, kept) else {
             return Ok(false);
         };
         let preflight = ask.preflight(hop);
@@ -56,8 +58,8 @@ impl Following<'_> {
         };
         progress.headed();
         slot.answered(answer.status, &answer.headers);
-        if let Some(page) = &mut self.navigation.page {
-            page.allow(inner, &ask, (&hop.url, answer.status, &answer.headers))?;
+        if let Some(asking) = &mut self.navigation.page {
+            asking.allow(inner, &ask, (&hop.url, answer.status, &answer.headers))?;
         }
         self.retries.answered(&hop.url, &progress, answer.status);
         answer.drain(self.deadline).await;

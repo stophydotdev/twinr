@@ -6,18 +6,24 @@ use crate::profile::http1::place;
 use crate::profile::profile;
 use crate::{Capture, Error};
 
+/// The path `capture` asked for, a preflight's after `OPTIONS `.
+fn name(capture: &Capture) -> Option<String> {
+    let path = capture.header(":path")?;
+    let preflight = capture.header("access-control-request-method").is_some();
+    Some(if preflight {
+        format!("OPTIONS {path}")
+    } else {
+        path.to_owned()
+    })
+}
+
 /// One mode's requests by path, a preflight's after `OPTIONS `.
 pub(super) struct Page<'a>(BTreeMap<String, &'a Capture>);
 
 impl<'a> Page<'a> {
     pub(super) fn new(captures: &'a [Capture]) -> Self {
         let whole = captures.iter().filter(|capture| capture.error.is_none());
-        let named = whole.filter_map(|capture| {
-            let path = capture.header(":path")?;
-            let preflight = capture.header("access-control-request-method").is_some();
-            let method = if preflight { "OPTIONS " } else { "" };
-            Some((format!("{method}{path}"), capture))
-        });
+        let named = whole.filter_map(|capture| Some((name(capture)?, capture)));
         Self(named.collect())
     }
 
@@ -130,6 +136,14 @@ impl<'a> Page<'a> {
 
     /// The golden bytes of `paths` in `mode`; a hinted mode's requests to another origin carry no
     /// hint and so repeat what the unhinted mode holds.
+    /// The order of the requests to those of `paths` on the page's own origin, then of `rest`.
+    pub(super) fn own_order(&self, paths: &[&str], rest: &str) -> Result<String, Error> {
+        let own = paths.iter().filter(|path| !is_cross(path)).copied();
+        let own: Vec<&str> = own.collect();
+        let rest: Vec<String> = rest.split(", ").map(str::to_owned).collect();
+        Ok(self.order(&own, &rest)?.join(", "))
+    }
+
     pub(super) fn golden(&self, mode: &str, paths: &[&str]) -> Result<SubresourceCapture, Error> {
         let mut golden = SubresourceCapture::default();
         let hinted = mode.ends_with("-hinted");

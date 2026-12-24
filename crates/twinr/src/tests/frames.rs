@@ -15,8 +15,8 @@ fn site(seen: &Seen) -> Reply {
     }
 }
 
-fn page(url: &str) -> Option<Url> {
-    Some(Url::parse(url).unwrap())
+fn page(url: &str) -> Url {
+    Url::parse(url).unwrap()
 }
 
 #[tokio::test]
@@ -25,11 +25,11 @@ async fn a_frame_carries_the_cookies_of_every_page_above_it() {
     let session = server.chrome().build().unwrap();
     session.get(&server.url("/set")).send().await.unwrap();
     let tab = session.tab();
-    tab.set_page(page(&server.url("/top")));
+    tab.set_page(Some(page(&server.url("/top"))));
     let own = tab.frame().unwrap();
     own.open("/own").await.unwrap();
     own.fetch("GET", "/own-get").send().await.unwrap();
-    tab.set_page(page("https://h1.test/"));
+    tab.set_page(Some(page("https://h1.test/")));
     let other = tab.frame().unwrap();
     other.open(&server.url("/other")).await.unwrap();
     other.fetch("GET", "/other-get").send().await.unwrap();
@@ -63,7 +63,7 @@ async fn a_frame_keeps_no_client_hints_and_no_cookies_but_none_from_another_site
     let server = Server::start(site).await;
     let session = server.chrome().build().unwrap();
     let tab = session.tab();
-    tab.set_page(page("https://h1.test/"));
+    tab.set_page(Some(page("https://h1.test/")));
     let frame = tab.frame().unwrap();
     frame.open(&server.url("/ask")).await.unwrap();
     frame.open(&server.url("/set")).await.unwrap();
@@ -76,7 +76,7 @@ async fn a_frame_keeps_no_client_hints_and_no_cookies_but_none_from_another_site
     let seen = server.seen();
     let hints = seen.iter().map(|seen| seen.header("sec-ch-ua-arch"));
     assert_eq!(hints.collect::<Vec<_>>(), ["-", "-"], "nor is it restarted");
-    assert_eq!(tab.current(), page("https://h1.test/"));
+    assert_eq!(tab.current(), Some(page("https://h1.test/")));
 }
 
 #[tokio::test]
@@ -84,7 +84,7 @@ async fn a_frame_needs_a_page_that_may_hold_it() {
     let server = Server::start(site).await;
     let tab = server.chrome().build().unwrap().tab();
     assert!(matches!(tab.frame(), Err(Error::NoPage)));
-    tab.set_page(page("https://h1.test/"));
+    tab.set_page(Some(page("https://h1.test/")));
     let mixed = tab.frame().unwrap().open("http://example.com/").await;
     assert!(matches!(mixed, Err(Error::Conflict(_))), "{mixed:?}");
     assert_eq!(server.connections(), 0);

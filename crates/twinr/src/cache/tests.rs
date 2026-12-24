@@ -39,8 +39,7 @@ fn key(path: &str) -> Key {
     Key {
         url: address(&url),
         sites,
-        framed: false,
-        crossed: false,
+        apart: None,
         anonymous: false,
     }
 }
