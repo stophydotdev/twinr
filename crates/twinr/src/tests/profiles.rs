@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use twinr_capture::Capture;
+use twinr_capture::profile::Subresources;
 use twinr_tls::Roots;
 
 use crate::{Browser, Persona, PrivateAddresses, Session};
@@ -37,7 +38,21 @@ pub(crate) fn http1_profiles() -> impl Iterator<Item = (Browser, u32)> {
 pub(crate) fn profile(browser: Browser, major: u32) -> Persona {
     let read = |name: &str| fs::read_to_string(directory(browser).join(name)).unwrap();
     let profile = read(&format!("{major}.json"));
-    Persona::from_profile(&profile, &read("os.json"), &golden_os(browser)).unwrap()
+    let page = pages(browser).rfind(|since| *since <= major);
+    let page = page.map(|since| read(&format!("{since}.page.json")));
+    let profile = (&*profile, page.as_deref());
+    Persona::from_profile(profile, &read("os.json"), &golden_os(browser)).unwrap()
+}
+
+/// The majors whose pages send otherwise than the release before, oldest first.
+fn pages(browser: Browser) -> impl DoubleEndedIterator<Item = u32> {
+    let has = |major: &u32| {
+        directory(browser)
+            .join(format!("{major}.page.json"))
+            .exists()
+    };
+    let majors = browser.versions().map(u32::from).filter(has);
+    majors.collect::<Vec<_>>().into_iter()
 }
 
 /// The operating system a browser's `<major>.capture.json` was taken on: the one its `os.json`
@@ -66,6 +81,34 @@ pub(crate) fn captured(browser: Browser, major: u32) -> Capture {
     Capture::from_json(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// The golden files of each profile that holds how its browser's pages send requests.
+fn subresources(browser: Browser) -> impl Iterator<Item = String> {
+    let captured = every_profile().filter(move |(of, major)| {
+        *of == browser && profile(browser, *major).subresources.is_some()
+    });
+    captured.flat_map(|(_, major)| {
+        Subresources::golden_names().map(move |(_, name)| format!("{major}.{name}.json"))
+    })
+}
+
+fn resumed(browser: Browser) -> impl Iterator<Item = String> {
+    let captured = every_profile()
+        .filter(move |(of, major)| *of == browser && profile(browser, *major).tls.resumption);
+    captured.map(|(_, major)| format!("{major}.resumed.capture.json"))
+}
+
+fn websockets(browser: Browser) -> impl Iterator<Item = String> {
+    let captured = every_profile().filter(move |(of, major)| {
+        *of == browser && !profile(browser, *major).headers.websocket.is_empty()
+    });
+    captured.flat_map(move |(_, major)| {
+        let h2 = profile(browser, major).headers.websocket_h2;
+        let h2 = h2.map(|_| "websocket-h2");
+        let kinds = ["websocket", "websocket-plain"].into_iter().chain(h2);
+        kinds.map(move |kind| format!("{major}.{kind}.capture.json"))
+    })
+}
+
 #[test]
 fn every_profile_has_a_golden_capture() {
     for &browser in Browser::ALL {
@@ -83,6 +126,7 @@ fn every_profile_has_a_golden_capture() {
             "156.capture-2.json",
             "159.accept-ch.json",
             "159.critical-ch.json",
+            "159.resumed-tls12.capture.json",
         ];
         let safari = ["27.link.capture.json", "27.form.capture.json"];
         let third_party = super::golden::third_party::files(browser);
@@ -94,6 +138,10 @@ fn every_profile_has_a_golden_capture() {
             .chain(http1.flat_map(|(_, major)| {
                 ["http1", "plain"].map(|kind| format!("{major}.{kind}.capture.json"))
             }))
+            .chain(resumed(browser))
+            .chain(websockets(browser))
+            .chain(subresources(browser))
+            .chain(pages(browser).map(|major| format!("{major}.page.json")))
             .chain(extras.chain(["os.json"]).map(str::to_owned))
             .chain(third_party)
             .chain(super::os_captures::os_files(browser))

@@ -24,7 +24,7 @@ impl Browser {
         PROFILES
             .iter()
             .filter(move |(browser, ..)| *browser == self)
-            .map(|(_, major, _)| *major)
+            .map(|(_, major, ..)| *major)
     }
 
     /// The major versions bundled for this browser with values captured on `os`, oldest first.
@@ -43,8 +43,8 @@ pub(crate) fn persona(browser: Browser, os: Os, version: Option<u16>) -> Result<
         .find(|(of, on, bundled, _)| (*of, *on, Some(*bundled)) == (browser, os, major));
     let profile = PROFILES
         .iter()
-        .find(|(of, bundled, _)| (*of, Some(*bundled)) == (browser, major));
-    let (Some((.., os_values)), Some((.., profile))) = (os_values, profile) else {
+        .find(|(of, bundled, ..)| (*of, Some(*bundled)) == (browser, major));
+    let (Some((.., os_values)), Some((.., profile, page))) = (os_values, profile) else {
         let mut versions = browser.versions_for(os);
         let oldest = versions.next().unwrap_or_default();
         return Err(Error::NoProfile {
@@ -55,7 +55,7 @@ pub(crate) fn persona(browser: Browser, os: Os, version: Option<u16>) -> Result<
             newest: versions.last().unwrap_or(oldest),
         });
     };
-    Persona::from_profile(profile, os_values, os.key())
+    Persona::from_profile((profile, *page), os_values, os.key())
 }
 
 mod agent;

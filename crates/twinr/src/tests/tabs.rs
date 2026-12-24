@@ -69,3 +69,63 @@ async fn a_tab_sends_each_navigation_from_the_page_it_has_open() {
     let posted = server.seen().into_iter().find(|seen| seen.method == "POST");
     assert_eq!(posted.unwrap().body, b"q=a+b");
 }
+
+#[tokio::test]
+async fn a_form_on_a_page_that_hides_its_referrer_hides_its_origin_too() {
+    let server = Server::start(pages).await;
+    let tab = server.session().tab();
+    tab.open(&server.url("/quiet")).await.unwrap();
+    tab.submit("/search", &[("q", "a")]).await.unwrap();
+    let posted = server.seen().iter().map(line).next_back().unwrap();
+    let sent = "POST /search site=same-origin mode=navigate user=?1 origin=null referer=-";
+    assert_eq!(posted, sent);
+}
+
+#[tokio::test]
+async fn a_navigation_restarted_for_critical_ch_keeps_its_pages_referrer_policy() {
+    let other = Server::start(|_| Reply::ok("landed")).await;
+    let away = other.url("/landed");
+    let server = Server::start(move |seen| match seen.path.as_str() {
+        "/start" => Reply::ok("start").with("referrer-policy", "same-origin"),
+        _ if seen.header("sec-ch-ua-arch") == "-" => Reply::ok("hint me")
+            .with("accept-ch", "sec-ch-ua-arch")
+            .with("critical-ch", "sec-ch-ua-arch"),
+        _ => Reply::status(302).with("location", &away),
+    })
+    .await;
+    let session = server.chrome().build().unwrap();
+    let tab = session.tab();
+    tab.open(&server.url("/start")).await.unwrap();
+    let landed = tab.follow("/hinted").await;
+    drop(landed);
+    let sent: Vec<String> = server.seen().iter().map(|seen| seen.path.clone()).collect();
+    assert_eq!(sent, ["/start", "/hinted", "/hinted"]);
+    assert!(
+        other
+            .seen()
+            .iter()
+            .all(|seen| seen.header("referer") == "-")
+    );
+}
+
+#[test]
+fn debug_output_shows_no_password_or_query_of_a_url() {
+    let session = super::chromium_session(crate::Roots::default())
+        .build()
+        .unwrap();
+    let url = "https://user:hunter2@example.com/?token=hunter2";
+    let tab = session.tab();
+    tab.set_page(Some(url::Url::parse(url).unwrap()));
+    let socket = session.websocket(&url.replace("https", "wss"), url);
+    let partitioned = session
+        .get("https://example.com/")
+        .cache_partition(url, url);
+    for shown in [
+        format!("{tab:?}"),
+        format!("{socket:?}"),
+        format!("{partitioned:?}"),
+    ] {
+        assert!(shown.contains("example.com"), "{shown}");
+        assert!(!shown.contains("hunter2"), "{shown}");
+    }
+}

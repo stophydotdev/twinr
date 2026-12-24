@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 pub use client_hello::{ClientHello, Extension};
 pub use codepoint::{Codepoint, extension_name, is_grease, kind};
-pub use extension::{Ech, ExtensionBody, ExtensionView, KeyShare, StatusRequest};
+pub use extension::{Ech, ExtensionBody, ExtensionView, Identity, KeyShare, StatusRequest};
 pub use record::{HelloRecords, read_client_hello};
 
 /// Why bytes did not hold a ClientHello.

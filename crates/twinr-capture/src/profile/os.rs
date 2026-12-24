@@ -113,10 +113,13 @@ fn platform_token(agent: &str) -> Option<&str> {
     rest.split_once(')').map(|(token, _)| token)
 }
 
+/// The parts of a profile that differ, apart from its build and its `subresources`, which no
+/// navigation shows.
 fn differences(expected: &str, made: &str) -> Result<Vec<String>, Error> {
     let parse = |text: &str| -> Result<BTreeMap<String, Value>, Error> {
         let mut parts: BTreeMap<String, Value> = serde_json::from_str(text)?;
         parts.remove("build");
+        parts.remove("subresources");
         if let Some(Value::Object(headers)) = parts.remove("headers") {
             let named = headers
                 .into_iter()

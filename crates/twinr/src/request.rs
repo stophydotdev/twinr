@@ -3,22 +3,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use tokio::time::Instant;
 use twinr_h2::Field;
 use url::Url;
 
+use crate::cache::{CacheMode, Partition};
 use crate::error::Error;
 use crate::limiter::Limiter;
-use crate::navigation::{Hop, Sending, follow};
+use crate::navigation::Frame;
 use crate::proxy::Proxy;
-use crate::redirect::{RedirectPolicy, Redirects, ReferrerPolicy};
-use crate::response::Response;
+use crate::redirect::{RedirectPolicy, ReferrerPolicy};
 use crate::session::Session;
 use crate::settings::Settings;
-use headers::{checked, overridden};
+use crate::subresource::Subresource;
 
-/// A navigation about to be sent, from [`Session::get`] or [`Session::request`]. Its `Debug`
-/// output names the headers set but never shows their values, nor credentials in the URL.
+/// A request about to be sent: a navigation from [`Session::get`], [`Session::post`] or
+/// [`Session::request`], or an open page's own from [`Tab::fetch`](crate::Tab::fetch) or
+/// [`Tab::load`](crate::Tab::load). Its `Debug` output names the headers set but never shows
+/// their values, nor credentials in the URL.
 #[must_use = "a request does nothing until it is sent"]
 pub struct RequestBuilder {
     session: Session,
@@ -26,7 +27,9 @@ pub struct RequestBuilder {
     url: Result<Url, Error>,
     headers: Vec<Field>,
     overrides: Vec<Field>,
-    body: Bytes,
+    body: Result<Bytes, Error>,
+    subresource: Option<Subresource>,
+    frame: Option<Frame>,
     limiter: Option<(Limiter, String)>,
     settings: Settings,
     redirects: Option<RedirectPolicy>,
@@ -37,6 +40,8 @@ pub struct RequestBuilder {
     max_body: Option<usize>,
     body_idle_timeout: Option<Duration>,
     on_head: Option<Box<OnHead>>,
+    cache_mode: CacheMode,
+    partition: Option<Result<Partition, Error>>,
 }
 
 /// What [`RequestBuilder::on_head`] calls with each response head's status and headers.
@@ -46,11 +51,13 @@ impl RequestBuilder {
     pub(crate) fn new(session: Session, method: &str, url: &str) -> Self {
         Self {
             session,
-            method: method.to_owned(),
-            url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
+            method: fetch::normalized(method).to_owned(),
+            url: parsed(url),
             headers: Vec::new(),
             overrides: Vec::new(),
-            body: Bytes::new(),
+            body: Ok(Bytes::new()),
+            subresource: None,
+            frame: None,
             limiter: None,
             settings: Settings::default(),
             redirects: None,
@@ -61,6 +68,8 @@ impl RequestBuilder {
             max_body: None,
             body_idle_timeout: None,
             on_head: None,
+            cache_mode: CacheMode::Default,
+            partition: None,
         }
     }
 
@@ -152,87 +161,20 @@ impl RequestBuilder {
     /// Sets the body, sent with `content-length`. A `POST` or `PUT` without one sends
     /// `content-length: 0`, as Chromium's `HttpNetworkTransaction` does.
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
-        self.body = body.into();
+        self.body = self.body.and(Ok(body.into()));
         self
-    }
-
-    /// Sends the request, follows redirects, and reads, decodes and classifies the final body.
-    ///
-    /// Every response's `set-cookie` and `accept-ch` is kept, redirects included, and the client
-    /// hints an origin asks for, by `accept-ch` or by an `ACCEPT_CH` frame in its connection's
-    /// ALPS settings, go out with the persona's values; a hint the persona has no value for never
-    /// does. A final response whose `critical-ch` names a hint the request lacked restarts a
-    /// `GET` navigation from its first request once per origin, as Chrome does; the restart
-    /// spends no retry and is listed in [`Response::attempts`]. A `referer` or
-    /// `origin` makes it a navigation from that page, a link or a form: `sec-fetch-site` and
-    /// `SameSite` cookies follow from it, a form's method other than `GET` sends its `origin`,
-    /// and redirects trim the `referer` by referrer policy. Without either, the user started it.
-    ///
-    /// A try that failed in a way safe to repeat is tried again, as
-    /// [`SessionBuilder::retries`](crate::SessionBuilder::retries) describes, and every try is
-    /// listed in [`Response::attempts`]. An error is what the last try met.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
-    /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
-    /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
-    /// persona, [`Error::InvalidProxy`] for a proxy URL twinr cannot use, [`Error::Conflict`] for a
-    /// proxy on a session with a direct policy, all before anything is dialed;
-    /// [`Error::TooManyRedirects`], [`Error::Decode`] for a body that does not decode,
-    /// [`Error::BodyTooLarge`], [`Error::Timeout`], [`Error::HeaderTimeout`],
-    /// [`Error::BodyIdleTimeout`], [`Error::BodyBudgetExceeded`] when the shared budget is full,
-    /// [`Error::Overloaded`] when the session's limiter has no slot in time,
-    /// [`Error::Cancelled`] when [`on_head`](Self::on_head) stops it, and any connection error.
-    pub async fn send(self) -> Result<Response, Error> {
-        let inner = &self.session.inner;
-        let mut overrides = self.overrides;
-        if let Some(accept_language) = self.settings.accept_language(inner)? {
-            overrides.insert(0, accept_language);
-        }
-        let laned = self.settings.limiter(inner)?;
-        let first = Hop {
-            headers: overridden(checked(self.headers, inner)?, overrides)?,
-            method: self.method,
-            url: self.url?,
-            body: self.body,
-        };
-        let proxy = match self.proxy {
-            Some(chosen) => chosen?,
-            None => inner.proxy.clone(),
-        };
-        if proxy.is_some() && inner.direct_policy.is_some() {
-            let reason = "a direct policy requires direct public connections";
-            return Err(Error::Conflict(reason.to_owned()));
-        }
-        let timeout = self.timeout.unwrap_or(inner.limits.timeout);
-        let deadline = Instant::now().checked_add(timeout);
-        let sending = Sending {
-            jar: &self.session.jar,
-            proxy: proxy.as_ref(),
-            limiter: self
-                .limiter
-                .as_ref()
-                .or(laned.as_ref())
-                .or(inner.limiter.as_ref()),
-            redirects: Redirects {
-                policy: self.redirects.unwrap_or(inner.redirects),
-                sensitive: &inner.sensitive_headers,
-            },
-            referrer_policy: self.referrer_policy,
-            header_timeout: self.header_timeout,
-            max_body: self.max_body.unwrap_or(inner.limits.max_body),
-            body_idle: (self.body_idle_timeout).unwrap_or(inner.limits.body_idle_timeout),
-            on_head: self.on_head.as_deref(),
-        };
-        let following = Box::pin(follow(inner, first, sending, deadline));
-        tokio::time::timeout(timeout, following)
-            .await
-            .map_err(|_| Error::Timeout)?
     }
 }
 
+fn parsed(url: &str) -> Result<Url, Error> {
+    Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}")))
+}
+
+mod cache;
 mod debug;
+mod fetch;
+mod form;
 mod headers;
 mod limits;
 mod routes;
+mod send;

@@ -3,19 +3,20 @@ pub(super) mod idle;
 mod inbound;
 mod partial;
 mod recv;
+mod send;
 mod stream;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
-use super::{BodyEvent, Command, Open, Request, Responder};
+use super::shared::Shared;
+use super::{BodyEvent, Command, Open, Request, Responder, Wanted};
 use crate::frame::{
     ErrorCode, Frame, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Priority, Reset, SettingId,
-    StreamId, WindowIncrement, WindowUpdate, encode_field_block,
+    StreamId, Weight, WindowIncrement, WindowUpdate, encode_field_block,
 };
 use crate::hpack::{Decoder, Encoder};
 use crate::{
@@ -27,6 +28,10 @@ use stream::{BlockStart, RecvWindow, Remote, Stream};
 const MAX_WINDOW: i64 = 0x7fff_ffff;
 const DEFAULT_WINDOW: u32 = 65_535;
 const WRITE_HIGH_WATER: usize = 64 * 1024;
+
+/// What a browser's encoded request head fits in, so a buffer an idle connection freed is
+/// allocated once.
+const HEAD_ROOM: usize = 1024;
 
 pub(super) struct Conn {
     pub(super) out: BytesMut,
@@ -50,7 +55,7 @@ pub(super) struct Conn {
     settings_received: bool,
     pub(super) peer_go_away: Option<ErrorCode>,
     commands: mpsc::WeakUnboundedSender<Command>,
-    open: Arc<AtomicBool>,
+    shared: Arc<Shared>,
     headers_priority: Option<HeadersPriority>,
     pseudo_order: PseudoOrder,
     block: BytesMut,
@@ -65,7 +70,7 @@ impl Conn {
     pub(super) fn new(
         spec: &H2Spec,
         commands: mpsc::WeakUnboundedSender<Command>,
-        open: Arc<AtomicBool>,
+        shared: Arc<Shared>,
     ) -> Self {
         let local = |id, default| spec.setting(id).unwrap_or(default);
         let mut out = BytesMut::from(&PREFACE[..]);
@@ -106,7 +111,7 @@ impl Conn {
             settings_received: false,
             peer_go_away: None,
             commands,
-            open,
+            shared,
             headers_priority: spec.headers_priority,
             pseudo_order: spec.pseudo_order,
             block: BytesMut::new(),
@@ -121,6 +126,8 @@ impl Conn {
             Command::Open(open) if self.is_draining() => refuse(open.respond),
             Command::Open(open) => self.queued.push_back(open),
             Command::Release(stream_id, len) => self.release(stream_id, len),
+            Command::Consumed(stream_id, len) => self.release_stream(stream_id, len),
+            Command::Upload(stream_id, bytes, last) => self.upload(stream_id, bytes, last),
             Command::Dropped(stream_id, events) => {
                 self.release_connection(events.map_or(0, unread));
                 self.reset(stream_id, ErrorCode::CANCEL, Error::Closed);
@@ -161,11 +168,15 @@ impl Conn {
         if !open.request.body.is_empty() {
             self.first_upload.get_or_insert(stream_id);
         }
+        let protocol = match &open.wanted {
+            Wanted::Tunnel(opening) => Some(&opening.protocol),
+            Wanted::Streamed(_) | Wanted::Buffered(..) => None,
+        };
         let headers = Headers {
             stream_id,
-            priority: self.priority(),
-            block: self.encode_head(&open.request),
-            end_stream: open.request.body.is_empty(),
+            priority: self.priority(open.request.weight),
+            block: self.encode_head(&open.request, protocol),
+            end_stream: open.request.body.is_empty() && protocol.is_none(),
             end_headers: true,
             pad_len: None,
         };
@@ -175,7 +186,7 @@ impl Conn {
         self.streams.insert(stream_id, stream);
     }
 
-    fn encode_head(&mut self, request: &Request) -> Bytes {
+    fn encode_head(&mut self, request: &Request, protocol: Option<&Bytes>) -> Bytes {
         let pseudo = self.pseudo_order.get().map(|pseudo| {
             let value = match pseudo {
                 PseudoHeader::Method => &request.method,
@@ -185,62 +196,40 @@ impl Conn {
             };
             (Bytes::from_static(pseudo.name().as_bytes()), value)
         });
+        let extended = Bytes::from_static(b":protocol");
+        let protocol = protocol.map(|value| (&extended, value));
         let pseudo = pseudo.iter().map(|(name, value)| (name, *value));
         let fields = request
             .headers
             .iter()
             .map(|field| (&field.name, &field.value));
-        self.encoder.encode(pseudo.chain(fields), &mut self.block);
+        self.block.reserve(HEAD_ROOM);
+        self.encoder
+            .encode(pseudo.chain(protocol).chain(fields), &mut self.block);
         self.block.split().freeze()
     }
 
-    fn priority(&self) -> Option<Priority> {
+    fn priority(&self, weight: Option<Weight>) -> Option<Priority> {
         let rule = self.headers_priority?;
+        let weight = weight.unwrap_or(rule.weight);
         let dependency = match rule.dependency {
             Dependency::Root => None,
             Dependency::Stream(stream_id) => Some(stream_id),
-            Dependency::LatestOpen => self.streams.keys().next_back().copied(),
+            Dependency::LatestOpen => stream::latest_as_heavy(&self.streams, weight, rule.weight),
         };
-        let (exclusive, weight) = (rule.exclusive, rule.weight);
         Some(Priority {
-            exclusive,
+            exclusive: rule.exclusive,
             dependency,
             weight,
         })
     }
 
-    pub(super) fn flush_bodies(&mut self) {
-        while self.send_window > 0 && self.out.len() < WRITE_HIGH_WATER && self.send_round() {}
-    }
-
-    fn send_round(&mut self) -> bool {
-        let (window, max_frame_size) = (&mut self.send_window, self.peer_max_frame_size);
-        let Some(first) = self.first_upload.take() else {
-            return false;
-        };
-        let frames = self
-            .streams
-            .range_mut(first..)
-            .filter_map(|(&stream_id, stream)| {
-                let data = stream.send_data(stream_id, window, max_frame_size);
-                let pending = (!stream.pending.is_empty()).then_some(stream_id);
-                self.first_upload = self.first_upload.or(pending);
-                data
-            });
-        let mut sent = 0;
-        for data in frames {
-            Frame::Data(data).encode(&mut self.out);
-            sent += 1;
-        }
-        self.idle.earn(sent);
-        if sent > 0 {
-            self.streams.retain(|_, stream| !stream.is_closed());
-        }
-        sent > 0
-    }
-
     fn release(&mut self, stream_id: StreamId, len: usize) {
         self.release_connection(len);
+        self.release_stream(stream_id, len);
+    }
+
+    fn release_stream(&mut self, stream_id: StreamId, len: usize) {
         let open = self.streams.get_mut(&stream_id);
         let open = open.filter(|stream| !matches!(stream.remote, Remote::Closed));
         if let Some(increment) = open.and_then(|stream| stream.recv_window.release(len)) {
@@ -272,14 +261,24 @@ impl Conn {
     }
 
     fn stop_accepting(&mut self) {
-        self.open.store(false, Ordering::Relaxed);
+        self.shared.close();
         for open in self.queued.drain(..) {
             refuse(open.respond);
         }
     }
 
     pub(super) fn is_draining(&self) -> bool {
-        !self.open.load(Ordering::Relaxed)
+        !self.shared.is_open()
+    }
+
+    /// Tells the connection's handles when its first stream opens and its last one closes.
+    pub(super) fn note_idle(&mut self) {
+        self.shared.set_idle(self.is_idle());
+    }
+
+    /// Whether nothing is open but tunnels, which may stay quiet for hours.
+    pub(super) fn only_tunnels(&self) -> bool {
+        self.queued.is_empty() && self.streams.values().all(Stream::is_tunnel)
     }
 
     pub(super) fn is_idle(&self) -> bool {

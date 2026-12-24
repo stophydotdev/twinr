@@ -8,6 +8,10 @@ use crate::error::Error;
 use crate::http1::is_token;
 use crate::locale::Locale;
 
+pub(crate) use subresources::names;
+pub use subresources::{HeaderOrders, SubresourceKind, Subresources};
+pub use websocket::WebSocketH2;
+
 const CREDENTIALS: [&str; 3] = ["cookie", "authorization", "proxy-authorization"];
 
 /// One browser identity, as the files in `profiles/` record what a real browser release sent.
@@ -35,6 +39,10 @@ pub struct Persona {
     pub h2: H2Spec,
     /// Request header templates.
     pub headers: HeaderTemplates,
+    /// How the browser sends an open page's own requests; `None` for a persona captured without
+    /// them, which then sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subresources: Option<Subresources>,
 }
 
 /// The headers the browser sends, per kind of request.
@@ -74,6 +82,16 @@ pub struct HeaderTemplates {
     /// that orders it otherwise. Empty when `POST` follows `http1_insecure`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http1_insecure_post: Vec<(String, Option<String>)>,
+    /// Every header a WebSocket handshake may send, in order, named and cased as the browser
+    /// sends it. A `null` slot takes the value [`http1`](Self::http1) or
+    /// [`http1_insecure`](Self::http1_insecure) gives that header, or the session's own. Empty
+    /// for a persona whose handshake was not captured, which then opens no WebSocket.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub websocket: Vec<(String, Option<String>)>,
+    /// How a WebSocket opens on an HTTP/2 connection whose server allows it; `None` for a persona
+    /// captured without one, which then opens each on an HTTP/1.1 connection of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub websocket_h2: Option<WebSocketH2>,
 }
 
 impl Persona {
@@ -83,7 +101,8 @@ impl Persona {
     ///
     /// [`Error::PersonaJson`] if `text` is not persona JSON, [`Error::InvalidPersona`] if a
     /// template names a header twice, sends a `cookie` or `authorization` by default, lacks a slot
-    /// for a client hint or a form header, or its `accept-language` does not prefer the locale; or
+    /// for a client hint or a form header, or its `accept-language` does not prefer the locale; if
+    /// an order of a page's own requests names a header twice or lacks one it needs; or
     /// if an HTTP/1.1 template names a header HTTP/1.1 cannot carry, has a value that would break
     /// its line, or lacks a `Host` slot.
     pub fn from_json(text: &str) -> Result<Self, Error> {
@@ -124,7 +143,11 @@ impl Persona {
             "http1_insecure_post",
             &self.headers.http1_insecure_post,
             false,
-        )
+        )?;
+        if let Some(sent) = &self.subresources {
+            sent.check(&self.headers)?;
+        }
+        websocket::check(&self.headers)
     }
 
     /// Checks an HTTP/1.1 template, `secure` when it is sent client hints; an empty one is a
@@ -197,5 +220,7 @@ fn fits_http1((name, value): &(&str, Option<&str>)) -> bool {
     is_token(name.as_bytes()) && value.is_none_or(line)
 }
 
+mod subresources;
 #[cfg(test)]
 mod tests;
+mod websocket;

@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use twinr_h2::Field;
 use url::Url;
 
-use super::super::{Cookie, Jar, Priority};
+use super::super::{Cookie, CookiePartitionKey, Jar, Priority};
 
 fn cookie(name: &str, domain: &str) -> Cookie {
     Cookie {
@@ -16,6 +16,7 @@ fn cookie(name: &str, domain: &str) -> Cookie {
         secure: false,
         same_site: None,
         priority: Priority::Medium,
+        partition_key: None,
     }
 }
 
@@ -99,15 +100,16 @@ fn a_cookie_sent_recently_outlives_older_ones() {
     let now = SystemTime::now();
     let lines =
         (0..180).map(|index| Field::new("set-cookie", format!("c{index}=1; Path=/p{index}")));
-    lines.for_each(|line| jar.remember(&page(), &[line], now));
+    lines.for_each(|line| jar.remember((&page(), &[line]), (None, false), now));
     let sent = Url::parse("https://example.com/p0").unwrap();
-    let context = super::super::Context {
-        same_site: true,
-        safe: true,
-    };
-    jar.header(&sent, context, now + Duration::from_secs(1));
+    let context = super::super::Context::SameSite;
+    jar.header(&sent, (context, None), now + Duration::from_secs(1));
     let line = Field::new("set-cookie", "new=1".to_owned());
-    jar.remember(&page(), &[line], now + Duration::from_secs(2));
+    jar.remember(
+        (&page(), &[line]),
+        (None, false),
+        now + Duration::from_secs(2),
+    );
     let kept = names(&jar);
     assert!(kept.iter().any(|name| name == "c0"));
     assert!(!kept.iter().any(|name| name == "c1"));
@@ -127,8 +129,8 @@ fn priority_attribute_is_parsed_and_oversized_cookies_are_refused() {
     ];
     for line in lines {
         jar.remember(
-            &page(),
-            &[Field::new("set-cookie", line)],
+            (&page(), &[Field::new("set-cookie", line)]),
+            (None, false),
             SystemTime::now(),
         );
     }
@@ -159,4 +161,54 @@ fn imports_refuse_oversized_cookies() {
     edge.value = "x".repeat(4092);
     jar.import([edge]).unwrap();
     assert_eq!(names(&jar), ["edge"]);
+}
+
+#[test]
+fn a_partition_holds_180_cookies_or_10_kib_of_each_site_and_leaves_the_rest_alone() {
+    let key = |site: &str| {
+        Some(CookiePartitionKey {
+            top_level_site: site.to_owned(),
+            has_cross_site_ancestor: true,
+        })
+    };
+    let partitioned = |name: String, site: &str| Cookie {
+        secure: true,
+        partition_key: key(site),
+        ..cookie(&name, "example.com")
+    };
+    let jar = Jar::default();
+    let counted = (0..182).map(|index| partitioned(format!("c{index}"), "https://a.test"));
+    jar.import(counted).unwrap();
+    let kept = names(&jar);
+    assert_eq!((kept.len(), kept[0].as_str()), (180, "c2"));
+    jar.import([partitioned("elsewhere".to_owned(), "https://b.test")])
+        .unwrap();
+    jar.import([cookie("plain", "example.com")]).unwrap();
+    assert_eq!(names(&jar).len(), 182);
+    let large = (0..4).map(|index| Cookie {
+        value: "x".repeat(3000),
+        ..partitioned(format!("l{index}"), "https://b.test")
+    });
+    jar.import(large).unwrap();
+    let elsewhere = jar.export().into_iter();
+    let elsewhere = elsewhere.filter(|cookie| cookie.partition_key == key("https://b.test"));
+    let elsewhere: Vec<String> = elsewhere.map(|cookie| cookie.name).collect();
+    assert_eq!(elsewhere, ["l1", "l2", "l3"]);
+}
+
+#[test]
+fn a_crowd_of_partitions_leaves_cookies_in_none_alone() {
+    let jar = Jar::default();
+    jar.import([cookie("plain", "example.com")]).unwrap();
+    let crowd = (0..3301).map(|index| Cookie {
+        secure: true,
+        partition_key: Some(CookiePartitionKey {
+            top_level_site: format!("https://site{index}.com"),
+            has_cross_site_ancestor: true,
+        }),
+        ..cookie("id", "example.org")
+    });
+    jar.import(crowd).unwrap();
+    let kept = names(&jar);
+    assert_eq!((kept.len(), kept[0].as_str()), (3001, "plain"));
 }

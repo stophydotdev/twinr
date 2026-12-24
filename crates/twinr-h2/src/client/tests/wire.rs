@@ -94,3 +94,48 @@ async fn firefox_like_priority_frames_and_pseudo_order() {
     drop(server);
     assert!(within(pending).await.unwrap().is_err());
 }
+
+/// The priority block of the next frame, a request's HEADERS.
+async fn priority(server: &mut DuplexStream) -> String {
+    let mut head = [0; 9];
+    within(server.read_exact(&mut head)).await.unwrap();
+    let mut payload = vec![0; usize::from(head[1]) << 8 | usize::from(head[2])];
+    within(server.read_exact(&mut payload)).await.unwrap();
+    let block = payload[..5]
+        .iter()
+        .fold(0_u64, |block, byte| block << 8 | u64::from(*byte));
+    format!("{block:010x}")
+}
+
+/// The parents and weights Chromium 159's net log showed for a page's scripts and fetches: a
+/// script tag, two async ones, then, with the first answered, two fetches and an async script.
+#[tokio::test]
+async fn a_request_depends_on_the_last_open_stream_at_least_as_heavy() {
+    let (client, driver, mut server) = idle_connect(&chrome_like());
+    tokio::spawn(driver);
+    send_hex(&mut server, "000000 04 00 00000000").await;
+    expect(&mut server, OPENING).await;
+    expect(&mut server, "000000 04 01 00000000").await;
+    let request = |weight: u16| {
+        let mut request = Request::new("GET", "https", "a", "/");
+        request.weight = Some(weight.try_into().unwrap());
+        request
+    };
+    let script = send(&client, request(220));
+    assert_eq!(priority(&mut server).await, "80000000db");
+    let mut open = Vec::new();
+    for (weight, expected) in [(147, "8000000192"), (147, "8000000392")] {
+        open.push(send(&client, request(weight)));
+        assert_eq!(priority(&mut server).await, expected);
+    }
+    send_hex(&mut server, "000001 01 05 00000001 88").await;
+    within(script).await.unwrap().unwrap();
+    for (weight, expected) in [
+        (220, "80000000db"),
+        (220, "80000007db"),
+        (147, "8000000592"),
+    ] {
+        open.push(send(&client, request(weight)));
+        assert_eq!(priority(&mut server).await, expected);
+    }
+}

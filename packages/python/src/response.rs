@@ -3,6 +3,8 @@
     reason = "PyO3's fastcall wrappers take five arguments, and methods take one per Python keyword"
 )]
 
+use std::sync::OnceLock;
+
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -14,6 +16,7 @@ use twinr::{Vendor, Verdict};
 pub(crate) struct Response {
     inner: twinr::Response,
     content: PyOnceLock<Py<PyBytes>>,
+    verdict: OnceLock<Verdict>,
 }
 
 impl Response {
@@ -22,6 +25,7 @@ impl Response {
         Self {
             inner,
             content: PyOnceLock::new(),
+            verdict: OnceLock::new(),
         }
     }
 }
@@ -67,7 +71,7 @@ impl Response {
     #[getter]
     fn verdict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let module = py.import(intern!(py, "twinr._verdict"))?;
-        match self.inner.verdict {
+        match *self.verdict.get_or_init(|| self.inner.verdict()) {
             Verdict::Ok => module.getattr(intern!(py, "OK")),
             Verdict::Hollow => module.getattr(intern!(py, "HOLLOW")),
             Verdict::Refused => module.getattr(intern!(py, "REFUSED")),

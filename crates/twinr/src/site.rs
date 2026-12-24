@@ -1,4 +1,8 @@
+use std::fmt;
+
 use url::{Host, Origin, Url};
+
+use crate::error::Error;
 
 /// The registrable domain of `host`: its public suffix and one label more, such as
 /// `example.co.uk` for `www.example.co.uk`. `None` for a public suffix itself, an IP address, or
@@ -66,6 +70,93 @@ impl Relation {
             Self::CrossSite => "cross-site",
         }
     }
+}
+
+/// An open page, or the page of a frame in one.
+#[derive(Clone)]
+pub(crate) struct Document {
+    pub(crate) url: Url,
+    pub(crate) within: Ancestors,
+}
+
+impl fmt::Debug for Document {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Document")
+            .field("origin", &shown(&self.url))
+            .field("within", &self.within)
+            .finish()
+    }
+}
+
+/// What `Debug` shows of `url`: its origin, since the rest may carry credentials or tokens.
+pub(crate) fn shown(url: &Url) -> String {
+    url.origin().ascii_serialization()
+}
+
+impl Document {
+    /// A page of its own, in no frame.
+    pub(crate) fn top(url: Url) -> Self {
+        let within = Ancestors {
+            top: url.origin(),
+            relation: Relation::SameOrigin,
+            secure: url.scheme() == "https",
+        };
+        Self { url, within }
+    }
+
+    /// The page of a frame whose parent is `within`.
+    pub(crate) fn framed(url: Url, within: &Ancestors) -> Self {
+        let within = Ancestors {
+            top: within.top.clone(),
+            relation: within.relation(&url),
+            secure: within.secure || url.scheme() == "https",
+        };
+        Self { url, within }
+    }
+}
+
+/// A page and those it is framed in, as Chromium's `SiteForCookies` sums them up.
+#[derive(Clone, Debug)]
+pub(crate) struct Ancestors {
+    pub(crate) top: Origin,
+    /// The least related of them to the top one.
+    relation: Relation,
+    /// Whether any of them is on `https`.
+    secure: bool,
+}
+
+impl Ancestors {
+    /// How `url` and all of these relate to the top page: a request to it is a third party's when
+    /// that is [`Relation::CrossSite`].
+    pub(crate) fn relation(&self, url: &Url) -> Relation {
+        self.relation.widen(self.top_relation(url))
+    }
+
+    pub(crate) fn top_relation(&self, url: &Url) -> Relation {
+        Relation::between(&self.top, url)
+    }
+
+    /// The site of the top page, which divides what Chrome remembers for a site.
+    pub(crate) fn top_site(&self) -> String {
+        schemeful_site(&self.top).unwrap_or_else(|| self.top.ascii_serialization())
+    }
+
+    /// Refuses mixed content, as Chrome does: a page on `https`, or in one, requests nothing over
+    /// plain `http` but from a loopback host.
+    pub(crate) fn check_target(&self, url: &Url) -> Result<(), Error> {
+        if self.secure && !is_trustworthy(url) {
+            let reason = "a page on https cannot request http://".to_owned();
+            return Err(Error::Conflict(reason));
+        }
+        Ok(())
+    }
+}
+
+/// The site of `origin` with its scheme, such as `https://example.co.uk`, as Chromium's
+/// `SchemefulSite` writes one; `None` for an opaque origin.
+pub(crate) fn schemeful_site(origin: &Origin) -> Option<String> {
+    let (scheme, host) = site(origin)?;
+    Some(format!("{scheme}://{host}"))
 }
 
 fn site(origin: &Origin) -> Option<(&str, String)> {

@@ -1660,7 +1660,9 @@ dependencies = [
  "twinr-capture",
  "twinr-h2",
  "twinr-tls",
+ "twox-hash",
  "url",
+ "zlib-rs",
 ]
 
 [[package]]

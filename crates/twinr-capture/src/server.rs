@@ -20,6 +20,7 @@ use rustls::server::NoServerSessionStorage;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use twinr_tls::hello::read_client_hello;
 
+use crate::answers::Answers;
 use crate::tls::ClientHello;
 use crate::{Capture, Error, http1, http2};
 
@@ -34,16 +35,17 @@ pub struct CaptureServer {
     config: Arc<ServerConfig>,
     certificate: CertificateDer<'static>,
     deadline: Duration,
-    ask_client_hints: bool,
+    answers: Answers,
     browser: Option<String>,
 }
 
 impl CaptureServer {
-    /// Binds `address` with a fresh certificate for `localhost`, issued by a fresh authority.
+    /// Binds `address` with a fresh certificate for `localhost` and `cross.test`, issued by a fresh authority.
     ///
-    /// The server speaks only TLS 1.3 with ALPN `h2` and issues no session tickets, so a browser
-    /// never resumes: every ClientHello it records is a first visit, without `pre_shared_key`. A
-    /// connection whose first byte does not start a TLS handshake is captured as plain `http`.
+    /// The server speaks only TLS 1.3 with ALPN `h2` and issues no session tickets until
+    /// [`resume`](Self::resume), so a browser never resumes: every ClientHello it records is a
+    /// first visit, without `pre_shared_key`. A connection whose first byte does not start a TLS
+    /// handshake is captured as plain `http`.
     ///
     /// # Errors
     ///
@@ -58,7 +60,7 @@ impl CaptureServer {
             .push(DnType::CommonName, "twinr-capture");
         let issuer = CertifiedIssuer::self_signed(authority, KeyPair::generate()?)?;
         let leaf_key = KeyPair::generate()?;
-        let mut leaf = CertificateParams::new(vec!["localhost".to_owned()])?;
+        let mut leaf = CertificateParams::new(["localhost", "cross.test"].map(str::to_owned))?;
         leaf.distinguished_name = DistinguishedName::new();
         leaf.distinguished_name
             .push(DnType::CommonName, "localhost");
@@ -77,31 +79,9 @@ impl CaptureServer {
             config: Arc::new(config),
             certificate,
             deadline: DEADLINE,
-            ask_client_hints: false,
+            answers: Answers::default(),
             browser: None,
         })
-    }
-
-    /// Answers every request with `accept-ch` and `critical-ch` naming each user-agent client
-    /// hint, so a browser repeats its navigation, on a new connection, with the hints it has.
-    #[must_use]
-    pub const fn ask_client_hints(mut self) -> Self {
-        self.ask_client_hints = true;
-        self
-    }
-
-    /// Offers ALPN `http/1.1` alone in place of `h2`, so the browser speaks HTTP/1.1 over TLS.
-    #[must_use]
-    pub fn http1(mut self) -> Self {
-        Arc::make_mut(&mut self.config).alpn_protocols = vec![b"http/1.1".to_vec()];
-        self
-    }
-
-    /// Records `browser`, the exact build as its `--version` prints it, in every capture.
-    #[must_use]
-    pub fn browser(mut self, browser: String) -> Self {
-        self.browser = Some(browser);
-        self
     }
 
     /// The address the server listens on.
@@ -178,7 +158,7 @@ impl CaptureServer {
         Connection {
             config: Arc::clone(&self.config),
             deadline: self.deadline,
-            ask_client_hints: self.ask_client_hints,
+            answers: self.answers,
             browser: self.browser.clone(),
         }
     }
@@ -210,7 +190,7 @@ fn provider() -> Arc<CryptoProvider> {
 struct Connection {
     config: Arc<ServerConfig>,
     deadline: Duration,
-    ask_client_hints: bool,
+    answers: Answers,
     browser: Option<String>,
 }
 
@@ -226,7 +206,7 @@ impl Connection {
         socket.replay.extend(first);
         if first != [TLS_HANDSHAKE] {
             let mut requests = Vec::new();
-            let outcome = http1::exchange(&mut socket, &mut requests);
+            let outcome = http1::exchange(&mut socket, self.answers, &mut requests);
             let mut capture = Capture::plain(requests, outcome.err().as_ref());
             capture.browser = self.browser;
             return Ok(capture);
@@ -254,11 +234,11 @@ impl Connection {
             stream.conn.complete_io(&mut stream.sock)?;
         }
         if stream.conn.alpn_protocol() == Some(b"h2".as_slice()) {
-            let (raw, outcome) = http2::exchange(&mut stream, self.ask_client_hints);
+            let (raw, outcome) = http2::exchange(&mut stream, self.answers);
             *http2 = Some(raw);
             outcome?;
         } else if stream.conn.alpn_protocol() == Some(b"http/1.1".as_slice()) {
-            let outcome = http1::exchange(&mut stream, http1.get_or_insert_default());
+            let outcome = http1::exchange(&mut stream, self.answers, http1.get_or_insert_default());
             outcome?;
         }
         stream.conn.send_close_notify();
@@ -328,6 +308,9 @@ impl Write for Socket {
         self.tcp.flush()
     }
 }
+
+mod options;
+mod resume;
 
 #[cfg(test)]
 mod tests;

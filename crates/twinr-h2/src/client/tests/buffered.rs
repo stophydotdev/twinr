@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
@@ -84,4 +86,20 @@ async fn dropping_an_unfinished_buffered_body_cancels_its_stream() {
         .await;
     drop(within(pending).await.unwrap().unwrap());
     assert_eq!(peer.next().await, reset(1, ErrorCode::CANCEL));
+}
+
+#[tokio::test]
+async fn an_idle_connection_holds_no_buffers_and_still_answers_the_next_request() {
+    let (client, mut peer) = start(&chrome_like(), &[]).await;
+    for stream in [1, 3] {
+        let pending = send_buffered(&client, usize::MAX);
+        peer.expect_headers(stream).await;
+        assert_ne!(peer.held.allocated.load(Ordering::Relaxed), 0);
+        let head = headers(stream, block(&[OK]), false);
+        peer.write(&[head, data(stream, vec![7; 2_000], true)])
+            .await;
+        let mut response = within(pending).await.unwrap().unwrap();
+        assert_eq!(response.body.read_all().await.unwrap(), vec![7; 2_000]);
+        within(peer.held.emptied()).await;
+    }
 }

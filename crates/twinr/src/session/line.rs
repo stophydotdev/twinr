@@ -8,7 +8,7 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use twinr_h2::{Charge, Client, Driver, Request};
-use twinr_tls::{Alpn, TlsStream, ffi, negotiated_alpn};
+use twinr_tls::{Alpn, RecordStream, ffi, negotiated_alpn};
 use url::Url;
 
 use super::Inner;
@@ -52,7 +52,7 @@ impl Line<'_> {
 /// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
 pub(super) enum H2<'pool> {
     Open(Client),
-    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
+    Dialed(Client, Box<Driver<RecordStream<Wire>>>, Opening<'pool>),
 }
 
 /// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
@@ -72,7 +72,7 @@ impl Opening<'_> {
 
 /// A connection just dialed, by the protocol the server chose.
 enum Dialed {
-    H2(Client, Box<Driver<TlsStream<Wire>>>),
+    H2(Client, Box<Driver<RecordStream<Wire>>>),
     H1(Conn),
 }
 
@@ -111,10 +111,35 @@ impl Inner {
     }
 
     /// Dials `route`'s origin, through its proxy if it has one: plain TCP for `http`, which speaks HTTP/1.1, and TLS for `https`, which
-    /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does. Every
+    /// speaks what the server chose over ALPN, HTTP/1.1 when it chose none, as Chrome does, and
+    /// resumes where the persona's browser would. Every
     /// path is checked against the session's [`PrivateAddresses`](crate::PrivateAddresses) here,
     /// before the protocol is chosen, so none dials an address the policy refuses.
     async fn dial(&self, route: &Route, url: &Url) -> Result<Dialed, Error> {
+        let origin = &route.origin;
+        let tcp = self.tcp(route).await?;
+        if !origin.tls {
+            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
+        }
+        let tls = if self.persona.tls.resumption {
+            let tickets = self.tickets.on(route, &self.connector);
+            tickets.connect(Wire::new(tcp)).await
+        } else {
+            self.connector.connect(&origin.host, Wire::new(tcp)).await
+        };
+        let tls = tls.map_err(Error::Tls)?;
+        let settings = ffi::peer_application_settings(tls.ssl());
+        self.hints.connected(url, settings);
+        if negotiated_alpn(&tls) != Some(Alpn::H2) {
+            return Ok(Dialed::H1(Conn::new(tls)));
+        }
+        let (client, driver) = twinr_h2::connect(RecordStream::new(tls), &self.persona.h2);
+        Ok(Dialed::H2(client, Box::new(driver)))
+    }
+
+    /// A TCP connection to `route`'s origin, or a tunnel to it through the route's proxy, once
+    /// its address passes the session's private-address check.
+    pub(super) async fn tcp(&self, route: &Route) -> Result<TcpStream, Error> {
         let origin = &route.origin;
         let tcp = if let Some(proxy) = &route.proxy {
             let agent = self.persona.navigation_header("user-agent");
@@ -129,21 +154,7 @@ impl Inner {
         tcp.set_nodelay(true)?;
         let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
         SockRef::from(&tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))?;
-        if !origin.tls {
-            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
-        }
-        let tls = self
-            .connector
-            .connect(&origin.host, Wire::new(tcp))
-            .await
-            .map_err(Error::Tls)?;
-        let settings = ffi::peer_application_settings(tls.ssl());
-        self.hints.connected(url, settings);
-        if negotiated_alpn(&tls) != Some(Alpn::H2) {
-            return Ok(Dialed::H1(Conn::new(tls)));
-        }
-        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
-        Ok(Dialed::H2(client, Box::new(driver)))
+        Ok(tcp)
     }
 }
 
@@ -155,19 +166,19 @@ impl H2<'_> {
     pub(super) async fn send(
         self,
         request: Request,
-        (max_body, charge): (usize, Option<Charge>),
+        (max_body, charge): (Option<usize>, Option<Charge>),
         sent: &mut Option<Instant>,
     ) -> Result<twinr_h2::Response, Error> {
         *sent = Some(Instant::now());
         let (client, driver, opening) = match self {
             Self::Open(client) => {
-                let response = buffered(&client, request, max_body, charge).await;
+                let response = begin(&client, request, max_body, charge).await;
                 return response.map_err(Error::H2);
             }
             Self::Dialed(client, driver, opening) => (client, driver, opening),
         };
         let sending = client.clone();
-        let mut response = pin!(buffered(&sending, request, max_body, charge));
+        let mut response = pin!(begin(&sending, request, max_body, charge));
         let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
         tokio::spawn(*driver);
         opening.open(client);
@@ -179,15 +190,18 @@ impl H2<'_> {
     }
 }
 
-/// `request` on `client`, its body buffered up to `max_body` and charged by `charge` if given.
-async fn buffered(
+/// `request` on `client`, its body buffered up to `max_body`, or streamed without one, and charged
+/// by `charge` if given.
+async fn begin(
     client: &Client,
     request: Request,
-    max_body: usize,
+    max_body: Option<usize>,
     charge: Option<Charge>,
 ) -> Result<twinr_h2::Response, twinr_h2::Error> {
-    match charge {
-        Some(charge) => client.send_charged(request, max_body, charge).await,
-        None => client.send_buffered(request, max_body).await,
+    match (max_body, charge) {
+        (Some(limit), Some(charge)) => client.send_charged(request, limit, charge).await,
+        (Some(limit), None) => client.send_buffered(request, limit).await,
+        (None, Some(charge)) => client.stream_charged(request, charge).await,
+        (None, None) => client.send(request).await,
     }
 }

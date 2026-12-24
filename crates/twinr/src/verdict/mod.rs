@@ -85,8 +85,8 @@ pub enum Verdict {
     },
 }
 
-/// Judges any response, including one fetched by another client: a [`Session`](crate::Session)
-/// sets [`Response::verdict`](crate::Response::verdict) with this same judgement. `body` is the
+/// Judges any response, including one fetched by another client;
+/// [`Response::verdict`](crate::Response::verdict) is this same judgement. `body` is the
 /// body with its content codings undone; only its first 256 KiB are read.
 #[must_use]
 pub fn verdict(status: u16, headers: &[Field], body: &[u8]) -> Verdict {
@@ -117,12 +117,6 @@ pub(crate) fn classify(status: u16, headers: &[Field], body: &[u8], now: SystemT
 
 fn hollow(page: &Page<'_>) -> bool {
     page.shows_nothing() || page.only_asks_for_javascript()
-}
-
-/// Builds the automaton the first verdicts search with, so the first response does not wait for
-/// it. The first search starts building the faster one on its own thread.
-pub(crate) fn warm() {
-    std::sync::LazyLock::force(&markers::WALLS);
 }
 
 /// Every wall rule, vendor-specific ones first: of two that fire, the first names the wall.

@@ -26,7 +26,7 @@ async fn main() -> Result<(), twinr::Error> {
         .header_timeout(Duration::from_secs(4))
         .send()
         .await?;
-    if let Verdict::Walled { vendor, signal } = page.verdict {
+    if let Verdict::Walled { vendor, signal } = page.verdict() {
         println!("blocked by {vendor:?}: {signal}");
     }
     Ok(())
@@ -35,7 +35,7 @@ async fn main() -> Result<(), twinr::Error> {
 
 - **Profiles are data.** Chrome 155 to 159, Edge 159, Brave 159, Opera 142 and Firefox 160 to 162 on Linux, Chrome 155 to 157 on Windows, Chrome 155 to 158 and Safari 27 on macOS, and Safari 27 on iOS, one JSON file per release in `profiles/`, golden-tested against bytes captured from that release.
 - **No silent differences.** If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with a typed `Gap`.
-- **Verdicts.** `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused` or `Throttled { retry_after }` on every response; `twinr::verdict` judges any client's response the same way.
+- **Verdicts.** `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused` or `Throttled { retry_after }` from `Response::verdict`, which reads the page only when called; `twinr::verdict` judges any client's response the same way.
 - **Cookie handoff.** `SessionBuilder::user_agent` picks the profile a real browser's `User-Agent` names, so cookies it earned keep working.
 - **Built for scrapers.** Per-request `timeout`, `header_timeout` and `max_body_size`; a `BodyBudget` shared across sessions; a `Limiter` that learns each site's limit; `HintMemory`; a shared DNS `Resolver`; and `Response::attempts` with protocol, connection reuse, time to headers and wire bytes for every try.
 - **Links next to other TLS stacks.** twinr's BoringSSL is built with every symbol prefixed, so one binary can also link `boring` or `wreq`.

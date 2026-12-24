@@ -87,6 +87,18 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::InvalidHeader(_) => ("InvalidHeader", vec![]),
         Error::Cookie(_) => ("Cookie", vec![]),
         Error::Checkpoint(_) => ("Checkpoint", vec![]),
+        Error::NoPage => ("NoPage", vec![]),
+        Error::NoSubresources { persona } => ("NoSubresources", fields!(py; persona = persona)),
+        Error::Cors {
+            origin,
+            status,
+            reason,
+        } => (
+            "Cors",
+            fields!(py; origin = origin, status = status, reason = reason.to_string()),
+        ),
+        Error::Json(_) => ("Json", vec![]),
+        Error::WebSocket(_) => ("WebSocket", vec![]),
         _ => ("Error", vec![]),
     })
 }

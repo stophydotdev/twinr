@@ -51,6 +51,8 @@ pub enum ExtensionBody {
     RenegotiatedConnection(Hex),
     /// `session_ticket`: the ticket.
     Ticket(Hex),
+    /// `pre_shared_key`: the sessions offered.
+    PreSharedKey(Vec<Identity>),
     /// Any other extension, or one whose data did not parse: the raw data.
     Data(Hex),
 }
@@ -62,6 +64,15 @@ pub struct KeyShare {
     pub group: Codepoint,
     /// Length of the key exchange bytes.
     pub length: usize,
+}
+
+/// One session a `pre_shared_key` extension offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Identity {
+    /// Length of the ticket.
+    pub ticket_length: usize,
+    /// Length of the binder, the hash length of the session's cipher suite.
+    pub binder_length: usize,
 }
 
 /// The `encrypted_client_hello` extension; an outer ECH looks the same whether GREASE or real.
@@ -130,6 +141,7 @@ fn decode(kind: u16, data: &[u8]) -> Result<ExtensionBody, ParseError> {
         kind::SESSION_TICKET => ExtensionBody::Ticket(Hex(reader.rest().to_vec())),
         kind::SUPPORTED_VERSIONS => ExtensionBody::Versions(codepoints(reader.vec8()?)?),
         kind::PSK_KEY_EXCHANGE_MODES => ExtensionBody::Modes(reader.vec8()?.to_vec()),
+        kind::PRE_SHARED_KEY => ExtensionBody::PreSharedKey(identities(&mut reader)?),
         kind::KEY_SHARE => ExtensionBody::KeyShares(key_shares(reader.vec16()?)?),
         kind::ENCRYPTED_CLIENT_HELLO => ExtensionBody::Ech(ech(&mut reader)?),
         kind::RENEGOTIATION_INFO => {
@@ -164,6 +176,25 @@ fn key_shares(bytes: &[u8]) -> Result<Vec<KeyShare>, ParseError> {
     })
 }
 
+fn identities(reader: &mut Reader<'_>) -> Result<Vec<Identity>, ParseError> {
+    let tickets = Reader::new(reader.vec16()?).items(|reader| {
+        let length = reader.vec16()?.len();
+        reader.u16()?;
+        reader.u16()?;
+        Ok(length)
+    })?;
+    let binders = Reader::new(reader.vec16()?).items(|reader| Ok(reader.vec8()?.len()))?;
+    if tickets.len() != binders.len() {
+        return Err(ParseError::Malformed("a session offered without a binder"));
+    }
+    let offered = tickets.into_iter().zip(binders);
+    let identity = |(ticket_length, binder_length)| Identity {
+        ticket_length,
+        binder_length,
+    };
+    Ok(offered.map(identity).collect())
+}
+
 fn status_request(reader: &mut Reader<'_>) -> Result<StatusRequest, ParseError> {
     Ok(StatusRequest {
         status_type: reader.u8()?,
@@ -188,7 +219,7 @@ fn ech(reader: &mut Reader<'_>) -> Result<Ech, ParseError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExtensionBody, ExtensionView};
+    use super::{ExtensionBody, ExtensionView, Identity};
     use crate::hello::{Codepoint, Extension, Hex};
 
     fn body(kind: u16, data: &[u8]) -> ExtensionBody {
@@ -211,6 +242,12 @@ mod tests {
             body(17_513, &[0, 3, 2, b'h', b'2']),
             ExtensionBody::Protocols(vec!["h2".to_owned()])
         );
+        let psk = [0, 8, 0, 2, 7, 7, 0, 0, 0, 9, 0, 3, 2, 1, 1];
+        let offered = Identity {
+            ticket_length: 2,
+            binder_length: 2,
+        };
+        assert_eq!(body(41, &psk), ExtensionBody::PreSharedKey(vec![offered]));
         assert_eq!(
             body(10, &[0, 3, 0]),
             ExtensionBody::Data(Hex(vec![0, 3, 0]))

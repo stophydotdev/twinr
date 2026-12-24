@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
-use super::decode;
+use super::{Piece, Pieces, codings, decode};
 use crate::Error;
 use crate::tests::{PAGE, encoded, gzip};
 
@@ -107,4 +107,82 @@ fn five_stacked_codings_decode_and_a_sixth_is_refused() {
         ),
         "{six:?}"
     );
+}
+
+#[test]
+fn a_zstd_header_cut_anywhere_decodes_the_same() {
+    let content = [b'a'; 256];
+    let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x60, 0, 0, 1, 8, 0];
+    frame.extend_from_slice(&content);
+    assert_eq!(decoded(frame.clone(), "zstd").unwrap(), content[..]);
+    for cut in 1..frame.len() {
+        let (head, rest) = frame.split_at(cut);
+        let whole = streamed([head, rest], false).unwrap();
+        assert_eq!(whole, content, "cut at {cut}");
+    }
+}
+
+/// What `parts` of a zstd body decode to as they arrive, `flush`ed after each.
+fn streamed<const N: usize>(parts: [&[u8]; N], flush: bool) -> Result<Vec<u8>, Error> {
+    let mut pieces = Pieces::new(&codings("zstd").unwrap(), LIMIT).unwrap();
+    let mut whole = Vec::new();
+    for part in parts {
+        pieces.feed(Bytes::copy_from_slice(part));
+        drain(&mut pieces, &mut whole)?;
+        if flush && pieces.holds_back() {
+            pieces.flush();
+            drain(&mut pieces, &mut whole)?;
+        }
+    }
+    pieces.end();
+    drain(&mut pieces, &mut whole)?;
+    Ok(whole)
+}
+
+fn drain(pieces: &mut Pieces, whole: &mut Vec<u8>) -> Result<(), Error> {
+    while let Piece::Decoded(piece) = pieces.next()? {
+        whole.extend_from_slice(&piece);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_zstd_frame_that_does_not_match_its_checksum_is_refused() {
+    let page = PAGE.repeat(2000);
+    let sound = compress_to_vec(&page[..], CompressionLevel::Fastest);
+    assert_eq!(sound[4] & 4, 4, "the frame carries a checksum");
+    let mut corrupt = sound.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    let twice = [&corrupt[..], &sound].concat();
+    for flush in [false, true] {
+        let halves = |body: &[u8]| {
+            let (head, rest) = body.split_at(body.len() / 2);
+            streamed([head, rest], flush)
+        };
+        assert_eq!(halves(&sound).unwrap(), page);
+        for body in [&corrupt, &twice] {
+            assert!(matches!(halves(body), Err(Error::Decode { .. })), "{flush}");
+        }
+    }
+    assert_eq!(decoded(sound, "zstd").unwrap(), page);
+    assert!(matches!(
+        decoded(corrupt, "zstd"),
+        Err(Error::Decode { .. })
+    ));
+}
+
+#[test]
+fn a_zstd_frame_is_refused_over_its_checksum_size_and_reserved_bit_under_another_coding_too() {
+    let stacked = b"\x28\xb5\x2f\xfd\x24\x0a\x51\0\0\x8f\x02\x80hello\n\x03\0\0\0\0";
+    let empty = b"\x28\xb5\x2f\xfd\x24\0\x01\0\0\x99\xe9\xd8\x51";
+    let short = b"\x28\xb5\x2f\xfd\x24\x01\x01\0\0\x99\xe9\xd8\x51";
+    let long = b"\x28\xb5\x2f\xfd\x20\x01\x11\0\0ab";
+    let reserved = b"\x28\xb5\x2f\xfd\x2c\0\x01\0\0\x99\xe9\xd8\x51";
+    assert_eq!(streamed([&empty[..]], false).unwrap(), b"");
+    for body in [&short[..], long, reserved] {
+        let refused = streamed([body], false);
+        assert!(matches!(refused, Err(Error::Decode { .. })), "{refused:?}");
+    }
+    let refused = decoded(stacked.to_vec(), "br, zstd");
+    assert!(matches!(refused, Err(Error::Decode { .. })), "{refused:?}");
 }

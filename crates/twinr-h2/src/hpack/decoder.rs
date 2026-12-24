@@ -15,6 +15,16 @@ pub struct Decoder {
     size_update_owed: bool,
 }
 
+/// `text` for the table to keep: a copy when it is `raw`, a slice of the connection's read buffer,
+/// which one short entry would otherwise keep whole for as long as it stays in the table.
+fn unpinned(text: &Bytes, raw: bool) -> Bytes {
+    if raw {
+        Bytes::copy_from_slice(text)
+    } else {
+        text.clone()
+    }
+}
+
 impl Decoder {
     /// A decoder whose peer may grow the dynamic table up to `limit` bytes, the
     /// `SETTINGS_HEADER_TABLE_SIZE` we advertised. A `limit` under the starting 4,096 bytes
@@ -115,7 +125,11 @@ impl Decoder {
         let (value, value_huffman) = decode_string(src)?;
         let field = Field { name, value };
         if indexing == Indexing::Incremental {
-            self.table.insert(field.clone());
+            let raw_name = source == LiteralName::New { huffman: false };
+            self.table.insert(Field {
+                name: unpinned(&field.name, raw_name),
+                value: unpinned(&field.value, !value_huffman),
+            });
         }
         Ok(Representation::Literal(Literal {
             field,

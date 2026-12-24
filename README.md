@@ -23,7 +23,7 @@
 
 If a page loads in your browser but your code gets a 403, the request usually gave itself away before the first header. Bot walls such as Cloudflare, Akamai and DataDome read the TLS handshake, the HTTP/2 frames and the header order, and a `User-Agent` alone doesn't change those.
 
-twinr sends the same TLS `ClientHello`, HTTP/2 settings, header order and client hints as Chrome, Firefox or Safari, byte for byte. Every response also comes with a verdict, so you know when a wall answered instead of the page. [Stophy](https://stophy.dev) uses twinr for every page it reads without a browser.
+twinr sends the same TLS `ClientHello`, HTTP/2 settings, header order and client hints as Chrome, Firefox or Safari, byte for byte. Every response can also be judged, so you know when a wall answered instead of the page. [Stophy](https://stophy.dev) uses twinr for every page it reads without a browser.
 
 twinr does not run JavaScript. A wall that scores the page with a script needs a real browser. Pass that browser's cookies and `User-Agent` to a twinr session and continue from there.
 
@@ -48,10 +48,10 @@ Prebuilt for Linux (x64 and arm64, glibc and musl), macOS (x64 and arm64), and W
 ## Features
 
 - Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each compared in CI with bytes captured from the real browser.
-- A verdict on every response: `Ok`, `Walled`, `Throttled`, `Refused` or `Hollow`. It names the wall, such as Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva or AWS WAF.
-- One HTTP/2 connection per origin, shared by parallel requests, as Chrome does.
+- A verdict on any response, worked out only when you ask: `Ok`, `Walled`, `Throttled`, `Refused` or `Hollow`. It names the wall, such as Cloudflare, Akamai, DataDome, HUMAN, Kasada, Imperva or AWS WAF.
+- One HTTP/2 connection per origin and proxy, shared by parallel requests; requests sent without cookies get their own, as in Chrome.
 - Sessions built from a real browser's `User-Agent`, with its cookies imported.
-- HTTP and SOCKS5 proxies with logins.
+- HTTP and SOCKS5 proxies with logins. By default hosts are looked up on your machine first, to refuse private addresses.
 - A per-site concurrency limiter, a shared DNS cache and a shared memory cap for response bodies.
 - Private and loopback addresses are refused on every redirect, and credentials are dropped when a redirect leaves the origin.
 - Its BoringSSL is symbol-prefixed, so it links next to `boring` or `wreq` in one binary.
@@ -79,11 +79,11 @@ let page = session.get("https://example.com/").send().await?;
 |---|---|
 | `Ok` | The page answered |
 | `Walled { vendor, signal }` | A bot wall answered. `signal` names the rule |
-| `Throttled { retry_after }` | A 429, or a 503 with `Retry-After` |
+| `Throttled { retry_after }` | A 429, or a 503 with a valid `Retry-After` |
 | `Refused` | A 403, 418 or 999 with no known wall |
 | `Hollow` | A small HTML page with nothing visible, such as a JavaScript shell |
 
-`twinr::verdict(status, &headers, &body)` judges a response from any client.
+`page.verdict()` in Rust, `page.verdict` in Node.js and Python. `twinr::verdict(status, &headers, &body)` judges a response from any client.
 
 ## Compared
 

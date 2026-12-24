@@ -47,7 +47,12 @@ export type AnyTwinrError =
   | DecodeError
   | InvalidHeaderError
   | CookieError
-  | CheckpointError;
+  | CheckpointError
+  | NoPageError
+  | NoSubresourcesError
+  | CorsError
+  | JsonError
+  | WebSocketError;
 
 /** The `twinr::Error` variant an error carries, one per error class. */
 export type TwinrErrorCode = ErrorCode;
@@ -232,6 +237,33 @@ export class CookieError extends TwinrError {
 export class CheckpointError extends TwinrError {
   declare readonly code: "Checkpoint";
 }
+/** A tab was asked for a page's request with no page open. */
+export class NoPageError extends TwinrError {
+  declare readonly code: "NoPage";
+}
+/** The persona holds no capture of the requests its browser's pages make. */
+export class NoSubresourcesError extends TwinrError {
+  declare readonly code: "NoSubresources";
+  declare readonly persona: string;
+}
+/** CORS keeps the answer of another origin from the page that asked. */
+export class CorsError extends TwinrError {
+  declare readonly code: "Cors";
+  /** The origin that answered. */
+  declare readonly origin: string;
+  /** The status it answered with, or `null` when it was not asked. */
+  declare readonly status: number | null;
+  /** What CORS found wrong. */
+  declare readonly reason: string;
+}
+/** A JSON body did not serialize. */
+export class JsonError extends TwinrError {
+  declare readonly code: "Json";
+}
+/** A WebSocket did not open, or failed. */
+export class WebSocketError extends TwinrError {
+  declare readonly code: "WebSocket";
+}
 
 /** The error class for each `code`; `satisfies` fails to compile when a code has none. */
 export const errorClasses = {
@@ -269,4 +301,9 @@ export const errorClasses = {
   InvalidHeader: InvalidHeaderError,
   Cookie: CookieError,
   Checkpoint: CheckpointError,
+  NoPage: NoPageError,
+  NoSubresources: NoSubresourcesError,
+  Cors: CorsError,
+  Json: JsonError,
+  WebSocket: WebSocketError,
 } satisfies Record<ErrorCode, new (detail: { code: ErrorCode; message: string }) => TwinrError>;

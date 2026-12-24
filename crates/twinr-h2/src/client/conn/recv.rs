@@ -167,11 +167,18 @@ impl Conn {
             let reason = "DATA beyond the stream window";
             Err((ErrorCode::FLOW_CONTROL_ERROR, Error::Malformed(reason)))
         };
-        if result.is_ok() && !buffered && payload_len > 0 && !self.held.contains(&stream_id) {
+        let tunnel = stream.is_tunnel();
+        if result.is_ok()
+            && !buffered
+            && !tunnel
+            && payload_len > 0
+            && !self.held.contains(&stream_id)
+        {
             self.held.push(stream_id);
         }
         let (undelivered, consumed) = match (&result, buffered) {
             (Err(_), _) => (payload_len, 0),
+            (Ok(()), _) if tunnel => (payload_len, 0),
             (Ok(()), true) => (0, payload_len),
             (Ok(()), false) => (0, 0),
         };
@@ -275,6 +282,9 @@ impl Conn {
             ErrorCode::REFUSED_STREAM => Error::Refused,
             code => Error::Reset(code),
         });
+        if reset.code == ErrorCode::HTTP_1_1_REQUIRED {
+            self.shared.allow_tunnels(false);
+        }
         Ok(())
     }
 }

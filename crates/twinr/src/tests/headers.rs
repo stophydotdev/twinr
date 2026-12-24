@@ -105,7 +105,7 @@ async fn a_request_may_repeat_but_never_contradict_what_the_session_sends() {
     );
     let busy = german.get(&server.url("/busy")).send().await.unwrap();
     let wait = Some(Duration::from_secs(5));
-    assert_eq!(busy.verdict, Verdict::Throttled { retry_after: wait });
+    assert_eq!(busy.verdict(), Verdict::Throttled { retry_after: wait });
 }
 
 const CONTRADICTING: [(&str, &str); 6] = [

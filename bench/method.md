@@ -21,7 +21,7 @@
 ### What the numbers do not show
 
 - twinr's first row is its Rust API; every other row, twinr-node's and twinr-python's included, goes through a Python or Node binding, whose interpreter, GIL and FFI costs are part of its numbers. The engine-thread column is the nearest engine-to-engine view this benchmark has. The engine under wreq-python and wreq-js ships no prebuilt Rust-level package, so its own Rust benchmark was not rebuilt or reproduced here.
-- twinr also classifies every response for bot walls, and that work is in its numbers.
-- twinr does not resume TLS sessions: every new connection is a full handshake. Each session here dials once, so resumption would only help a client that shares tickets across sessions; cold start is a full handshake for every client.
+- twinr classified every response for bot walls when these were measured, and that work is in its numbers. Since 0.4.0 it does so only when asked, which the clients here do not.
+- twinr resumes TLS only within a session, and each session here dials once, so every new connection is a full handshake: cold start is one for every client.
 - The server's ring provider has no post-quantum key exchange, so every client agrees on X25519 here, where a Cloudflare or Google server would pick X25519MLKEM768.
 - The machine is shared: another workload ran during the runs. Each table shows the load average around its scenario, and the rotating order spreads that noise over every client.

@@ -17,7 +17,7 @@ Node.js 20 or later, ESM and CommonJS, written in TypeScript. Prebuilt for Linux
 ## Features
 
 - Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each checked against bytes captured from the real browser
-- A verdict on every response, for 17 bot-wall vendors and captcha gates
+- A verdict on any response, worked out when read, for 17 bot-wall vendors and captcha gates
 - Parallel requests share one HTTP/2 connection, as Chrome's do
 - Sessions built from a real browser's `User-Agent`, for cookie handoff
 - HTTP, SOCKS5 and SOCKS5h proxies with login
