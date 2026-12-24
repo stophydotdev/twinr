@@ -399,6 +399,11 @@ async fn order(session: &Session) -> Result<(), twinr::Error> {
 
 `tab.follow("/next")` clicks a link.
 
+If you parse and run the page yourself, more methods keep the tab in step with it:
+
+- `tab.open_stream(url)` and `tab.follow_stream(url)` return as soon as the headers are there, so you can parse the page while it downloads. Read the rest [chunk by chunk](#read-a-body-as-it-arrives-in-rust). The tab is on the new page from then on, and its scripts and fetches can go out at once.
+- `tab.update_url("/item/2")` is what `history.pushState` and `replaceState` do to the address. Nothing is sent, and the next requests have the new address as their `referer`. A page cannot take an address of another origin: that fails with `Error::Conflict`.
+
 In Rust, without a tab, `session.post(url).form(&[("size", "small")])` sends a form with no page behind it, and `.query(&[("page", "2")])` adds to the address.
 
 ## Send JSON
@@ -482,6 +487,8 @@ async fn watch(session: &Session) -> Result<(), twinr::Error> {
 - `receive` has no time limit. Wrap it in `tokio::time::timeout` if you need one: cancelling it loses nothing.
 - `receive` returns `None` once the server closes the socket.
 - `socket.close(1000, "")` closes it from your side. A page may close only with 1000 or 3000 to 4999.
+
+If the page is open in a `Tab`, use `tab.websocket("/live")` instead. In a `tab.frame()?` the socket then gets the cookies of a page inside another, which `session.websocket` cannot know.
 
 The socket opens on an HTTP/2 connection the session already has to that host, if the server allows it, as in Chrome. Otherwise it gets a connection of its own. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
 

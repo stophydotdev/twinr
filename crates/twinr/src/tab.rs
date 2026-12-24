@@ -3,10 +3,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use url::Url;
 
 use crate::error::Error;
-use crate::navigation::Frame;
 use crate::redirect::ReferrerPolicy;
 use crate::request::RequestBuilder;
-use crate::response::Response;
 use crate::session::Session;
 use crate::site::{Ancestors, Document};
 use crate::subresource::{Credentials, Kind, Load, Subresource};
@@ -97,47 +95,6 @@ impl Tab {
         })
     }
 
-    /// Navigates to `url` as if typed in the address bar: no `referer`, whatever page is open. A
-    /// [`frame`](Self::frame) loads `url`, resolved against the page above it, as its `src`.
-    ///
-    /// # Errors
-    ///
-    /// What [`RequestBuilder::send`] fails with, and in a frame [`Error::InvalidUrl`] for a URL
-    /// that does not resolve.
-    pub async fn open(&self, url: &str) -> Result<Response, Error> {
-        let Some(parent) = &self.parent else {
-            return self.navigate(self.session.get(url), true).await;
-        };
-        let target = resolved(Some(parent), url)?;
-        let request = Self::from(self.session.get(target.as_str()), Some(parent.clone()));
-        self.navigate(request, true).await
-    }
-
-    /// Follows a link to `url`, resolved against the open page, as a click on it there.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidUrl`] for a link that does not resolve, and what
-    /// [`RequestBuilder::send`] fails with.
-    pub async fn follow(&self, url: &str) -> Result<Response, Error> {
-        let (target, page) = self.resolve(url)?;
-        let request = Self::from(self.session.get(target.as_str()), page);
-        self.navigate(request, false).await
-    }
-
-    /// Submits `fields` as a URL-encoded form with `POST` to `action`, resolved against the open
-    /// page, as a submit button there sends it.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidUrl`] for an action that does not resolve, and what
-    /// [`RequestBuilder::send`] fails with.
-    pub async fn submit(&self, action: &str, fields: &[(&str, &str)]) -> Result<Response, Error> {
-        let (target, page) = self.resolve(action)?;
-        let request = self.session.post(target.as_str()).form(fields);
-        self.navigate(Self::from(request, page), false).await
-    }
-
     /// A `fetch()` or `XMLHttpRequest` with `method` to `url`, resolved against the open page, as
     /// that page's JavaScript sends one: `sec-fetch-*`, `origin`, `referer`, `priority`, cookies
     /// and the HTTP/2 priority follow from the page. The tab stays on it. `delete`, `get`, `head`,
@@ -225,6 +182,14 @@ impl Tab {
         }
     }
 
+    pub(crate) const fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub(crate) fn opened(&self) -> Option<Document> {
+        self.page().map(|page| page.document)
+    }
+
     fn above(&self) -> Option<&Ancestors> {
         self.parent.as_ref().map(|parent| &parent.document.within)
     }
@@ -235,32 +200,6 @@ impl Tab {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
-
-    fn resolve(&self, url: &str) -> Result<(Url, Option<Page>), Error> {
-        let page = self.page();
-        Ok((resolved(page.as_ref(), url)?, page))
-    }
-
-    fn from(request: RequestBuilder, page: Option<Page>) -> RequestBuilder {
-        match page {
-            Some(page) => request
-                .header("referer", page.document.url.as_str().to_owned())
-                .referrer_policy(page.policy),
-            None => request,
-        }
-    }
-
-    /// Sends `request` and opens what answers; a page above has `loaded` it, or the user went there.
-    async fn navigate(&self, request: RequestBuilder, loaded: bool) -> Result<Response, Error> {
-        let frame = self.above().cloned().map(|within| Frame { within, loaded });
-        let response = request.framed(frame).send().await?;
-        let page = Page {
-            document: self.document(response.url.clone()),
-            policy: ReferrerPolicy::from_headers(&response.headers),
-        };
-        *self.page.lock().unwrap_or_else(PoisonError::into_inner) = Some(page);
-        Ok(response)
-    }
 }
 
 fn resolved(page: Option<&Page>, url: &str) -> Result<Url, Error> {
@@ -270,3 +209,5 @@ fn resolved(page: Option<&Page>, url: &str) -> Result<Url, Error> {
     };
     target.map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}")))
 }
+
+mod navigate;

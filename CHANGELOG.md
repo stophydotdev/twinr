@@ -19,6 +19,9 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `Tab::fetch` follows CORS as Chrome does. It asks with an `OPTIONS` when a request needs leave, on the connection for requests without cookies and through the same proxy, and reuses the leave for as long as Chrome does. An answer the page may not read fails with `Error::Cors`, and one it may read shows only the headers a page sees. `RequestBuilder::no_cors` sends without asking, and `ignore_cors` gives a caller that is no page the whole answer.
 - `Tab::load` sends what a page loads: module scripts, stylesheets, images, fonts, worker scripts, `EventSource` and `sendBeacon`, beside the classic scripts. `Tab::frame` is an `<iframe>`, whose requests carry the cookies and `sec-fetch-*` of a page inside another. All of it, and the preflight, is persona data captured from Chrome 155 to 159 on Linux.
 - A WebSocket opens on the page's own HTTP/2 connection when the server allows it (RFC 8441), as Chrome does, also through an HTTP or SOCKS5 proxy, and so needs no tunnel of its own. Otherwise it speaks HTTP/1.1. The handshake matches the bytes captured from Chrome 155 to 159, Edge 159, Brave 159 and Opera 142.
+- `Tab::open_stream` and `Tab::follow_stream` navigate as `open` and `follow` do and return at the response's head, so a page can be parsed, and send its own requests, while it downloads.
+- `Tab::websocket` opens a WebSocket from the open page. In a frame it sends and keeps the cookies of a page inside another.
+- `Tab::update_url` gives the open page a new URL without a request, as `history.pushState` and `replaceState` do. The page keeps its referrer policy and its place in the pages above it.
 
 ### Changed
 
