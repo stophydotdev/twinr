@@ -8,7 +8,7 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use twinr_h2::{Charge, Client, Driver, Request};
-use twinr_tls::{Alpn, TlsStream, ffi, negotiated_alpn};
+use twinr_tls::{Alpn, RecordStream, ffi, negotiated_alpn};
 use url::Url;
 
 use super::Inner;
@@ -52,7 +52,7 @@ impl Line<'_> {
 /// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
 pub(super) enum H2<'pool> {
     Open(Client),
-    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
+    Dialed(Client, Box<Driver<RecordStream<Wire>>>, Opening<'pool>),
 }
 
 /// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
@@ -72,7 +72,7 @@ impl Opening<'_> {
 
 /// A connection just dialed, by the protocol the server chose.
 enum Dialed {
-    H2(Client, Box<Driver<TlsStream<Wire>>>),
+    H2(Client, Box<Driver<RecordStream<Wire>>>),
     H1(Conn),
 }
 
@@ -133,7 +133,7 @@ impl Inner {
         if negotiated_alpn(&tls) != Some(Alpn::H2) {
             return Ok(Dialed::H1(Conn::new(tls)));
         }
-        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
+        let (client, driver) = twinr_h2::connect(RecordStream::new(tls), &self.persona.h2);
         Ok(Dialed::H2(client, Box::new(driver)))
     }
 

@@ -1,7 +1,7 @@
 Third-party notices
 
-twinr's profiles are checked against data from other projects. Nothing below is linked into
-twinr's code. The crates, npm packages and wheels ship this file after the licences of what they
+twinr's profiles are checked against data from other projects, and its TLS record layer is adapted
+from one. The crates, npm packages and wheels ship this file after the licences of what they
 do link, BoringSSL and the Rust crates, which `python3 xtask/notices.py` writes.
 
 leyline-http
@@ -31,3 +31,13 @@ BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR P
 NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
 DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+leyline-bssl 0.3.2 and leyline-bssl-tokio 0.3.2
+https://github.com/manaforged/leyline-http
+Leyline, Copyright 2026 Manaforge Technologies, LLC.
+License: Apache-2.0, http://www.apache.org/licenses/LICENSE-2.0
+
+crates/twinr-tls/src/records.rs, crates/twinr-tls/src/records/ and crates/twinr-tls/src/ffi/aead.rs
+are adapted from the src/records.rs of both crates. Changed: the secrets come from BoringSSL's key
+log, the limits, alerts and KeyUpdate timing follow BoringSSL, connections share a read buffer per
+thread, and kernel TLS is left out.
