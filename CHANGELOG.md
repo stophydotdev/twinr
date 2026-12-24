@@ -51,7 +51,7 @@ There is no 0.3.0.
 - Every wheel and every npm platform package carries `THIRD_PARTY_NOTICES`. The 0.2.0 ones were published without it.
 - A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
 - An error for a redirect to an invalid URL or an unknown scheme no longer repeats the URL, and `Debug` of a `Tab` or a `WebSocketBuilder` shows only origins: both could carry a password or a token.
-- Chrome on Windows and macOS names `Google Chrome` in `sec-ch-ua` and `sec-ch-ua-full-version-list`, in the order each version sends its brands. It sent only the `Chromium` of the test build it was captured from. Hints given to `user_agent_data` or `user_agent_hint` there must now name `Google Chrome` too.
+- Chrome names `Google Chrome` in `sec-ch-ua` and `sec-ch-ua-full-version-list`, in the order each version sends its brands. It sent only the `Chromium` of the test build it was captured from. The Linux profiles are recorded again from Google Chrome itself, 159 from 159.0.8154.112. Hints given to `user_agent_data` or `user_agent_hint` must now name `Google Chrome` too.
 - A form sent over HTTP/2 as Chrome, Edge, Brave or Opera has `content-type` and `origin` where Chrome has them. They came before `upgrade-insecure-requests`, which no such browser sends.
 - A request that never gets a slot from the limiter fails with `Overloaded`; now and then it was `Timeout`.
 - `https://` URLs whose host ends in a dot connect; the certificate was matched with the dot.

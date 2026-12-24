@@ -184,7 +184,7 @@ pub(crate) mod tests {
             rebuilt.push(capture);
         }
         let ja3_hash = |capture: &Capture| capture.fingerprints.clone().unwrap().ja3_hash;
-        assert_eq!(ja3_hash(&rebuilt[0]), "83a417674ded1741d6e1d447bf67602f");
+        assert_eq!(ja3_hash(&rebuilt[0]), "c0d7ebb18dcd975db3671c24823341c3");
         assert_ne!(ja3_hash(&rebuilt[0]), ja3_hash(&rebuilt[1]));
         assert_eq!(rebuilt[0].http2, rebuilt[1].http2);
     }

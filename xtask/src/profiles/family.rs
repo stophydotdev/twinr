@@ -1,5 +1,5 @@
-//! Downloads Edge, Brave or Opera for Linux, Chromium-based browsers whose own release channels
-//! publish a `.deb` of every build: packages.microsoft.com, Brave's GitHub releases and
+//! Downloads Google Chrome, Edge, Brave or Opera for Linux, whose own release channels publish a
+//! `.deb` of every build: dl.google.com, packages.microsoft.com, Brave's GitHub releases and
 //! get.geo.opera.com.
 
 use std::path::Path;
@@ -9,6 +9,9 @@ use super::browser::Browser;
 use super::download::{Build, fetch_unpacked, room_for_a_browser, succeeds, text};
 use super::say;
 
+const CHROME_VERSIONS: &str = "https://versionhistory.googleapis.com/v1/chrome/platforms/linux/channels/stable/versions?pageSize=1000";
+const CHROME_POOL: &str =
+    "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/";
 const EDGE_POOL: &str =
     "https://packages.microsoft.com/repos/edge/pool/main/m/microsoft-edge-stable/";
 const BRAVE_RELEASES: &str =
@@ -26,6 +29,11 @@ pub(super) fn download(browser: Browser, major: u32, into: &Path) -> Result<Buil
     }
     room_for_a_browser()?;
     let (version, url, binary) = match browser {
+        Browser::Chrome => {
+            let version = newest(&listing(CHROME_VERSIONS, "\"version\": \"", "\"")?, major)?;
+            let url = format!("{CHROME_POOL}google-chrome-stable_{version}-1_amd64.deb");
+            (version, url, "opt/google/chrome/chrome")
+        }
         Browser::Edge => {
             let version = newest(
                 &listing(EDGE_POOL, "microsoft-edge-stable_", "-1_amd64.deb")?,
@@ -46,9 +54,7 @@ pub(super) fn download(browser: Browser, major: u32, into: &Path) -> Result<Buil
             let url = format!("{OPERA_RELEASES}{version}/linux/opera-stable_{version}_amd64.deb");
             (version, url, "usr/lib/x86_64-linux-gnu/opera-stable/opera")
         }
-        Browser::Chrome | Browser::Firefox => {
-            return Err(format!("{} is not downloaded here", browser.name()));
-        }
+        Browser::Firefox => return Err("firefox is not downloaded here".to_owned()),
     };
     say(&format!(
         "{} {major}: downloading {version}",

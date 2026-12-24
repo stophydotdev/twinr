@@ -25,7 +25,7 @@ pub struct Persona {
     /// The version the browser reports, such as `156.0.0.0`.
     pub version: String,
     /// The exact build captured, as its `--version` prints it, such as
-    /// `Chromium 156.0.8078.129`.
+    /// `Google Chrome 156.0.8078.79`.
     pub build: String,
     /// The operating system, such as `linux`.
     pub platform: String,

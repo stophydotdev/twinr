@@ -79,7 +79,7 @@ describe("Session", () => {
   });
 
   test("a browser's user agent and userAgentData pick its persona", async () => {
-    const userAgentData = { brands: [{ brand: "Chromium", version: `${NEWEST_CHROME}` }], mobile: false, platform: "Linux" };
+    const userAgentData = { brands: ["Google Chrome", "Chromium"].map((brand) => ({ brand, version: `${NEWEST_CHROME}` })), mobile: false, platform: "Linux" };
     const options = { browser: undefined, os: undefined, userAgent: chromeAgent(NEWEST_CHROME), userAgentData };
     await session(options).get(`${server.url}/page`);
     const fromAgent = seen.at(-1).headers;
