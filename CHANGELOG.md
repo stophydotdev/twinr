@@ -32,6 +32,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Fixed
 
+- Every wheel and every npm platform package carries `THIRD_PARTY_NOTICES`. The 0.2.0 ones were published without it.
 - A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
 - An error for a redirect to an invalid URL or an unknown scheme no longer repeats the URL, and `Debug` of a `Tab` or a `WebSocketBuilder` shows only origins: both could carry a password or a token.
 - Chrome on Windows and macOS names `Google Chrome` in `sec-ch-ua` and `sec-ch-ua-full-version-list`, in the order each version sends its brands. It sent only the `Chromium` of the test build it was captured from. Hints given to `user_agent_data` or `user_agent_hint` there must now name `Google Chrome` too.
