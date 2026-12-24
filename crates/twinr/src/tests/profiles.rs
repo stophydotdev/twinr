@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use twinr_capture::Capture;
+use twinr_capture::profile::Subresources;
 use twinr_tls::Roots;
 
 use crate::{Browser, Persona, PrivateAddresses, Session};
@@ -66,6 +67,31 @@ pub(crate) fn captured(browser: Browser, major: u32) -> Capture {
     Capture::from_json(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// The golden files of each profile that holds how its browser's pages send requests.
+fn subresources(browser: Browser) -> impl Iterator<Item = String> {
+    let captured = every_profile().filter(move |(of, major)| {
+        *of == browser && profile(browser, *major).subresources.is_some()
+    });
+    captured.flat_map(|(_, major)| {
+        Subresources::MODES.map(|mode| format!("{major}.{mode}.subresources.json"))
+    })
+}
+
+fn resumed(browser: Browser) -> impl Iterator<Item = String> {
+    let captured = every_profile()
+        .filter(move |(of, major)| *of == browser && profile(browser, *major).tls.resumption);
+    captured.map(|(_, major)| format!("{major}.resumed.capture.json"))
+}
+
+fn websockets(browser: Browser) -> impl Iterator<Item = String> {
+    let captured = every_profile().filter(move |(of, major)| {
+        *of == browser && !profile(browser, *major).headers.websocket.is_empty()
+    });
+    captured.flat_map(|(_, major)| {
+        ["websocket", "websocket-plain"].map(|kind| format!("{major}.{kind}.capture.json"))
+    })
+}
+
 #[test]
 fn every_profile_has_a_golden_capture() {
     for &browser in Browser::ALL {
@@ -83,6 +109,7 @@ fn every_profile_has_a_golden_capture() {
             "156.capture-2.json",
             "159.accept-ch.json",
             "159.critical-ch.json",
+            "159.resumed-tls12.capture.json",
         ];
         let safari = ["27.link.capture.json", "27.form.capture.json"];
         let third_party = super::golden::third_party::files(browser);
@@ -94,6 +121,9 @@ fn every_profile_has_a_golden_capture() {
             .chain(http1.flat_map(|(_, major)| {
                 ["http1", "plain"].map(|kind| format!("{major}.{kind}.capture.json"))
             }))
+            .chain(resumed(browser))
+            .chain(websockets(browser))
+            .chain(subresources(browser))
             .chain(extras.chain(["os.json"]).map(str::to_owned))
             .chain(third_party)
             .chain(super::os_captures::os_files(browser))

@@ -6,8 +6,9 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::http2::PAGE;
+use crate::answers::{Answers, PAGE};
 use crate::tls::Hex;
+use crate::websocket;
 
 const MAX_HEAD: usize = 1 << 16;
 const MAX_REQUESTS: usize = 8;
@@ -31,7 +32,7 @@ const FORM: &[u8] = b"<!doctype html><title>twinr capture</title><form method=po
 pub struct Http1Request {
     /// The request line through the empty line that ends the head, exactly as sent.
     pub head: String,
-    /// The body its `content-length` announced.
+    /// The body its `content-length` announced, or the frames sent after a WebSocket handshake.
     pub body: Hex,
 }
 
@@ -71,19 +72,37 @@ impl Http1Request {
 
 /// Reads requests and answers each until the client sends its form, closes, goes quiet, or
 /// sends [`MAX_REQUESTS`]. `GET /` gets the [`FORM`] page, the form the captured page, and
-/// anything else, such as `/favicon.ico`, a 404.
+/// anything else, such as `/favicon.ico`, a 404. `GET /websocket` gets a page that opens a
+/// `WebSocket`, whose handshake is accepted and its frames read. A server that captures
+/// subresources answers one request with its page and closes, so each comes on a connection of its
+/// own.
 pub(crate) fn exchange(
     stream: &mut (impl Read + Write),
+    answers: Answers,
     requests: &mut Vec<Http1Request>,
 ) -> Result<(), Error> {
     let mut unread = Vec::new();
     while requests.len() < MAX_REQUESTS {
-        let Some(request) = next_request(stream, &mut unread)? else {
+        let Some(mut request) = next_request(stream, &mut unread)? else {
             return Ok(());
         };
+        if answers.subresources {
+            stream.write_all(&answered(answers, &request))?;
+            stream.flush()?;
+            requests.push(request);
+            return Ok(());
+        }
+        let upgraded = websocket::record(stream, &mut unread, &mut request);
+        if !matches!(upgraded, Ok(false)) {
+            requests.push(request);
+            return upgraded.map(|_| ());
+        }
         let form = request.method() == "POST";
         let answer = match (request.method(), request.target()) {
             ("GET", "/") => answer("200 OK", "Set-Cookie: twinr=1; Path=/\r\n", FORM),
+            ("GET", "/websocket") => {
+                answer("200 OK", "Set-Cookie: twinr=1; Path=/\r\n", websocket::PAGE)
+            }
             (_, "/form") => answer("200 OK", "", PAGE),
             _ => answer("404 Not Found", "", b""),
         };
@@ -95,6 +114,18 @@ pub(crate) fn exchange(
         }
     }
     Ok(())
+}
+
+fn answered(answers: Answers, request: &Http1Request) -> Vec<u8> {
+    let mut extra = String::new();
+    for (name, value) in answers.headers() {
+        extra.extend([name, ": ", value, "\r\n"]);
+    }
+    answer(
+        "200 OK",
+        &format!("Connection: close\r\n{extra}"),
+        &answers.page(request.target(), request.header("host").unwrap_or_default()),
+    )
 }
 
 fn answer(status: &str, extra: &str, body: &[u8]) -> Vec<u8> {
@@ -165,7 +196,7 @@ fn fill(stream: &mut impl Read, unread: &mut Vec<u8>) -> Result<bool, Error> {
 mod tests {
     use std::io::{Cursor, Read, Write};
 
-    use super::{Http1Request, exchange};
+    use super::{Answers, Http1Request, exchange};
 
     struct Client {
         sent: Cursor<Vec<u8>>,
@@ -200,7 +231,7 @@ mod tests {
             answers: Vec::new(),
         };
         let mut requests = Vec::new();
-        exchange(&mut client, &mut requests).unwrap();
+        exchange(&mut client, Answers::default(), &mut requests).unwrap();
         let heads: Vec<&str> = requests
             .iter()
             .map(|request| request.head.as_str())
@@ -226,7 +257,7 @@ mod tests {
                 sent: Cursor::new(sent.as_bytes().to_vec()),
                 answers: Vec::new(),
             };
-            let outcome = exchange(&mut client, &mut Vec::new());
+            let outcome = exchange(&mut client, Answers::default(), &mut Vec::new());
             assert_eq!(outcome.is_err(), fails, "{sent:?}");
         }
     }

@@ -47,8 +47,8 @@ fn a_missing_extension_runs_only_once_accepted() {
 fn a_locale_updates_accept_language_and_contradictions_fail() {
     let base = || SessionBuilder::new().persona(chromium());
     let sent = |builder: SessionBuilder| {
-        let inner = &builder.build().unwrap().inner;
-        let mut templates = [&inner.template, &inner.http1, &inner.http1_insecure].into_iter();
+        let shared = &builder.build().unwrap().inner.templates;
+        let mut templates = [&shared.navigation, &shared.http1, &shared.http1_insecure].into_iter();
         let values = templates.by_ref().flatten().filter_map(|(name, value)| {
             let language = name.eq_ignore_ascii_case(b"accept-language");
             language.then(|| value.clone().unwrap())
@@ -121,6 +121,24 @@ fn a_session_is_an_identity_someone_chose() {
         .browser(Browser::Chrome)
         .build();
     assert!(matches!(both, Err(Error::Conflict(_))), "{both:?}");
+}
+
+#[test]
+fn live_sessions_share_one_persona_and_the_templates_of_their_accept_language() {
+    let locale = |tag: &str| {
+        let builder = SessionBuilder::new().persona(chromium()).locale(tag);
+        builder.build().unwrap()
+    };
+    let (first, second, german) = (locale("en-US"), locale("en-US"), locale("de-DE"));
+    let [first, second, german] = [&first, &second, &german].map(|session| &session.inner);
+    assert!(Arc::ptr_eq(&first.templates, &second.templates));
+    assert!(!Arc::ptr_eq(&first.templates, &german.templates));
+    assert!(Arc::ptr_eq(&first.persona, &german.persona));
+    let mut edited = chromium();
+    edited.timezone = "Europe/Berlin".to_owned();
+    let edited = SessionBuilder::new().persona(edited).build().unwrap();
+    assert!(!Arc::ptr_eq(&first.persona, &edited.inner.persona));
+    assert_eq!(edited.persona().timezone, "Europe/Berlin");
 }
 
 #[test]

@@ -2,8 +2,9 @@ use bytes::{Bytes, BytesMut};
 use twinr_h2::frame::{Continuation, Frame, Headers, PREFACE, Ping, StreamId};
 use twinr_h2::hpack::{self, Literal, Representation};
 
-use super::{CLIENT_HINTS, Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE, response_headers};
+use super::{Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE, response_headers};
 use crate::Error;
+use crate::answers::{Answers, CLIENT_HINTS};
 use crate::tls::Hex;
 
 const HEADER_BLOCK: &str =
@@ -117,11 +118,15 @@ fn a_client_may_send_at_most_64_kib_before_its_request() {
 
 #[test]
 fn asking_for_client_hints_names_every_one_as_accepted_and_critical() {
-    let decoded = |ask| {
+    let decoded = |client_hints| {
+        let answers = Answers {
+            client_hints,
+            subresources: false,
+        };
         let mut representations = Vec::new();
         let mut decoder = hpack::Decoder::new(4_096);
         decoder
-            .decode_representations(response_headers(ask), &mut representations)
+            .decode_representations(response_headers(answers), &mut representations)
             .unwrap();
         let field = |representation: Representation| match representation {
             Representation::Indexed { field, .. }

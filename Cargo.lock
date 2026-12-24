@@ -1581,6 +1581,7 @@ dependencies = [
  "twinr-h2",
  "twinr-tls",
  "url",
+ "zlib-rs",
 ]
 
 [[package]]

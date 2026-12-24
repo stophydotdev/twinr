@@ -112,8 +112,9 @@ pub enum Dependency {
     Root,
     /// A fixed stream, such as one a PRIORITY frame set up.
     Stream(StreamId),
-    /// The most recently opened stream that is still open, or the root when none is, chaining
-    /// concurrent requests the way Chromium's `Http2PriorityDependencies` does.
+    /// The most recently opened of the lightest open streams that weigh at least as much, or the
+    /// root when none does, chaining concurrent requests the way Chromium's
+    /// `Http2PriorityDependencies` does. Between requests of one weight, the last one opened.
     LatestOpen,
 }
 

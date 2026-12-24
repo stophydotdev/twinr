@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use super::{BodyEvent, Command, Open, Request, Responder};
 use crate::frame::{
     ErrorCode, Frame, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Priority, Reset, SettingId,
-    StreamId, WindowIncrement, WindowUpdate, encode_field_block,
+    StreamId, Weight, WindowIncrement, WindowUpdate, encode_field_block,
 };
 use crate::hpack::{Decoder, Encoder};
 use crate::{
@@ -27,6 +27,10 @@ use stream::{BlockStart, RecvWindow, Remote, Stream};
 const MAX_WINDOW: i64 = 0x7fff_ffff;
 const DEFAULT_WINDOW: u32 = 65_535;
 const WRITE_HIGH_WATER: usize = 64 * 1024;
+
+/// What a browser's encoded request head fits in, so a buffer an idle connection freed is
+/// allocated once.
+const HEAD_ROOM: usize = 1024;
 
 pub(super) struct Conn {
     pub(super) out: BytesMut,
@@ -163,7 +167,7 @@ impl Conn {
         }
         let headers = Headers {
             stream_id,
-            priority: self.priority(),
+            priority: self.priority(open.request.weight),
             block: self.encode_head(&open.request),
             end_stream: open.request.body.is_empty(),
             end_headers: true,
@@ -190,20 +194,21 @@ impl Conn {
             .headers
             .iter()
             .map(|field| (&field.name, &field.value));
+        self.block.reserve(HEAD_ROOM);
         self.encoder.encode(pseudo.chain(fields), &mut self.block);
         self.block.split().freeze()
     }
 
-    fn priority(&self) -> Option<Priority> {
+    fn priority(&self, weight: Option<Weight>) -> Option<Priority> {
         let rule = self.headers_priority?;
+        let weight = weight.unwrap_or(rule.weight);
         let dependency = match rule.dependency {
             Dependency::Root => None,
             Dependency::Stream(stream_id) => Some(stream_id),
-            Dependency::LatestOpen => self.streams.keys().next_back().copied(),
+            Dependency::LatestOpen => stream::latest_as_heavy(&self.streams, weight, rule.weight),
         };
-        let (exclusive, weight) = (rule.exclusive, rule.weight);
         Some(Priority {
-            exclusive,
+            exclusive: rule.exclusive,
             dependency,
             weight,
         })

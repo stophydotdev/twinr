@@ -17,7 +17,7 @@
 //!     .proxy("http://user:pass@de.proxy.example:8000")
 //!     .build()?;
 //! let page = session.get("https://example.com/").send().await?;
-//! println!("{} {:?}", page.status, page.verdict);
+//! println!("{} {:?}", page.status, page.verdict());
 //! # Ok(())
 //! # }
 //! ```
@@ -32,6 +32,8 @@
 //! `sec-fetch-*`, no `Secure` cookies. A persona captured before twinr recorded HTTP/1.1 fails such
 //! an origin with [`Error::Http1`]; every bundled Chrome has been recorded.
 //!
+//! [`Session::websocket`] opens a WebSocket as a page's script does.
+//!
 //! # Where a session still differs from Chrome
 //!
 //! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
@@ -40,6 +42,8 @@
 //! - An `http://` URL is never upgraded to `https`: HSTS and Chrome's HTTPS-Upgrades are not
 //!   modelled, and through a proxy it goes in a `CONNECT` tunnel where Chrome sends the proxy an
 //!   absolute-form request. Only the proxy sees that difference.
+//! - A WebSocket always gets its own HTTP/1.1 connection: Chrome opens one over an HTTP/2
+//!   connection it already has when the server allows extended `CONNECT` (RFC 8441).
 //! - A redirect's HTTP/1.1 body is not drained: unless it is empty, its connection closes rather
 //!   than going back to the pool.
 
@@ -72,8 +76,10 @@ mod retry;
 mod session;
 mod settings;
 mod site;
+mod subresource;
 mod tab;
 mod verdict;
+mod websocket;
 
 pub use address::{PrivateAddresses, is_public};
 pub use budget::BodyBudget;
@@ -86,18 +92,20 @@ pub use hints::HintMemory;
 pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
-pub use persona::{HeaderTemplates, Persona};
+pub use persona::{HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources};
 pub use redirect::RedirectPolicy;
 pub use request::RequestBuilder;
 pub use resolver::Resolver;
 pub use response::Response;
 pub use retry::{Attempt, Protocol, Resend};
 pub use session::Session;
+pub use subresource::Credentials;
 pub use tab::Tab;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};
 pub use url::Url;
 pub use verdict::{Vendor, Verdict, verdict};
+pub use websocket::{Closed, Message, WebSocket, WebSocketBuilder, WebSocketError};
 
 #[cfg(test)]
 mod tests;

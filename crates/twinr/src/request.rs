@@ -15,10 +15,13 @@ use crate::redirect::{RedirectPolicy, Redirects, ReferrerPolicy};
 use crate::response::Response;
 use crate::session::Session;
 use crate::settings::Settings;
+use crate::subresource::Subresource;
 use headers::{checked, overridden};
 
-/// A navigation about to be sent, from [`Session::get`] or [`Session::request`]. Its `Debug`
-/// output names the headers set but never shows their values, nor credentials in the URL.
+/// A request about to be sent: a navigation from [`Session::get`], [`Session::post`] or
+/// [`Session::request`], or an open page's own from [`Tab::fetch`](crate::Tab::fetch) or
+/// [`Tab::script`](crate::Tab::script). Its `Debug` output names the headers set but never shows
+/// their values, nor credentials in the URL.
 #[must_use = "a request does nothing until it is sent"]
 pub struct RequestBuilder {
     session: Session,
@@ -26,7 +29,8 @@ pub struct RequestBuilder {
     url: Result<Url, Error>,
     headers: Vec<Field>,
     overrides: Vec<Field>,
-    body: Bytes,
+    body: Result<Bytes, Error>,
+    subresource: Option<Subresource>,
     limiter: Option<(Limiter, String)>,
     settings: Settings,
     redirects: Option<RedirectPolicy>,
@@ -50,7 +54,8 @@ impl RequestBuilder {
             url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
             headers: Vec::new(),
             overrides: Vec::new(),
-            body: Bytes::new(),
+            body: Ok(Bytes::new()),
+            subresource: None,
             limiter: None,
             settings: Settings::default(),
             redirects: None,
@@ -152,7 +157,7 @@ impl RequestBuilder {
     /// Sets the body, sent with `content-length`. A `POST` or `PUT` without one sends
     /// `content-length: 0`, as Chromium's `HttpNetworkTransaction` does.
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
-        self.body = body.into();
+        self.body = self.body.and(Ok(body.into()));
         self
     }
 
@@ -174,7 +179,8 @@ impl RequestBuilder {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
+    /// [`Error::NoPage`] or [`Error::NoSubresources`] for a page's request without a page or the
+    /// persona's capture of one, [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
     /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
     /// persona, [`Error::InvalidProxy`] for a proxy URL twinr cannot use, [`Error::Conflict`] for a
@@ -191,11 +197,17 @@ impl RequestBuilder {
             overrides.insert(0, accept_language);
         }
         let laned = self.settings.limiter(inner)?;
+        let body = self.body?;
+        let page = self.subresource.as_ref();
+        if let Some(sent) = page {
+            sent.check(&inner.persona, (&self.method, &self.headers, &body))?;
+        }
+        let kind = page.and_then(|sent| Some(sent.sent_by(&inner.persona)?.kind));
         let first = Hop {
-            headers: overridden(checked(self.headers, inner)?, overrides)?,
+            headers: overridden(checked(self.headers, inner, kind)?, overrides)?,
             method: self.method,
             url: self.url?,
-            body: self.body,
+            body,
         };
         let proxy = match self.proxy {
             Some(chosen) => chosen?,
@@ -208,6 +220,7 @@ impl RequestBuilder {
         let timeout = self.timeout.unwrap_or(inner.limits.timeout);
         let deadline = Instant::now().checked_add(timeout);
         let sending = Sending {
+            subresource: page,
             jar: &self.session.jar,
             proxy: proxy.as_ref(),
             limiter: self
@@ -233,6 +246,8 @@ impl RequestBuilder {
 }
 
 mod debug;
+mod fetch;
+mod form;
 mod headers;
 mod limits;
 mod routes;

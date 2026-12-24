@@ -121,11 +121,12 @@ impl Response {
         self.inner.url.to_string()
     }
 
-    /// Whether the response is a wall, a throttle or an empty shell.
-    #[napi(getter)]
+    /// Whether the response, whose body `take_body` gave as `body`, is a wall, a throttle or an
+    /// empty shell.
+    #[napi]
     #[must_use]
-    pub fn verdict(&self) -> Verdict {
-        match self.inner.verdict {
+    pub fn verdict(&self, body: &[u8]) -> Verdict {
+        match twinr::verdict(self.inner.status, &self.inner.headers, body) {
             twinr::Verdict::Ok => Verdict::Ok,
             twinr::Verdict::Hollow => Verdict::Hollow,
             twinr::Verdict::Walled { vendor, signal } => Verdict::Walled {

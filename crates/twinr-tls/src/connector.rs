@@ -16,6 +16,7 @@ use crate::error::Error;
 use crate::ffi;
 use crate::gap::Gap;
 use crate::protocol::{Alpn, AlpsCodepoint};
+use crate::resume;
 use crate::roots::Roots;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
 
@@ -30,10 +31,11 @@ pub type TlsStream<S> = tokio_boring::SslStream<S>;
 /// Opens TLS connections that send the ClientHello a [`TlsSpec`] describes.
 ///
 /// Certificates are always verified, and host names only against the subject alternative names,
-/// as browsers do. Build one per persona and reuse it: every connection shares its context.
+/// as browsers do. Build one per persona and reuse it: every connection shares its context, and
+/// none resumes another's session unless both are opened with the same [`Tickets`](crate::Tickets).
 pub struct TlsConnector {
-    context: SslContext,
-    spec: TlsSpec,
+    pub(crate) context: SslContext,
+    pub(crate) spec: TlsSpec,
 }
 
 impl TlsConnector {
@@ -51,6 +53,9 @@ impl TlsConnector {
         builder.set_verify(SslVerifyMode::PEER);
         let mut gaps = configure(&mut builder, spec)?;
         roots.install(&mut builder)?;
+        if spec.resumption {
+            resume::install(&mut builder);
+        }
         let connector = Self {
             context: builder.build(),
             spec: spec.clone(),
@@ -81,15 +86,7 @@ impl TlsConnector {
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        tokio_boring::SslStreamBuilder::new(self.ssl(server_name)?, stream)
-            .connect()
-            .await
-            .map_err(|error| match error.ssl().map(SslRef::verify_result) {
-                Some(Err(rejected)) if rejected != X509VerifyError::INVALID_CALL => {
-                    Error::Certificate(rejected.error_string())
-                }
-                _ => Error::Handshake(error.to_string()),
-            })
+        handshake(self.ssl(server_name)?, stream).await
     }
 
     pub(crate) fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
@@ -123,6 +120,21 @@ impl TlsConnector {
             .try_for_each(|extension| per_connection(&mut ssl, extension))?;
         Ok(ssl)
     }
+}
+
+pub(crate) async fn handshake<S>(ssl: Ssl, stream: S) -> Result<TlsStream<S>, Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    tokio_boring::SslStreamBuilder::new(ssl, stream)
+        .connect()
+        .await
+        .map_err(|error| match error.ssl().map(SslRef::verify_result) {
+            Some(Err(rejected)) if rejected != X509VerifyError::INVALID_CALL => {
+                Error::Certificate(rejected.error_string())
+            }
+            _ => Error::Handshake(error.to_string()),
+        })
 }
 
 /// Applies what BoringSSL takes only per connection: ALPS, `trust_anchors`, whether GREASE
@@ -196,6 +208,8 @@ pub(crate) fn known_alpn(chosen: &[u8]) -> Option<Alpn> {
         .into_iter()
         .find(|protocol| protocol.id() == chosen)
 }
+
+mod http1;
 
 #[cfg(test)]
 mod tests;

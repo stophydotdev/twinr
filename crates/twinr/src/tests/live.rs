@@ -31,7 +31,7 @@ async fn live_fingerprints_from_tls_peet_ws() {
         std::io::stdout().lock(),
         "status={} verdict={:?}\nja4={}\nja3_hash={}\npeetprint_hash={}\nextensions={extensions}\nakamai={}\nakamai_hash={}\nuser_agent={}",
         page.status,
-        page.verdict,
+        page.verdict(),
         report["tls"]["ja4"],
         report["tls"]["ja3_hash"],
         report["tls"]["peetprint_hash"],
@@ -153,7 +153,7 @@ async fn live_handshakes_with_ordinary_sites() {
             std::io::stdout().lock(),
             "{host} status={} verdict={:?} alps_settings_from_server={:?}",
             page.status,
-            page.verdict,
+            page.verdict(),
             alps_from(host).await,
         )
         .unwrap();

@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use tokio::time::Instant;
@@ -14,9 +14,7 @@ use crate::decode::decode_charged;
 use crate::error::Error;
 use crate::http1;
 use crate::retry::Attempt;
-use crate::verdict::{self, Verdict};
 
-const MAX_BODY_ON_ASYNC_WORKER: usize = 64 * 1024;
 /// How much of a redirect's body is read, and for how long, to keep its connection: Chrome's
 /// `HttpResponseBodyDrainer` limits.
 const MAX_DRAIN: usize = 16 * 1024;
@@ -36,8 +34,6 @@ pub struct Response {
     pub headers: Vec<Field>,
     /// The body with its content codings undone.
     pub body: Bytes,
-    /// Whether the response is a wall, a refusal, a throttle or an empty shell.
-    pub verdict: Verdict,
     /// Every try the navigation made, redirects and repeats included, this response's last.
     pub attempts: Vec<Attempt>,
 }
@@ -60,7 +56,6 @@ impl Response {
             status,
             headers,
             body: read,
-            verdict: Verdict::Ok,
             attempts: Vec::new(),
         };
         let codings = response
@@ -68,7 +63,7 @@ impl Response {
             .collect::<Vec<_>>()
             .join(",");
         let encoded_len = response.body.len();
-        let on_async_worker = encoded_len <= MAX_BODY_ON_ASYNC_WORKER && codings.trim().is_empty();
+        let on_async_worker = codings.trim().is_empty();
         let abandoned = Abandoned::default();
         let given_up = Arc::clone(&abandoned.0);
         let finish = move || {
@@ -80,9 +75,6 @@ impl Response {
                 Some(kept) => kept.retain(decoded)?,
                 None => decoded,
             };
-            let now = SystemTime::now();
-            response.verdict =
-                verdict::classify(response.status, &response.headers, &response.body, now);
             Ok((response, encoded_len))
         };
         if on_async_worker {
@@ -284,6 +276,8 @@ fn presize(known: Option<usize>, held: usize) -> usize {
         .min(held.saturating_add(MAX_PRESIZE))
         .max(held)
 }
+
+mod outcome;
 
 #[cfg(test)]
 mod tests {

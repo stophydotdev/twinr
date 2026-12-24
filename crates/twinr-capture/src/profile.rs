@@ -6,6 +6,7 @@ mod http1;
 mod http2;
 mod os;
 mod post;
+mod subresources;
 mod tls;
 
 use std::collections::BTreeMap;
@@ -19,6 +20,7 @@ use crate::http2::HeaderBlock;
 use crate::{Capture, Error};
 
 pub use os::OsProfile;
+pub use subresources::{SubresourceCapture, Subresources};
 
 const DERIVED_HINTS: &str = "client hints: the build never repeated its navigation with them, so they follow the base profile with this build's versions";
 
@@ -38,6 +40,9 @@ pub struct Profile {
     pub http1_golden: Option<usize>,
     /// The index of the capture of the navigation over plain `http`, if any.
     pub plain_golden: Option<usize>,
+    /// The index of the capture of a connection that resumed TLS 1.3, if any; only then does the
+    /// profile resume.
+    pub resumed_golden: Option<usize>,
     /// What the profile takes from elsewhere than the captures, one line each.
     pub notes: Vec<String>,
 }
@@ -80,6 +85,8 @@ struct Headers {
     http1_post: Vec<(String, Option<String>)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     http1_insecure_post: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    websocket: Vec<(String, Option<String>)>,
 }
 
 impl Profile {
@@ -94,7 +101,7 @@ impl Profile {
     /// over TLS and over plain `http` from the navigations made that way. `base`, profile JSON,
     /// lends what no capture shows: ALPS settings, the HPACK policy (checked against every field
     /// sent), the priority dependency rule, flow-control choices, locale and time zone, the slots
-    /// of headers sent only sometimes, the form submission headers, and, from a build that never
+    /// of headers sent only sometimes, the form submission headers, the WebSocket handshake, and, from a build that never
     /// repeats its navigation, the client hints with this build's versions. Every value
     /// `os_values` lists for `os` becomes its placeholder.
     ///
@@ -140,10 +147,11 @@ impl Profile {
             .http2
             .as_ref()
             .ok_or_else(|| profile("no HTTP/2"))?;
-        let hellos: Vec<_> = captures
-            .iter()
-            .filter_map(|capture| capture.tls.as_ref())
-            .collect();
+        let hellos = captures.iter().filter_map(|capture| capture.tls.as_ref());
+        let first_visits: Vec<_> = hellos.filter(|hello| !tls::resumes(hello)).collect();
+        let resumed_golden = captures.iter().position(|capture| {
+            capture.error.is_none() && capture.tls.as_ref().is_some_and(tls::resumes)
+        });
         let hello = golden_capture
             .tls
             .as_ref()
@@ -154,7 +162,10 @@ impl Profile {
             build,
             locale: &base.locale,
             timezone: &base.timezone,
-            tls: tls::spec(hello, &hellos, &base.tls)?,
+            tls: TlsSpec {
+                resumption: resumed_golden.is_some(),
+                ..tls::spec(hello, &first_visits, &base.tls)?
+            },
             h2: http2::spec(http2, &base.h2)?,
             headers,
         };
@@ -164,6 +175,7 @@ impl Profile {
             golden,
             http1_golden,
             plain_golden,
+            resumed_golden,
             notes,
         })
     }
@@ -224,6 +236,7 @@ fn is_navigation(capture: &Capture, request: &HeaderBlock) -> bool {
         field.map(|field| field.value.as_str())
     };
     capture.error.is_none()
+        && !capture.tls.as_ref().is_some_and(tls::resumes)
         && header(":method") == Some("GET")
         && header(":path") == Some("/")
         && header("sec-fetch-dest") == Some("document")

@@ -65,8 +65,11 @@ export declare class NativeResponse {
   decode(body: Uint8Array): string
   /** The URL that answered: the request's, or the last redirect's. */
   get url(): string
-  /** Whether the response is a wall, a throttle or an empty shell. */
-  get verdict(): Verdict
+  /**
+   * Whether the response, whose body `take_body` gave as `body`, is a wall, a throttle or an
+   * empty shell.
+   */
+  verdict(body: Uint8Array): Verdict
   /** Header fields in the order received, as `[name, value]` pairs; invalid UTF-8 is replaced. */
   headers(): Array<[string, string]>
   /**
@@ -122,7 +125,7 @@ export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safar
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
  * error class per value, so this enum is the only list of them.
  */
-export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'NoSuchHost' | 'ResolverUnavailable' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyIdleTimeout' | 'Cancelled' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint'
+export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'NoSuchHost' | 'ResolverUnavailable' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyIdleTimeout' | 'Cancelled' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint' | 'NoPage' | 'NoSubresources' | 'Json' | 'WebSocket'
 
 /** How a limiter is built. */
 export interface LimiterOptions {

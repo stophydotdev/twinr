@@ -13,9 +13,11 @@ use boring::ssl::{SslContextBuilder, SslRef};
 use foreign_types::ForeignTypeRef;
 
 mod chacha;
+mod resume;
 mod verify;
 
 pub use chacha::chacha20_mask;
+pub(crate) use resume::{set_session, verify_as};
 pub use verify::verify_with_intermediates;
 
 /// Offers ALPS for the ALPN `protocol` on a client `ssl`, sending `settings` if the server

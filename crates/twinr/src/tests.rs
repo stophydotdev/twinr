@@ -15,13 +15,16 @@ mod os_captures;
 pub(crate) mod profiles;
 mod redirects;
 mod resolver;
+mod resumption;
 mod retries;
 mod roots;
 mod routes;
 pub(crate) mod server;
 mod settings;
 mod socks;
+mod subresources;
 mod tabs;
+mod websocket;
 
 use std::io::Read;
 

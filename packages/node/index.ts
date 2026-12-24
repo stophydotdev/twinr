@@ -39,6 +39,10 @@ export {
   InvalidHeaderError,
   CookieError,
   CheckpointError,
+  NoPageError,
+  NoSubresourcesError,
+  JsonError,
+  WebSocketError,
 } from "./errors";
 export type { AnyTwinrError, TwinrErrorCode } from "./errors";
 
@@ -192,7 +196,7 @@ export class Response {
 
   /** Whether the response is a wall, a throttle or an empty shell. */
   get verdict(): Verdict {
-    return (this.#verdict ??= this.#native.verdict);
+    return (this.#verdict ??= this.#native.verdict(this.body));
   }
 
   /** Header fields in the order received, names in lowercase. */

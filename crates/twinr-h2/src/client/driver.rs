@@ -75,6 +75,11 @@ impl<T> Driver<T> {
         let frames = FRAMES_PER_POLL - self.frames_left;
         (bytes + self.read_buf.len(), streams, frames)
     }
+
+    /// Bytes the connection's buffers have allocated, used or not.
+    pub(super) fn allocated(&self) -> usize {
+        self.read_buf.capacity() + self.conn.allocated()
+    }
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
@@ -156,6 +161,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     fn poll_io(&mut self, cx: &mut Context<'_>) -> bool {
         self.read_buf.reserve(READ_CHUNK);
         let Poll::Ready(read) = pin!(self.io.read_buf(&mut self.read_buf)).poll(cx) else {
+            self.release_idle_buffers();
             return false;
         };
         match read {
@@ -167,6 +173,15 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             Err(error) => self.peer_gone(Some(Error::Io(error.into()))),
         }
         true
+    }
+
+    /// Frees the buffers of a connection with no request open; one with requests keeps them for
+    /// its next read.
+    fn release_idle_buffers(&mut self) {
+        if self.conn.is_idle() && self.read_buf.is_empty() {
+            self.read_buf = BytesMut::new();
+            self.conn.release_buffers();
+        }
     }
 
     fn on_bytes(&mut self) {

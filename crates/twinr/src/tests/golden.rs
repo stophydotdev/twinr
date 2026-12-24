@@ -2,9 +2,12 @@ mod agent;
 mod http1;
 mod http2;
 mod profiles;
+mod resumption;
 mod safari;
+mod subresources;
 pub(crate) mod third_party;
 mod tls;
+mod websocket;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -32,7 +35,11 @@ struct Capturing {
 
 impl Capturing {
     fn start() -> Self {
-        let server = Arc::new(CaptureServer::bind("127.0.0.1:0").unwrap());
+        Self::of(CaptureServer::bind("127.0.0.1:0").unwrap())
+    }
+
+    fn of(server: CaptureServer) -> Self {
+        let server = Arc::new(server);
         let port = server.local_addr().unwrap().port();
         let pem = X509::from_der(server.certificate())
             .unwrap()
