@@ -210,4 +210,6 @@ impl AsRef<[u8]> for Retained {
 }
 
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod tests;
