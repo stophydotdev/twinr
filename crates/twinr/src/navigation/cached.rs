@@ -5,7 +5,7 @@ use crate::budget::Charged;
 use crate::cache::{Asked, Cached, Lookup};
 use crate::error::Error;
 use crate::limiter::Slot;
-use crate::redirect;
+use crate::redirect::{self, RedirectPolicy};
 use crate::retry::Progress;
 use crate::session::Inner;
 
@@ -57,6 +57,7 @@ impl<'a> Sending<'a> {
             frame: self.frame,
             proxy: self.proxy,
             fields,
+            follows: matches!(self.redirects.policy, RedirectPolicy::Follow),
         }
     }
 
