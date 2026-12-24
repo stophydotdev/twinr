@@ -97,6 +97,15 @@ async fn a_stream_the_cache_or_a_whole_response_has_no_room_for_is_read_but_not_
     }
 }
 
+async fn failure(stream: &mut ResponseStream) -> Error {
+    loop {
+        match stream.chunk().await {
+            Ok(chunk) => assert!(chunk.is_some(), "the body ended"),
+            Err(error) => return error,
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_body_cut_short_is_never_kept() {
     let server = Server::start(routes).await;
@@ -105,11 +114,8 @@ async fn a_body_cut_short_is_never_kept() {
     for _ in 0..2 {
         let mut stream = open(&session, &url).await;
         assert_eq!(stream.cached, None);
-        let mut next = stream.chunk().await;
-        while matches!(next, Ok(Some(_))) {
-            next = stream.chunk().await;
-        }
-        assert!(matches!(next, Err(Error::Decode(_))), "{next:?}");
+        let failed = failure(&mut stream).await;
+        assert!(matches!(failed, Error::Decode { .. }), "{failed:?}");
         assert!(session.get(&url).send().await.is_err());
     }
     assert_eq!(paths(&server), ["/cut"; 4]);

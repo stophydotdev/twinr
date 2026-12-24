@@ -73,9 +73,7 @@ impl Response {
             let mut charge = |decoded| hold_decoded(&given_up, reservation.as_mut(), decoded);
             let encoded = std::mem::take(&mut response.body);
             let decoded = decode_charged(encoded.clone(), &codings, limit, &mut charge)?;
-            if let Some(storing) = storing {
-                storing.whole(&encoded);
-            }
+            storing.into_iter().for_each(|kept| kept.whole(&encoded));
             response.body = match reservation {
                 Some(kept) => kept.retain(decoded)?,
                 None => decoded,
