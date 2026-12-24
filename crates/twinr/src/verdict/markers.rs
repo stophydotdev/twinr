@@ -14,6 +14,10 @@ const LANES: usize = 4;
 /// The word [`Test::BlockPageReference`] searches for before it reads a reference number.
 const REFERENCE: &str = "reference";
 
+/// What a page that only asks for JavaScript says in place of its content, searched in the same
+/// pass as the rules' strings.
+const NO_SCRIPT_SHELLS: [&str; 1] = ["javascript is not available"];
+
 /// Every wall rule, each with the strings its tests search for, and an automaton that finds
 /// all of those strings in a single pass over a page. Each of its match states lists every string
 /// that ends there, so stepping it byte by byte finds overlapping strings too.
@@ -23,9 +27,17 @@ const REFERENCE: &str = "reference";
 /// same strings with the same options, so they find the same strings.
 pub(super) struct Walls {
     strings: Vec<&'static str>,
+    /// The bit of each of `strings`, by its index.
+    bits: Vec<u128>,
     first: NFA,
     fast: OnceLock<dfa::DFA>,
+    /// The strings a page that is neither refused nor a block page can be judged by, and the
+    /// bit of each: few enough that their DFA stays in cache.
+    any_page: dfa::DFA,
+    any_page_bits: Vec<u128>,
     pub(super) rules: Vec<Wall>,
+    /// The bits of [`NO_SCRIPT_SHELLS`].
+    pub(super) no_script: u128,
 }
 
 /// A wall rule and, for each of its tests, the bit of every string that test searches for.
@@ -73,6 +85,23 @@ impl Walls {
                     .collect(),
             })
             .collect();
+        let no_script = NO_SCRIPT_SHELLS
+            .iter()
+            .fold(0, |mask, string| mask | bit(string));
+        let mut any_page: Vec<&'static str> = NO_SCRIPT_SHELLS.to_vec();
+        let any_page_tests = table::VENDOR_WALLS.iter().chain(gates::GATES);
+        let any_page_tests = any_page_tests.flat_map(|rule| rule.requires);
+        let any_page_tests = any_page_tests.filter(|test| matches!(test, Test::AnyPageMarker(_)));
+        for string in any_page_tests.flat_map(|test| searched(*test)) {
+            index_of(&mut any_page, string);
+        }
+        let any_page_bits = any_page.iter().map(|string| bit(string)).collect();
+        let bits = (0..strings.len()).map(|at| 1_u128 << at).collect();
+        let any_page = dfa::Builder::new()
+            .ascii_case_insensitive(true)
+            .prefilter(false)
+            .build(&any_page)
+            .expect("the rule tables' strings build a DFA");
         let first = contiguous::Builder::new()
             .ascii_case_insensitive(true)
             .prefilter(false)
@@ -80,9 +109,13 @@ impl Walls {
             .expect("the rule tables' strings build an automaton");
         Self {
             strings,
+            bits,
             first,
             fast: OnceLock::new(),
+            any_page,
+            any_page_bits,
             rules,
+            no_script,
         }
     }
 
@@ -109,15 +142,22 @@ impl Walls {
     /// stretch, reading on past its end by the longest string less one byte.
     pub(super) fn find(&self, body: &[u8], early_end: usize) -> Found {
         if let Some(fast) = self.fast.get() {
-            return find_with(fast, body, early_end);
+            return find_with(fast, &self.bits, body, early_end);
         }
         BUILDING.call_once(|| drop(thread::Builder::new().spawn(|| WALLS.build_fast())));
-        find_with(&self.first, body, early_end)
+        find_with(&self.first, &self.bits, body, early_end)
+    }
+
+    /// The strings [`Test::AnyPageMarker`] and the no-script phrases search for that `body`
+    /// holds, as [`find`](Self::find) finds them: all a page that is neither refused nor a block
+    /// page can be judged by.
+    pub(super) fn find_on_any_page(&self, body: &[u8], early_end: usize) -> Found {
+        find_with(&self.any_page, &self.any_page_bits, body, early_end)
     }
 }
 
 /// The strings `body` holds, found by `automaton` as [`Walls::find`] says.
-fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found {
+fn find_with(automaton: &impl Automaton, bits: &[u128], body: &[u8], early_end: usize) -> Found {
     let Ok(start) = automaton.start_state(Anchored::No) else {
         return Found::default();
     };
@@ -131,6 +171,7 @@ fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found
     let lanes = [0, 1, 2, 3].map(stretch_at);
     let mut search = Search {
         automaton,
+        bits,
         early_end,
         found: Found::default(),
     };
@@ -154,12 +195,13 @@ fn find_with(automaton: &impl Automaton, body: &[u8], early_end: usize) -> Found
     search.found
 }
 
-/// The bits of the strings that end in `automaton`'s match state `state`.
-fn ending(automaton: &impl Automaton, state: StateID) -> u128 {
+/// The bits of the strings that end in `automaton`'s match state `state`, each pattern's bit
+/// at its index in `bits`.
+fn ending(automaton: &impl Automaton, bits: &[u128], state: StateID) -> u128 {
     let strings = 0..automaton.match_len(state);
-    let strings = strings.map(|index| automaton.match_pattern(state, index).as_u32());
-    strings.fold(0, |bits, string| {
-        bits | 1_u128.checked_shl(string).unwrap_or(0)
+    let strings = strings.map(|index| automaton.match_pattern(state, index).as_usize());
+    strings.fold(0, |found, string| {
+        found | bits.get(string).copied().unwrap_or(0)
     })
 }
 
@@ -167,6 +209,7 @@ fn ending(automaton: &impl Automaton, state: StateID) -> u128 {
 /// caller, in a register, so the lanes' steps do not wait on memory.
 struct Search<'a, A> {
     automaton: &'a A,
+    bits: &'a [u128],
     early_end: usize,
     found: Found,
 }
@@ -193,7 +236,7 @@ impl<A: Automaton> Search<'_, A> {
     #[cold]
     fn special(&mut self, state: StateID, at: usize) {
         if self.automaton.is_match(state) {
-            let ending = ending(self.automaton, state);
+            let ending = ending(self.automaton, self.bits, state);
             self.found.anywhere |= ending;
             self.found.early |= ending * u128::from(at < self.early_end);
         }

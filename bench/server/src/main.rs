@@ -45,7 +45,10 @@ fn main() -> Result<(), BoxError> {
 
 async fn serve(cert_path: &str) -> Result<(), BoxError> {
     let acceptor = TlsAcceptor::from(Arc::new(tls_config(cert_path)?));
-    let https = TcpListener::bind("[::]:0").await?;
+    let https = match TcpListener::bind("[::]:0").await {
+        Ok(listener) => listener,
+        Err(_) => TcpListener::bind("0.0.0.0:0").await?,
+    };
     let stats = TcpListener::bind("127.0.0.1:0").await?;
     let counters = Arc::new(Counters::default());
     let (https_port, stats_port) = (https.local_addr()?.port(), stats.local_addr()?.port());
