@@ -1,6 +1,6 @@
 {
   "name": "@stophy/twinr",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "An HTTP client whose TLS, HTTP/2 and headers match a real Chrome byte for byte, with a verdict on every response.",
   "keywords": ["http", "http-client", "http2", "scraping", "web-scraping", "tls", "ja4", "fingerprint", "chrome", "impersonate"],
   "license": "MIT",

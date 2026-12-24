@@ -9,7 +9,7 @@ boring-sys = { git = "https://github.com/stophydotdev/twinr", rev = "92f47537b2e
 tokio-boring = { git = "https://github.com/stophydotdev/twinr", rev = "92f47537b2e0950ac713b79e98f0f71d92f75076", version = "5.6.3" }
 
 [workspace.package]
-version = "0.2.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
