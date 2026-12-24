@@ -160,7 +160,8 @@ pub enum Error {
         available: usize,
     },
     /// A response body, as it arrived or after a content coding, grew past its limit: the
-    /// request's own, or else the session's.
+    /// request's own, or else the session's. An [`EventStream`](crate::EventStream) fails with it
+    /// too, for one line or event that long.
     #[error("body larger than {limit} bytes")]
     BodyTooLarge {
         /// The limit in bytes.

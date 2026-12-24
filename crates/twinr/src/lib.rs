@@ -96,7 +96,7 @@ pub use persona::{HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subre
 pub use redirect::RedirectPolicy;
 pub use request::RequestBuilder;
 pub use resolver::Resolver;
-pub use response::Response;
+pub use response::{EventStream, Response, ResponseStream, ServerEvent};
 pub use retry::{Attempt, Protocol, Resend};
 pub use session::Session;
 pub use subresource::Credentials;

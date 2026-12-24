@@ -58,10 +58,7 @@ impl Response {
             body: read,
             attempts: Vec::new(),
         };
-        let codings = response
-            .values("content-encoding")
-            .collect::<Vec<_>>()
-            .join(",");
+        let codings = content_encoding(&response.headers);
         let encoded_len = response.body.len();
         let on_async_worker = codings.trim().is_empty();
         let abandoned = Abandoned::default();
@@ -94,8 +91,7 @@ impl Response {
     /// The first value of the header `name`, given in lowercase, if it is UTF-8.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
-        let mut named = self.headers.iter().filter(|field| field.name == name);
-        named.find_map(|field| std::str::from_utf8(&field.value).ok())
+        values(&self.headers, name).next()
     }
 
     /// The body as text, decoded as Chrome decodes a page: by its byte order mark, then the
@@ -114,11 +110,20 @@ impl Response {
     }
 
     pub(crate) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
-        self.headers
-            .iter()
-            .filter(move |field| field.name == name)
-            .filter_map(|field| std::str::from_utf8(&field.value).ok())
+        values(&self.headers, name)
     }
+}
+
+/// The values of the header `name`, given in lowercase, that are UTF-8.
+pub(crate) fn values<'a>(headers: &'a [Field], name: &str) -> impl Iterator<Item = &'a str> {
+    let named = headers.iter().filter(move |field| field.name == name);
+    named.filter_map(|field| std::str::from_utf8(&field.value).ok())
+}
+
+/// The content codings a response names, as one list.
+fn content_encoding(headers: &[Field]) -> String {
+    let named: Vec<&str> = values(headers, "content-encoding").collect();
+    named.join(",")
 }
 
 /// Grows `reservation` to `decoded` bytes, unless the request gave up waiting: then it stops
@@ -277,7 +282,14 @@ fn presize(known: Option<usize>, held: usize) -> usize {
         .max(held)
 }
 
+mod events;
 mod outcome;
+mod stream;
+#[cfg(feature = "fuzzing")]
+pub(crate) use events::Parser as EventParser;
+pub use events::{EventStream, ServerEvent};
+pub(crate) use stream::Limits as StreamLimits;
+pub use stream::ResponseStream;
 
 #[cfg(test)]
 mod tests {

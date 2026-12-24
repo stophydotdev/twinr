@@ -42,6 +42,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "events"
+path = "targets/events.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "h2_frame"
 path = "targets/h2_frame.rs"
 test = false

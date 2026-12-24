@@ -13,7 +13,7 @@ use crate::limiter::{Limiter, Slot};
 use crate::proxy::Proxy;
 use crate::redirect::{self, Redirects, ReferrerPolicy};
 use crate::request::OnHead;
-use crate::response::{Answer, Response};
+use crate::response::{Answer, Response, ResponseStream, StreamLimits};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
 use crate::subresource::Subresource;
@@ -33,7 +33,8 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) fields: Vec<Field>,
     pub(crate) hints_late: bool,
     pub(crate) subresource: Option<&'a Subresource>,
-    pub(crate) max_body: usize,
+    /// How much body an HTTP/2 connection buffers; without it the body is streamed.
+    pub(crate) max_body: Option<usize>,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) charged: Option<&'a Charged>,
     pub(crate) progress: &'a mut Progress,
@@ -56,101 +57,191 @@ pub(crate) struct Sending<'a> {
     pub(crate) on_head: Option<&'a OnHead>,
 }
 
-pub(crate) async fn follow(
-    inner: &Inner,
-    mut hop: Hop,
-    sending: Sending<'_>,
+/// A request on its way: the hop it is at, and what its redirects and retries did so far.
+pub(crate) struct Following<'a> {
+    inner: &'a Inner,
+    sending: Sending<'a>,
     deadline: Option<Instant>,
-) -> Result<Response, Error> {
-    let mut navigation = Navigation::start(inner, &mut hop, &sending)?;
-    let mut first: Option<Hop> = None;
-    let mut followed = 0;
-    let mut via = None;
-    let mut retries = Retries::new(inner.limits.retries, deadline);
-    loop {
-        if let Some(sent) = sending.subresource {
-            sent.check_target(&hop.url)?;
+    navigation: Navigation<'a>,
+    hop: Hop,
+    first: Option<Hop>,
+    followed: usize,
+    via: Option<String>,
+    retries: Retries,
+}
+
+/// A head kept, its body still to read, and the hop it redirects to.
+struct Headed {
+    next: Option<Hop>,
+    answer: Answer,
+    charged: Option<Charged>,
+    slot: Slot,
+    progress: Progress,
+}
+
+impl<'a> Following<'a> {
+    pub(crate) fn start(
+        inner: &'a Inner,
+        mut hop: Hop,
+        sending: Sending<'a>,
+        deadline: Option<Instant>,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            navigation: Navigation::start(inner, &mut hop, &sending)?,
+            retries: Retries::new(inner.limits.retries, deadline),
+            inner,
+            sending,
+            deadline,
+            hop,
+            first: None,
+            followed: 0,
+            via: None,
+        })
+    }
+
+    /// The final response, its body left to the caller.
+    pub(crate) async fn stream(mut self, max_body: Option<usize>) -> Result<ResponseStream, Error> {
+        let mut headed = head(&mut self, true).await?;
+        let status = headed.answer.status;
+        headed.slot.headed(status, &headed.answer.headers);
+        self.retries
+            .answered(&self.hop.url, &headed.progress, status);
+        let limits = StreamLimits {
+            whole: max_body,
+            part: self.sending.max_body,
+            idle: self.sending.body_idle,
+        };
+        let held = (headed.charged, headed.slot);
+        let mut stream = ResponseStream::new(self.hop.url, headed.answer, limits, held)?;
+        stream.attempts = self.retries.attempts;
+        Ok(stream)
+    }
+
+    /// Goes on to the `next` hop a redirect asks for.
+    async fn redirect(&mut self, headed: Headed, next: Hop) -> Result<(), Error> {
+        let status = headed.answer.status;
+        self.retries
+            .answered(&self.hop.url, &headed.progress, status);
+        if self.followed == self.inner.limits.max_redirects {
+            return Err(Error::TooManyRedirects(self.followed));
         }
+        self.followed += 1;
+        self.navigation
+            .redirected(headed.answer, self.deadline)
+            .await;
+        self.via = Some(self.hop.url.origin().ascii_serialization());
+        let left = std::mem::replace(&mut self.hop, next);
+        self.first.get_or_insert(left);
+        self.navigation.refer(&mut self.hop);
+        Ok(())
+    }
+
+    /// Starts again from the first hop, for the client hints an answer calls `critical`.
+    fn restart(&mut self, critical: Vec<String>, progress: &Progress, status: u16) {
+        self.retries.answered(&self.hop.url, progress, status);
+        self.retries.resent(Resend::CriticalCh(critical));
+        if let Some(first) = self.first.take() {
+            self.hop = first;
+        }
+        self.via = None;
+    }
+
+    /// Sends the hop once and keeps what its answer sets; `None` when it is to be sent again,
+    /// after an error that is safe to retry or for the client hints the answer calls critical.
+    async fn send(&mut self, streamed: bool) -> Result<Option<Headed>, Error> {
+        let (inner, sending, hop) = (self.inner, &self.sending, &self.hop);
         let mut progress = Progress::start();
-        let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
+        let mut slot = Slot::take(sending.limiter, &hop.url, self.deadline).await?;
         let charged = inner.reserve_body().map(Charged::new);
         let outgoing = Outgoing {
-            fields: navigation.fields(inner, sending.jar, &hop),
-            hints_late: !navigation.restarted.is_empty(),
+            fields: self.navigation.fields(inner, sending.jar, hop),
+            hints_late: !self.navigation.restarted.is_empty(),
             subresource: sending.subresource,
-            max_body: sending.max_body,
+            max_body: (!streamed).then_some(sending.max_body),
             proxy: sending.proxy,
             charged: charged.as_ref(),
             progress: &mut progress,
         };
-        let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
+        let exchange = inner.exchange(hop, outgoing, &mut slot.sent);
         let exchanged = match headed(sending.header_timeout, exchange).await {
             Ok(exchanged) => exchanged,
             Err(Error::PrivateAddress { host, .. }) => {
+                let via = self.via.take();
                 return Err(Error::PrivateAddress { host, via });
             }
             Err(error) => {
                 drop(charged);
                 drop(slot);
-                retries.after_error(&hop, &progress, error).await?;
-                continue;
+                self.retries.after_error(hop, &progress, error).await?;
+                return Ok(None);
             }
         };
         progress.headed();
-        let (url, status) = (&hop.url, exchanged.response.status);
-        let headers = &exchanged.response.headers;
+        let (status, headers) = (exchanged.response.status, &exchanged.response.headers);
         slot.answered(status, headers);
-        navigation.remember(inner, sending.jar, (url, headers));
+        self.navigation
+            .remember(inner, sending.jar, (&hop.url, headers));
         if sending
             .on_head
             .is_some_and(|heard| heard(status, headers).is_break())
         {
             return Err(Error::Cancelled { status });
         }
-        let next = redirect::next(&hop, status, headers, &sending.redirects)?;
-        let replayable = next.is_none() && idempotent(&first.as_ref().unwrap_or(&hop).method);
-        let critical = replayable.then(|| navigation.restarts(inner, &hop, &exchanged));
+        let next = redirect::next(hop, status, headers, &sending.redirects)?;
+        let method = &self.first.as_ref().unwrap_or(hop).method;
+        let replayable = next.is_none() && idempotent(method);
+        let critical = replayable.then(|| self.navigation.restarts(inner, hop, &exchanged));
         if let Some(critical) = critical.flatten() {
-            retries.answered(url, &progress, status);
-            retries.resent(Resend::CriticalCh(critical));
-            hop = first.take().unwrap_or(hop);
-            via = None;
-            continue;
+            self.restart(critical, &progress, status);
+            return Ok(None);
         }
-        let response = exchanged.response;
-        let Some(next) = next else {
-            let (page, encoded_len) = sending.read(&hop, response, charged).await?;
-            progress.encoded_body_len = Some(encoded_len);
-            slot.read(&page);
-            drop(slot);
-            match retries.after_page(&hop, &progress, page).await {
-                Some(page) => return Ok(page),
-                None => continue,
-            }
-        };
-        retries.answered(&hop.url, &progress, response.status);
-        if followed == inner.limits.max_redirects {
-            return Err(Error::TooManyRedirects(followed));
-        }
-        followed += 1;
-        navigation.redirected(response, deadline).await;
-        via = Some(hop.url.origin().ascii_serialization());
-        first.get_or_insert(hop);
-        hop = next;
-        navigation.refer(&mut hop);
+        Ok(Some(Headed {
+            next,
+            answer: exchanged.response,
+            charged,
+            slot,
+            progress,
+        }))
     }
 }
 
-impl Sending<'_> {
-    /// The final response to `hop`, its body read within the request's size and idle limits.
-    async fn read(
-        &self,
-        hop: &Hop,
-        answer: Answer,
-        charged: Option<Charged>,
-    ) -> Result<(Response, usize), Error> {
-        let limits = (self.max_body, self.body_idle);
-        Response::read(hop.url.clone(), answer, limits, charged).await
+/// The final response to `request` with its body read, sent again while a gateway fails.
+pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> {
+    loop {
+        let Headed {
+            answer,
+            charged,
+            mut slot,
+            mut progress,
+            ..
+        } = head(&mut request, false).await?;
+        let limits = (request.sending.max_body, request.sending.body_idle);
+        let read = Response::read(request.hop.url.clone(), answer, limits, charged).await;
+        let (read, encoded_len) = read?;
+        progress.encoded_body_len = Some(encoded_len);
+        slot.read(&read);
+        drop(slot);
+        let retries = &mut request.retries;
+        if let Some(page) = retries.after_page(&request.hop, &progress, read).await {
+            return Ok(page);
+        }
+    }
+}
+
+/// Sends `request` until a head comes that nothing follows. Its body is buffered by an HTTP/2
+/// connection unless it is `streamed`.
+async fn head(request: &mut Following<'_>, streamed: bool) -> Result<Headed, Error> {
+    loop {
+        if let Some(sent) = request.sending.subresource {
+            sent.check_target(&request.hop.url)?;
+        }
+        let Some(mut headed) = request.send(streamed).await? else {
+            continue;
+        };
+        let Some(next) = headed.next.take() else {
+            return Ok(headed);
+        };
+        request.redirect(headed, next).await?;
     }
 }
 

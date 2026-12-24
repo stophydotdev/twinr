@@ -7,8 +7,9 @@ use bytes::{Bytes, BytesMut};
 use url::Url;
 
 use crate::cookies::{Context, Jar};
+use crate::response::EventParser;
 use crate::websocket::fuzz_decoder;
-use crate::{Cookie, Error, Field, Message};
+use crate::{Cookie, Error, Field, Message, ServerEvent};
 
 /// Undoes `content_encoding` on `body`, refusing any layer that decodes past `limit` bytes.
 ///
@@ -74,4 +75,23 @@ pub fn websocket(extension: &str, limit: usize, chunks: &[&[u8]]) -> (Vec<Messag
         }
     }
     (messages, false)
+}
+
+/// Feeds `chunks` of a `text/event-stream` body, one read each, to a parser that takes no line and
+/// no event's data past `limit` bytes, and returns the events it made and whether it refused what
+/// came next.
+#[must_use]
+pub fn events(limit: usize, chunks: &[&[u8]]) -> (Vec<ServerEvent>, bool) {
+    let (mut parser, mut events) = (EventParser::new(limit), Vec::new());
+    for chunk in chunks {
+        let mut unread = Bytes::copy_from_slice(chunk);
+        loop {
+            match parser.next(&mut unread) {
+                Ok(Some(event)) => events.push(event),
+                Ok(None) => break,
+                Err(_) => return (events, true),
+            }
+        }
+    }
+    (events, false)
 }

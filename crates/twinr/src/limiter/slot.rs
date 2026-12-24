@@ -84,6 +84,13 @@ impl Slot {
         self.finished(verdict(page.status, &page.headers, body));
     }
 
+    /// The response head is all this request is judged by, since the caller reads the body.
+    pub(crate) fn headed(&mut self, status: u16, headers: &[Field]) {
+        if self.held.is_some() {
+            self.finished(verdict(status, headers, &[]));
+        }
+    }
+
     pub(crate) const fn finished(&mut self, verdict: Verdict) {
         self.verdict = Some(verdict);
     }

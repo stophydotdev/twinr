@@ -93,6 +93,22 @@ impl Client {
         self.open(request, Some(limit), Some(charge)).await
     }
 
+    /// Sends `request` like [`Client::send`], and has the connection call `charge` with the length
+    /// of each DATA payload of the body as it arrives, read or not. When `charge` refuses one,
+    /// the stream is reset with CANCEL and the body fails with [`Error::BodyTooLarge`] after the
+    /// chunks before it. The connection drops `charge` once the stream ends or is reset.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::send`].
+    pub async fn stream_charged(
+        &self,
+        request: Request,
+        charge: Charge,
+    ) -> Result<Response, Error> {
+        self.open(request, None, Some(charge)).await
+    }
+
     async fn open(
         &self,
         request: Request,
@@ -147,8 +163,8 @@ struct Open {
     charge: Option<Charge>,
 }
 
-/// Called with the length of each DATA payload of a buffered body as it arrives; `false`
-/// refuses it. See [`Client::send_charged`].
+/// Called with the length of each DATA payload of a body as it arrives; `false` refuses it. See
+/// [`Client::send_charged`] and [`Client::stream_charged`].
 pub struct Charge(pub Box<dyn FnMut(usize) -> bool + Send>);
 
 impl std::fmt::Debug for Charge {

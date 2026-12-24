@@ -34,10 +34,15 @@ struct Held {
     events: mpsc::UnboundedSender<BodyEvent>,
     first: Option<Bytes>,
     joined: BytesMut,
+    charge: Option<Charge>,
 }
 
 impl Held {
-    fn hold(&mut self, chunk: Bytes) {
+    fn hold(&mut self, chunk: Bytes) -> Result<(), StreamError> {
+        let charge = self.charge.as_mut();
+        if !charge.is_none_or(|charge| (charge.0)(chunk.len())) {
+            return Err((ErrorCode::CANCEL, Error::BodyTooLarge(0)));
+        }
         match self.first.take() {
             None if self.joined.is_empty() => self.first = Some(chunk),
             first => {
@@ -45,6 +50,7 @@ impl Held {
                 self.joined.extend_from_slice(&chunk);
             }
         }
+        Ok(())
     }
 
     fn flush(&mut self) -> Result<(), StreamError> {
@@ -95,6 +101,7 @@ impl Inbound {
                     events,
                     first: None,
                     joined: BytesMut::new(),
+                    charge,
                 };
                 (Sink::Streaming(held), Events::Streaming(listener))
             }
@@ -136,10 +143,7 @@ impl Inbound {
             return Ok(());
         }
         let buffer = match &mut self.sink {
-            Sink::Streaming(held) => {
-                held.hold(chunk);
-                return Ok(());
-            }
+            Sink::Streaming(held) => return held.hold(chunk),
             Sink::Buffered(buffer) => buffer,
         };
         buffer.done.arrived();

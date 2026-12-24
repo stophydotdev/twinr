@@ -15,7 +15,9 @@ use crate::Error;
 /// that does not fit fails with [`Error::BodyBudgetExceeded`] and gives back what it held; a
 /// request that stops, cancelled, timed out or dropped, gives back what it held at once.
 /// After decoding, the decoded length
-/// counts, until the last handle to the bytes (including a slice) is dropped. This counts
+/// counts, until the last handle to the bytes (including a slice) is dropped. A body read as a
+/// [`ResponseStream`](crate::ResponseStream) is charged for what arrived and was not read yet,
+/// and for each chunk read until its last handle drops. This counts
 /// payload bytes, not allocation capacity, temporary decoder buffers or caller copies.
 #[derive(Clone, Debug)]
 pub struct BodyBudget {
@@ -85,6 +87,16 @@ impl Reservation {
         Ok(())
     }
 
+    /// Takes `bytes` of what this holds into a reservation of their own.
+    fn split(&mut self, bytes: usize) -> Self {
+        let bytes = bytes.min(self.bytes);
+        self.bytes -= bytes;
+        Self {
+            budget: self.budget.clone(),
+            bytes,
+        }
+    }
+
     pub(crate) const fn held(&self) -> usize {
         self.bytes
     }
@@ -144,6 +156,26 @@ impl Charged {
         };
         let grown = reservation.grow_to(reservation.held().saturating_add(bytes));
         grown.map_err(|error| *refused = Some(error)).is_ok()
+    }
+
+    /// The budget this charges, until the reservation is taken.
+    pub(crate) fn budget(&self) -> Option<BodyBudget> {
+        self.lock().0.as_ref().map(|held| held.budget.clone())
+    }
+
+    /// Charges a payload of `bytes` read outside an HTTP/2 connection.
+    pub(crate) fn read(&self, bytes: usize) -> Result<(), Error> {
+        self.charge(bytes);
+        self.lock().1.take().map_or(Ok(()), Err)
+    }
+
+    /// `chunk`, already charged, with its charge moved onto it until its last handle drops.
+    pub(crate) fn hand_over(&self, chunk: Bytes) -> Result<Bytes, Error> {
+        let held = self.lock().0.as_mut().map(|held| held.split(chunk.len()));
+        match held {
+            Some(held) => held.retain(chunk),
+            None => Ok(chunk),
+        }
     }
 
     /// The reservation, and why the budget refused a payload if it did; afterwards the

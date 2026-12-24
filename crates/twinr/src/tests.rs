@@ -21,7 +21,7 @@ mod roots;
 mod routes;
 pub(crate) mod server;
 mod settings;
-mod socks;
+pub(crate) mod socks;
 mod subresources;
 mod tabs;
 mod websocket;
