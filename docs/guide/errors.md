@@ -98,7 +98,7 @@ When you send a request:
 | `BodyTooLarge` | The body is over the [limit](untrusted.md#large-bodies) |
 | `Decode` | The body could not be decompressed |
 | `H1`, `H2` | The site broke the rules of HTTP/1.1 or HTTP/2, or dropped the connection |
-| `Http1` | The site speaks only HTTP/1.1, or you opened a WebSocket, and the browser has no recording of it |
+| `Http1` | The site speaks only HTTP/1.1 and twinr has no HTTP/1.1 recording of the browser, or the browser cannot open a WebSocket |
 | `BodyBudgetExceeded`, `Cancelled` | A `BodyBudget` was full, or `on_head` stopped the request. Rust only |
 | `NoPage`, `NoSubresources` | A [page's request](requests.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
 | `Json` | A value given to `.json(..)` did not serialize. Rust only |

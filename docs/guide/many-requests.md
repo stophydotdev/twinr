@@ -81,7 +81,7 @@ fn limited(limiter: &Limiter) -> Result<Session, twinr::Error> {
 - A site is a domain with its subdomains: `www.example.com` and `api.example.com` count together.
 - A request waits for its turn within its own timeout. If none comes, it fails with `Overloaded`, or `OverloadedError` in Node.js.
 - A bot wall does not slow it down, as going slower rarely helps there.
-- It does not read the body of a 200. A wall that shows only there counts as a normal answer, so check the verdict yourself.
+- It does not read the body of a 200. A wall that shows only there counts as a good answer and can raise the limit. Check the verdict, and stop sending when you see walls.
 
 ### Lanes
 

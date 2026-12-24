@@ -168,7 +168,7 @@ except errors.Error as error:
 | Memory of one idle session | 235 KiB | 106 KiB | 122 KiB | **92 KiB** |
 | Live pages, most behind bot walls | **13 of 27** | 10 of 27 | 11 of 27 | 11 of 27 |
 
-Medians on a server with 4 cores, measured before 0.2.0. Idle sessions have become smaller since, and the table has not been measured again. Memory of idle sessions is where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
+Medians on a server with 4 cores, measured before 0.2.0. Idle sessions have since become smaller in the Rust core; this package has not been measured again. Memory of idle sessions is where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
 
 ## Documentation
 

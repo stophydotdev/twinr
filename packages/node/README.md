@@ -164,7 +164,7 @@ try {
 | Memory of one idle session | 239 KiB | **65 KiB** |
 | Live pages, most behind bot walls | **13 of 27** | 12 of 27 |
 
-Medians on a server with 4 cores, measured before 0.2.0. Idle sessions have become smaller since, and the table has not been measured again. The slowest requests and the memory of idle sessions are where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
+Medians on a server with 4 cores, measured before 0.2.0. Idle sessions have since become smaller in the Rust core; this package has not been measured again. The slowest requests and the memory of idle sessions are where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
 
 ## Documentation
 

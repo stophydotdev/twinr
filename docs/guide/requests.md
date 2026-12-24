@@ -74,7 +74,7 @@ async fn order(session: &Session) -> Result<(), twinr::Error> {
 
 `tab.follow("/next")` clicks a link.
 
-Without a tab, `session.post(url).form(&[("size", "small")])` sends a form with no page behind it, and `.query(&[("page", "2")])` adds to the address.
+In Rust, without a tab, `session.post(url).form(&[("size", "small")])` sends a form with no page behind it, and `.query(&[("page", "2")])` adds to the address.
 
 ## Send JSON
 
@@ -98,9 +98,9 @@ const answer = await session.request("POST", "https://httpbin.org/post", {
 });
 ```
 
-In Rust, pass the text to `.body(..)`.
+In Rust, pass the text to `.body(..)` and set `content-type` with `.header(..)`.
 
-These are sent as a page opened in a tab. A page's own script sends a few other headers, and a strict site can tell the two apart. In Rust, you can [send the request as the page would](#send-a-pages-own-requests-in-rust).
+All of these are sent as a page opened in a tab would send them. A page's own script sends a few other headers, and a strict site can tell the two apart. In Rust, you can [send the request as the page would](#send-a-pages-own-requests-in-rust).
 
 ## Send a page's own requests, in Rust
 
@@ -109,7 +109,7 @@ Open the page in a `Tab`, then use `fetch`. The headers and cookies are those of
 ```rust,no_run
 use twinr::{Response, Session};
 
-async fn add_to_cart(session: &Session) -> Result<Response, Box<dyn std::error::Error>> {
+async fn add_to_cart(session: &Session) -> Result<Response, twinr::Error> {
     let tab = session.tab();
     tab.open("https://shop.example/cart").await?;
     let added = tab
@@ -122,10 +122,11 @@ async fn add_to_cart(session: &Session) -> Result<Response, Box<dyn std::error::
 ```
 
 - `.json(..)` takes anything serde can serialize. It works on a fetch only, not on `get` or `post`.
-- Cookies go to the page's own origin. `.credentials(Credentials::Include)` sends them to others too.
-- `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does.
+- A fetch sends cookies to the page's own origin only. `.credentials(Credentials::Include)` sends them to others too.
+- You cannot set `origin`, `referer`, `accept-encoding` or `sec-fetch-*` on a fetch. The browser sets them.
+- `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does. They send cookies to other origins too, and take no headers of yours.
 - twinr sends no CORS preflight. Chrome sends an `OPTIONS` request first for some requests to another origin, such as one with a JSON body, and a site can notice that it is missing.
-- Only the Chrome profiles can do this. Their header order was recorded from Chrome on Linux. Others fail with `Error::NoSubresources`. Python and Node.js have no such methods.
+- Only Chrome can do this, on any system. The header order was recorded on Linux. Other browsers fail with `Error::NoSubresources`. Python and Node.js have no such methods.
 
 ## Open a WebSocket, in Rust
 
@@ -147,7 +148,12 @@ async fn watch(session: &Session) -> Result<(), twinr::Error> {
 }
 ```
 
-`socket.close(1000, "")` closes it. Chrome, Edge, Brave and Opera can open one, and there is no CORS preflight. Python and Node.js have no WebSockets.
+- Nothing runs in the background. Pings are answered only while you await `receive`, so keep reading.
+- `receive` has no time limit. Wrap it in `tokio::time::timeout` if you need one: cancelling it loses nothing.
+- `receive` returns `None` once the server closes the socket.
+- `socket.close(1000, "")` closes it from your side. A page may close only with 1000 or 3000 to 4999.
+
+Chrome, Edge, Brave and Opera can open one, and there is no CORS preflight. Python and Node.js have no WebSockets.
 
 ## Read the data behind a page
 
