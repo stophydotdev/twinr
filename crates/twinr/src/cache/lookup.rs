@@ -7,7 +7,7 @@ use twinr_h2::Field;
 
 use super::headers::{kept, lists, updated};
 use super::{Cache, CacheMode, Cached, Entry, Key, Loading, Partition, Selected};
-use crate::navigation::Hop;
+use crate::navigation::{Frame, Hop};
 use crate::proxy::Proxy;
 use crate::response::Answer;
 use crate::session::Inner;
@@ -29,6 +29,7 @@ const PASSED_THROUGH: [&str; 6] = [
 pub(crate) struct Asked<'a> {
     pub(crate) inner: &'a Inner,
     pub(crate) subresource: Option<&'a Subresource>,
+    pub(crate) frame: Option<&'a Frame>,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) fields: &'a [Field],
     /// Whether a redirect is followed, wherever it goes.
@@ -86,7 +87,7 @@ impl Lookup {
         if mode == CacheMode::NoStore || !matches!(hop.method.as_str(), "GET" | "HEAD") {
             return None;
         }
-        let key = Key::of(&hop.url, asked.fields, asked.subresource, partition)?;
+        let key = Key::of(&hop.url, asked, partition)?;
         let read = mode != CacheMode::Reload;
         let found = read.then(|| cache.get(&key)).flatten();
         let found = found.filter(|entry| asked.follows || !entry.bodyless);

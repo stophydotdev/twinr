@@ -1,4 +1,4 @@
-//! What each captured Chrome sent for a page's fetches and scripts, replayed through a
+//! What each captured Chrome sent for a page's fetches, loads, preflights and frames, replayed through a
 //! [`Tab`](crate::Tab) and compared byte for byte: HTTP/2 priority, header order, values and
 //! HPACK, and whole HTTP/1.1 heads. A proxy maps the capture's hosts and ports to a local server.
 
@@ -18,12 +18,12 @@ use twinr_tls::Roots;
 use crate::tests::profiles::{directory, every_profile, profile};
 use crate::tests::server::Proxy;
 use crate::{
-    Browser, Cookie, Credentials, Persona, Priority, PrivateAddresses, RequestBuilder, Session,
-    Tab, Url,
+    Browser, Cookie, Credentials, Load, Persona, Priority, PrivateAddresses, RequestBuilder,
+    Response, Session, Tab, Url,
 };
 
-fn golden(browser: Browser, major: u32, mode: &str) -> SubresourceCapture {
-    let path = directory(browser).join(format!("{major}.{mode}.subresources.json"));
+fn golden(browser: Browser, major: u32, name: &str) -> SubresourceCapture {
+    let path = directory(browser).join(format!("{major}.{name}.json"));
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -42,12 +42,27 @@ fn request(tab: &Tab, path: &str, url: &str) -> RequestBuilder {
     let ajax = |request: RequestBuilder| request.header("x-requested-with", "XMLHttpRequest");
     let accept = |request: RequestBuilder| request.header("accept", "application/json");
     match path {
-        "/get" => tab.fetch("GET", url),
+        "/get" | "/cross-frame-own" => tab.fetch("GET", url),
         "/post" | "/cross-post" => tab.fetch("POST", url).json(&body),
+        "/cross-put" => tab.fetch("PUT", url),
+        "/cross-custom" => ajax(accept(tab.fetch("GET", url))).header("x-a", "1"),
+        "/cross-opaque" => tab
+            .fetch("GET", url)
+            .no_cors()
+            .credentials(Credentials::Include),
+        "/beacon" | "/cross-beacon" => tab.load(Load::Beacon, url).body("q"),
+        "/module" | "/cross-module" => tab.load(Load::Module, url),
+        "/style" | "/cross-style" => tab.load(Load::Style, url),
+        "/cross-image" => tab.load(Load::Image, url),
+        "/font" | "/cross-font" => tab.load(Load::Font, url),
+        "/events" | "/cross-events" => tab.load(Load::Events, url),
+        "/worker" => tab.load(Load::Worker, url),
         "/post-custom" => ajax(token(tab.fetch("POST", url).json(&body))),
         "/accept-get" => ajax(token(accept(tab.fetch("GET", url)))),
         "/accept-post" => token(accept(tab.fetch("POST", url).json(&body))),
-        "/cross-get" => tab.fetch("GET", url).credentials(Credentials::Include),
+        "/cross-get" | "/frame-get" | "/cross-frame-get" | "/cross-frame-top" | "/nested-get" => {
+            tab.fetch("GET", url).credentials(Credentials::Include)
+        }
         "/script" | "/cross-script" => tab.script(url),
         "/async-script" => tab.async_script(url),
         _ => panic!("{path}"),
@@ -101,79 +116,158 @@ fn headers(http2: &Http2Capture) -> (u8, u32, HeaderBlock) {
     http2.frames.iter().find_map(of).unwrap()
 }
 
-/// What a tab on the golden's page sends for `path`, captured.
-async fn sent(persona: &Persona, mode: &str, page: &Url, (path, url): (&str, &str)) -> Capture {
+/// Has a page of `top`'s send the golden's request to `path` at `url`, from the document that
+/// `from` names.
+async fn replay(
+    session: &Session,
+    (top, from): (&Url, &Url),
+    (path, url): (&str, &str),
+) -> Response {
+    let tab = session.tab();
+    if !path.contains("frame") && !path.starts_with("/nested") {
+        tab.set_page(Some(from.clone()));
+        let answer = request(&tab, path, url).ignore_cors().send().await.unwrap();
+        assert_eq!(tab.current().as_ref(), Some(from));
+        return answer;
+    }
+    tab.set_page(Some(top.clone()));
+    let mut frame = tab.frame().unwrap();
+    if path == "/nested-get" {
+        let mut other = top.clone();
+        other.set_host(Some("cross.test")).unwrap();
+        frame.set_page(Some(other));
+        frame = frame.frame().unwrap();
+    }
+    frame.set_page(Some(from.clone()));
+    let answer = match path {
+        "/frame" | "/cross-frame" => frame.open(url).await,
+        "/nested-frame" => frame.frame().unwrap().open(url).await,
+        "/frame-next" | "/cross-frame-next" => frame.follow(url).await,
+        "/frame-post" | "/cross-frame-post" => frame.submit(url, &[("q", "twinr")]).await,
+        _ => request(&frame, path, url).ignore_cors().send().await,
+    };
+    answer.unwrap()
+}
+
+/// The capture of what twinr sends for the golden's request to `path`, a preflight's after
+/// `OPTIONS `.
+async fn sent(persona: &Persona, mode: &str, golden: &Sent, path: &str) -> Capture {
     let mut server = CaptureServer::bind("127.0.0.1:0").unwrap().subresources();
     if mode.starts_with("http1") {
         server = server.http1();
     }
     let server = Arc::new(server);
     let proxy = Proxy::start(server.local_addr().unwrap().port(), None).await;
-    let session = session(persona.clone(), &server, &proxy, page);
+    let top = golden.top(mode);
+    let session = session(persona.clone(), &server, &proxy, &top);
     if mode.ends_with("-hinted") {
-        hint_everything(&session, page);
+        hint_everything(&session, &top);
     }
-    let tab = session.tab();
-    tab.set_page(Some(page.clone()));
-    let capturing = thread::spawn(move || server.capture_next());
-    let answer = request(&tab, path, url).send().await.unwrap();
+    let preflight = path.strip_prefix("OPTIONS ");
+    let path = preflight.unwrap_or(path);
+    let asks = ["/cross-post", "/cross-put", "/cross-custom"].contains(&path);
+    let capturing = thread::spawn(move || {
+        let captures = (0..=usize::from(asks)).map(|_| server.capture_next().unwrap());
+        captures.collect::<Vec<Capture>>()
+    });
+    let from = Url::parse(golden.header("referer")).unwrap();
+    let answer = replay(&session, (&top, &from), (path, &golden.url(mode, path))).await;
     assert_eq!(answer.status, 200);
-    assert_eq!(tab.current().as_ref(), Some(page));
-    capturing.join().unwrap().unwrap()
-}
-
-fn page(golden: &SubresourceCapture, mode: &str) -> Url {
-    let host = |head: &str| {
-        let mut lines = head.split("\r\n");
-        lines.find_map(|line| line.strip_prefix("Host: ").map(str::to_owned))
-    };
-    let host = golden.http1.get("/get").map_or_else(
-        || {
-            let (http2, _) = Http2Capture::decode(golden.http2["/get"].0.clone());
-            http2.request().unwrap().fields[1].value.clone()
-        },
-        |head| host(head).unwrap(),
-    );
-    let scheme = if mode == "http1-insecure" {
-        "http"
-    } else {
-        "https"
-    };
-    Url::parse(&format!("{scheme}://{host}/")).unwrap()
-}
-
-/// Where the golden's page sent `path`: its own origin, or the other site on the same port.
-fn target(page: &Url, path: &str) -> String {
-    let mut url = page.join(path).unwrap();
-    if path.starts_with("/cross-") {
-        url.set_host(Some("cross.test")).unwrap();
+    let mut captures = capturing.join().unwrap();
+    if preflight.is_some() {
+        captures.truncate(1);
     }
-    url.into()
+    captures.pop().unwrap()
 }
 
-async fn matches(browser: Browser, major: u32, mode: &str) {
-    let golden = golden(browser, major, mode);
+/// The fields of a request, the pseudo-headers of HTTP/2 left out.
+struct Sent(Vec<(String, String)>);
+
+impl Sent {
+    fn h2(http2: &Http2Capture) -> Self {
+        let fields = http2.request().unwrap().fields.iter();
+        let fields = fields.map(|field| (field.name.clone(), headed(&field.value)));
+        Self(fields.collect())
+    }
+
+    fn http1(head: &str) -> Self {
+        let lines = head.split("\r\n").filter_map(|line| line.split_once(": "));
+        Self(
+            lines
+                .map(|(name, value)| (name.to_owned(), headed(value)))
+                .collect(),
+        )
+    }
+
+    fn header(&self, name: &str) -> &str {
+        let mut fields = self.0.iter();
+        let field = fields.find(|(field, _)| field.eq_ignore_ascii_case(name));
+        &field.unwrap_or_else(|| panic!("no {name}")).1
+    }
+
+    fn url(&self, mode: &str, path: &str) -> String {
+        let http2 = self.0.iter().any(|(name, _)| name == ":authority");
+        let host = self.header(if http2 { ":authority" } else { "host" });
+        let scheme = if mode == "http1-insecure" {
+            "http"
+        } else {
+            "https"
+        };
+        format!("{scheme}://{host}{path}")
+    }
+
+    /// The page of the capture's own site, which holds every frame.
+    fn top(&self, mode: &str) -> Url {
+        let mut top = Url::parse(&self.url(mode, "/frames")).unwrap();
+        let own = if mode == "http1-insecure" {
+            "h1.test"
+        } else {
+            "localhost"
+        };
+        top.set_host(Some(own)).unwrap();
+        top
+    }
+
+    /// These as twinr sends them when the user, not a script, navigates the frame.
+    fn clicked(mut self) -> Vec<(String, String)> {
+        self.0
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("sec-fetch-user"));
+        self.0
+    }
+}
+
+async fn matches((browser, major): (Browser, u32), (mode, name): (&str, String)) {
+    let golden = golden(browser, major, &name);
     let persona = persona(browser, major, &golden);
-    let page = page(&golden, mode);
-    let opened = |path: &str| {
-        let scripts = path.ends_with("script");
-        page.join(if scripts { "/scripts" } else { "/" }).unwrap()
-    };
+    let clicked = |path: &str| path.ends_with("-next") || path.ends_with("-post");
+    let clicked = |path: &str| path.contains("frame") && clicked(path);
     for (path, raw) in &golden.http2 {
-        let url = target(&page, path);
-        let ours = sent(&persona, mode, &opened(path), (path, &url)).await;
         let (captured, verdict) = Http2Capture::decode(raw.0.clone());
         verdict.unwrap();
-        let ours = headers(ours.http2.as_ref().unwrap());
-        assert_eq!(ours, headers(&captured), "{browser} {major} {mode} {path}");
+        let ours = sent(&persona, mode, &Sent::h2(&captured), path).await;
+        let ours = ours.http2.as_ref().unwrap();
+        if clicked(path) {
+            let (ours, captured) = (Sent::h2(ours).clicked(), Sent::h2(&captured).clicked());
+            assert_eq!(ours, captured, "{browser} {major} {name} {path}");
+            continue;
+        }
+        let (ours, captured) = (headers(ours), headers(&captured));
+        assert_eq!(ours, captured, "{browser} {major} {name} {path}");
     }
     for (path, head) in &golden.http1 {
-        let url = target(&page, path);
-        let ours = sent(&persona, mode, &opened(path), (path, &url)).await;
-        let ours = &ours.http1.as_ref().unwrap()[0];
-        assert_eq!(ours.head, headed(head), "{browser} {major} {mode} {path}");
+        let ours = sent(&persona, mode, &Sent::http1(head), path).await;
+        let ours = &ours.http1.as_ref().unwrap()[0].head;
+        if clicked(path) {
+            let (ours, captured) = (Sent::http1(ours).clicked(), Sent::http1(head).clicked());
+            assert_eq!(ours, captured, "{browser} {major} {name} {path}");
+            continue;
+        }
+        assert_eq!(*ours, headed(head), "{browser} {major} {name} {path}");
     }
-    assert!(golden.http1.len() + golden.http2.len() >= 7, "{mode}");
+    assert!(
+        !golden.http1.is_empty() || !golden.http2.is_empty(),
+        "{name}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -182,8 +276,10 @@ async fn every_captured_page_request_goes_out_as_its_browser_sent_it() {
         every_profile().filter(|(browser, major)| profile(*browser, *major).subresources.is_some());
     let captured: Vec<(Browser, u32)> = captured.collect();
     assert!(captured.contains(&(Browser::Chrome, 159)));
-    let modes = |of| Subresources::MODES.map(|mode| (of, mode));
-    for ((browser, major), mode) in captured.into_iter().flat_map(modes) {
-        matches(browser, major, mode).await;
+    let goldens = Subresources::golden_names();
+    for (golden, of) in
+        goldens.flat_map(|golden| captured.iter().map(move |of| (golden.clone(), of)))
+    {
+        matches(*of, golden).await;
     }
 }

@@ -1,5 +1,5 @@
-//! Bundles `profiles/<browser>/<major>.json`, each browser's `os.json` and each
-//! `<major>.<os>.json` into the crate, and generates the `Browser` and `Os` enums and which
+//! Bundles `profiles/<browser>/<major>.json`, each browser's `os.json`, each `<major>.<os>.json` and
+//! each `<major>.page.json`, which holds until a later version has one, into the crate, and generates the `Browser` and `Os` enums and which
 //! operating systems each version has from what is there. It hands the browser and OS names to the
 //! Node and Python packages' build scripts as `DEP_TWINR_BROWSERS` and `DEP_TWINR_SYSTEMS`.
 
@@ -13,6 +13,7 @@ type BuildResult<T> = Result<T, Box<dyn Error>>;
 
 struct Profiles {
     majors: Vec<(u16, String)>,
+    pages: BTreeMap<u16, String>,
     every_version: Vec<String>,
     os_values: String,
     per_version: BTreeMap<(u16, String), String>,
@@ -57,12 +58,14 @@ fn read_browser(directory: &Path, systems: &mut BTreeSet<String>) -> BuildResult
     let named: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(&os_values)?)?;
     let every_version: Vec<String> = named.into_keys().collect();
-    let (mut majors, mut per_version) = (Vec::new(), BTreeMap::new());
+    let (mut majors, mut pages) = (Vec::new(), BTreeMap::new());
+    let mut per_version = BTreeMap::new();
     for file in fs::read_dir(directory)? {
         let path = file?.path();
         let shown = path.display().to_string();
         match profile_name(&path) {
             Some((major, os)) if os.is_empty() => majors.push((major, shown)),
+            Some((major, kind)) if kind == "page" => drop(pages.insert(major, shown)),
             Some((major, os)) if is_os(&os) => drop(per_version.insert((major, os), shown)),
             _ => {}
         }
@@ -80,6 +83,7 @@ fn read_browser(directory: &Path, systems: &mut BTreeSet<String>) -> BuildResult
     let os_values = os_values.display().to_string();
     Ok(Profiles {
         majors,
+        pages,
         every_version,
         os_values,
         per_version,
@@ -105,13 +109,18 @@ fn generate(
     write_enum(&mut code, "Browser", browser_doc, browsers.keys())?;
     let os_doc = "An operating system some bundled version was captured on; `Browser::versions_for` lists which";
     write_enum(&mut code, "Os", os_doc, systems.iter())?;
-    code.push_str("const PROFILES: &[(Browser, u16, &str)] = &[\n");
+    code.push_str("const PROFILES: &[(Browser, u16, &str, Option<&str>)] = &[\n");
     for (browser, profiles) in browsers {
         let variant = variant(browser);
         for (major, path) in &profiles.majors {
+            let page = profiles.pages.range(..=major).next_back();
+            let page = page.map_or_else(
+                || "None".to_owned(),
+                |(_, page)| format!("Some(include_str!({page:?}))"),
+            );
             writeln!(
                 code,
-                "    (Browser::{variant}, {major}, include_str!({path:?})),"
+                "    (Browser::{variant}, {major}, include_str!({path:?}), {page}),"
             )?;
         }
     }

@@ -41,14 +41,15 @@ export {
   CheckpointError,
   NoPageError,
   NoSubresourcesError,
+  CorsError,
   JsonError,
   WebSocketError,
 } from "./errors";
 export type { AnyTwinrError, TwinrErrorCode } from "./errors";
 
 /**
- * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
- * `npm run build:platform` here or from its `@stophy/twinr-<platform>` package.
+ * The addon: `twinr.node` from `npm run build`, else the one prebuilt for this platform by
+ * `npm run build:platform` or in its `@stophy/twinr-<platform>` package.
  */
 function loadNative(): typeof Native {
   const { platform, arch } = process;

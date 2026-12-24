@@ -5,6 +5,7 @@ use url::Url;
 
 use super::RequestBuilder;
 use crate::error::Error;
+use crate::navigation::Frame;
 use crate::session::Session;
 use crate::subresource::{Credentials, Kind, Subresource};
 
@@ -63,6 +64,40 @@ impl RequestBuilder {
             return self;
         }
         self.misused("only a page's fetch chooses its credentials: use Tab::fetch")
+    }
+
+    /// Sends a [`Tab::fetch`](crate::Tab::fetch) as `fetch()` does in `no-cors` mode: another
+    /// origin is not asked for leave, and its answer is opaque, which
+    /// [`Response::is_opaque`](crate::Response::is_opaque) tells. Only `GET`, `HEAD` and `POST` go
+    /// out so, with no header but `accept`, `accept-language`, `content-language` and the
+    /// `content-type` of a form or plain text; [`send`](Self::send) fails with
+    /// [`Error::InvalidHeader`] or [`Error::Conflict`] on any other, and on any other request.
+    pub fn no_cors(mut self) -> Self {
+        if !self.is_fetch() {
+            return self.misused("only a page's fetch has a mode: use Tab::fetch");
+        }
+        if let Some(sent) = &mut self.subresource {
+            sent.no_cors = true;
+        }
+        self
+    }
+
+    /// Gives the caller what the server answered to a page's request, whole, where the page itself
+    /// could not read it. The requests stay those Chrome sends, preflights included, but one is
+    /// sent even when its preflight refuses it, which no browser does. [`send`](Self::send) fails
+    /// with [`Error::Conflict`] on a navigation, whose answer is always whole.
+    pub fn ignore_cors(mut self) -> Self {
+        if let Some(sent) = &mut self.subresource {
+            sent.ignore_cors = true;
+            return self;
+        }
+        self.misused("CORS does not govern a navigation: use Tab::fetch or Tab::load")
+    }
+
+    /// Makes it the navigation of `frame`.
+    pub(crate) fn framed(mut self, frame: Option<Frame>) -> Self {
+        self.frame = frame;
+        self
     }
 
     fn is_fetch(&self) -> bool {

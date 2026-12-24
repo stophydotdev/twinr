@@ -44,6 +44,7 @@ export const {
   CheckpointError,
   NoPageError,
   NoSubresourcesError,
+  CorsError,
   JsonError,
   WebSocketError,
 } = twinr;

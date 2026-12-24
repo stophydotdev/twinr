@@ -50,6 +50,7 @@ export type AnyTwinrError =
   | CheckpointError
   | NoPageError
   | NoSubresourcesError
+  | CorsError
   | JsonError
   | WebSocketError;
 
@@ -245,6 +246,16 @@ export class NoSubresourcesError extends TwinrError {
   declare readonly code: "NoSubresources";
   declare readonly persona: string;
 }
+/** CORS keeps the answer of another origin from the page that asked. */
+export class CorsError extends TwinrError {
+  declare readonly code: "Cors";
+  /** The origin that answered. */
+  declare readonly origin: string;
+  /** The status it answered with, or `null` when it was not asked. */
+  declare readonly status: number | null;
+  /** What CORS found wrong. */
+  declare readonly reason: string;
+}
 /** A JSON body did not serialize. */
 export class JsonError extends TwinrError {
   declare readonly code: "Json";
@@ -292,6 +303,7 @@ export const errorClasses = {
   Checkpoint: CheckpointError,
   NoPage: NoPageError,
   NoSubresources: NoSubresourcesError,
+  Cors: CorsError,
   Json: JsonError,
   WebSocket: WebSocketError,
 } satisfies Record<ErrorCode, new (detail: { code: ErrorCode; message: string }) => TwinrError>;

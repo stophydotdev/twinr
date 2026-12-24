@@ -9,6 +9,7 @@ use url::Url;
 use crate::cache::{CacheMode, Partition};
 use crate::error::Error;
 use crate::limiter::Limiter;
+use crate::navigation::Frame;
 use crate::proxy::Proxy;
 use crate::redirect::{RedirectPolicy, ReferrerPolicy};
 use crate::session::Session;
@@ -17,7 +18,7 @@ use crate::subresource::Subresource;
 
 /// A request about to be sent: a navigation from [`Session::get`], [`Session::post`] or
 /// [`Session::request`], or an open page's own from [`Tab::fetch`](crate::Tab::fetch) or
-/// [`Tab::script`](crate::Tab::script). Its `Debug` output names the headers set but never shows
+/// [`Tab::load`](crate::Tab::load). Its `Debug` output names the headers set but never shows
 /// their values, nor credentials in the URL.
 #[must_use = "a request does nothing until it is sent"]
 pub struct RequestBuilder {
@@ -28,6 +29,7 @@ pub struct RequestBuilder {
     overrides: Vec<Field>,
     body: Result<Bytes, Error>,
     subresource: Option<Subresource>,
+    frame: Option<Frame>,
     limiter: Option<(Limiter, String)>,
     settings: Settings,
     redirects: Option<RedirectPolicy>,
@@ -55,6 +57,7 @@ impl RequestBuilder {
             overrides: Vec::new(),
             body: Ok(Bytes::new()),
             subresource: None,
+            frame: None,
             limiter: None,
             settings: Settings::default(),
             redirects: None,

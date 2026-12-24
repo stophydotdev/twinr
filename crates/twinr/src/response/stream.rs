@@ -124,7 +124,7 @@ impl ResponseStream {
     }
 
     /// Cancels what is left of the body.
-    pub(super) fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.open = None;
     }
 

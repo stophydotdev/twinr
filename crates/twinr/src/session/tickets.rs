@@ -61,6 +61,7 @@ mod tests {
         Route {
             origin,
             proxy: None,
+            private: false,
         }
     }
 

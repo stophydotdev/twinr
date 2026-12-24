@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use super::{KEY, SubresourceCapture, Subresources};
+use super::{SubresourceCapture, Subresources};
 use crate::http1::Http1Request;
 use crate::http2::Http2Capture;
 use crate::tls::Hex;
@@ -16,8 +16,9 @@ fn read(name: &str) -> String {
 }
 
 fn captures() -> BTreeMap<String, Vec<Capture>> {
-    let read = |mode: &str| {
-        let golden = read(&format!("{MAJOR}.{mode}.subresources.json"));
+    let mut captures: BTreeMap<String, Vec<Capture>> = BTreeMap::new();
+    for (mode, name) in Subresources::golden_names() {
+        let golden = read(&format!("{MAJOR}.{name}.json"));
         let golden: SubresourceCapture = serde_json::from_str(&golden).unwrap();
         let browser = Some(golden.browser);
         let http2 = golden.http2.into_values().map(|raw| Capture {
@@ -29,23 +30,24 @@ fn captures() -> BTreeMap<String, Vec<Capture>> {
             let body = Hex::default();
             Capture::plain(vec![Http1Request { head, body }], None)
         });
-        let captures = http2.chain(http1).map(|capture| Capture {
+        let sent = http2.chain(http1).map(|capture| Capture {
             browser: browser.clone(),
             ..capture
         });
-        (mode.to_owned(), captures.collect())
-    };
-    Subresources::MODES.map(read).into()
+        captures.entry(mode.to_owned()).or_default().extend(sent);
+    }
+    captures
 }
 
 #[test]
-fn the_goldens_make_the_profile_they_came_with_whether_or_not_it_had_them() {
+fn the_goldens_make_the_page_data_and_themselves_again() {
     let profile = read(&format!("{MAJOR}.json"));
-    let (without, _) = profile.split_once(KEY).unwrap();
-    for base in [profile.clone(), format!("{without}\n}}\n")] {
-        let made = Subresources::new(&base, &captures()).unwrap();
-        assert_eq!(made.json, profile);
-        assert_eq!(made.goldens.len(), Subresources::MODES.len());
+    let made = Subresources::new(&profile, &captures()).unwrap();
+    assert_eq!(made.json, read("155.page.json"));
+    for (_, name) in Subresources::golden_names() {
+        let golden = read(&format!("{MAJOR}.{name}.json"));
+        let made = serde_json::to_string_pretty(&made.goldens[&name]).unwrap();
+        assert_eq!(made + "\n", golden, "{name}");
     }
 }
 

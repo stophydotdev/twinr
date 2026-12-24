@@ -25,6 +25,8 @@ impl Following<'_> {
         let mut progress = Progress::start();
         progress.headed();
         sending.hear(answer.status, &answer.headers)?;
+        self.navigation
+            .check((&hop.url, answer.status, &answer.headers))?;
         Ok(Some(Headed {
             next: redirect::next(hop, answer.status, &answer.headers, &sending.redirects)?,
             answer,
@@ -52,6 +54,7 @@ impl<'a> Sending<'a> {
         Asked {
             inner,
             subresource: self.subresource,
+            frame: self.frame,
             proxy: self.proxy,
             fields,
             follows: matches!(self.redirects.policy, RedirectPolicy::Follow),

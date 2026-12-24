@@ -92,9 +92,9 @@ fn known() -> &'static [Known] {
         let rows = OS_VALUES
             .iter()
             .filter_map(|&(browser, os, major, values)| {
-                let (.., profile) = PROFILES
+                let (.., profile, _) = PROFILES
                     .iter()
-                    .find(|(of, bundled, _)| (*of, *bundled) == (browser, major))?;
+                    .find(|(of, bundled, ..)| (*of, *bundled) == (browser, major))?;
                 let (agent, product, platform) = sent(profile, values, os)?;
                 Some(Known {
                     agent,

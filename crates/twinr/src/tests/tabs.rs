@@ -69,3 +69,14 @@ async fn a_tab_sends_each_navigation_from_the_page_it_has_open() {
     let posted = server.seen().into_iter().find(|seen| seen.method == "POST");
     assert_eq!(posted.unwrap().body, b"q=a+b");
 }
+
+#[tokio::test]
+async fn a_form_on_a_page_that_hides_its_referrer_hides_its_origin_too() {
+    let server = Server::start(pages).await;
+    let tab = server.session().tab();
+    tab.open(&server.url("/quiet")).await.unwrap();
+    tab.submit("/search", &[("q", "a")]).await.unwrap();
+    let posted = server.seen().iter().map(line).next_back().unwrap();
+    let sent = "POST /search site=same-origin mode=navigate user=?1 origin=null referer=-";
+    assert_eq!(posted, sent);
+}
