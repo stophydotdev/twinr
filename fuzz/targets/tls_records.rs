@@ -44,7 +44,7 @@ fuzz_target!(|data: &[u8]| {
         };
         let answered = whole.answered.as_ref();
         assert!(answered.is_some(), "an answer does not decrypt");
-        let last = answered.and_then(|sent| sent.last());
+        let last = answered.and_then(|answer| answer.last());
         if whole.end == End::Open {
             assert_eq!(last.map(Vec::as_slice), Some(&b"x\x17"[..]));
         }
