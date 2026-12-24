@@ -90,9 +90,20 @@ impl Io {
 
     fn poll_flush(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         while self.poll_write(cx)?.is_pending() {
-            ready!(self.poll_read_ahead(cx))?;
+            let read = ready!(self.poll_read_ahead(cx));
+            if self.outlasts(&read) {
+                return Poll::Pending;
+            }
+            read?;
         }
         Poll::Ready(Ok(()))
+    }
+
+    /// Whether our close frame can still go out after `read`: over HTTP/2 a server that has ended
+    /// its side of the stream still takes ours.
+    fn outlasts(&self, read: &io::Result<()>) -> bool {
+        let over = matches!(read, Err(error) if error.kind() == io::ErrorKind::UnexpectedEof);
+        over && self.closing && matches!(self.transport, Some(Transport::H2(_)))
     }
 
     fn poll_read_ahead(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

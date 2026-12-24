@@ -112,6 +112,15 @@ impl Peer {
 }
 
 #[tokio::test]
+async fn a_close_that_ends_the_servers_side_is_still_answered() {
+    let rig = Rig::start().await;
+    let (mut socket, mut peer) = rig.open().await;
+    peer.send(frame(0x88, NORMAL), true);
+    assert_eq!(bounded(socket.receive()).await.unwrap(), None);
+    assert_eq!(peer.received().await, [(0x88, NORMAL.to_vec())]);
+}
+
+#[tokio::test]
 async fn a_socket_shares_its_pages_connection_through_the_proxy_and_closes_its_stream_alone() {
     let rig = Rig::start().await;
     let (mut socket, mut peer) = rig.open().await;
