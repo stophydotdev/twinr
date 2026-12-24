@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- Every wheel and every npm platform package carries `THIRD_PARTY_NOTICES`. The 0.2.0 ones were published without it.
+
 ## [0.2.0]
 
 ### Added
