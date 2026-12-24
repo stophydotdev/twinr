@@ -994,6 +994,7 @@ dependencies = [
  "tokio",
  "twinr-h2",
  "twinr-tls",
+ "twox-hash",
  "url",
  "zlib-rs",
 ]
