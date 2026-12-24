@@ -14,7 +14,7 @@ const MAX_PRESIZE: usize = 1 << 20;
 
 pub(super) const CANCELLED: StreamError = (ErrorCode::CANCEL, Error::Closed);
 
-/// Copy small single-frame bodies so they cannot keep the driver's read buffer alive.
+/// Copy small bodies and chunks so they cannot keep the driver's read buffer alive.
 const COPY_BELOW: usize = 1024;
 
 /// Where a response body goes once its head arrived.
@@ -55,7 +55,7 @@ impl Held {
 
     fn flush(&mut self) -> Result<(), StreamError> {
         let chunk = match self.first.take() {
-            Some(first) => first,
+            Some(first) => unpinned(first),
             None if self.joined.is_empty() => return Ok(()),
             None => self.joined.split().freeze(),
         };
@@ -78,12 +78,15 @@ impl Buffer {
         if !self.pieces.is_empty() {
             return self.pieces.split().freeze();
         }
-        let body = std::mem::take(&mut self.whole);
-        if body.len() < COPY_BELOW {
-            return Bytes::copy_from_slice(&body);
-        }
-        body
+        unpinned(std::mem::take(&mut self.whole))
     }
+}
+
+fn unpinned(chunk: Bytes) -> Bytes {
+    if chunk.len() < COPY_BELOW {
+        return Bytes::copy_from_slice(&chunk);
+    }
+    chunk
 }
 
 impl Inbound {
@@ -291,6 +294,19 @@ mod tests {
         }
         assert!(held.iter().all(|body| body.as_ref() == PAYLOAD));
         assert_eq!(pinned, 0);
+    }
+
+    #[test]
+    fn small_chunks_of_an_unread_stream_do_not_pin_read_buffers() {
+        let (mut inbound, _unread) = Inbound::new(None, None, None);
+        for _ in 0..64 {
+            let mut read = BytesMut::with_capacity(16 * 1024);
+            let capacity = read.capacity();
+            read.extend_from_slice(b"a");
+            inbound.push(read.split().freeze()).unwrap();
+            inbound.flush().unwrap();
+            assert!(read.try_reclaim(capacity));
+        }
     }
 
     #[test]

@@ -138,7 +138,8 @@ impl Cache {
     fn insert(&self, key: Key, entry: Entry, loading: &Loading) {
         let bytes = key.bytes() + entry.bytes();
         let mut state = self.lock();
-        if *locked(&loading.stale) {
+        let newer = |kept: &Kept| kept.entry.asked > entry.asked;
+        if *locked(&loading.stale) || state.kept.get(&key).is_some_and(newer) {
             return;
         }
         state.remove(&key);

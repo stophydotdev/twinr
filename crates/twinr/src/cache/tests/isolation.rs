@@ -88,6 +88,19 @@ async fn authorization_and_what_vary_names_select_a_response() {
 }
 
 #[tokio::test]
+async fn every_value_of_a_repeated_header_selects_a_response() {
+    let server = Server::start(reply).await;
+    let session = session(&server);
+    let mut cached = Vec::new();
+    for last in ["red", "red", "blue"] {
+        let request = session.get(&server.url("/varied"));
+        let request = request.header("x-kind", "common").header("x-kind", last);
+        cached.push(request.send().await.unwrap().cached);
+    }
+    assert_eq!(cached, [None, Some(Cached::Fresh), None]);
+}
+
+#[tokio::test]
 async fn forks_and_other_sessions_share_nothing_and_a_hit_sets_no_cookie() {
     let server = Server::start(reply).await;
     let session = session(&server);
