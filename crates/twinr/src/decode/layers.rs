@@ -18,21 +18,23 @@ pub(super) type Layers = Box<dyn Read + Send>;
 /// the one under it, which may decode to at most `limit` bytes. What `source` fails with comes
 /// through, so [`ErrorKind::WouldBlock`] pauses the layers and a later read goes on; any other
 /// failure is an [`Error`] inside the [`io::Error`]. Once `flush` is set, a pause first hands
-/// over whatever a layer still held back.
+/// over whatever a layer still held back. A layer that ends reads the one under it to its end too,
+/// as Chrome's `FilterSourceStream` does, so what is wrong there is not missed.
 pub(super) fn layers(
     codings: &[Coding],
     source: impl BufRead + Send + 'static,
     (limit, flush): (usize, &Arc<AtomicBool>),
 ) -> Option<Layers> {
     let mut codings = codings.iter().rev();
-    let mut reader = codings.next()?.undo(source, flush);
+    let mut reader = codings.next()?.undo((source, false), flush);
     for coding in codings {
         let under = Limited {
             reader,
             left: limit,
             limit,
         };
-        reader = coding.undo(BufReader::with_capacity(BUFFER, under), flush);
+        let under = BufReader::with_capacity(BUFFER, under);
+        reader = coding.undo((under, true), flush);
     }
     Some(reader)
 }
@@ -47,34 +49,73 @@ impl Coding {
         }
     }
 
-    fn undo(self, source: impl BufRead + Send + 'static, flush: &Arc<AtomicBool>) -> Layers {
-        let coding = self.name();
+    /// A layer over `source`, which is another one when `stacked`.
+    fn undo<S: BufRead + Send + 'static>(
+        self,
+        (source, stacked): (S, bool),
+        flush: &Arc<AtomicBool>,
+    ) -> Layers {
+        let coding = (self.name(), stacked);
         match self {
-            Self::Gzip => named(coding, MultiGzDecoder::new(source)),
-            Self::Deflate => named(coding, Deflate::new(source)),
-            Self::Brotli => named(
+            Self::Gzip => layer(coding, MultiGzDecoder::new(source), |gzip| {
+                Some(gzip.get_mut())
+            }),
+            Self::Deflate => layer(coding, Deflate::new(source), Deflate::under),
+            Self::Brotli => layer(
                 coding,
                 brotli_decompressor::Decompressor::new(source, BUFFER),
+                |brotli| Some(brotli.get_mut()),
             ),
-            Self::Zstd => named(coding, Zstd::new(source, Arc::clone(flush))),
+            Self::Zstd => layer(coding, Zstd::new(source, Arc::clone(flush)), |zstd| {
+                Some(zstd.under())
+            }),
         }
     }
 }
 
-fn named(coding: &'static str, reader: impl Read + Send + 'static) -> Layers {
-    Box::new(Named { coding, reader })
+/// The layer under a decoder, once it has one.
+type Under<R, S> = fn(&mut R) -> Option<&mut S>;
+
+fn layer<R: Read + Send + 'static, S: Read + 'static>(
+    (coding, stacked): (&'static str, bool),
+    reader: R,
+    under: Under<R, S>,
+) -> Layers {
+    Box::new(Layer {
+        coding,
+        reader,
+        under,
+        stacked,
+        ended: false,
+    })
 }
 
-/// A decoder whose failures name its coding.
-struct Named<R> {
+/// A decoder whose failures name its coding. It is not read again once it ended: `brotli` would
+/// fail over whatever follows its stream, which Chrome passes over.
+struct Layer<R, S> {
     coding: &'static str,
     reader: R,
+    under: Under<R, S>,
+    stacked: bool,
+    ended: bool,
 }
 
-impl<R: Read> Read for Named<R> {
+impl<R: Read, S: Read> Read for Layer<R, S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.ended {
+            return self.drain();
+        }
         let read = self.reader.read(buf);
-        read.map_err(|error| blamed(self.coding, error))
+        let read = read.map_err(|error| blamed(self.coding, error))?;
+        self.ended = read == 0 && !buf.is_empty();
+        if self.ended { self.drain() } else { Ok(read) }
+    }
+}
+
+impl<R, S: Read> Layer<R, S> {
+    fn drain(&mut self) -> io::Result<usize> {
+        let under = (self.under)(&mut self.reader).filter(|_| self.stacked);
+        under.map_or(Ok(0), |under| io::copy(under, &mut io::sink()).map(|_| 0))
     }
 }
 
@@ -122,6 +163,11 @@ impl<R: BufRead> Deflate<R> {
             head: Vec::new(),
             inflating: None,
         }
+    }
+
+    fn under(&mut self) -> Option<&mut R> {
+        let inflating = self.inflating.as_mut()?;
+        Some(inflating.get_mut().get_mut().1)
     }
 
     fn sniff(&mut self) -> io::Result<()> {

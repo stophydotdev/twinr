@@ -124,7 +124,7 @@ impl Pool {
     pub(crate) fn checkout(&self, route: &Route) -> Checkout<'_> {
         let mut state = self.0.lock();
         let now = Instant::now();
-        state.sweep(now, self.0.idle);
+        state.sweep(now, &self.0);
         match state.entries.get_mut(route) {
             Some(Entry::Open { client, used }) if client.is_open() => {
                 *used = now;
@@ -149,7 +149,7 @@ impl Pool {
     pub(crate) fn tunneling(&self, route: &Route) -> Option<Client> {
         let mut state = self.0.lock();
         let now = Instant::now();
-        state.sweep(now, self.0.idle);
+        state.sweep(now, &self.0);
         let Some(Entry::Open { client, used }) = state.entries.get_mut(route) else {
             return None;
         };
@@ -196,7 +196,9 @@ fn idle_from(client: &Client, used: Instant) -> Option<Instant> {
 }
 
 impl State {
-    fn sweep(&mut self, now: Instant, idle: Duration) {
+    /// Closes what sat idle for too long, then what is past the most a pool keeps idle: an HTTP/2
+    /// connection turns idle in its driver, which tells no pool.
+    fn sweep(&mut self, now: Instant, &Shared { idle, max, .. }: &Shared) {
         self.entries.retain(|_, entry| match entry {
             Entry::Dialing(_) => true,
             Entry::Open { client, used } => {
@@ -205,6 +207,7 @@ impl State {
             }
             Entry::Http1(conns) => conns.sweep(now, idle),
         });
+        self.evict(max);
     }
 
     fn start_sweeping(state: &mut MutexGuard<'_, Self>, shared: &Arc<Shared>) {
@@ -283,7 +286,7 @@ async fn sweep(pool: Weak<Shared>) {
         };
         tokio::time::sleep_until(next.into()).await;
         if let Some(shared) = pool.upgrade() {
-            shared.lock().sweep(Instant::now(), shared.idle);
+            shared.lock().sweep(Instant::now(), &shared);
         }
     }
 }

@@ -78,6 +78,8 @@ struct Entry {
     selected: Selected,
     asked: SystemTime,
     answered: SystemTime,
+    /// A followed redirect, whose body nobody read: no answer to who does not follow it.
+    bodyless: bool,
 }
 
 /// A request on its way whose response may be kept, unless its URL is invalidated meanwhile.
@@ -131,15 +133,18 @@ impl Cache {
         loading
     }
 
-    fn remove(&self, key: &Key) {
-        self.lock().remove(key);
+    /// Drops what is kept under `key`, unless it was asked for after `asked`.
+    fn remove(&self, key: &Key, asked: SystemTime) {
+        let mut state = self.lock();
+        if !state.has_newer(key, asked) {
+            state.remove(key);
+        }
     }
 
     fn insert(&self, key: Key, entry: Entry, loading: &Loading) {
         let bytes = key.bytes() + entry.bytes();
         let mut state = self.lock();
-        let newer = |kept: &Kept| kept.entry.asked > entry.asked;
-        if *locked(&loading.stale) || state.kept.get(&key).is_some_and(newer) {
+        if *locked(&loading.stale) || state.has_newer(&key, entry.asked) {
             return;
         }
         state.remove(&key);
@@ -161,6 +166,11 @@ impl Cache {
 }
 
 impl State {
+    fn has_newer(&self, key: &Key, asked: SystemTime) -> bool {
+        let kept = self.kept.get(key);
+        kept.is_some_and(|kept| kept.entry.asked > asked)
+    }
+
     fn remove_url(&mut self, url: &str) {
         let named = |state: &Self| state.kept.keys().find(|key| key.url == url).cloned();
         while let Some(key) = named(self) {

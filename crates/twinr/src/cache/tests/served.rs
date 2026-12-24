@@ -12,6 +12,7 @@ use crate::tests::{PAGE, gzip};
 use crate::{BodyBudget, Cached, Error, Session};
 
 const LARGE: usize = 1 << 20;
+const MOVED: &[u8] = b"moved";
 
 fn routes(seen: &Seen) -> Reply {
     let known = seen.header("if-none-match") == "\"v1\"";
@@ -22,7 +23,13 @@ fn routes(seen: &Seen) -> Reply {
         "/gzip" => Reply::ok(gzip(PAGE))
             .with("content-encoding", "gzip")
             .with("cache-control", "max-age=60"),
-        "/moved" => Reply::status(301).with("location", "/gzip"),
+        "/moved" => {
+            let moved = Reply::ok(MOVED).with("location", "/gzip");
+            Reply {
+                status: 301,
+                ..moved
+            }
+        }
         "/failing" if known => Reply::status(500),
         "/failing" => Reply::ok("kept").with("etag", "\"v1\""),
         "/gone" if known => Reply::status(304).with("cache-control", "no-store"),
@@ -133,6 +140,9 @@ async fn redirects_heads_and_streams_are_served_from_the_cache_too() {
         assert_eq!(served(&page), (PAGE, cached));
         assert_eq!((page.url.path(), page.attempts.len()), ("/gzip", 2));
     }
+    let moved = session.get(&server.url("/moved")).follow_redirects(false);
+    let moved = moved.send().await.unwrap();
+    assert_eq!((served(&moved), moved.status), ((MOVED, None), 301));
     let head = session.request("HEAD", &server.url("/gzip")).send();
     let head = head.await.unwrap();
     assert_eq!(served(&head), (&b""[..], Some(Cached::Fresh)));
@@ -140,7 +150,7 @@ async fn redirects_heads_and_streams_are_served_from_the_cache_too() {
     assert_eq!(stream.cached, Some(Cached::Fresh));
     assert_eq!(stream.chunk().await.unwrap().unwrap(), PAGE);
     assert_eq!(stream.chunk().await.unwrap(), None);
-    assert_eq!(paths(&server), ["/moved", "/gzip"]);
+    assert_eq!(paths(&server), ["/moved", "/gzip", "/moved"]);
     let streamed = session.get(&server.url("/fresh")).stream().await.unwrap();
     drop(streamed);
     let whole = get(&session, &server.url("/fresh")).await;
