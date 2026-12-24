@@ -154,6 +154,8 @@ impl ReferrerPolicy {
 }
 
 mod policy;
+#[cfg(test)]
+mod properties;
 
 #[cfg(test)]
 mod tests {
