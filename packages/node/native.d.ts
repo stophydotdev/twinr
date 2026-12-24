@@ -125,7 +125,7 @@ export type Browser = 'brave' | 'chrome' | 'edge' | 'firefox' | 'opera' | 'safar
  * The `code` of a `TwinrError`: the `twinr::Error` variant it carries. `index.js` makes one
  * error class per value, so this enum is the only list of them.
  */
-export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'NoSuchHost' | 'ResolverUnavailable' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyIdleTimeout' | 'Cancelled' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint' | 'NoPage' | 'NoSubresources' | 'Json' | 'WebSocket'
+export type ErrorCode = 'PersonaJson' | 'InvalidPersona' | 'NoBrowser' | 'NoOs' | 'NoProfile' | 'UserAgent' | 'InvalidLocale' | 'Conflict' | 'Tls' | 'InvalidUrl' | 'UnsupportedScheme' | 'InvalidProxy' | 'ProxyRefused' | 'ProxyFailed' | 'PrivateAddress' | 'NoSuchHost' | 'ResolverUnavailable' | 'Io' | 'ConnectTimeout' | 'Timeout' | 'HeaderTimeout' | 'BodyIdleTimeout' | 'Cancelled' | 'BodyBudgetExceeded' | 'Overloaded' | 'BodyTooLarge' | 'Http1' | 'H1' | 'H2' | 'TooManyRedirects' | 'Decode' | 'InvalidHeader' | 'Cookie' | 'Checkpoint' | 'NoPage' | 'NoSubresources' | 'Cors' | 'Json' | 'WebSocket'
 
 /** How a limiter is built. */
 export interface LimiterOptions {

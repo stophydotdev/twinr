@@ -41,6 +41,7 @@ export {
   CheckpointError,
   NoPageError,
   NoSubresourcesError,
+  CorsError,
   JsonError,
   WebSocketError,
 } from "./errors";

@@ -43,6 +43,7 @@ pub enum ErrorCode {
     Checkpoint,
     NoPage,
     NoSubresources,
+    Cors,
     Json,
     WebSocket,
 }
@@ -121,6 +122,14 @@ fn describe(error: &twinr::Error) -> Option<(ErrorCode, Value)> {
         E::Checkpoint(_) => (C::Checkpoint, none),
         E::NoPage => (C::NoPage, none),
         E::NoSubresources { persona } => (C::NoSubresources, json!({ "persona": persona })),
+        E::Cors {
+            origin,
+            status,
+            reason,
+        } => (
+            C::Cors,
+            json!({ "origin": origin, "status": status, "reason": reason.to_string() }),
+        ),
         E::Json(_) => (C::Json, none),
         E::WebSocket(_) => (C::WebSocket, none),
         _ => return None,

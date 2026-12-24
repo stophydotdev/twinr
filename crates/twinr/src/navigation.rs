@@ -20,6 +20,7 @@ use crate::session::{Exchanged, Inner};
 use crate::subresource::{Sent, Subresource};
 pub(crate) use initiated::Frame;
 use initiated::Navigation;
+use preflight::headed;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Hop {
@@ -296,21 +297,6 @@ async fn head(request: &mut Following<'_>, streamed: bool) -> Result<Headed, Err
         };
         request.redirect(headed, next).await?;
     }
-}
-
-/// `exchange`, failed with [`Error::HeaderTimeout`] once `limit` passes without a response head.
-/// Dropping it resets an HTTP/2 stream with `CANCEL` and closes an HTTP/1.1 connection.
-async fn headed(
-    limit: Option<Duration>,
-    exchange: impl Future<Output = Result<Exchanged, Error>>,
-) -> Result<Exchanged, Error> {
-    let exchange = Box::pin(exchange);
-    let Some(limit) = limit else {
-        return exchange.await;
-    };
-    tokio::time::timeout(limit, exchange)
-        .await
-        .map_err(|_| Error::HeaderTimeout)?
 }
 
 mod cached;

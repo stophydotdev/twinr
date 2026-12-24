@@ -1,9 +1,12 @@
-use super::{Following, Outgoing, headed};
+use std::time::Duration;
+
+use super::{Following, Outgoing};
 use crate::budget::Charged;
 use crate::cache::{CacheMode, Placed};
 use crate::error::Error;
 use crate::limiter::Slot;
 use crate::retry::Progress;
+use crate::session::Exchanged;
 use crate::subresource::{Kind, Sent};
 
 impl Following<'_> {
@@ -60,4 +63,19 @@ impl Following<'_> {
         answer.drain(self.deadline).await;
         Ok(true)
     }
+}
+
+/// `exchange`, failed with [`Error::HeaderTimeout`] once `limit` passes without a response head.
+/// Dropping it resets an HTTP/2 stream with `CANCEL` and closes an HTTP/1.1 connection.
+pub(super) async fn headed(
+    limit: Option<Duration>,
+    exchange: impl Future<Output = Result<Exchanged, Error>>,
+) -> Result<Exchanged, Error> {
+    let exchange = Box::pin(exchange);
+    let Some(limit) = limit else {
+        return exchange.await;
+    };
+    tokio::time::timeout(limit, exchange)
+        .await
+        .map_err(|_| Error::HeaderTimeout)?
 }
