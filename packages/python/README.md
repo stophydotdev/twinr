@@ -53,7 +53,7 @@ asyncio.run(main())
 
 ## Browsers
 
-Chrome 155 to 159 on Linux, 155 to 157 on Windows and 155 to 158 on macOS. Edge 159, Brave 159, Opera 142 and Firefox 160 to 162 on Linux. Safari 27 on macOS and iOS.
+Chrome 155 to 159 on Linux, Windows and macOS. Edge 159, Brave 159, Opera 142 and Firefox 160 to 162 on Linux. Safari 27 on macOS and iOS.
 
 You get the newest unless you set `version`.
 

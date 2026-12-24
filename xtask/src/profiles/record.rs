@@ -119,13 +119,16 @@ pub(super) fn subresources(
     Ok(())
 }
 
-/// The build as its `--version` prints it, or as its download names it.
+/// The build as its `--version` prints it, or as its download names it. Chrome on Windows opens a
+/// window for `--version` instead, so there it is never asked.
 fn label((browser, major): (Browser, u32), build: &Build) -> Result<String, String> {
-    let printed = Command::new(&build.binary)
-        .arg("--version")
-        .output()
-        .map_err(|error| format!("{}: {error}", build.binary.display()))?;
-    let printed = String::from_utf8_lossy(&printed.stdout).trim().to_owned();
+    let printed = if cfg!(windows) {
+        String::new()
+    } else {
+        let asked = Command::new(&build.binary).arg("--version").output();
+        let asked = asked.map_err(|error| format!("{}: {error}", build.binary.display()))?;
+        String::from_utf8_lossy(&asked.stdout).trim().to_owned()
+    };
     let label = if printed.is_empty() {
         build.label.clone()
     } else {

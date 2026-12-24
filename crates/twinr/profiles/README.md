@@ -3,28 +3,26 @@
 One folder per browser, one JSON file per major release. Each profile is checked one of two ways:
 
 - **Byte-captured**: `<major>.capture.json` and its siblings hold the bytes the real browser sent to `twinr-capture`, and a golden test compares twinr's bytes with them.
-- **Checked against a third-party capture**: `third-party.<os>.json` holds what [leyline-http](https://github.com/manaforged/leyline-http)'s tls.peet.ws captures show (JA4, Akamai HTTP/2 fingerprint, user agent, `sec-ch-ua-platform` and header order), and a test compares those fields, not bytes. Chrome on Windows and macOS is checked this way.
+- **Checked against a third-party capture**: `third-party.<os>.json` holds what [leyline-http](https://github.com/manaforged/leyline-http)'s tls.peet.ws captures show (JA4, Akamai HTTP/2 fingerprint, user agent, `sec-ch-ua-platform` and header order), and a test compares those fields, not bytes.
 
- `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS only some versions were captured on, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it, and a `.resumed` one of the ClientHello that resumed TLS. A profile resumes, by `"resumption": true`, only where that capture exists.
+ `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS that are recorded for each release, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it, and a `.resumed` one of the ClientHello that resumed TLS. A profile resumes, by `"resumption": true`, only where that capture exists.
 
 ## Chrome
-`chrome/` holds Chrome 155 through 159, the newest five releases, one file per major release, each made by `cargo xtask profiles 155..=159` from the release's own build: the last Google Chrome of each major in Google's Linux repository. 159 is 159.0.8154.112. Older releases were dropped in 0.2.0; `cargo xtask profiles` still captures any Chrome from 100 on. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes.
+`chrome/` holds Chrome 155 through 159, the newest five releases, one file per major release, each made by `cargo xtask profiles 155..=159` from the release's own build: the last Google Chrome of each major in Google's Linux repository. 159 is 159.0.8154.112. Older releases were dropped in 0.2.0; `cargo xtask profiles` still captures Chrome from 100 on, before 113 from a Chromium snapshot, which does not name itself `Google Chrome`. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes. They are recorded from Google Chrome itself because Chrome for Testing leaves `Google Chrome` out of `sec-ch-ua`, and adding it by hand would be a guess: its place in the list changes with each major. Every profile is bundled into the crate.
 
 Each Chrome profile's `subresources` holds how that Chrome's pages send a `fetch()` and classic scripts: header orders, defaults and HTTP/2 weights. `cargo xtask subresources 155..=159` serves a page that makes each request over HTTP/2, HTTP/1.1 and plain HTTP, with and without client hints asked for, and writes the bytes to `<major>.<mode>.subresources.json`, which a golden test replays through a `Tab`. Making a profile again with `cargo xtask profiles` drops `subresources`, so run `cargo xtask subresources` after it. No other browser has them yet, and a page request from one fails with `Error::NoSubresources`.
-
-They are recorded from Google Chrome itself because Chrome for Testing leaves `Google Chrome` out of `sec-ch-ua`, and the order of the brands changes with each major. Every profile is bundled into the crate.
 
 Each version runs only on the operating systems it was captured on:
 
 | `Os` | Versions | OS values from |
 |---|---|---|
 | `Linux` | 155 to 159 | `chrome/os.json`, the Linux builds above |
-| `Windows` | 155 to 157 | `chrome/<major>.windows.json`, from Google Chrome on Windows |
-| `MacOs` | 155 to 158 | `chrome/<major>.macos.json`, from Google Chrome on macOS |
+| `Windows` | 155 to 159 | `chrome/<major>.windows.json`, from Google Chrome on Windows |
+| `MacOs` | 155 to 159 | `chrome/<major>.macos.json`, from Google Chrome on macOS |
 
 `Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
 
-The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token, `sec-ch-ua` and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. `sec-ch-ua-full-version-list` names the brands of the captured `sec-ch-ua`, in its order, at the captured build, as the captures of Edge, Brave and Opera show Chromium does. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, made as [CAPTURING.md](CAPTURING.md) describes, fill them as each release is captured.
+The Windows and macOS values are read from Google Chrome itself on GitHub's `windows-latest` and `macos-latest` (Apple silicon) machines, as [CAPTURING.md](CAPTURING.md) describes, high-entropy client hints included. Each release there sends the same bytes as on Linux but for those values and its patch version, which `full_version` in `<major>.<os>.json` names; landing one that differs otherwise fails, and a golden test compares every one byte for byte. `sec-ch-ua-platform-version` is that machine's: `19.0.0`, which Windows 11 24H2 and Windows Server 2025 both send, and `26.7.3` on macOS. `sec-ch-ua-arch` is `x86` on Windows and `arm` on macOS. To send another machine's values, change `headers.client_hints` in the persona.
 
 ## Edge, Brave and Opera
 

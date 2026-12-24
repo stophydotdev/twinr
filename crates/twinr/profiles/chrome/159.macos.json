@@ -1,0 +1,10 @@
+{
+  "macos": {
+    "user_agent_platform": "Macintosh; Intel Mac OS X 10_15_7",
+    "sec-ch-ua-platform": "\"macOS\"",
+    "sec-ch-ua-arch": "\"arm\"",
+    "sec-ch-ua-platform-version": "\"26.7.3\"",
+    "sec-ch-ua-bitness": "\"64\"",
+    "full_version": "159.0.8154.113"
+  }
+}

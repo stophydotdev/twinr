@@ -63,8 +63,21 @@ pub(super) fn untar(program: impl AsRef<std::ffi::OsStr>, archive: &Path, into: 
 
 /// The body curl fetches from `url`.
 pub(super) fn text(url: &str) -> Result<Vec<u8>, String> {
+    body(url, &[])
+}
+
+/// The body `url` answers with when curl posts it the XML `document`.
+pub(super) fn text_posted(url: &str, document: &str) -> Result<Vec<u8>, String> {
+    body(
+        url,
+        &["-H", "Content-Type: text/xml", "--data-raw", document],
+    )
+}
+
+fn body(url: &str, options: &[&str]) -> Result<Vec<u8>, String> {
     let fetched = Command::new("curl")
         .args(["-sSfL", url])
+        .args(options)
         .output()
         .map_err(|error| format!("curl: {error}"))?;
     if !fetched.status.success() {

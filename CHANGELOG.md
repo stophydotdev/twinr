@@ -28,6 +28,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `Session::on_event` and `Tab::on_event` report each request as it starts, goes out, is answered, downloads and ends, and `Session::intercept` and `Tab::intercept` let it go, block it with `Error::Blocked` or answer it. A `fork` and WebSockets are left out.
 - `Attempt::timing` says when a try's DNS lookup, connection, TLS handshake and request happened.
 - `RequestBuilder::body_reader` sends a body while it reads it, holding at most 64 KiB, over HTTP/2 and HTTP/1.1. A body of unknown length goes only with a `Tab::fetch` over HTTP/2, as in Chrome. It fails with `Error::Upload` or `Error::UploadSpent`. `twinr_h2::upload` and `twinr_h2::Request::upload` do the same for one connection.
+- Chrome 158 and 159 on Windows and 159 on macOS. Every Chrome on both is now recorded from Google Chrome itself, so a server that asks also gets `sec-ch-ua-platform-version`, and `sec-ch-ua-arch` on macOS, which were left out before.
 - `Load::Audio`, `Video`, `Track`, `Manifest`, `Prefetch` and `SharedWorker`, captured from Chrome 155 to 159 on Linux.
 
 ### Changed
@@ -46,7 +47,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - Every wheel and every npm platform package carries `THIRD_PARTY_NOTICES`. The 0.2.0 ones were published without it.
 - A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
 - An error for a redirect to an invalid URL or an unknown scheme no longer repeats the URL, and `Debug` of a `Tab` or a `WebSocketBuilder` shows only origins: both could carry a password or a token.
-- Chrome names `Google Chrome` in `sec-ch-ua` and `sec-ch-ua-full-version-list`, in the order each version sends its brands. It sent only the `Chromium` of the test build it was captured from. The Linux profiles are recorded again from Google Chrome itself, 159 from 159.0.8154.112. Hints given to `user_agent_data` or `user_agent_hint` must now name `Google Chrome` too.
+- Chrome names `Google Chrome` in `sec-ch-ua` and `sec-ch-ua-full-version-list`, in the order each version sends its brands. It named only `Chromium`, as the test builds it was captured from did. The Linux profiles are recorded again from Google Chrome itself, 159 from 159.0.8154.112. Hints given to `user_agent_data` or `user_agent_hint` must now name `Google Chrome` too, or `build` fails with `Error::UserAgent`.
 - A form sent over HTTP/2 as Chrome, Edge, Brave or Opera has `content-type` and `origin` where Chrome has them. They came before `upgrade-insecure-requests`, which no such browser sends.
 - A request that never gets a slot from the limiter fails with `Overloaded`; now and then it was `Timeout`.
 - `https://` URLs whose host ends in a dot connect; the certificate was matched with the dot.
