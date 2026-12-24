@@ -16,9 +16,9 @@ use crate::error::Error;
 use crate::ffi;
 use crate::gap::Gap;
 use crate::protocol::{Alpn, AlpsCodepoint};
-use crate::resume;
 use crate::roots::Roots;
 use crate::spec::{Extension, ExtensionOrder, Padding, TlsSpec};
+use crate::{records, resume};
 
 /// The TLS 1.3 suites in the order BoringSSL offers them on a CPU with AES instructions, as
 /// Chrome does; without them it puts `ChaCha20` first, as Chrome does too, so a spec in this order
@@ -56,6 +56,9 @@ impl TlsConnector {
         if spec.resumption {
             resume::install(&mut builder);
         }
+        if !limits_records(spec) {
+            records::install(&mut builder);
+        }
         let connector = Self {
             context: builder.build(),
             spec: spec.clone(),
@@ -91,6 +94,7 @@ impl TlsConnector {
 
     pub(crate) fn ssl(&self, server_name: &str) -> Result<Ssl, Error> {
         let mut ssl = Ssl::new(&self.context)?;
+        records::log(&mut ssl);
         let address = server_name.parse::<IpAddr>();
         if address.is_err() && self.spec.extensions.contains(&Extension::ServerName) {
             ssl.set_hostname(server_name)?;
@@ -120,6 +124,12 @@ impl TlsConnector {
             .try_for_each(|extension| per_connection(&mut ssl, extension))?;
         Ok(ssl)
     }
+}
+
+/// Whether the server may ask for smaller records in return, which only BoringSSL then knows.
+fn limits_records(spec: &TlsSpec) -> bool {
+    let mut listed = spec.extensions.iter();
+    listed.any(|extension| matches!(extension, Extension::RecordSizeLimit { .. }))
 }
 
 pub(crate) async fn handshake<S>(ssl: Ssl, stream: S) -> Result<TlsStream<S>, Error>

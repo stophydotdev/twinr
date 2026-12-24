@@ -17,7 +17,7 @@ serde_json = "1.0.157"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "rt", "test-util", "time"] }
 twinr = { path = "../crates/twinr", features = ["fuzzing"] }
 twinr-h2 = { path = "../crates/twinr-h2" }
-twinr-tls = { path = "../crates/twinr-tls" }
+twinr-tls = { path = "../crates/twinr-tls", features = ["fuzzing"] }
 url = "2.5.9"
 
 [[bin]]
@@ -65,6 +65,13 @@ bench = false
 [[bin]]
 name = "hpack"
 path = "targets/hpack.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tls_records"
+path = "targets/tls_records.rs"
 test = false
 doc = false
 bench = false
