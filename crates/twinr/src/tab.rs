@@ -3,10 +3,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use url::Url;
 
 use crate::error::Error;
-use crate::navigation::Frame;
 use crate::redirect::ReferrerPolicy;
 use crate::request::RequestBuilder;
-use crate::response::Response;
 use crate::session::Session;
 use crate::site::{Ancestors, Document};
 use crate::subresource::{Credentials, Kind, Load, Subresource};
@@ -22,11 +20,13 @@ pub struct Tab {
     page: Arc<Mutex<Option<Page>>>,
     /// The page this is a frame of, as it was when the frame was made.
     parent: Option<Page>,
+    policy: Option<ReferrerPolicy>,
 }
 
 #[derive(Clone, Debug)]
 struct Page {
     document: Document,
+    loaded: Document,
     policy: Option<ReferrerPolicy>,
 }
 
@@ -38,6 +38,7 @@ impl Session {
             session: self.clone(),
             page: Arc::default(),
             parent: None,
+            policy: None,
         }
     }
 }
@@ -52,10 +53,7 @@ impl Tab {
     /// Treats `url` as the open page without loading it, such as the page a real browser was on
     /// when it handed over its cookies, under Chrome's default referrer policy; `None` closes it.
     pub fn set_page(&self, url: Option<Url>) {
-        let page = url.map(|url| Page {
-            document: self.document(url),
-            policy: None,
-        });
+        let page = url.map(|url| self.shown(url, None));
         *self.page.lock().unwrap_or_else(PoisonError::into_inner) = page;
     }
 
@@ -94,48 +92,28 @@ impl Tab {
             session: self.session.clone(),
             page: Arc::default(),
             parent: Some(parent),
+            policy: None,
         })
     }
 
-    /// Navigates to `url` as if typed in the address bar: no `referer`, whatever page is open. A
-    /// [`frame`](Self::frame) loads `url`, resolved against the page above it, as its `src`.
+    /// This tab, on the same open page, whose requests trim their `referer` by `policy` in place of
+    /// the page's own: for one link, form or `<iframe>` with a `referrerpolicy`. `None` leaves the
+    /// page's in force.
     ///
-    /// # Errors
+    /// ```no_run
+    /// # async fn run(tab: twinr::Tab) -> Result<(), twinr::Error> {
+    /// use twinr::ReferrerPolicy;
     ///
-    /// What [`RequestBuilder::send`] fails with, and in a frame [`Error::InvalidUrl`] for a URL
-    /// that does not resolve.
-    pub async fn open(&self, url: &str) -> Result<Response, Error> {
-        let Some(parent) = &self.parent else {
-            return self.navigate(self.session.get(url), true).await;
-        };
-        let target = resolved(Some(parent), url)?;
-        let request = Self::from(self.session.get(target.as_str()), Some(parent.clone()));
-        self.navigate(request, true).await
-    }
-
-    /// Follows a link to `url`, resolved against the open page, as a click on it there.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidUrl`] for a link that does not resolve, and what
-    /// [`RequestBuilder::send`] fails with.
-    pub async fn follow(&self, url: &str) -> Result<Response, Error> {
-        let (target, page) = self.resolve(url)?;
-        let request = Self::from(self.session.get(target.as_str()), page);
-        self.navigate(request, false).await
-    }
-
-    /// Submits `fields` as a URL-encoded form with `POST` to `action`, resolved against the open
-    /// page, as a submit button there sends it.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidUrl`] for an action that does not resolve, and what
-    /// [`RequestBuilder::send`] fails with.
-    pub async fn submit(&self, action: &str, fields: &[(&str, &str)]) -> Result<Response, Error> {
-        let (target, page) = self.resolve(action)?;
-        let request = self.session.post(target.as_str()).form(fields);
-        self.navigate(Self::from(request, page), false).await
+    /// tab.with_referrer_policy(ReferrerPolicy::NoReferrer).follow("/next").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_referrer_policy(&self, policy: impl Into<Option<ReferrerPolicy>>) -> Self {
+        Self {
+            policy: policy.into(),
+            ..self.clone()
+        }
     }
 
     /// A `fetch()` or `XMLHttpRequest` with `method` to `url`, resolved against the open page, as
@@ -176,8 +154,8 @@ impl Tab {
 
     /// Loads `url`, resolved against the open page, as the page's HTML, stylesheets or scripts
     /// load a `kind`. It fails as [`fetch`](Self::fetch) does: another origin must allow a
-    /// [`Module`](Load::Module), [`Font`](Load::Font) or [`Events`](Load::Events) by CORS, and may
-    /// not serve a [`Worker`](Load::Worker). The response is whole, for a caller that runs or
+    /// [`Module`](Load::Module), [`Font`](Load::Font), [`Manifest`](Load::Manifest) or [`Events`](Load::Events) by CORS, and may
+    /// not serve a [`Worker`](Load::Worker), [`SharedWorker`](Load::SharedWorker) or [`Track`](Load::Track). The response is whole, for a caller that runs or
     /// renders it; a page could not read it.
     ///
     /// A `fetch()` with `keepalive` sends what [`fetch`](Self::fetch) does.
@@ -214,7 +192,18 @@ impl Tab {
         let url = resolved(page.as_ref(), url);
         let policy = page.as_ref().and_then(|page| page.policy);
         let sent = Subresource::new(kind, page.map(|page| page.document));
-        RequestBuilder::from_page(self.session.clone(), method, url, sent).referrer_policy(policy)
+        RequestBuilder::from_page(self.session.clone(), method, url, sent)
+            .referrer_policy(policy)
+            .referrer_policy(self.policy)
+    }
+
+    fn shown(&self, url: Url, policy: Option<ReferrerPolicy>) -> Page {
+        let document = self.document(url);
+        Page {
+            loaded: document.clone(),
+            document,
+            policy,
+        }
     }
 
     /// `url` as this tab's page: a frame's has the pages above it.
@@ -223,6 +212,21 @@ impl Tab {
             Some(above) => Document::framed(url, above),
             None => Document::top(url),
         }
+    }
+
+    pub(crate) fn through(&self, session: Session) -> Self {
+        Self {
+            session,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) const fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub(crate) fn opened(&self) -> Option<Document> {
+        self.page().map(|page| page.document)
     }
 
     fn above(&self) -> Option<&Ancestors> {
@@ -235,32 +239,6 @@ impl Tab {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
-
-    fn resolve(&self, url: &str) -> Result<(Url, Option<Page>), Error> {
-        let page = self.page();
-        Ok((resolved(page.as_ref(), url)?, page))
-    }
-
-    fn from(request: RequestBuilder, page: Option<Page>) -> RequestBuilder {
-        match page {
-            Some(page) => request
-                .header("referer", page.document.url.as_str().to_owned())
-                .referrer_policy(page.policy),
-            None => request,
-        }
-    }
-
-    /// Sends `request` and opens what answers; a page above has `loaded` it, or the user went there.
-    async fn navigate(&self, request: RequestBuilder, loaded: bool) -> Result<Response, Error> {
-        let frame = self.above().cloned().map(|within| Frame { within, loaded });
-        let response = request.framed(frame).send().await?;
-        let page = Page {
-            document: self.document(response.url.clone()),
-            policy: ReferrerPolicy::from_headers(&response.headers),
-        };
-        *self.page.lock().unwrap_or_else(PoisonError::into_inner) = Some(page);
-        Ok(response)
-    }
 }
 
 fn resolved(page: Option<&Page>, url: &str) -> Result<Url, Error> {
@@ -270,3 +248,6 @@ fn resolved(page: Option<&Page>, url: &str) -> Result<Url, Error> {
     };
     target.map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}")))
 }
+
+mod cookie;
+mod navigate;

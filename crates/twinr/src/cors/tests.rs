@@ -22,6 +22,7 @@ fn ask(method: &str, headers: &[(&str, &str)]) -> Option<Ask> {
         url: url("/"),
         headers: fields(headers),
         body: Bytes::new(),
+        upload: None,
     })
 }
 

@@ -1246,7 +1246,6 @@ dependencies = [
  "boring",
  "brotli-decompressor",
  "bytes",
- "cookie",
  "data-encoding",
  "encoding_rs",
  "flate2",

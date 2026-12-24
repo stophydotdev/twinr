@@ -220,6 +220,8 @@ fn a_response_still_loading_when_its_url_is_invalidated_is_not_kept() {
 }
 
 mod isolation;
+mod manage;
 mod modes;
 mod pages;
 mod served;
+mod streams;

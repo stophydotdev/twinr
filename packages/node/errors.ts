@@ -48,6 +48,10 @@ export type AnyTwinrError =
   | InvalidHeaderError
   | CookieError
   | CheckpointError
+  | NotCachedError
+  | BlockedError
+  | UploadError
+  | UploadSpentError
   | NoPageError
   | NoSubresourcesError
   | CorsError
@@ -237,6 +241,22 @@ export class CookieError extends TwinrError {
 export class CheckpointError extends TwinrError {
   declare readonly code: "Checkpoint";
 }
+/** A request for what is cached alone asked for what the cache does not hold. */
+export class NotCachedError extends TwinrError {
+  declare readonly code: "NotCached";
+}
+/** The caller's interception decided the request does not go out. */
+export class BlockedError extends TwinrError {
+  declare readonly code: "Blocked";
+}
+/** Reading the source of a request body failed, or it ended before its length. */
+export class UploadError extends TwinrError {
+  declare readonly code: "Upload";
+}
+/** A redirect asked again for a body that was streamed once. */
+export class UploadSpentError extends TwinrError {
+  declare readonly code: "UploadSpent";
+}
 /** A tab was asked for a page's request with no page open. */
 export class NoPageError extends TwinrError {
   declare readonly code: "NoPage";
@@ -301,6 +321,10 @@ export const errorClasses = {
   InvalidHeader: InvalidHeaderError,
   Cookie: CookieError,
   Checkpoint: CheckpointError,
+  NotCached: NotCachedError,
+  Blocked: BlockedError,
+  Upload: UploadError,
+  UploadSpent: UploadSpentError,
   NoPage: NoPageError,
   NoSubresources: NoSubresourcesError,
   Cors: CorsError,

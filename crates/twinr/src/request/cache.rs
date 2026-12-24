@@ -6,6 +6,9 @@ impl RequestBuilder {
     /// reload headers it sends with or without one.
     pub const fn cache_mode(mut self, mode: CacheMode) -> Self {
         self.cache_mode = mode;
+        if let Some(sent) = &mut self.subresource {
+            sent.cache_mode = mode;
+        }
         self
     }
 

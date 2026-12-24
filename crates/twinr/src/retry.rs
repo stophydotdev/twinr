@@ -9,6 +9,7 @@ use crate::error::Error;
 use crate::http1::Http1Error;
 use crate::navigation::Hop;
 use crate::response::Response;
+use crate::upload::Upload;
 use crate::verdict::{self, Verdict};
 
 /// Statuses a gateway answers when the origin behind it failed: the next try may reach a
@@ -32,6 +33,7 @@ pub(crate) struct Progress {
     pub(crate) connection: Option<(Protocol, bool)>,
     time_to_headers: Option<Duration>,
     pub(crate) encoded_body_len: Option<usize>,
+    timing: Timing,
 }
 
 impl Progress {
@@ -41,11 +43,27 @@ impl Progress {
             connection: None,
             time_to_headers: None,
             encoded_body_len: None,
+            timing: Timing::default(),
         }
     }
 
-    pub(crate) fn headed(&mut self) {
+    pub(crate) fn headed(&mut self, sent: Option<Instant>) {
         self.time_to_headers = Some(self.started.elapsed());
+        self.timing.sent = sent.map(|sent| sent.saturating_duration_since(self.started));
+    }
+
+    pub(crate) fn attempt(&self, url: &Url, result: Result<u16, Arc<Error>>) -> Attempt {
+        Attempt {
+            url: url.clone(),
+            result,
+            elapsed: self.started.elapsed(),
+            protocol: self.connection.map(|(protocol, _)| protocol),
+            connection_reused: self.connection.map(|(_, reused)| reused),
+            time_to_headers: self.time_to_headers,
+            encoded_body_len: self.encoded_body_len,
+            timing: self.timing,
+            resent: None,
+        }
     }
 }
 
@@ -69,6 +87,8 @@ pub struct Attempt {
     /// `None` for an unread body, `Some(0)` for an empty body read to completion or one from the
     /// session's cache.
     pub encoded_body_len: Option<usize>,
+    /// How long each step before the response took.
+    pub timing: Timing,
     /// Why this try was sent again without spending a retry.
     pub resent: Option<Resend>,
 }
@@ -131,6 +151,9 @@ impl Retries {
         progress: &Progress,
         error: Error,
     ) -> Result<(), Error> {
+        if hop.upload.as_ref().is_some_and(Upload::is_spent) {
+            return Err(error);
+        }
         let undialed = matches!(
             error,
             Error::Io(_)
@@ -191,7 +214,8 @@ impl Retries {
 
     fn gateway_wait(&self, hop: &Hop, page: &Response) -> Option<Duration> {
         let gateway = GATEWAY.contains(&page.status);
-        if !gateway || self.left == 0 || !idempotent(&hop.method) {
+        let spent = hop.upload.as_ref().is_some_and(Upload::is_spent);
+        if !gateway || spent || self.left == 0 || !idempotent(&hop.method) {
             return None;
         }
         if page.verdict() != Verdict::Ok {
@@ -227,21 +251,10 @@ impl Retries {
     }
 
     fn record(&mut self, url: &Url, progress: &Progress, result: Result<u16, Arc<Error>>) {
-        let url = url.clone();
-        let elapsed = progress.started.elapsed();
         if self.attempts.is_empty() {
             self.attempts.reserve_exact(1);
         }
-        self.attempts.push(Attempt {
-            url,
-            result,
-            elapsed,
-            protocol: progress.connection.map(|(protocol, _)| protocol),
-            connection_reused: progress.connection.map(|(_, reused)| reused),
-            time_to_headers: progress.time_to_headers,
-            encoded_body_len: progress.encoded_body_len,
-            resent: None,
-        });
+        self.attempts.push(progress.attempt(url, result));
     }
 }
 
@@ -250,6 +263,10 @@ impl Retries {
 pub(crate) fn idempotent(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
+
+mod timing;
+pub(crate) use timing::Step;
+pub use timing::{Span, Timing};
 
 #[cfg(test)]
 mod tests;

@@ -16,7 +16,7 @@ Measured before 0.2.0, with 64 requests at once on one session, against a server
 
 twinr does not run JavaScript. For a page that needs it, use a browser such as [stophwright](https://github.com/stophydotdev/stophwright), then [hand its cookies to twinr](docs/guide/cookies.md#take-over-from-a-real-browser).
 
-In Rust, twinr also sends [the `fetch` and script requests of a page](docs/guide/requests.md#send-a-pages-own-requests-in-rust) as Chrome does, and opens [WebSockets](docs/guide/requests.md#open-a-websocket-in-rust) as Chrome, Edge, Brave and Opera do. Python and Node.js have neither.
+In Rust, twinr also sends [the `fetch` and script requests of a page](docs/guide/pages.md#send-a-pages-own-requests-in-rust) as Chrome does, and opens [WebSockets](docs/guide/pages.md#open-a-websocket-in-rust) as Chrome, Edge, Brave and Opera do. Python and Node.js have neither.
 
 ## Quick start
 
@@ -112,7 +112,8 @@ The verdict is `page.verdict` in Python and Node.js, and `page.verdict()` in Rus
 - [Quick start](docs/guide/quick-start.md): installing, and reading a first page
 - [Choosing the browser](docs/guide/browsers.md): which browsers, versions and systems, and the language
 - [Knowing when a site blocked you](docs/guide/verdicts.md): the five verdicts, and what to do about each
-- [Requests and responses](docs/guide/requests.md): headers, forms, JSON, text, redirects, and in Rust page requests and WebSockets
+- [Requests and responses](docs/guide/requests.md): headers, forms, JSON, text, redirects, and in Rust streams and large uploads
+- [Pages, WebSockets and the cache](docs/guide/pages.md): in Rust, the requests a page makes, WebSockets, Chrome's cache, and watching or blocking requests
 - [Cookies and logins](docs/guide/cookies.md): saving them, and taking over from a real browser
 - [Proxies](docs/guide/proxies.md): one per session, with its language
 - [Many requests at once](docs/guide/many-requests.md): parallel requests, and a limit for each site

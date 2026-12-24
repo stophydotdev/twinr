@@ -1,4 +1,5 @@
 use std::future::{Future, poll_fn};
+use std::net::SocketAddr;
 use std::pin::pin;
 use std::task::Poll;
 use std::time::Duration;
@@ -8,15 +9,15 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use twinr_h2::{Charge, Client, Driver, Request};
-use twinr_tls::{Alpn, RecordStream, ffi, negotiated_alpn};
+use twinr_tls::{Alpn, RecordStream, TlsStream, ffi, negotiated_alpn};
 use url::Url;
 
 use super::Inner;
 use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
-use crate::pool::{Checkout, Dialing, Lease, Route};
-use crate::retry::Protocol;
+use crate::pool::{Checkout, Dialing, Lease, Origin, Route};
+use crate::retry::{Progress, Protocol, Step};
 
 /// Chrome's `kTCPKeepAliveSeconds`: an idle connection is probed this often, which keeps a proxy
 /// or NAT that forgets quiet flows from dropping it, and finds one that is gone.
@@ -80,7 +81,12 @@ impl Inner {
     /// A connection on `route`: the pool's, or one dialed now whose ALPS settings `url`'s
     /// origin is asked about. An origin that chose HTTP/1.1 gets up to six; a request past them
     /// waits for one to free.
-    pub(super) async fn line(&self, route: &Route, url: &Url) -> Result<Line<'_>, Error> {
+    pub(super) async fn line(
+        &self,
+        route: &Route,
+        url: &Url,
+        progress: &mut Progress,
+    ) -> Result<Line<'_>, Error> {
         let opening = loop {
             match self.pool.checkout(route) {
                 Checkout::Reuse(client) => return Ok(Line::H2(H2::Open(client))),
@@ -92,7 +98,7 @@ impl Inner {
         };
         let _slot = self.pool.dial_slot().await;
         let limit = self.limits.connect_timeout;
-        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(route, url))).await;
+        let dialed = tokio::time::timeout(limit, Box::pin(self.dial(route, url, progress))).await;
         let Ok(dialed) = dialed else {
             let origin = route.origin.authority();
             return Err(Error::ConnectTimeout { origin });
@@ -115,18 +121,18 @@ impl Inner {
     /// resumes where the persona's browser would. Every
     /// path is checked against the session's [`PrivateAddresses`](crate::PrivateAddresses) here,
     /// before the protocol is chosen, so none dials an address the policy refuses.
-    async fn dial(&self, route: &Route, url: &Url) -> Result<Dialed, Error> {
+    async fn dial(
+        &self,
+        route: &Route,
+        url: &Url,
+        progress: &mut Progress,
+    ) -> Result<Dialed, Error> {
         let origin = &route.origin;
-        let tcp = self.tcp(route).await?;
+        let tcp = self.tcp(route, progress).await?;
         if !origin.tls {
             return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
         }
-        let tls = if self.persona.tls.resumption {
-            let tickets = self.tickets.on(route, &self.connector);
-            tickets.connect(Wire::new(tcp)).await
-        } else {
-            self.connector.connect(&origin.host, Wire::new(tcp)).await
-        };
+        let tls = progress.time(Step::Tls, self.handshake(route, tcp)).await;
         let tls = tls.map_err(Error::Tls)?;
         let settings = ffi::peer_application_settings(tls.ssl());
         self.hints.connected(url, settings);
@@ -137,19 +143,42 @@ impl Inner {
         Ok(Dialed::H2(client, Box::new(driver)))
     }
 
+    async fn handshake(
+        &self,
+        route: &Route,
+        tcp: TcpStream,
+    ) -> Result<TlsStream<Wire>, twinr_tls::Error> {
+        if self.persona.tls.resumption {
+            let tickets = self.tickets.on(route, &self.connector);
+            return tickets.connect(Wire::new(tcp)).await;
+        }
+        let host = &route.origin.host;
+        self.connector.connect(host, Wire::new(tcp)).await
+    }
+
+    async fn addresses(&self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
+        match self.direct_policy {
+            Some(policy) => policy.check(origin, &self.names).await,
+            None => self.names.dialable(origin).await,
+        }
+    }
+
     /// A TCP connection to `route`'s origin, or a tunnel to it through the route's proxy, once
     /// its address passes the session's private-address check.
-    pub(super) async fn tcp(&self, route: &Route) -> Result<TcpStream, Error> {
+    pub(super) async fn tcp(
+        &self,
+        route: &Route,
+        progress: &mut Progress,
+    ) -> Result<TcpStream, Error> {
         let origin = &route.origin;
         let tcp = if let Some(proxy) = &route.proxy {
             let agent = self.persona.navigation_header("user-agent");
-            proxy.connect(origin, agent, &self.names).await?
+            let tunnel = proxy.connect(origin, agent, &self.names);
+            progress.time(Step::Connect, tunnel).await?
         } else {
-            let addresses = match self.direct_policy {
-                Some(policy) => policy.check(origin, &self.names).await?,
-                None => self.names.dialable(origin).await?,
-            };
-            TcpStream::connect(addresses.as_slice()).await?
+            let addresses = progress.time(Step::Dns, self.addresses(origin)).await?;
+            let dial = TcpStream::connect(addresses.as_slice());
+            progress.time(Step::Connect, dial).await?
         };
         tcp.set_nodelay(true)?;
         let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);

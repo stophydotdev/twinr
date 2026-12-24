@@ -33,6 +33,18 @@ pub struct Subresources {
     pub events: SubresourceKind,
     /// `navigator.sendBeacon()`.
     pub beacon: SubresourceKind,
+    /// An `<audio>`.
+    pub audio: SubresourceKind,
+    /// A `<video>`.
+    pub video: SubresourceKind,
+    /// A `<track>`.
+    pub track: SubresourceKind,
+    /// A web app manifest.
+    pub manifest: SubresourceKind,
+    /// A `<link rel=prefetch>`.
+    pub prefetch: SubresourceKind,
+    /// The script of a classic `SharedWorker`.
+    pub shared_worker: SubresourceKind,
     /// What a request that may carry another site's cookies adds.
     pub cross_site: Vec<(FieldName, String)>,
     /// What the navigation of a frame sends where a whole page's sends another value.
@@ -110,6 +122,12 @@ impl Subresources {
             &self.worker,
             &self.events,
             &self.beacon,
+            &self.audio,
+            &self.video,
+            &self.track,
+            &self.manifest,
+            &self.prefetch,
+            &self.shared_worker,
         ];
         let defaults = kinds.into_iter().flat_map(|kind| &kind.defaults);
         let mut valued = defaults.filter(|(_, value)| value.is_some());

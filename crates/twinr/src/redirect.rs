@@ -4,6 +4,7 @@ use url::Url;
 
 use crate::error::Error;
 use crate::navigation::Hop;
+use crate::upload::Upload;
 pub use policy::RedirectPolicy;
 pub(crate) use policy::Redirects;
 use policy::is_sensitive;
@@ -20,16 +21,26 @@ const BODY_HEADERS: [&str; 6] = [
 /// Chrome sends a full referrer of at most 4096 bytes; a longer one is cut to its origin.
 const MAX_REFERRER: usize = 4096;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum ReferrerPolicy {
+/// How much of a page's URL its requests give away in `referer`, by the names of the Referrer
+/// Policy standard. "Downgrade" is a request from `https` to `http`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ReferrerPolicy {
+    /// Nothing.
     NoReferrer,
+    /// The whole URL, but nothing on a downgrade.
     NoReferrerWhenDowngrade,
+    /// The origin alone.
     Origin,
+    /// The whole URL to the page's own origin, and the origin alone to any other.
     OriginWhenCrossOrigin,
+    /// The whole URL to the page's own origin, and nothing to any other.
     SameOrigin,
+    /// The origin alone, but nothing on a downgrade.
     StrictOrigin,
+    /// [`OriginWhenCrossOrigin`](Self::OriginWhenCrossOrigin), but nothing on a downgrade.
     #[default]
     StrictOriginWhenCrossOrigin,
+    /// The whole URL, whatever the target.
     UnsafeUrl,
 }
 
@@ -72,6 +83,13 @@ pub(crate) fn next(
     if leaves_origin && policy == RedirectPolicy::SameOrigin {
         return Ok(None);
     }
+    let spent = |upload: &Upload| {
+        let again = !drops_body || upload.len.is_none() && status != 303;
+        again && upload.is_spent()
+    };
+    if hop.upload.as_ref().is_some_and(spent) {
+        return Err(Error::UploadSpent);
+    }
     let mut headers = hop.headers.clone();
     headers.retain(|field| {
         let body_header = BODY_HEADERS.iter().any(|name| field.name == *name);
@@ -96,6 +114,7 @@ pub(crate) fn next(
         } else {
             hop.body.clone()
         },
+        upload: hop.upload.clone().filter(|_| !drops_body),
     }))
 }
 
@@ -107,18 +126,26 @@ impl ReferrerPolicy {
             .filter(|field| field.name == "referrer-policy")
             .filter_map(|field| std::str::from_utf8(&field.value).ok())
             .flat_map(|value| value.split(','))
-            .filter_map(|token| match token.trim().to_ascii_lowercase().as_str() {
-                "no-referrer" => Some(Self::NoReferrer),
-                "no-referrer-when-downgrade" => Some(Self::NoReferrerWhenDowngrade),
-                "origin" => Some(Self::Origin),
-                "origin-when-cross-origin" => Some(Self::OriginWhenCrossOrigin),
-                "same-origin" => Some(Self::SameOrigin),
-                "strict-origin" => Some(Self::StrictOrigin),
-                "strict-origin-when-cross-origin" => Some(Self::StrictOriginWhenCrossOrigin),
-                "unsafe-url" => Some(Self::UnsafeUrl),
-                _ => None,
-            })
+            .filter_map(|token| Self::from_name(token.trim()))
             .last()
+    }
+
+    /// The policy `name` stands for in an element's `referrerpolicy` or the `referrerPolicy` of a
+    /// `fetch()`, in any case, such as `no-referrer`. `None` for an empty or unknown name, which
+    /// leaves the page's policy in force.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "no-referrer" => Some(Self::NoReferrer),
+            "no-referrer-when-downgrade" => Some(Self::NoReferrerWhenDowngrade),
+            "origin" => Some(Self::Origin),
+            "origin-when-cross-origin" => Some(Self::OriginWhenCrossOrigin),
+            "same-origin" => Some(Self::SameOrigin),
+            "strict-origin" => Some(Self::StrictOrigin),
+            "strict-origin-when-cross-origin" => Some(Self::StrictOriginWhenCrossOrigin),
+            "unsafe-url" => Some(Self::UnsafeUrl),
+            _ => None,
+        }
     }
 
     pub(crate) fn referer(self, referrer: &Url, target: &Url) -> Option<String> {
@@ -179,6 +206,7 @@ mod tests {
             .map(|(name, value)| Field::new(name, value))
             .to_vec(),
             body: Bytes::from_static(b"x"),
+            upload: None,
         };
         let headers = [Field::new("location", location.to_owned())];
         let follow = super::Redirects {

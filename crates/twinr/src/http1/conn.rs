@@ -78,6 +78,15 @@ impl Conn {
         head_request: bool,
     ) -> Result<(Head, Body), Http1Error> {
         self.send(request).await?;
+        self.answer(park, head_request).await
+    }
+
+    /// Reads what [`exchange`](Self::exchange) does, once a request is out.
+    pub(crate) async fn answer(
+        mut self,
+        park: Park,
+        head_request: bool,
+    ) -> Result<(Head, Body), Http1Error> {
         let (mut scanned, mut received) = (0, 0);
         let head = loop {
             match Head::take(&mut self.unread, &mut scanned, head_request)? {
@@ -90,7 +99,7 @@ impl Conn {
         Ok((head, body))
     }
 
-    async fn send(&mut self, request: &[u8]) -> Result<(), Http1Error> {
+    pub(crate) async fn send(&mut self, request: &[u8]) -> Result<(), Http1Error> {
         self.io.write_all(request).await.map_err(Http1Error::Lost)?;
         self.io.flush().await.map_err(Http1Error::Lost)
     }

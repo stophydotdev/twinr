@@ -6,7 +6,10 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use twinr_h2::Field;
 
+use crate::budget::BodyBudget;
 use crate::response::{Answer, Body};
+pub use entries::CacheEntry;
+pub(crate) use filling::Filling;
 use key::Key;
 pub(crate) use key::Partition;
 pub(crate) use lookup::{Asked, Lookup, Storing};
@@ -29,6 +32,15 @@ pub enum CacheMode {
     /// a page without its cache: `pragma: no-cache` and `cache-control: no-cache`, `fetch()`'s
     /// `reload`.
     Reload,
+    /// Whatever is cached is taken, however old, and only what is missing is asked for, as when the
+    /// user goes back to a page: `fetch()`'s `force-cache`. A response that varies by a header
+    /// this request sends otherwise is still checked with the server.
+    ForceCache,
+    /// As [`ForceCache`](Self::ForceCache), but nothing is ever asked for: `fetch()`'s
+    /// `only-if-cached`. What is missing fails with [`Error::NotCached`](crate::Error::NotCached),
+    /// as does any request on a session without a cache. A page's request then stays on the page's
+    /// own origin, and fails with [`Error::Cors`](crate::Error::Cors) on another.
+    OnlyIfCached,
     /// The cache is neither read nor written; the server is asked as for
     /// [`Reload`](Self::Reload). `fetch()`'s `no-store`.
     NoStore,
@@ -38,7 +50,7 @@ pub enum CacheMode {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cached {
-    /// It was fresh, so no request was sent.
+    /// It was fresh, or its [`CacheMode`] takes any age, so no request was sent.
     Fresh,
     /// The server answered 304 to a request without a body, so only the headers it sent are new.
     Revalidated,
@@ -51,6 +63,7 @@ const FIELD: usize = size_of::<Field>();
 /// One jar's responses, the least recently used dropped first once they outgrow `max` bytes.
 pub(crate) struct Cache {
     max: usize,
+    filling: BodyBudget,
     state: Mutex<State>,
 }
 
@@ -91,7 +104,12 @@ struct Loading {
 impl Cache {
     pub(crate) fn new(max: usize) -> Arc<Self> {
         let state = Mutex::default();
-        Arc::new(Self { max, state })
+        let filling = BodyBudget::new(max);
+        Arc::new(Self {
+            max,
+            filling,
+            state,
+        })
     }
 
     /// An empty cache of the same size.
@@ -106,6 +124,14 @@ impl Cache {
         state.remove_url(&url);
         let coming = state.loading.iter().filter_map(Weak::upgrade);
         for loading in coming.filter(|loading| loading.url == url) {
+            *locked(&loading.stale) = true;
+        }
+    }
+
+    pub(crate) fn clear(&self) {
+        let mut state = self.lock();
+        while state.remove_oldest() {}
+        for loading in state.loading.iter().filter_map(Weak::upgrade) {
             *locked(&loading.stale) = true;
         }
     }
@@ -232,6 +258,8 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+mod entries;
+mod filling;
 mod freshness;
 mod headers;
 mod key;

@@ -44,6 +44,7 @@ impl RequestBuilder {
         }
         let json = serde_json::to_vec(value);
         self.body = json.map(Bytes::from).map_err(Error::Json);
+        self.upload = None;
         if !self.headers.iter().any(|set| set.name == "content-type") {
             let kind = Field::new("content-type", "application/json");
             self.headers.push(kind);

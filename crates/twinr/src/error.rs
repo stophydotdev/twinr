@@ -152,6 +152,21 @@ pub enum Error {
         /// The status of the head it stopped at.
         status: u16,
     },
+    /// Reading the source of [`body_reader`](crate::RequestBuilder::body_reader) failed, or it
+    /// ended before the length it was given.
+    #[error("reading the request body: {0}")]
+    Upload(#[source] io::Error),
+    /// A redirect asked for the body of [`body_reader`](crate::RequestBuilder::body_reader)
+    /// again, which was read once and is gone.
+    #[error("a redirect asked again for a body that was streamed once")]
+    UploadSpent,
+    /// [`Session::intercept`](crate::Session::intercept) decided the request does not go out.
+    #[error("the request was blocked by the caller's interception")]
+    Blocked,
+    /// A request with [`CacheMode::OnlyIfCached`](crate::CacheMode::OnlyIfCached) asked for what
+    /// the session's cache does not hold.
+    #[error("the cache does not hold the response")]
+    NotCached,
     /// The session's [`Limiter`](crate::Limiter) had no free slot for the site before the
     /// request's timeout, or the site's `Retry-After` outlasts it.
     #[error("no request slot freed for {site} in lane {lane:?} before the timeout")]

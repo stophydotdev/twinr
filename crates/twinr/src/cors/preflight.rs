@@ -76,7 +76,10 @@ impl Ask {
         headers.sort_unstable();
         headers.dedup();
         let method = hop.method.clone();
-        (!is_simple(&method) || !headers.is_empty()).then_some(Self { method, headers })
+        let upload = hop.upload.as_ref();
+        let unsized_body = upload.is_some_and(|upload| upload.len.is_none());
+        let needed = !is_simple(&method) || !headers.is_empty() || unsized_body;
+        needed.then_some(Self { method, headers })
     }
 
     /// The `OPTIONS` that asks for it before `hop` goes out.
@@ -96,6 +99,7 @@ impl Ask {
             url: hop.url.clone(),
             headers,
             body: Bytes::new(),
+            upload: None,
         }
     }
 }

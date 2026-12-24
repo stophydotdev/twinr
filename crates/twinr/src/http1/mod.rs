@@ -10,9 +10,10 @@ mod properties;
 
 use std::io;
 
-pub(crate) use body::Body;
+pub(crate) use body::{Body, Park};
 pub(crate) use conn::{Conn, Stream};
 pub(crate) use head::{encode, is_token, ordered, template};
+pub(crate) use parse::Head;
 
 /// Why an HTTP/1.1 exchange failed.
 #[derive(Debug, thiserror::Error)]

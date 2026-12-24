@@ -5,6 +5,7 @@ use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::Route;
+use crate::retry::Progress;
 
 impl Inner {
     /// A new connection on `route` that offers HTTP/1.1 alone and never joins the pool, as a
@@ -21,7 +22,7 @@ impl Inner {
 
     async fn dial_alone(&self, route: &Route) -> Result<Conn, Error> {
         let origin = &route.origin;
-        let wire = Wire::new(self.tcp(route).await?);
+        let wire = Wire::new(self.tcp(route, &mut Progress::start()).await?);
         if !origin.tls {
             return Ok(Conn::new(wire));
         }

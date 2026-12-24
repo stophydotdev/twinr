@@ -82,7 +82,7 @@ async fn failed_dials_have_no_connection_and_header_time_excludes_body_work() {
 
     let mut progress = Progress::start();
     tokio::time::advance(Duration::from_secs(2)).await;
-    progress.headed();
+    progress.headed(None);
     tokio::time::advance(Duration::from_secs(3)).await;
     retries.answered(&get.url, &progress, 200);
     let answered = &retries.attempts[1];

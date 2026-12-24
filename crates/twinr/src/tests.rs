@@ -13,6 +13,7 @@ mod http1;
 mod idle;
 mod live;
 mod navigation;
+mod network;
 mod os_captures;
 pub(crate) mod profiles;
 mod redirects;
@@ -26,6 +27,7 @@ mod settings;
 pub(crate) mod socks;
 mod subresources;
 mod tabs;
+mod uploads;
 mod websocket;
 
 use std::io::Read;

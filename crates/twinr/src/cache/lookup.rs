@@ -68,7 +68,7 @@ pub(crate) struct Lookup {
 
 /// A response to keep once its body is whole.
 pub(crate) struct Storing {
-    cache: Arc<Cache>,
+    pub(super) cache: Arc<Cache>,
     key: Key,
     loading: Arc<Loading>,
     entry: Entry,
@@ -97,7 +97,11 @@ impl Lookup {
         let fresh = found
             .as_ref()
             .is_some_and(|entry| entry.is_fresh(SystemTime::now()));
-        let fresh = fresh && selected && mode == CacheMode::Default;
+        let fresh = match mode {
+            CacheMode::Default => fresh && selected,
+            CacheMode::ForceCache | CacheMode::OnlyIfCached => selected,
+            CacheMode::Revalidate | CacheMode::Reload | CacheMode::NoStore => false,
+        };
         if hop.method == "HEAD" && !fresh {
             return None;
         }
@@ -187,6 +191,12 @@ impl Storing {
     pub(crate) fn whole(mut self, body: &[u8]) {
         self.entry.body = Bytes::copy_from_slice(body);
         self.cache.insert(self.key, self.entry, &self.loading);
+    }
+
+    pub(crate) fn keep(storing: Option<Self>, body: &[u8]) {
+        if let Some(storing) = storing {
+            storing.whole(body);
+        }
     }
 
     /// Keeps a redirect that was followed, whose body nobody read.
