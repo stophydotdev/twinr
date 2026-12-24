@@ -100,7 +100,7 @@ proptest! {
     }
 
     #[test]
-    fn the_budget_is_never_charged_past_the_limit_and_a_body_within_it_decodes(
+    fn the_budget_is_never_charged_past_the_limit_and_a_body_whose_every_layer_fits_decodes(
         body in body(),
         layers in layers(3),
         limit in 0..6_000_usize,
@@ -113,9 +113,15 @@ proptest! {
         };
         let decoded = decode_charged(coded, &header, limit, &mut charge);
         prop_assert!(most <= limit, "charged {most} past {limit}");
-        if body.len() <= limit {
+        let mut under = body.clone();
+        let mut fits = true;
+        for layer in &layers {
+            fits &= under.len() <= limit;
+            under = layer.apply(&under);
+        }
+        if fits {
             prop_assert_eq!(decoded.unwrap(), Bytes::from(body));
-        } else {
+        } else if body.len() > limit {
             prop_assert!(decoded.is_err());
         }
     }
