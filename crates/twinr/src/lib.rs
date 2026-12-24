@@ -17,7 +17,7 @@
 //!     .proxy("http://user:pass@de.proxy.example:8000")
 //!     .build()?;
 //! let page = session.get("https://example.com/").send().await?;
-//! println!("{} {:?}", page.status, page.verdict);
+//! println!("{} {:?}", page.status, page.verdict());
 //! # Ok(())
 //! # }
 //! ```

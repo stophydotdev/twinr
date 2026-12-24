@@ -129,7 +129,7 @@ async fn a_session_backs_off_and_waits_out_retry_after() {
         .unwrap();
     let first = session.get(&server.url("/")).send().await.unwrap();
     let retry_after = Some(Duration::from_secs(60));
-    assert_eq!(first.verdict, Verdict::Throttled { retry_after });
+    assert_eq!(first.verdict(), Verdict::Throttled { retry_after });
     let seen = limiter.snapshot("localhost", "crawl").unwrap();
     assert_eq!((seen.limit, seen.in_flight), (16, 0));
     assert!(seen.paused_until.is_some() && seen.last_backoff.is_some());

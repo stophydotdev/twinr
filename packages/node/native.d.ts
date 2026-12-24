@@ -65,8 +65,11 @@ export declare class NativeResponse {
   decode(body: Uint8Array): string
   /** The URL that answered: the request's, or the last redirect's. */
   get url(): string
-  /** Whether the response is a wall, a throttle or an empty shell. */
-  get verdict(): Verdict
+  /**
+   * Whether the response, whose body `take_body` gave as `body`, is a wall, a throttle or an
+   * empty shell.
+   */
+  verdict(body: Uint8Array): Verdict
   /** Header fields in the order received, as `[name, value]` pairs; invalid UTF-8 is replaced. */
   headers(): Array<[string, string]>
   /**

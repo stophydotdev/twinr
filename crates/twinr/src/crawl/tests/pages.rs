@@ -89,7 +89,7 @@ async fn walled_and_throttled_pages_are_yielded_once_and_duplicates_skipped() {
     let pages = drain(&mut crawl).await;
     let verdicts: Vec<Verdict> = pages
         .iter()
-        .map(|page| page.as_ref().unwrap().response.verdict)
+        .map(|page| page.as_ref().unwrap().response.verdict())
         .collect();
     assert!(
         matches!(verdicts.as_slice(), [Verdict::Ok, _, _, _]),

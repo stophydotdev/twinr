@@ -17,7 +17,7 @@ Python 3.10 or later on Linux and macOS, fully typed. One abi3 wheel per platfor
 ## Features
 
 - Chrome 155 to 159, Edge, Brave, Opera, Firefox 160 to 162 and Safari 27, each checked against bytes captured from the real browser
-- A verdict on every response, for 17 bot-wall vendors and captcha gates
+- A verdict on any response, worked out when read, for 17 bot-wall vendors and captcha gates
 - asyncio and blocking sessions; concurrent requests share one HTTP/2 connection, as Chrome's do
 - Sessions built from a real browser's `User-Agent`, for cookie handoff
 - HTTP, SOCKS5 and SOCKS5h proxies with login

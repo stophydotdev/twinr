@@ -11,7 +11,6 @@ use super::{Progress, Retries};
 use crate::Error;
 use crate::navigation::Hop;
 use crate::response::Response;
-use crate::verdict::{Vendor, Verdict};
 
 type Case = (&'static str, fn() -> Error, Option<u64>);
 
@@ -24,14 +23,13 @@ fn hop(method: &str) -> Hop {
     }
 }
 
-fn page(status: u16, retry_after: Option<&str>, verdict: Verdict) -> Response {
-    let headers = retry_after.map(|value| Field::new("retry-after", value.to_owned()));
+fn page(status: u16, header: Option<(&'static str, &str)>) -> Response {
+    let headers = header.map(|(name, value)| Field::new(name, value.to_owned()));
     Response {
         url: Url::parse("https://example.com/").unwrap(),
         status,
         headers: headers.into_iter().collect(),
         body: Bytes::new(),
-        verdict,
         attempts: Vec::new(),
     }
 }
@@ -56,7 +54,7 @@ async fn gateway_failures_wait_one_then_two_seconds_and_never_past_the_deadline(
     let mut waits = Vec::new();
     for status in [502, 504] {
         let started = Instant::now();
-        assert!(again(&mut retries, "GET", page(status, None, Verdict::Ok)).await);
+        assert!(again(&mut retries, "GET", page(status, None)).await);
         waits.push(started.elapsed());
     }
     assert!(
@@ -64,7 +62,7 @@ async fn gateway_failures_wait_one_then_two_seconds_and_never_past_the_deadline(
         "{waits:?}"
     );
     let before_last = Instant::now();
-    let answer = page(522, None, Verdict::Ok);
+    let answer = page(522, None);
     let last = retries
         .after_page(&hop("GET"), &Progress::start(), answer)
         .await;
@@ -83,39 +81,34 @@ async fn a_longer_retry_after_is_waited_out_unless_it_outlasts_the_deadline() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut retries = Retries::new(2, Some(deadline));
     let started = Instant::now();
-    assert!(again(&mut retries, "GET", page(502, Some("3"), Verdict::Ok)).await);
+    assert!(again(&mut retries, "GET", page(502, Some(("retry-after", "3")))).await);
     assert_eq!(started.elapsed(), Duration::from_secs(3));
-    assert!(!again(&mut retries, "GET", page(504, Some("10"), Verdict::Ok)).await);
+    assert!(!again(&mut retries, "GET", page(504, Some(("retry-after", "10")))).await);
     assert_eq!(started.elapsed(), Duration::from_secs(3));
 }
 
 #[tokio::test(start_paused = true)]
 async fn blocks_throttles_and_other_answers_are_never_repeated() {
-    let wall = Verdict::Walled {
-        vendor: Vendor::Cloudflare,
-        signal: "cf-mitigated",
-    };
-    let throttled = Verdict::Throttled {
-        retry_after: Some(Duration::from_secs(1)),
-    };
+    let wall = Some(("cf-mitigated", "challenge"));
+    let asked = Some(("retry-after", "1"));
     let started = Instant::now();
-    for (status, verdict) in [
-        (403, Verdict::Ok),
+    for (status, header) in [
+        (403, None),
         (403, wall),
-        (429, throttled),
+        (429, asked),
         (503, wall),
-        (503, throttled),
+        (503, asked),
         (502, wall),
-        (500, Verdict::Ok),
-        (200, Verdict::Ok),
+        (500, None),
+        (200, None),
     ] {
         let mut retries = Retries::new(2, None);
-        let answer = page(status, None, verdict);
+        let answer = page(status, header);
         let last = retries
             .after_page(&hop("GET"), &Progress::start(), answer)
             .await;
         let attempts = last.map(|answered| answered.attempts.len());
-        assert_eq!(attempts, Some(1), "{status} {verdict:?}");
+        assert_eq!(attempts, Some(1), "{status} {header:?}");
     }
     assert_eq!(started.elapsed(), Duration::ZERO);
 }
@@ -162,7 +155,7 @@ async fn a_request_that_may_have_been_processed_is_repeated_only_when_idempotent
         };
         assert!(expected, "{method} {:?}: waited {waited:?}", error());
     }
-    let gateway = page(502, None, Verdict::Ok);
+    let gateway = page(502, None);
     assert!(!again(&mut Retries::new(1, None), "POST", gateway).await);
 }
 
@@ -173,7 +166,7 @@ async fn a_budget_of_zero_never_repeats() {
     let get = hop("GET");
     let sent_again = retries.after_error(&get, &Progress::start(), refused).await;
     assert!(sent_again.is_err());
-    let gateway = page(502, None, Verdict::Ok);
+    let gateway = page(502, None);
     let last = retries
         .after_page(&hop("GET"), &Progress::start(), gateway)
         .await;

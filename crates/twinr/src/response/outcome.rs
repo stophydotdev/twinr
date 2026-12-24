@@ -4,10 +4,18 @@ use super::Response;
 use crate::verdict::{self, Verdict};
 
 impl Response {
-    /// Whether the status is 2xx and the verdict is [`Verdict::Ok`].
+    /// Whether the response is a wall, a refusal, a throttle or an empty shell. Each call reads
+    /// up to the first 256 KiB of the body, so keep the answer rather than ask twice; a
+    /// `Retry-After` date is measured from the call.
+    #[must_use]
+    pub fn verdict(&self) -> Verdict {
+        verdict::verdict(self.status, &self.headers, &self.body)
+    }
+
+    /// Whether the status is 2xx and [`verdict`](Self::verdict) is [`Verdict::Ok`].
     #[must_use]
     pub fn is_success(&self) -> bool {
-        (200..300).contains(&self.status) && self.verdict == Verdict::Ok
+        (200..300).contains(&self.status) && self.verdict() == Verdict::Ok
     }
 
     /// The wait `Retry-After` asks for, whatever the status; `None` if absent or invalid. A date
