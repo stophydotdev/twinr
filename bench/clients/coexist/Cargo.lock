@@ -1240,7 +1240,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "twinr"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "aho-corasick",
  "boring",
@@ -1268,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-h2"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "memchr",
@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "twinr-tls"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "boring",
  "boring-sys",

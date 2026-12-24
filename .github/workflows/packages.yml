@@ -43,6 +43,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The licences the wheel ships
+        run: python3 xtask/notices.py packages/python/THIRD_PARTY_NOTICES
       - name: Build the addon and the wheel inside ${{ matrix.image }}, natively for its ${{ matrix.target }}
         env:
           WHEEL: ${{ matrix.wheel }}
@@ -107,7 +109,9 @@ jobs:
       - if: matrix.wheel
         name: The Python wheel, on Unix only, as its asyncio waker uses a Unix socket
         working-directory: packages/python
-        run: uvx maturin@1.16.0 build --release --target ${{ matrix.target }} --out dist
+        run: |
+          python3 ../../xtask/notices.py THIRD_PARTY_NOTICES
+          uvx maturin@1.16.0 build --release --target ${{ matrix.target }} --out dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-${{ matrix.target }}
@@ -156,6 +160,13 @@ jobs:
           npx napi create-npm-dirs
           npx napi artifacts --output-dir ../../built/node --npm-dir npm
           npx napi pre-publish -t npm --skip-optional-publish
+          python3 ../../xtask/notices.py --npm npm/*/
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uvx twine@6.2.0 check --strict built/python/dist/*.whl
+      - name: Every package carries the licences
+        run: |
+          for wheel in built/python/dist/*.whl; do unzip -l "$wheel" | grep -q THIRD_PARTY_NOTICES || { echo "$wheel has no notices"; exit 1; }; done
+          for platform in packages/node/npm/*/; do (cd "$platform" && npm pack --dry-run --json) | jq -e 'any(.[0].files[]; .path == "THIRD_PARTY_NOTICES")' > /dev/null || { echo "$platform has no notices"; exit 1; }; done
       - name: Publish to npm on a tag, or pack each package to show what would go
         working-directory: packages/node
         env:
@@ -164,8 +175,6 @@ jobs:
         run: |
           for platform in npm/*/; do (cd "$platform" && npm $SHIP); done
           npm $SHIP
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uvx twine@6.2.0 check --strict built/python/dist/*.whl
       - if: github.event_name == 'push'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
