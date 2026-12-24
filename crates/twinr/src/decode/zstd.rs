@@ -1,10 +1,12 @@
 use std::fmt::Display;
+use std::hash::Hasher;
 use std::io::{self, BufRead, ErrorKind, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use bytes::{Buf, Bytes};
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
+use twox_hash::XxHash64;
 
 /// The largest window decoded: 8 MiB, the most RFC 9659 lets an HTTP encoder use and,
 /// inferred from Chromium's `ZstdSourceStream`, the most Chrome accepts. It bounds the memory one
@@ -18,8 +20,8 @@ const MAGIC: u32 = 0xFD2F_B528;
 /// The first of the sixteen magic numbers a skippable frame may start with.
 const SKIPPABLE: u32 = 0x184D_2A50;
 
-/// An empty last block, and a checksum for a frame that has one; the decoder reads the checksum
-/// but does not compare it.
+/// An empty last block, and a checksum for a frame that has one, which the decoder reads but does
+/// not compare.
 const LAST_BLOCK: &[u8] = &[1, 0, 0, 0, 0, 0, 0];
 
 /// A zstd body: frames back to back, and skippable ones among them. `ruzstd` cannot resume
@@ -34,7 +36,10 @@ pub(super) struct Zstd<R> {
     decoder: FrameDecoder,
     part: Vec<u8>,
     next: Next,
-    checksum: bool,
+    /// The hash of what the frame gave out so far, when it carries a checksum.
+    hash: Option<XxHash64>,
+    /// The checksum of the frame that ended, until everything it held was given out.
+    checksum: Option<u32>,
     window: usize,
     /// Decoded bytes wait in the decoder.
     behind: bool,
@@ -60,7 +65,8 @@ impl<R: BufRead> Zstd<R> {
             decoder,
             part: Vec::new(),
             next: Next::Frame,
-            checksum: false,
+            hash: None,
+            checksum: None,
             window: 0,
             behind: false,
             flushed: None,
@@ -80,6 +86,7 @@ impl<R: BufRead> Zstd<R> {
 
     /// Decodes the next header or block; `false` once the body ended between frames.
     fn step(&mut self) -> io::Result<bool> {
+        self.verify()?;
         match self.next {
             Next::Frame if self.part.is_empty() && self.source.fill_buf()?.is_empty() => {
                 return Ok(false);
@@ -90,6 +97,18 @@ impl<R: BufRead> Zstd<R> {
             Next::Block => self.block()?,
         }
         Ok(true)
+    }
+
+    /// Refuses a frame that ended if what it gave out does not match its checksum, as `libzstd`
+    /// does for Chrome.
+    fn verify(&mut self) -> io::Result<()> {
+        let (Some(checksum), Some(hash)) = (self.checksum.take(), &self.hash) else {
+            return Ok(());
+        };
+        if hash.finish() & u64::from(u32::MAX) != u64::from(checksum) {
+            return Err(io::Error::other("a zstd frame does not match its checksum"));
+        }
+        Ok(())
     }
 
     fn skip(&mut self, left: u32) -> io::Result<()> {
@@ -133,7 +152,7 @@ impl<R: BufRead> Zstd<R> {
             let base = 1_usize << (10 + (window >> 3));
             base + base / 8 * usize::from(window & 7)
         };
-        self.checksum = descriptor & 4 != 0;
+        self.hash = (descriptor & 4 != 0).then(|| XxHash64::with_seed(0));
         self.part.clear();
         self.flushed = None;
         self.next = Next::Block;
@@ -149,8 +168,9 @@ impl<R: BufRead> Zstd<R> {
             return Err(io::Error::other("a block over 128 KiB"));
         }
         let held = if repeated { 1 } else { size };
-        let checksum = if last && self.checksum { 4 } else { 0 };
-        self.gather(3 + held + checksum)?;
+        let checked = last && self.hash.is_some();
+        self.gather(3 + held + if checked { 4 } else { 0 })?;
+        self.checksum = checked.then(|| self.number(3 + held));
         let one = BlockDecodingStrategy::UptoBlocks(1);
         let decoded = self.decoder.decode_blocks(self.part.as_slice(), one);
         decoded.map_err(failed)?;
@@ -229,12 +249,17 @@ impl<R: BufRead> Zstd<R> {
 impl<R: BufRead> Read for Zstd<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.ready.is_empty() && !self.is_collectable() && self.advance()? {}
-        if self.ready.is_empty() && self.is_collectable() {
-            return self.decoder.read(buf);
+        let taken = if self.ready.is_empty() && self.is_collectable() {
+            self.decoder.read(buf)?
+        } else {
+            let taken = self.ready.len().min(buf.len());
+            let front = buf.get_mut(..taken).unwrap_or_default();
+            self.ready.copy_to_slice(front);
+            taken
+        };
+        if let Some(hash) = &mut self.hash {
+            hash.write(buf.get(..taken).unwrap_or_default());
         }
-        let taken = self.ready.len().min(buf.len());
-        self.ready
-            .copy_to_slice(buf.get_mut(..taken).unwrap_or_default());
         Ok(taken)
     }
 }
