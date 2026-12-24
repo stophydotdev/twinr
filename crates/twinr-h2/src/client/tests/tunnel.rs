@@ -59,6 +59,15 @@ async fn connect_names_its_protocol_after_the_other_pseudo_headers_and_leaves_th
 }
 
 #[tokio::test]
+async fn only_a_connect_opens_a_tunnel() {
+    let (client, mut peer, _tunnel) = tunnel(&[]).await;
+    let opened = within(client.open_tunnel(get("/"), "websocket", MAX_DATA)).await;
+    assert!(matches!(opened, Err(Error::InvalidRequest(_))));
+    drop(send(&client, get("/")));
+    peer.expect_headers(3).await;
+}
+
+#[tokio::test]
 async fn a_peer_that_never_allowed_it_is_sent_no_connect() {
     let (client, mut peer) = start(&chrome_like(), &[]).await;
     let refused = within(opening(&client)).await.unwrap();

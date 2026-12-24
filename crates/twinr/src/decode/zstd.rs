@@ -77,6 +77,10 @@ impl<R: BufRead> Zstd<R> {
         }
     }
 
+    pub(super) const fn under(&mut self) -> &mut R {
+        &mut self.source
+    }
+
     fn gather(&mut self, len: usize) -> io::Result<()> {
         gather(&mut self.source, &mut self.part, len)
     }
