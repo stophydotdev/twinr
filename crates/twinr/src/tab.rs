@@ -270,3 +270,5 @@ fn resolved(page: Option<&Page>, url: &str) -> Result<Url, Error> {
     };
     target.map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}")))
 }
+
+mod cookie;
