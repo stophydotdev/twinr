@@ -157,8 +157,11 @@ impl Rules {
     }
 }
 
+/// A handshake message, and the bytes after it.
+type Split<'a> = (&'a [u8], &'a [u8]);
+
 /// The first handshake message in `bytes` and what follows it, once it is whole.
-fn split_message(bytes: &[u8]) -> Result<Option<(&[u8], &[u8])>, Failure> {
+fn split_message(bytes: &[u8]) -> Result<Option<Split<'_>>, Failure> {
     let Some(&[_, high, middle, low]) = bytes.first_chunk() else {
         return Ok(None);
     };

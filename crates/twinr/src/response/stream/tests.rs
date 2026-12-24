@@ -280,7 +280,8 @@ async fn a_stream_is_retried_only_before_its_head_and_holds_its_place_until_it_e
     let mut again = session.get(&server.url("/refused")).stream().await.unwrap();
     assert_eq!(again.attempts.len(), 2);
     let next = || session.get(&server.url("/gzip")).timeout(SOON).send();
-    assert!(matches!(next().await, Err(Error::Overloaded { .. })));
+    let full = next().await;
+    assert!(matches!(full, Err(Error::Overloaded { .. })), "{full:?}");
     rest(&mut again).await.unwrap();
     assert_eq!(next().await.unwrap().body, PAGE);
     let down = session.get(&server.url("/down")).stream().await.unwrap();

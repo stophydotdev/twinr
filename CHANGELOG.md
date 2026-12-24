@@ -35,6 +35,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
 - An error for a redirect to an invalid URL or an unknown scheme no longer repeats the URL, and `Debug` of a `Tab` or a `WebSocketBuilder` shows only origins: both could carry a password or a token.
 - A form sent over HTTP/2 as Chrome, Edge, Brave or Opera has `content-type` and `origin` where Chrome has them. They came before `upgrade-insecure-requests`, which no such browser sends.
+- A request that never gets a slot from the limiter fails with `Overloaded`; now and then it was `Timeout`.
 - `https://` URLs whose host ends in a dot connect; the certificate was matched with the dot.
 - A server that floods a TLS 1.3 connection with session tickets no longer holds up other sessions: past 32 on a connection they are passed over.
 - A navigation restarted for `critical-ch` keeps the referrer policy it started with.
