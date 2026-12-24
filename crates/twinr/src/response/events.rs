@@ -57,8 +57,8 @@ impl EventStream {
 
     fn parse(&mut self) -> Result<Option<ServerEvent>, Error> {
         let parsed = self.parser.next(&mut self.unread);
-        if parsed.is_err() {
-            self.stream.close();
+        if let Err(error) = &parsed {
+            self.stream.fail(error);
             self.unread.clear();
         }
         parsed

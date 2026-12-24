@@ -152,6 +152,13 @@ pub enum Error {
         /// The status of the head it stopped at.
         status: u16,
     },
+    /// [`Session::intercept`](crate::Session::intercept) decided the request does not go out.
+    #[error("the request was blocked by the caller's interception")]
+    Blocked,
+    /// A request with [`CacheMode::OnlyIfCached`](crate::CacheMode::OnlyIfCached) asked for what
+    /// the session's cache does not hold.
+    #[error("the cache does not hold the response")]
+    NotCached,
     /// The session's [`Limiter`](crate::Limiter) had no free slot for the site before the
     /// request's timeout, or the site's `Retry-After` outlasts it.
     #[error("no request slot freed for {site} in lane {lane:?} before the timeout")]

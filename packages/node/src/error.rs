@@ -41,6 +41,8 @@ pub enum ErrorCode {
     InvalidHeader,
     Cookie,
     Checkpoint,
+    NotCached,
+    Blocked,
     NoPage,
     NoSubresources,
     Cors,
@@ -120,6 +122,8 @@ fn describe(error: &twinr::Error) -> Option<(ErrorCode, Value)> {
         E::InvalidHeader(_) => (C::InvalidHeader, none),
         E::Cookie(_) => (C::Cookie, none),
         E::Checkpoint(_) => (C::Checkpoint, none),
+        E::NotCached => (C::NotCached, none),
+        E::Blocked => (C::Blocked, none),
         E::NoPage => (C::NoPage, none),
         E::NoSubresources { persona } => (C::NoSubresources, json!({ "persona": persona })),
         E::Cors {

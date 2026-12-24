@@ -11,16 +11,19 @@ use crate::cache::{Cache, CacheMode, Cached, Lookup, Partition, Placed, Storing}
 use crate::cookies::Jar;
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
+use crate::network::Track;
 use crate::proxy::Proxy;
 use crate::redirect::{self, Redirects, ReferrerPolicy};
 use crate::request::OnHead;
-use crate::response::{Answer, Response, ResponseStream, StreamLimits};
+use crate::response::{Answer, ResponseStream, StreamLimits};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::Inner;
 use crate::subresource::{Sent, Subresource};
 pub(crate) use initiated::Frame;
 use initiated::Navigation;
 use preflight::headed;
+use run::head;
+pub(crate) use run::page;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Hop {
@@ -46,6 +49,7 @@ pub(crate) struct Outgoing<'a> {
     /// What the cache adds to `fields`.
     pub(crate) placed: Placed,
     pub(crate) progress: &'a mut Progress,
+    pub(crate) track: &'a Track,
 }
 
 /// What sets a frame's navigation apart: whether the page above loads it, so no user gesture did,
@@ -74,6 +78,7 @@ pub(crate) struct Sending<'a> {
     pub(crate) cache: Option<&'a Arc<Cache>>,
     pub(crate) cache_mode: CacheMode,
     pub(crate) partition: Option<&'a Partition>,
+    pub(crate) track: &'a Track,
 }
 
 /// A request on its way: the hop it is at, and what its redirects and retries did so far.
@@ -87,6 +92,7 @@ pub(crate) struct Following<'a> {
     followed: usize,
     via: Option<String>,
     retries: Retries,
+    asked: bool,
 }
 
 /// A head kept, its body still to read, and the hop it redirects to.
@@ -117,6 +123,7 @@ impl<'a> Following<'a> {
             first: None,
             followed: 0,
             via: None,
+            asked: false,
         })
     }
 
@@ -157,6 +164,7 @@ impl<'a> Following<'a> {
         self.navigation
             .redirected(headed.answer, self.deadline)
             .await;
+        self.asked = false;
         self.via = Some(self.hop.url.origin().ascii_serialization());
         let left = std::mem::replace(&mut self.hop, next);
         self.first.get_or_insert(left);
@@ -171,6 +179,7 @@ impl<'a> Following<'a> {
         if let Some(first) = self.first.take() {
             self.hop = first;
         }
+        self.asked = false;
         self.via = None;
     }
 
@@ -200,6 +209,7 @@ impl<'a> Following<'a> {
             charged: charged.as_ref(),
             placed: Placed::new(sending.cache_mode, validators.unwrap_or_default()),
             progress: &mut progress,
+            track: sending.track,
         };
         let sent = SystemTime::now();
         let exchange = inner.exchange(hop, outgoing, &mut slot.sent);
@@ -216,7 +226,7 @@ impl<'a> Following<'a> {
                 return Ok(None);
             }
         };
-        progress.headed();
+        progress.headed(slot.sent);
         let (mut cached, mut storing) = (None, None);
         if let Some(lookup) = lookup {
             let asked = (&sending.asked(inner, &given), sent);
@@ -228,6 +238,8 @@ impl<'a> Following<'a> {
         slot.answered(status, headers);
         self.navigation
             .remember(inner, sending.jar, (&hop.url, headers));
+        let track = sending.track;
+        track.answered(&hop.url, &progress, (status, headers, cached));
         sending.hear(status, headers)?;
         self.navigation.check((&hop.url, status, headers))?;
         let next = redirect::next(hop, status, headers, &sending.redirects)?;
@@ -250,58 +262,9 @@ impl<'a> Following<'a> {
     }
 }
 
-/// The final response to `request` with its body read, sent again while a gateway fails.
-pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> {
-    loop {
-        let Headed {
-            answer,
-            charged,
-            mut slot,
-            mut progress,
-            cached,
-            storing,
-            ..
-        } = head(&mut request, false).await?;
-        let limits = (request.sending.max_body, request.sending.body_idle);
-        let read =
-            Response::read(request.hop.url.clone(), answer, limits, (charged, storing)).await;
-        let (mut read, encoded_len) = read?;
-        progress.encoded_body_len = Some(if cached.is_some() { 0 } else { encoded_len });
-        read.cached = cached;
-        slot.read(&read);
-        drop(slot);
-        let retries = &mut request.retries;
-        let done = retries.after_page(&request.hop, &progress, read).await;
-        let Some(mut response) = done else {
-            continue;
-        };
-        if let Some(page) = &request.navigation.page {
-            page.show(&mut response);
-        }
-        return Ok(response);
-    }
-}
-
-/// Sends `request` until a head comes that nothing follows. Its body is buffered by an HTTP/2
-/// connection unless it is `streamed`.
-async fn head(request: &mut Following<'_>, streamed: bool) -> Result<Headed, Error> {
-    loop {
-        let redirected = request.first.is_some();
-        request.navigation.arrive(&request.hop.url, redirected)?;
-        if request.ask().await? {
-            continue;
-        }
-        let Some(mut headed) = request.send(streamed).await? else {
-            continue;
-        };
-        let Some(next) = headed.next.take() else {
-            return Ok(headed);
-        };
-        request.redirect(headed, next).await?;
-    }
-}
-
 mod cached;
+mod hooked;
 mod initiated;
 mod page;
 mod preflight;
+mod run;

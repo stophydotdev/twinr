@@ -13,6 +13,7 @@ mod http1;
 mod idle;
 mod live;
 mod navigation;
+mod network;
 mod os_captures;
 pub(crate) mod profiles;
 mod redirects;

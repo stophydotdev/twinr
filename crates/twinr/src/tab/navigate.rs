@@ -136,7 +136,8 @@ impl Tab {
         match page {
             Some(page) => request
                 .header("referer", page.document.url.as_str().to_owned())
-                .referrer_policy(page.policy),
+                .referrer_policy(page.policy)
+                .referrer_policy(self.policy),
             None => request,
         }
     }

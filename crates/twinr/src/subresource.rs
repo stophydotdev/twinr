@@ -2,6 +2,7 @@ use bytes::Bytes;
 use twinr_h2::Field;
 use url::Origin;
 
+use crate::cache::CacheMode;
 use crate::cors::is_safelisted;
 use crate::error::Error;
 use crate::persona::Persona;
@@ -90,6 +91,7 @@ pub(crate) struct Subresource {
     pub(crate) page: Option<Document>,
     pub(crate) no_cors: bool,
     pub(crate) ignore_cors: bool,
+    pub(crate) cache_mode: CacheMode,
 }
 
 /// Headers the browser sets on a page's request and refuses from the page's JavaScript.
@@ -108,6 +110,7 @@ impl Subresource {
             page,
             no_cors: false,
             ignore_cors: false,
+            cache_mode: CacheMode::Default,
         }
     }
 
@@ -164,6 +167,7 @@ impl Subresource {
 
     pub(crate) const fn mode(&self) -> Mode {
         match self.kind {
+            _ if matches!(self.cache_mode, CacheMode::OnlyIfCached) => Mode::SameOrigin,
             Kind::Fetch(_) if self.no_cors => Mode::NoCors,
             Kind::Fetch(_)
             | Kind::Preflight

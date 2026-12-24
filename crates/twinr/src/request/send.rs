@@ -9,6 +9,7 @@ use crate::cache::{CacheMode, Partition};
 use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Following, Frame, Hop, Sending, page};
+use crate::network::Track;
 use crate::proxy::Proxy;
 use crate::redirect::{RedirectPolicy, Redirects, ReferrerPolicy};
 use crate::response::{Response, ResponseStream};
@@ -32,6 +33,7 @@ struct Ready {
     on_head: Option<Box<OnHead>>,
     cache_mode: CacheMode,
     partition: Option<Partition>,
+    track: Track,
 }
 
 impl Ready {
@@ -55,6 +57,7 @@ impl Ready {
             cache: self.session.cache.as_ref(),
             cache_mode: self.cache_mode,
             partition: self.partition.as_ref(),
+            track: &self.track,
         };
         Following::start(inner, self.first.clone(), sending, deadline)
     }
@@ -94,7 +97,9 @@ impl RequestBuilder {
         let ready = self.ready()?;
         let deadline = Instant::now().checked_add(ready.timeout);
         let whole = Box::pin(async { page(ready.following(deadline)?).await });
-        by(deadline, whole).await
+        let sent = by(deadline, whole).await;
+        ready.track.ended(sent.as_ref().map(drop).map_err(Some));
+        sent
     }
 
     /// Sends the request as [`send`](Self::send) does, but returns at the final response's head
@@ -126,7 +131,13 @@ impl RequestBuilder {
         let ready = self.ready()?;
         let deadline = Instant::now().checked_add(ready.timeout);
         let head = async { ready.following(deadline)?.stream(ready.max_body).await };
-        by(deadline, Box::pin(head)).await
+        match by(deadline, Box::pin(head)).await {
+            Ok(stream) => Ok(stream.tracked(ready.track)),
+            Err(error) => {
+                ready.track.ended(Err(Some(&error)));
+                Err(error)
+            }
+        }
     }
 
     fn ready(self) -> Result<Ready, Error> {
@@ -161,6 +172,7 @@ impl RequestBuilder {
             proxy,
             limiter: self.limiter.or(laned),
             timeout: self.timeout.unwrap_or(inner.limits.timeout),
+            track: Track::new(self.session.hooks.clone()),
             session: self.session,
             subresource: self.subresource,
             frame: self.frame,

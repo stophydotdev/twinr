@@ -20,6 +20,7 @@ pub struct Tab {
     page: Arc<Mutex<Option<Page>>>,
     /// The page this is a frame of, as it was when the frame was made.
     parent: Option<Page>,
+    policy: Option<ReferrerPolicy>,
 }
 
 #[derive(Clone, Debug)]
@@ -37,6 +38,7 @@ impl Session {
             session: self.clone(),
             page: Arc::default(),
             parent: None,
+            policy: None,
         }
     }
 }
@@ -90,7 +92,28 @@ impl Tab {
             session: self.session.clone(),
             page: Arc::default(),
             parent: Some(parent),
+            policy: None,
         })
+    }
+
+    /// This tab, on the same open page, whose requests trim their `referer` by `policy` in place of
+    /// the page's own: for one link, form or `<iframe>` with a `referrerpolicy`. `None` leaves the
+    /// page's in force.
+    ///
+    /// ```no_run
+    /// # async fn run(tab: twinr::Tab) -> Result<(), twinr::Error> {
+    /// use twinr::ReferrerPolicy;
+    ///
+    /// tab.with_referrer_policy(ReferrerPolicy::NoReferrer).follow("/next").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_referrer_policy(&self, policy: impl Into<Option<ReferrerPolicy>>) -> Self {
+        Self {
+            policy: policy.into(),
+            ..self.clone()
+        }
     }
 
     /// A `fetch()` or `XMLHttpRequest` with `method` to `url`, resolved against the open page, as
@@ -131,8 +154,8 @@ impl Tab {
 
     /// Loads `url`, resolved against the open page, as the page's HTML, stylesheets or scripts
     /// load a `kind`. It fails as [`fetch`](Self::fetch) does: another origin must allow a
-    /// [`Module`](Load::Module), [`Font`](Load::Font) or [`Events`](Load::Events) by CORS, and may
-    /// not serve a [`Worker`](Load::Worker). The response is whole, for a caller that runs or
+    /// [`Module`](Load::Module), [`Font`](Load::Font), [`Manifest`](Load::Manifest) or [`Events`](Load::Events) by CORS, and may
+    /// not serve a [`Worker`](Load::Worker), [`SharedWorker`](Load::SharedWorker) or [`Track`](Load::Track). The response is whole, for a caller that runs or
     /// renders it; a page could not read it.
     ///
     /// A `fetch()` with `keepalive` sends what [`fetch`](Self::fetch) does.
@@ -169,7 +192,9 @@ impl Tab {
         let url = resolved(page.as_ref(), url);
         let policy = page.as_ref().and_then(|page| page.policy);
         let sent = Subresource::new(kind, page.map(|page| page.document));
-        RequestBuilder::from_page(self.session.clone(), method, url, sent).referrer_policy(policy)
+        RequestBuilder::from_page(self.session.clone(), method, url, sent)
+            .referrer_policy(policy)
+            .referrer_policy(self.policy)
     }
 
     fn shown(&self, url: Url, policy: Option<ReferrerPolicy>) -> Page {
@@ -186,6 +211,13 @@ impl Tab {
         match self.above() {
             Some(above) => Document::framed(url, above),
             None => Document::top(url),
+        }
+    }
+
+    pub(crate) fn through(&self, session: Session) -> Self {
+        Self {
+            session,
+            ..self.clone()
         }
     }
 

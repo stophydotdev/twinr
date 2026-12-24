@@ -23,6 +23,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `Tab::open_stream` and `Tab::follow_stream` navigate as `open` and `follow` do and return at the response's head, so a page can be parsed, and send its own requests, while it downloads.
 - `Tab::websocket` opens a WebSocket from the open page. In a frame it sends and keeps the cookies of a page inside another.
 - `Tab::update_url` gives the open page a new URL without a request, as `history.pushState` and `replaceState` do. The page keeps its referrer policy and its place in the pages above it.
+- `RequestBuilder::referrer_policy` sets one request's referrer policy ahead of its page's, and `Tab::with_referrer_policy` one frame's or navigation's. `ReferrerPolicy` and its `from_name` are public.
+- `CacheMode::ForceCache` and `CacheMode::OnlyIfCached`, as `fetch()` has them, and `Error::NotCached`. `Session::cache_entries`, `Session::invalidate_cached` and `Session::clear_cache` list, drop and empty what the cache holds.
+- `Session::on_event` and `Tab::on_event` report each request as it starts, goes out, is answered, downloads and ends, and `Session::intercept` and `Tab::intercept` let it go, block it with `Error::Blocked` or answer it. A `fork` and WebSockets are left out.
+- `Attempt::timing` says when a try's DNS lookup, connection, TLS handshake and request happened.
 - `Load::Audio`, `Video`, `Track`, `Manifest`, `Prefetch` and `SharedWorker`, captured from Chrome 155 to 159 on Linux.
 
 ### Changed

@@ -1,4 +1,5 @@
 mod documents;
+mod referrers;
 
 use super::navigation::route;
 use super::server::{Reply, Seen, Server};

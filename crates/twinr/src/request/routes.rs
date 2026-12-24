@@ -5,10 +5,22 @@ use crate::proxy::Proxy;
 use crate::redirect::{RedirectPolicy, ReferrerPolicy};
 
 impl RequestBuilder {
-    /// Trims this request's `referer` by `policy`, the `referrer-policy` of the page it leaves,
-    /// in place of Chrome's default, `strict-origin-when-cross-origin`.
-    pub(crate) const fn referrer_policy(mut self, policy: Option<ReferrerPolicy>) -> Self {
-        self.referrer_policy = policy;
+    /// Trims this request's `referer` by `policy`, as an element's `referrerpolicy` or the
+    /// `referrerPolicy` of a `fetch()` does, in place of the open page's policy or else Chrome's
+    /// default, [`ReferrerPolicy::StrictOriginWhenCrossOrigin`]. `None` changes nothing. A redirect
+    /// that sends a `referrer-policy` replaces it for the hops after.
+    ///
+    /// ```no_run
+    /// # async fn run(tab: twinr::Tab) -> Result<(), twinr::Error> {
+    /// use twinr::{Load, ReferrerPolicy};
+    ///
+    /// let image = tab.load(Load::Image, "https://cdn.example.net/logo.png");
+    /// let image = image.referrer_policy(ReferrerPolicy::NoReferrer).send().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn referrer_policy(mut self, policy: impl Into<Option<ReferrerPolicy>>) -> Self {
+        self.referrer_policy = policy.into().or(self.referrer_policy);
         self
     }
 

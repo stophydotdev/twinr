@@ -4,7 +4,7 @@ When someone else chooses the address, it may point into your own network. twinr
 
 ## Private networks
 
-A session refuses `localhost`, private networks, cloud metadata addresses and every other address that is not public. It looks the name up, checks what it gets, and connects only to what passed. It does so again after every redirect. A Rust [WebSocket](requests.md#open-a-websocket-in-rust) is checked the same way.
+A session refuses `localhost`, private networks, cloud metadata addresses and every other address that is not public. It looks the name up, checks what it gets, and connects only to what passed. It does so again after every redirect. A Rust [WebSocket](pages.md#open-a-websocket-in-rust) is checked the same way.
 
 ```python
 from twinr import errors

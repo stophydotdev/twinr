@@ -12,6 +12,7 @@ use crate::cache::{Cached, Filling, Storing};
 use crate::decode::{Piece, Pieces, codings};
 use crate::error::Error;
 use crate::limiter::Slot;
+use crate::network::{NetworkEvent, Track};
 use crate::retry::Attempt;
 
 /// How long a zstd body may be quiet before what its decoder holds back is asked for: long enough
@@ -42,6 +43,7 @@ pub struct ResponseStream {
     /// is sending it.
     pub cached: Option<Cached>,
     open: Option<Open>,
+    track: Option<Track>,
     limits: Limits,
     arrived: usize,
     decoded: usize,
@@ -91,6 +93,7 @@ impl ResponseStream {
             attempts: Vec::new(),
             cached: None,
             open: Some(open),
+            track: None,
             limits,
             arrived: 0,
             decoded: 0,
@@ -116,8 +119,12 @@ impl ResponseStream {
     /// any connection error.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
         let next = self.next().await;
-        if matches!(next, Ok(Some(_))) {
+        if let Ok(Some(chunk)) = &next {
+            self.took(chunk.len());
             return next;
+        }
+        if let Some(track) = self.track.take() {
+            track.ended(next.as_ref().map(drop).map_err(Some));
         }
         let filled = self.open.take().and_then(|open| open.filling);
         if let Some(filling) = filled.filter(|_| next.is_ok()) {
@@ -134,7 +141,25 @@ impl ResponseStream {
         EventStream::new(self, limit)
     }
 
+    pub(crate) fn tracked(mut self, track: Track) -> Self {
+        self.track = Some(track);
+        self
+    }
+
+    fn took(&self, bytes: usize) {
+        if let Some(track) = &self.track {
+            track.tell(|id| NetworkEvent::Received { id, bytes });
+        }
+    }
+
     /// Cancels what is left of the body.
+    pub(crate) fn fail(&mut self, error: &Error) {
+        if let Some(track) = self.track.take() {
+            track.ended(Err(Some(error)));
+        }
+        self.close();
+    }
+
     pub(crate) fn close(&mut self) {
         self.open = None;
     }

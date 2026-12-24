@@ -18,7 +18,7 @@ pub(crate) struct Placed {
 impl Placed {
     pub(crate) fn new(mode: CacheMode, validators: Vec<Field>) -> Self {
         let reload: &[_] = match mode {
-            CacheMode::Default => &[],
+            CacheMode::Default | CacheMode::ForceCache | CacheMode::OnlyIfCached => &[],
             CacheMode::Revalidate => &[("cache-control", "max-age=0")],
             CacheMode::Reload | CacheMode::NoStore => {
                 &[("pragma", "no-cache"), ("cache-control", "no-cache")]

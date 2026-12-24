@@ -36,7 +36,7 @@ What you may notice:
 - **A request ends after 120 seconds** unless you set `timeout`. requests waits for ever.
 - **Failed connections are [tried again](guide/errors.md#retries),** up to 2 times. `retries=0` turns that off.
 - **Certificates are always checked.** There is no `verify=False`.
-- **No file uploads or HTTP/3.** [Streaming](guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](guide/requests.md#open-a-websocket-in-rust) are in the Rust crate only.
+- **No file uploads or HTTP/3.** [Streaming](guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](guide/pages.md#open-a-websocket-in-rust) are in the Rust crate only.
 
 ## From fetch, axios or got
 
@@ -71,7 +71,7 @@ The points under [Python](#from-requests-httpx-or-curl_cffi) hold here too, as `
 | `response.status()` | `page.status`, a number |
 | `error_for_status()?` | Check `page.is_success()`, a 2xx that is not blocked |
 | `.query(..)`, `.form(..)` | The same, with pairs of strings |
-| `.json(..)` | On [a page's `fetch`](guide/requests.md#send-a-pages-own-requests-in-rust). Elsewhere, `.body(..)` with a `content-type` |
+| `.json(..)` | On [a page's `fetch`](guide/pages.md#send-a-pages-own-requests-in-rust). Elsewhere, `.body(..)` with a `content-type` |
 | `redirect::Policy::none()` | `RedirectPolicy::Manual` |
 | `Proxy::all(url)?` | `.proxy(url)` on the session or the request |
 

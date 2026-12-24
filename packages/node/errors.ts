@@ -48,6 +48,8 @@ export type AnyTwinrError =
   | InvalidHeaderError
   | CookieError
   | CheckpointError
+  | NotCachedError
+  | BlockedError
   | NoPageError
   | NoSubresourcesError
   | CorsError
@@ -237,6 +239,14 @@ export class CookieError extends TwinrError {
 export class CheckpointError extends TwinrError {
   declare readonly code: "Checkpoint";
 }
+/** A request for what is cached alone asked for what the cache does not hold. */
+export class NotCachedError extends TwinrError {
+  declare readonly code: "NotCached";
+}
+/** The caller's interception decided the request does not go out. */
+export class BlockedError extends TwinrError {
+  declare readonly code: "Blocked";
+}
 /** A tab was asked for a page's request with no page open. */
 export class NoPageError extends TwinrError {
   declare readonly code: "NoPage";
@@ -301,6 +311,8 @@ export const errorClasses = {
   InvalidHeader: InvalidHeaderError,
   Cookie: CookieError,
   Checkpoint: CheckpointError,
+  NotCached: NotCachedError,
+  Blocked: BlockedError,
   NoPage: NoPageError,
   NoSubresources: NoSubresourcesError,
   Cors: CorsError,

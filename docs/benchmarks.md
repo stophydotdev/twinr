@@ -25,9 +25,9 @@ Each client opened [tls.peet.ws](https://tls.peet.ws/api/all), which reports wha
 ### What a site can still notice
 
 - **No JavaScript runs.** A wall that scores the page with a script sees that nothing ran.
-- **Only the page is loaded,** not its images, styles and scripts. In Rust you can [ask for them](guide/requests.md#send-a-pages-own-requests-in-rust) yourself.
+- **Only the page is loaded,** not its images, styles and scripts. In Rust you can [ask for them](guide/pages.md#send-a-pages-own-requests-in-rust) yourself.
 - **On Linux, `sec-ch-ua` says Chromium, not Google Chrome.** The recordings come from Chrome for Testing, which calls itself that. On Windows and macOS it says Google Chrome.
-- **A request looks like a page opened in a tab,** unless you send it as [a page's `fetch`](guide/requests.md#send-a-pages-own-requests-in-rust), which only the Rust crate can, with Chrome.
+- **A request looks like a page opened in a tab,** unless you send it as [a page's `fetch`](guide/pages.md#send-a-pages-own-requests-in-rust), which only the Rust crate can, with Chrome.
 - **No HTTP/3.** Chrome moves to it on sites that offer it, unless it uses a proxy.
 - **Firefox and Safari resume no TLS session.** Chrome, Edge, Brave and Opera resume one where the session connected before.
 - **One connection for each host.** Chrome shares one between hosts with the same address and certificate.
