@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="338" viewBox="0 0 880 338" role="img" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"><title>Speed and cost with 64 requests at once</title>
+<rect width="880" height="338" rx="8" fill="#ffffff"/>
+<text x="140" y="97" text-anchor="end" font-size="13" fill="#191919" font-weight="600">twinr, Rust</text>
+<text x="140" y="131" text-anchor="end" font-size="13" fill="#191919" font-weight="600">twinr, Python</text>
+<text x="140" y="165" text-anchor="end" font-size="13" fill="#191919" font-weight="600">twinr, Node.js</text>
+<text x="140" y="199" text-anchor="end" font-size="13" fill="#666666">wreq-python</text>
+<text x="140" y="233" text-anchor="end" font-size="13" fill="#666666">wreq-js</text>
+<text x="140" y="267" text-anchor="end" font-size="13" fill="#666666">primp</text>
+<text x="140" y="301" text-anchor="end" font-size="13" fill="#666666">curl_cffi</text>
+<text x="150" y="34" font-size="14" font-weight="600" fill="#191919">Requests per second</text><text x="150" y="53" font-size="12" fill="#666666">higher is better</text>
+<path d="M149.5 76V314" stroke="#d9d9d9"/>
+<path d="M150 84h152.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#257de0"/><text x="313.0" y="97" font-size="13" fill="#191919">102,999</text>
+<path d="M150 118h126.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#257de0"/><text x="287.5" y="131" font-size="13" fill="#191919">86,165</text>
+<path d="M150 152h84.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#257de0"/><text x="245.3" y="165" font-size="13" fill="#191919">58,312</text>
+<path d="M150 186h94.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#a6a6a6"/><text x="255.4" y="199" font-size="13" fill="#191919">64,953</text>
+<path d="M150 220h55.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#a6a6a6"/><text x="216.8" y="233" font-size="13" fill="#191919">39,470</text>
+<path d="M150 254h26.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#a6a6a6"/><text x="187.6" y="267" font-size="13" fill="#191919">20,195</text>
+<path d="M150 288h6.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H150z" fill="#a6a6a6"/><text x="167.7" y="301" font-size="13" fill="#191919">7,052</text>
+<text x="390" y="34" font-size="14" font-weight="600" fill="#191919">CPU per request</text><text x="390" y="53" font-size="12" fill="#666666">microseconds, lower is better</text>
+<path d="M389.5 76V314" stroke="#d9d9d9"/>
+<path d="M390 84h15.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#257de0"/><text x="416.0" y="97" font-size="13" fill="#191919">17.3</text>
+<path d="M390 118h17.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#257de0"/><text x="418.5" y="131" font-size="13" fill="#191919">19.5</text>
+<path d="M390 152h23.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#257de0"/><text x="424.5" y="165" font-size="13" fill="#191919">25.0</text>
+<path d="M390 186h25.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#a6a6a6"/><text x="426.7" y="199" font-size="13" fill="#191919">27.0</text>
+<path d="M390 220h47.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#a6a6a6"/><text x="448.0" y="233" font-size="13" fill="#191919">46.4</text>
+<path d="M390 254h91.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#a6a6a6"/><text x="492.3" y="267" font-size="13" fill="#191919">86.6</text>
+<path d="M390 288h152.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H390z" fill="#a6a6a6"/><text x="553.0" y="301" font-size="13" fill="#191919">141.8</text>
+<text x="630" y="34" font-size="14" font-weight="600" fill="#191919">Cold start</text><text x="630" y="53" font-size="12" fill="#666666">milliseconds, lower is better</text>
+<path d="M629.5 76V314" stroke="#d9d9d9"/>
+<path d="M630 84h7.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#257de0"/><text x="648.9" y="97" font-size="13" fill="#191919">8.2</text>
+<path d="M630 118h89.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#257de0"/><text x="730.1" y="131" font-size="13" fill="#191919">64.0</text>
+<path d="M630 152h90.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#257de0"/><text x="731.3" y="165" font-size="13" fill="#191919">64.8</text>
+<path d="M630 186h87.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#a6a6a6"/><text x="728.4" y="199" font-size="13" fill="#191919">62.8</text>
+<path d="M630 220h104.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#a6a6a6"/><text x="745.6" y="233" font-size="13" fill="#191919">74.6</text>
+<path d="M630 254h126.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#a6a6a6"/><text x="767.1" y="267" font-size="13" fill="#191919">89.4</text>
+<path d="M630 288h152.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4H630z" fill="#a6a6a6"/><text x="793.0" y="301" font-size="13" fill="#191919">107.2</text>
+</svg>
