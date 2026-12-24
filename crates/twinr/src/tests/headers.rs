@@ -24,12 +24,12 @@ async fn hints_an_origin_asks_for_go_to_that_origin_in_chrome_order() {
             .collect();
         sent.join("\n")
     };
-    let low_entropy = "sec-ch-ua: \"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\"\n\
+    let low_entropy = "sec-ch-ua: \"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\", \"Google Chrome\";v=\"156\"\n\
                        sec-ch-ua-mobile: ?0\n";
     let asked = format!(
         "{low_entropy}sec-ch-ua-arch: \"x86\"\nsec-ch-ua-platform: \"Linux\"\n\
          sec-ch-ua-bitness: \"64\"\nsec-ch-ua-full-version-list: \
-         \"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.129\""
+         \"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.79\", \"Google Chrome\";v=\"156.0.8078.79\""
     );
     let plain = format!("{low_entropy}sec-ch-ua-platform: \"Linux\"");
     let sent: Vec<String> = server.seen().iter().map(hints).collect();

@@ -16,7 +16,7 @@ fn a_user_agent_builds_the_session_of_its_persona() {
     let hinted = Session::builder()
         .user_agent(CHROME_159)
         .user_agent_hint("Sec-CH-UA-Platform", "\"Linux\"")
-        .user_agent_data(r#"{"brands":[{"brand":"Chromium","version":"159"}],"mobile":false}"#)
+        .user_agent_data(r#"{"brands":[{"brand":"Google Chrome","version":"159"},{"brand":"Chromium","version":"159"}],"mobile":false}"#)
         .build();
     assert_eq!(hinted.unwrap().persona(), chosen.persona());
 }

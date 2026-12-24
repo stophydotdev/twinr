@@ -3,10 +3,11 @@ use std::process::Command;
 
 use serde_json::Value;
 
+use super::browser::Browser;
 use super::download::{
     Build, fetch_unpacked, room_for_a_browser, succeeds, text, unpacking, untar,
 };
-use super::say;
+use super::{family, say};
 
 const KNOWN_GOOD: &str =
     "https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json";
@@ -43,8 +44,11 @@ pub(super) struct Sources {
 }
 
 pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result<Build, String> {
-    room_for_a_browser()?;
     let host = host()?;
+    if major >= FIRST_FOR_TESTING && host.platform == "linux64" {
+        return family::download(Browser::Chrome, major, into);
+    }
+    room_for_a_browser()?;
     let candidates = if major >= FIRST_FOR_TESTING {
         let known_good = cached(&mut sources.known_good, KNOWN_GOOD)?;
         for_testing(major, host.platform, known_good)?

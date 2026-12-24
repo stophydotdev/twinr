@@ -1,7 +1,7 @@
 {
   "browser": "chrome",
   "version": "157.0.0.0",
-  "build": "Google Chrome for Testing 157.0.8103.78",
+  "build": "Google Chrome 157.0.8103.78",
   "locale": "en-US",
   "timezone": "America/New_York",
   "tls": {
@@ -83,7 +83,7 @@
     "navigation": [
       ["content-length", null],
       ["cache-control", null],
-      ["sec-ch-ua", "\"Chromium\";v=\"157\", \"Not-A.Brand\";v=\"99\""],
+      ["sec-ch-ua", "\"Not-A.Brand\";v=\"99\", \"Google Chrome\";v=\"157\", \"Chromium\";v=\"157\""],
       ["sec-ch-ua-mobile", "?0"],
       ["sec-ch-ua-full-version", null],
       ["sec-ch-ua-arch", null],
@@ -116,7 +116,7 @@
       ["sec-ch-ua-model", "\"\""],
       ["sec-ch-ua-bitness", "{sec-ch-ua-bitness}"],
       ["sec-ch-ua-wow64", "?0"],
-      ["sec-ch-ua-full-version-list", "\"Chromium\";v=\"157.0.8103.78\", \"Not-A.Brand\";v=\"99.0.0.0\""],
+      ["sec-ch-ua-full-version-list", "\"Not-A.Brand\";v=\"99.0.0.0\", \"Google Chrome\";v=\"157.0.8103.78\", \"Chromium\";v=\"157.0.8103.78\""],
       ["sec-ch-ua-form-factors", "\"Desktop\""]
     ],
     "post": [["cache-control", "max-age=0"]],
@@ -125,7 +125,7 @@
       ["Connection", "keep-alive"],
       ["Content-Length", null],
       ["Cache-Control", null],
-      ["sec-ch-ua", "\"Chromium\";v=\"157\", \"Not-A.Brand\";v=\"99\""],
+      ["sec-ch-ua", "\"Not-A.Brand\";v=\"99\", \"Google Chrome\";v=\"157\", \"Chromium\";v=\"157\""],
       ["sec-ch-ua-mobile", "?0"],
       ["sec-ch-ua-full-version", null],
       ["sec-ch-ua-arch", null],

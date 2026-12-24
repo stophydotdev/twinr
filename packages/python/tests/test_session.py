@@ -74,7 +74,7 @@ async def test_a_browsers_user_agent_picks_its_persona(server: Server) -> None:
     async with session(server) as named:
         by_name = dict(json.loads((await named.get(server.url + "/echo")).content)["headers"])
     major = int(by_name["user-agent"].split("Chrome/")[1].split(".")[0])
-    data = {"brands": [{"brand": "Chromium", "version": str(major)}], "mobile": False, "platform": "Linux"}
+    data = {"brands": [{"brand": name, "version": str(major)} for name in ("Google Chrome", "Chromium")], "mobile": False, "platform": "Linux"}
     opened = twinr.Session(
         user_agent=chrome_agent(major),
         user_agent_data=data,
