@@ -31,6 +31,8 @@ pub(crate) struct Asked<'a> {
     pub(crate) subresource: Option<&'a Subresource>,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) fields: &'a [Field],
+    /// Whether a redirect is followed, wherever it goes.
+    pub(crate) follows: bool,
 }
 
 impl Asked<'_> {
@@ -87,6 +89,7 @@ impl Lookup {
         let key = Key::of(&hop.url, asked.fields, asked.subresource, partition)?;
         let read = mode != CacheMode::Reload;
         let found = read.then(|| cache.get(&key)).flatten();
+        let found = found.filter(|entry| asked.follows || !entry.bodyless);
         let selected = found
             .as_ref()
             .is_some_and(|entry| entry.selected.matches(asked));
@@ -135,13 +138,17 @@ impl Lookup {
             selected: Selected::by(asked, headers),
             asked: sent,
             answered: SystemTime::now(),
+            bodyless: false,
         };
         let conditional = !self.validators().is_empty();
         let renews = conditional && answer.status == 304;
         if let Some(found) = self.found.clone().filter(|_| renews) {
             let headers = updated(&found.headers, answer.headers.clone());
             answer.drain(deadline).await;
-            let renewed = entry(found.status, &headers, found.body.clone());
+            let renewed = Entry {
+                bodyless: found.bodyless,
+                ..entry(found.status, &headers, found.body.clone())
+            };
             let served = Answer {
                 headers,
                 ..renewed.answer("GET")
@@ -152,7 +159,7 @@ impl Lookup {
         if answer.status >= 500 {
             return (answer, None, None);
         }
-        self.cache.remove(&self.key);
+        self.cache.remove(&self.key, sent);
         let entry = entry(answer.status, &answer.headers, Bytes::new());
         let storing = entry.is_useful().then_some(Storing {
             cache: self.cache,
@@ -168,7 +175,7 @@ impl Lookup {
         if renewed.is_useful() {
             self.cache.insert(self.key, renewed, &self.loading);
         } else {
-            self.cache.remove(&self.key);
+            self.cache.remove(&self.key, renewed.asked);
         }
     }
 }
@@ -189,6 +196,7 @@ impl Storing {
                 .any(|name| field.name == *name)
         };
         self.entry.headers.retain(|field| !framing(field));
+        self.entry.bodyless = true;
         self.whole(&[]);
     }
 }

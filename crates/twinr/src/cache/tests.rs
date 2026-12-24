@@ -30,6 +30,7 @@ fn entry(status: u16, headers: &str, body: &'static [u8]) -> Entry {
         selected: Selected::none(),
         asked: at(0),
         answered: at(0),
+        bodyless: false,
     }
 }
 
@@ -164,6 +165,7 @@ fn a_slow_older_response_never_replaces_a_newer_one() {
     let (slow, quick) = (cache.loading(&key("/")), cache.loading(&key("/")));
     cache.insert(key("/"), asked(1, b"new"), &quick);
     cache.insert(key("/"), asked(0, b"old"), &slow);
+    cache.remove(&key("/"), at(0));
     assert_eq!(cache.get(&key("/")).unwrap().body, "new");
     cache.insert(key("/"), asked(2, b"newest"), &quick);
     assert_eq!(cache.get(&key("/")).unwrap().body, "newest");
@@ -189,7 +191,7 @@ fn the_least_recently_used_go_first_and_nothing_outgrows_the_limit() {
     assert_eq!(cache.lock().bytes, 2 * bytes);
     keep("/c", &[0; 4000]);
     assert_eq!(kept(), [true, false, false]);
-    cache.remove(&key("/a"));
+    cache.remove(&key("/a"), at(0));
     let state = cache.lock();
     assert_eq!((state.bytes, state.used.len()), (0, 0));
 }

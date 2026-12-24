@@ -56,6 +56,7 @@ fn a_body_cut_anywhere_decodes_as_the_whole_does() {
         (encoded("deflate"), "deflate"),
         (encoded("raw-deflate"), "deflate"),
         (encoded("br"), "br"),
+        ([encoded("br"), PAGE.to_vec()].concat(), "br"),
         (frames, "zstd"),
         (nested, "gzip, zstd"),
     ];
@@ -193,4 +194,36 @@ fn a_bomb_comes_out_in_bounded_pieces_and_under_another_coding_stops_at_the_limi
         matches!(silent, Err(Error::BodyTooLarge { limit: LIMIT })),
         "{silent:?}"
     );
+}
+
+#[test]
+fn what_is_wrong_under_a_coding_that_ended_is_not_missed() {
+    let inner = encoded("br");
+    let outer = compress_to_vec(&inner[..], CompressionLevel::Fastest);
+    let mut corrupt = outer.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    let mut more = outer.clone();
+    more.extend_from_slice(b"no frame");
+    let gzipped = gzip(&inner);
+    let cut = &gzipped[..gzipped.len() - 4];
+    let bad = [
+        (&corrupt[..], "br, zstd"),
+        (&more, "br, zstd"),
+        (cut, "br, gzip"),
+    ];
+    for step in [1, 7, 4096] {
+        assert_eq!(in_pieces(&outer, "br, zstd", step).unwrap(), PAGE);
+        for (body, coding) in bad {
+            let streamed = in_pieces(body, coding, step);
+            assert!(
+                matches!(streamed, Err(Error::Decode { .. })),
+                "{coding}: {streamed:?}"
+            );
+            let whole = decode(Bytes::copy_from_slice(body), coding, LIMIT);
+            assert!(
+                matches!(whole, Err(Error::Decode { .. })),
+                "{coding}: {whole:?}"
+            );
+        }
+    }
 }
