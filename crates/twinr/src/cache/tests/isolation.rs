@@ -135,7 +135,7 @@ async fn sites_navigations_and_credentials_each_have_their_own_entries() {
     let other = session.tab();
     other.set_page(Some("https://other.example/".parse().unwrap()));
     let loaded = |request: crate::RequestBuilder| async { request.send().await.unwrap().cached };
-    let site = "https://a.example/x";
+    let site = "https://example.com/x";
     let framed = |top: &str, frame: &str| tab.script(&url).cache_partition(top, frame);
     let from = |page: &str| session.get(&url).header("referer", page.to_owned());
     for expected in [none, fresh] {
@@ -149,7 +149,10 @@ async fn sites_navigations_and_credentials_each_have_their_own_entries() {
         assert_eq!(loaded(framed("data:,x", site)).await, none);
     }
     assert_eq!(loaded(tab.script(&url)).await, fresh);
-    assert_eq!(loaded(framed("https://www.a.example/", site)).await, fresh);
+    assert_eq!(
+        loaded(framed("https://www.example.com/", site)).await,
+        fresh
+    );
     let invalid = session.get(&url).cache_partition("no url", site).send();
     assert!(matches!(invalid.await, Err(crate::Error::InvalidUrl(_))));
 }
