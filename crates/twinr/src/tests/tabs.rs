@@ -1,3 +1,5 @@
+mod documents;
+
 use super::navigation::route;
 use super::server::{Reply, Seen, Server};
 use crate::Error;

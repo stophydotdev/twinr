@@ -2,6 +2,7 @@ use std::time::SystemTime;
 
 use super::Tab;
 use crate::error::Error;
+use crate::site::Document;
 
 impl Tab {
     /// What `document.cookie` reads on the open page: `name=value` pairs joined by `; `, empty
@@ -13,9 +14,8 @@ impl Tab {
     ///
     /// [`Error::NoPage`] without an open page.
     pub fn cookie(&self) -> Result<String, Error> {
-        let page = self.page().ok_or(Error::NoPage)?;
-        let jar = &self.session.jar;
-        Ok(jar.shown_to(&page.document, SystemTime::now()))
+        let page = self.scripted()?;
+        Ok(self.session.jar.shown_to(&page, SystemTime::now()))
     }
 
     /// Does what `document.cookie = line` does on the open page: `line` is one cookie as
@@ -43,9 +43,12 @@ impl Tab {
     /// # }
     /// ```
     pub fn set_cookie(&self, line: &str) -> Result<(), Error> {
-        let page = self.page().ok_or(Error::NoPage)?;
-        let jar = &self.session.jar;
-        jar.write_from(&page.document, line, SystemTime::now());
+        let page = self.scripted()?;
+        self.session.jar.write_from(&page, line, SystemTime::now());
         Ok(())
+    }
+
+    fn scripted(&self) -> Result<Document, Error> {
+        self.page().map(|page| page.loaded).ok_or(Error::NoPage)
     }
 }

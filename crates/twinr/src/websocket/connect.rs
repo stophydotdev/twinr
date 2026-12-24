@@ -21,6 +21,7 @@ use crate::http1::{encode, is_token, ordered, template};
 use crate::pool::{Origin, Route};
 use crate::session::{Inner, Session, pseudo_headers};
 use crate::site::{Document, Relation, is_trustworthy, shown};
+use crate::tab::Tab;
 
 impl Session {
     /// A WebSocket to `url`, as a script on the page at `page` opens one with
@@ -47,29 +48,74 @@ impl Session {
         WebSocketBuilder {
             session: self.clone(),
             url: url.to_owned(),
-            page: page.to_owned(),
+            page: Opener::Url(page.to_owned()),
             protocols: Vec::new(),
         }
     }
 }
 
-/// A WebSocket about to open, from [`Session::websocket`].
+impl Tab {
+    /// A WebSocket to `url`, as a script on the open page opens one, resolved against that page. It
+    /// does what [`Session::websocket`] does, and in a [`frame`](Self::frame) it sends and keeps
+    /// the cookies of a page inside those above it, so in another site's page only `SameSite=None`
+    /// ones. The socket belongs to the page open now, should the tab go on to another.
+    ///
+    /// Without an open page [`connect`](WebSocketBuilder::connect) fails with [`Error::NoPage`].
+    ///
+    /// ```no_run
+    /// # async fn run(session: twinr::Session) -> Result<(), twinr::Error> {
+    /// let tab = session.tab();
+    /// tab.open("https://example.com/").await?;
+    /// let mut socket = tab.websocket("wss://example.com/live").connect().await?;
+    /// socket.send("hello").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn websocket(&self, url: &str) -> WebSocketBuilder {
+        WebSocketBuilder {
+            session: self.session().clone(),
+            url: url.to_owned(),
+            page: Opener::Open(self.opened()),
+            protocols: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum Opener {
+    Url(String),
+    Open(Option<Document>),
+}
+
+impl Opener {
+    fn document(&self) -> Result<Document, Error> {
+        match self {
+            Self::Url(url) => {
+                let page = Url::parse(url).map_err(|error| invalid(url, &error))?;
+                Ok(Document::top(page))
+            }
+            Self::Open(page) => page.clone().ok_or(Error::NoPage),
+        }
+    }
+}
+
+/// A WebSocket about to open, from [`Session::websocket`] or [`Tab::websocket`].
 #[derive(Clone)]
 #[must_use = "a WebSocket opens when `connect` is awaited"]
 pub struct WebSocketBuilder {
     session: Session,
     url: String,
-    page: String,
+    page: Opener,
     protocols: Vec<String>,
 }
 
 impl fmt::Debug for WebSocketBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let origin = |url: &str| Url::parse(url).ok().map(|url| shown(&url));
+        let page = self.page.document().ok();
         f.debug_struct("WebSocketBuilder")
             .field("session", &self.session)
-            .field("url", &origin(&self.url))
-            .field("page", &origin(&self.page))
+            .field("url", &Url::parse(&self.url).ok().map(|url| shown(&url)))
+            .field("page", &page.map(|page| shown(&page.url)))
             .field("protocols", &self.protocols)
             .finish()
     }
@@ -123,8 +169,8 @@ impl WebSocketBuilder {
                 let (head, stream, unread) = conn.upgrade(&request).await.map_err(Error::H1)?;
                 (head.status, head.fields(), Transport::Http1(stream), unread)
             };
-        let within = Document::top(page).within;
-        let from = (Some(&within), within.relation(&url) == Relation::CrossSite);
+        let within = &page.within;
+        let from = (Some(within), within.relation(&url) == Relation::CrossSite);
         let jar = &self.session.jar;
         jar.remember((&url, &answer), from, SystemTime::now());
         match (status, &transport) {
@@ -151,11 +197,9 @@ impl WebSocketBuilder {
 
     /// The page and the socket's URL, the latter as the `https` or `http` URL its cookies and
     /// trustworthiness are judged by.
-    fn urls(&self) -> Result<(Url, Url), Error> {
-        let invalid =
-            |url: &str, why: &dyn fmt::Display| Error::InvalidUrl(format!("{url:?}: {why}"));
-        let page = Url::parse(&self.page).map_err(|error| invalid(&self.page, &error))?;
-        let url = page.join(&self.url);
+    fn urls(&self) -> Result<(Document, Url), Error> {
+        let page = self.page.document()?;
+        let url = page.url.join(&self.url);
         let mut url = url.map_err(|error| invalid(&self.url, &error))?;
         let scheme = match url.scheme() {
             "wss" | "https" => "https",
@@ -164,7 +208,7 @@ impl WebSocketBuilder {
         };
         url.set_scheme(scheme)
             .map_err(|()| invalid(&self.url, &"not a WebSocket URL"))?;
-        if page.scheme() == "https" && !is_trustworthy(&url) {
+        if page.within.check_target(&url).is_err() {
             return Err(WebSocketError::MixedContent.into());
         }
         let repeated = |protocol: &String| {
@@ -180,7 +224,7 @@ impl WebSocketBuilder {
 
     /// The handshake's header fields in the persona's order and casing. What the template leaves
     /// open and the persona sends on every HTTP/1.1 request, such as `User-Agent`, comes from there.
-    fn fields(&self, page: &Url, url: &Url, key: &str) -> Result<Vec<Field>, Error> {
+    fn fields(&self, page: &Document, url: &Url, key: &str) -> Result<Vec<Field>, Error> {
         let inner: &Inner = &self.session.inner;
         let slots = template(&inner.persona.headers.websocket);
         if slots.is_empty() {
@@ -192,10 +236,10 @@ impl WebSocketBuilder {
         let (authority, _) = pseudo_headers(url);
         let mut given = vec![
             Field::new("host", authority),
-            Field::new("origin", page.origin().ascii_serialization()),
+            Field::new("origin", page.url.origin().ascii_serialization()),
             Field::new("sec-websocket-key", key.to_owned()),
         ];
-        let within = Document::top(page.clone()).within;
+        let within = &page.within;
         let context = match within.relation(url) {
             Relation::CrossSite => Context::CrossSitePage,
             Relation::SameOrigin | Relation::SameSite => Context::SameSite,
@@ -203,7 +247,7 @@ impl WebSocketBuilder {
         let cookie = self
             .session
             .jar
-            .header(url, (context, Some(&within)), SystemTime::now());
+            .header(url, (context, Some(within)), SystemTime::now());
         given.extend(cookie.map(|cookie| Field::new("cookie", cookie)));
         if !self.protocols.is_empty() {
             let protocols = self.protocols.join(", ");
@@ -222,4 +266,8 @@ impl WebSocketBuilder {
         }));
         Ok(ordered(&slots, &[], given))
     }
+}
+
+fn invalid(url: &str, why: &dyn fmt::Display) -> Error {
+    Error::InvalidUrl(format!("{url:?}: {why}"))
 }
