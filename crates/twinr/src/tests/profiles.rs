@@ -87,7 +87,7 @@ fn websockets(browser: Browser) -> impl Iterator<Item = String> {
     let captured = every_profile().filter(move |(of, major)| {
         *of == browser && !profile(browser, *major).headers.websocket.is_empty()
     });
-    captured.flat_map(|(_, major)| {
+    captured.flat_map(move |(_, major)| {
         let h2 = profile(browser, major).headers.websocket_h2;
         let h2 = h2.map(|_| "websocket-h2");
         let kinds = ["websocket", "websocket-plain"].into_iter().chain(h2);
@@ -113,7 +113,6 @@ fn every_profile_has_a_golden_capture() {
             "159.accept-ch.json",
             "159.critical-ch.json",
             "159.resumed-tls12.capture.json",
-            "159.websocket-h2-large.capture.json",
         ];
         let safari = ["27.link.capture.json", "27.form.capture.json"];
         let third_party = super::golden::third_party::files(browser);

@@ -146,12 +146,9 @@ async fn every_chromium_persona_opens_one_over_http2_byte_for_byte_as_its_browse
 async fn a_large_message_is_cut_into_data_frames_where_chrome_cuts_it() {
     let large: Opened = ("/large", &[], vec![vec![0; 17_000].into()]);
     let (ours, _) = reopened((Browser::Chrome, 159), "/large", [large]).await;
-    let golden = golden(Browser::Chrome, 159, "websocket-h2-large");
-    let cuts = |capture: &Capture| -> Vec<(usize, u8)> {
-        let after = capture.http2.as_ref().unwrap().after.iter();
-        let data = after.filter(|frame| frame.kind == kind::DATA);
-        data.map(|frame| (frame.length, frame.flags)).collect()
-    };
-    assert_eq!(cuts(&golden), [(16_375, 0), (633, 0), (12, END_STREAM)]);
-    assert_eq!(cuts(&ours), cuts(&golden));
+    let after = ours.http2.as_ref().unwrap().after.iter();
+    let data = after.filter(|frame| frame.kind == kind::DATA);
+    let cuts: Vec<(usize, u8)> = data.map(|frame| (frame.length, frame.flags)).collect();
+    let chrome_159 = [(16_375, 0), (633, 0), (12, END_STREAM)];
+    assert_eq!(cuts, chrome_159);
 }
