@@ -38,7 +38,6 @@
 //!
 //! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
 //!   address and a certificate is not modelled.
-//! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 //! - An `http://` URL is never upgraded to `https`: HSTS and Chrome's HTTPS-Upgrades are not
 //!   modelled, and through a proxy it goes in a `CONNECT` tunnel where Chrome sends the proxy an
 //!   absolute-form request. Only the proxy sees that difference.
@@ -87,7 +86,7 @@ pub use builder::SessionBuilder;
 pub use builder::warm::warm;
 pub use cache::{CacheMode, Cached};
 pub use catalog::{Browser, Os, Unmatched};
-pub use cookies::{Cookie, Priority, SameSite};
+pub use cookies::{Cookie, CookiePartitionKey, Priority, SameSite};
 pub use cors::CorsError;
 pub use error::Error;
 pub use hints::HintMemory;

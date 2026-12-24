@@ -134,6 +134,7 @@ fn cookie(name: &str, secure: bool) -> Cookie {
         secure,
         same_site: None,
         priority: Priority::Medium,
+        partition_key: None,
     }
 }
 

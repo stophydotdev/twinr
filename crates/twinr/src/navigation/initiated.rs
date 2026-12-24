@@ -151,14 +151,11 @@ impl<'a> Navigation<'a> {
         if let Some(page) = &self.page {
             return page.remember(jar, (url, headers));
         }
-        let now = SystemTime::now();
-        if self.frame.is_none() {
-            jar.remember(url, headers, now);
+        let within = self.frame.map(|frame| &frame.within);
+        let cross_site = within.is_some() && self.is_cross_site(url);
+        jar.remember((url, headers), (within, cross_site), SystemTime::now());
+        if within.is_none() {
             inner.hints.remember(url, headers);
-        } else if self.is_cross_site(url) {
-            jar.remember_cross_site(url, headers, now);
-        } else {
-            jar.remember(url, headers, now);
         }
     }
 
@@ -180,7 +177,8 @@ impl<'a> Navigation<'a> {
             Some(_) => Context::CrossSitePage,
             None => Context::CrossSiteNavigation { safe },
         };
-        if let Some(cookie) = jar.header(&hop.url, context, SystemTime::now()) {
+        let within = self.frame.map(|frame| &frame.within);
+        if let Some(cookie) = jar.header(&hop.url, (context, within), SystemTime::now()) {
             fields.push(Field::new("cookie", cookie));
         }
         let hinted = self

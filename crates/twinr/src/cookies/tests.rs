@@ -23,13 +23,13 @@ fn jar_from(from: &str, lines: &[&str]) -> Jar {
     let jar = Jar::default();
     for line in lines {
         let header = [Field::new("set-cookie", (*line).to_owned())];
-        jar.remember(&url(from), &header, SystemTime::now());
+        jar.remember((&url(from), &header), (None, false), SystemTime::now());
     }
     jar
 }
 
 fn sent(jar: &Jar, to: &str) -> String {
-    let header = jar.header(&url(to), TYPED, SystemTime::now());
+    let header = jar.header(&url(to), (TYPED, None), SystemTime::now());
     header.unwrap_or_else(|| "-".to_owned())
 }
 
@@ -44,6 +44,7 @@ fn cookie(name: &str, domain: &str) -> Cookie {
         secure: true,
         same_site: None,
         priority: Priority::Medium,
+        partition_key: None,
     }
 }
 
@@ -77,7 +78,7 @@ fn set_cookie_is_sent_longer_paths_first_then_oldest_first() {
         Field::new("set-cookie", "d=4; Domain=other.com"),
     ];
     let jar = Jar::default();
-    jar.remember(&page, &lines, SystemTime::now());
+    jar.remember((&page, &lines), (None, false), SystemTime::now());
     assert_eq!(sent(&jar, "https://example.com/shop/cart"), "b=2; a=1");
     assert_eq!(sent(&jar, "https://example.com/"), "a=1");
     let domains = [
@@ -144,11 +145,14 @@ fn same_site_rules_follow_the_navigation() {
     let at = |same_site, safe, when| {
         let header = jar.header(
             &url("https://example.com/"),
-            if same_site {
-                Context::SameSite
-            } else {
-                Context::CrossSiteNavigation { safe }
-            },
+            (
+                if same_site {
+                    Context::SameSite
+                } else {
+                    Context::CrossSiteNavigation { safe }
+                },
+                None,
+            ),
             when,
         );
         header.unwrap_or_default()
@@ -225,7 +229,7 @@ fn expired_cookies_delete_lifetimes_cap_and_crowds_lose_their_oldest() {
     let set = |index: usize, when| {
         let lifetime = if index == 5 { "; Max-Age=1" } else { "" };
         let line = Field::new("set-cookie", format!("c{index}=1{lifetime}"));
-        crowd.remember(&page, &[line], when);
+        crowd.remember((&page, &[line]), (None, false), when);
     };
     (0..180).for_each(|index| set(index, now));
     set(180, now + Duration::from_secs(2));
@@ -250,11 +254,11 @@ fn crowds_lose_the_cookies_set_or_sent_least_recently() {
     let set = |index: usize, when| {
         let path = if index < 30 { "/sent" } else { "/unsent" };
         let line = Field::new("set-cookie", format!("c{index}=1; Path={path}"));
-        crowd.remember(&page, &[line], when);
+        crowd.remember((&page, &[line]), (None, false), when);
     };
     (0..180).for_each(|index| set(index, now));
     let later = now + Duration::from_secs(1);
-    let accessed = crowd.header(&url("https://example.com/sent"), TYPED, later);
+    let accessed = crowd.header(&url("https://example.com/sent"), (TYPED, None), later);
     assert_eq!(accessed.map(|header| header.split("; ").count()), Some(30));
     set(180, now + Duration::from_secs(2));
     let names: Vec<String> = crowd
@@ -275,8 +279,8 @@ fn plain_http_leaves_a_secure_cookie_of_the_same_name_alone() {
     let plain = |line: &str| {
         let header = [Field::new("set-cookie", line.to_owned())];
         jar.remember(
-            &url("http://shop.example.com/a/b"),
-            &header,
+            (&url("http://shop.example.com/a/b"), &header),
+            (None, false),
             SystemTime::now(),
         );
     };

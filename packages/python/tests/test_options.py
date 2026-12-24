@@ -98,6 +98,12 @@ def test_cookies_a_browser_exported_import_and_come_back_out(server: Server) -> 
     with pytest.raises(errors.Cookie):
         session.import_cookies([{"value": "no name"}])  # type: ignore[typeddict-item]
     assert len(session.export_cookies()) == 1
+    partitioned: twinr.Cookie = {
+        "name": "p", "value": "1", "domain": "example.com", "secure": True, "partitionKey": "https://example.com",
+    }
+    session.import_cookies([partitioned])
+    keys = [cookie.get("partitionKey") for cookie in session.export_cookies() if cookie["name"] == "p"]
+    assert keys == [{"topLevelSite": "https://example.com", "hasCrossSiteAncestor": False}]
 
 
 def test_a_resolve_pin_is_dialed_without_dns_and_still_passes_the_private_address_check(server: Server) -> None:

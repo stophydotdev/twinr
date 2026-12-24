@@ -89,3 +89,24 @@ async fn a_frame_needs_a_page_that_may_hold_it() {
     assert!(matches!(mixed, Err(Error::Conflict(_))), "{mixed:?}");
     assert_eq!(server.connections(), 0);
 }
+
+#[tokio::test]
+async fn a_frame_gets_back_its_partitioned_cookie_only_under_the_same_page() {
+    let server = Server::start(|_| {
+        let cookie = "id=1; Secure; SameSite=None; Partitioned";
+        Reply::ok("ok").with("set-cookie", cookie)
+    })
+    .await;
+    let session = server.chrome().build().unwrap();
+    let url = server.url("/");
+    for top in ["https://a.test/", "https://a.test/", "https://b.test/"] {
+        let tab = session.tab();
+        tab.set_page(Some(page(top)));
+        tab.frame().unwrap().open(&url).await.unwrap();
+    }
+    session.get(&url).send().await.unwrap();
+    let seen = server.seen();
+    let sent: Vec<&str> = seen.iter().map(|seen| seen.header("cookie")).collect();
+    assert_eq!(sent, ["-", "id=1", "-", "-"]);
+    assert_eq!(session.export_cookies().len(), 3);
+}

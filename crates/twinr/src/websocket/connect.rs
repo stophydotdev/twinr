@@ -19,7 +19,7 @@ use crate::error::Error;
 use crate::http1::{encode, is_token, ordered, template};
 use crate::pool::{Origin, Route};
 use crate::session::{Inner, Session, pseudo_headers};
-use crate::site::{Relation, is_trustworthy};
+use crate::site::{Document, Relation, is_trustworthy};
 
 impl Session {
     /// A WebSocket to `url`, as a script on the page at `page` opens one with
@@ -110,12 +110,10 @@ impl WebSocketBuilder {
                 let (head, stream, unread) = conn.upgrade(&request).await.map_err(Error::H1)?;
                 (head.status, head.fields(), Transport::Http1(stream), unread)
             };
-        let (jar, now) = (&self.session.jar, SystemTime::now());
-        if Relation::between(&page.origin(), &url) == Relation::CrossSite {
-            jar.remember_cross_site(&url, &answer, now);
-        } else {
-            jar.remember(&url, &answer, now);
-        }
+        let within = Document::top(page).within;
+        let from = (Some(&within), within.relation(&url) == Relation::CrossSite);
+        let jar = &self.session.jar;
+        jar.remember((&url, &answer), from, SystemTime::now());
         match (status, &transport) {
             (101, Transport::Http1(_)) => upgraded(&answer, &key)?,
             (200, Transport::H2(_)) => {}
@@ -184,11 +182,15 @@ impl WebSocketBuilder {
             Field::new("origin", page.origin().ascii_serialization()),
             Field::new("sec-websocket-key", key.to_owned()),
         ];
-        let context = match Relation::between(&page.origin(), url) {
+        let within = Document::top(page.clone()).within;
+        let context = match within.relation(url) {
             Relation::CrossSite => Context::CrossSitePage,
             Relation::SameOrigin | Relation::SameSite => Context::SameSite,
         };
-        let cookie = self.session.jar.header(url, context, SystemTime::now());
+        let cookie = self
+            .session
+            .jar
+            .header(url, (context, Some(&within)), SystemTime::now());
         given.extend(cookie.map(|cookie| Field::new("cookie", cookie)));
         if !self.protocols.is_empty() {
             let protocols = self.protocols.join(", ");

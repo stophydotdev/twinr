@@ -24,7 +24,7 @@
 - If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with `Error::Tls(twinr_tls::Error::Unsupported(gaps))`, unless `SessionBuilder::accept_tls_gaps` lists it.
 - Hosts that resolve to private or loopback addresses are refused on every redirect hop; `SessionBuilder::private_addresses` turns that off for tests.
 - Proxies: `http://` (CONNECT), `socks5://`, `socks5h://`, each with optional `user:password@`.
-- Cookies import and export in the Chrome DevTools format.
+- Cookies import and export in the Chrome DevTools format, `Partitioned` ones with their `partitionKey`. Each goes only to requests under the page it was set under.
 - twinr runs no JavaScript: pages scored by a JS sensor need a real browser, such as stophium, whose cookies can be imported.
 
 ## Docs
