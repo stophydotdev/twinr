@@ -1,4 +1,6 @@
-use tokio::time::Instant;
+use std::time::Duration;
+
+use tokio::time::{Instant, timeout};
 
 use super::peer::{DEFLATE, Peer, frame};
 use super::{failure, open};
@@ -57,6 +59,22 @@ async fn a_server_that_never_finishes_closing_is_given_up_on() {
     assert_eq!(started.elapsed().as_secs(), 10);
     assert_eq!(answered.receive().await.unwrap(), None);
     assert_eq!(started.elapsed().as_secs(), 12);
+}
+
+#[tokio::test]
+async fn a_receive_cancelled_while_closing_is_finished_by_the_next() {
+    let lingering = Peer::start("", frame(0x88, b"")).await;
+    let mut socket = open(&lingering).await;
+    tokio::time::pause();
+    let started = Instant::now();
+    let cancelled = timeout(Duration::from_secs(1), socket.receive()).await;
+    assert!(cancelled.is_err());
+    for _ in 0..2 {
+        assert_eq!(socket.receive().await.unwrap(), None);
+        assert_eq!(started.elapsed().as_secs(), 3);
+    }
+    let sent = lingering.frames().await;
+    assert_eq!((sent.len(), sent[0].first), (1, 0x88));
 }
 
 #[tokio::test]

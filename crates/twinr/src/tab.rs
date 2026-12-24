@@ -87,7 +87,9 @@ impl Tab {
 
     /// A `fetch()` or `XMLHttpRequest` with `method` to `url`, resolved against the open page, as
     /// that page's JavaScript sends one: `sec-fetch-*`, `origin`, `referer`, `priority`, cookies
-    /// and the HTTP/2 priority follow from the page. The tab stays on it.
+    /// and the HTTP/2 priority follow from the page. The tab stays on it. `delete`, `get`, `head`,
+    /// `options`, `post` and `put` are sent in uppercase, as the Fetch standard has it; any other
+    /// method is sent as written.
     ///
     /// Without an open page [`send`](RequestBuilder::send) fails with [`Error::NoPage`], and with
     /// [`Error::NoSubresources`] when the persona holds no capture of its browser's fetches.

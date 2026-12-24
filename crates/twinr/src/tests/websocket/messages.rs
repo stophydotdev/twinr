@@ -1,4 +1,6 @@
+use std::future::{Future, poll_fn};
 use std::io::Write;
+use std::task::Poll;
 use std::time::Duration;
 
 use flate2::write::DeflateEncoder;
@@ -164,6 +166,23 @@ async fn cancelled_calls_lose_and_repeat_nothing() {
     assert_eq!(after.payload, b"after");
     let joined: Vec<u8> = pieces.iter().flat_map(|f| f.payload.clone()).collect();
     assert_eq!(joined, large);
+}
+
+#[tokio::test]
+async fn a_send_cancelled_behind_an_unsent_message_queues_nothing() {
+    let peer = Peer::start("", "").await;
+    let mut socket = open(&peer).await;
+    let large = vec![1; 10_000_000];
+    for _ in 0..3 {
+        let mut sending = Box::pin(socket.send(large.clone()));
+        let waits = poll_fn(|cx| Poll::Ready(sending.as_mut().poll(cx).is_pending())).await;
+        assert!(waits, "10 MB fit in the socket's buffer");
+    }
+    socket.send("after").await.unwrap();
+    drop(socket);
+    let sent = peer.frames().await;
+    let length: usize = sent.iter().map(|frame| frame.payload.len()).sum();
+    assert_eq!(length, large.len() + b"after".len());
 }
 
 #[tokio::test]

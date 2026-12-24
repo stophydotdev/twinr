@@ -8,6 +8,16 @@ use crate::error::Error;
 use crate::session::Session;
 use crate::subresource::{Credentials, Kind, Subresource};
 
+/// The methods the Fetch standard normalizes to uppercase.
+const NORMALIZED: [&str; 6] = ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"];
+
+/// `method` as a browser sends it.
+pub(super) fn normalized(method: &str) -> &str {
+    let mut known = NORMALIZED.into_iter();
+    let known = known.find(|name| name.eq_ignore_ascii_case(method));
+    known.unwrap_or(method)
+}
+
 impl RequestBuilder {
     /// The request `sent` makes to `url`, already resolved against its page.
     pub(crate) fn from_page(

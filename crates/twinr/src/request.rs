@@ -50,7 +50,7 @@ impl RequestBuilder {
     pub(crate) fn new(session: Session, method: &str, url: &str) -> Self {
         Self {
             session,
-            method: method.to_owned(),
+            method: fetch::normalized(method).to_owned(),
             url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
             headers: Vec::new(),
             overrides: Vec::new(),
