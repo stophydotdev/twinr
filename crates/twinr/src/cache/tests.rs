@@ -223,3 +223,4 @@ mod isolation;
 mod modes;
 mod pages;
 mod served;
+mod streams;
