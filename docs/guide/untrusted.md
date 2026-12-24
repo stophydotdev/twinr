@@ -40,7 +40,7 @@ async fn read(session: &Session, url: &str) {
 
 `via` on the error is the site whose redirect led there, if one did.
 
-**With a `socks5h://` proxy** the proxy looks the name up again and may get another answer. Use `http://` or `socks5://` for addresses you do not trust.
+**With a proxy** the same holds: twinr looks the name up, checks it, and gives the proxy the address it checked, `socks5h://` included.
 
 To reach your own test server, allow private addresses for that session:
 
@@ -100,7 +100,7 @@ session = Session(browser="chrome", os="linux", max_body_size=2 * 1024 * 1024)
 const small = new Session({ browser: "chrome", os: "linux", maxBodySize: 2 * 1024 * 1024 });
 ```
 
-In Rust, `.max_body_size(..)` works on the session and on one request. The session's limit also holds for each WebSocket message.
+In Rust, `.max_body_size(..)` works on the session and on one request. The session's limit also holds for each WebSocket message, but not for a [stream](requests.md#read-a-body-as-it-arrives-in-rust).
 
 ## Stop before the body, in Rust
 

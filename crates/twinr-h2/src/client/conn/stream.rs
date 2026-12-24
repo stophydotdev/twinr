@@ -1,10 +1,12 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::super::{Body, CONNECTION_SPECIFIC, Charge, Command, Open, Responder, Response};
+use super::super::tunnel::Pipe;
+use super::super::{Body, CONNECTION_SPECIFIC, Command, Open, Responder, Response, Wanted};
 use super::inbound::{CANCELLED, Inbound};
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, Weight, WindowIncrement};
 use crate::{Error, Field, WindowUpdatePercent};
@@ -31,7 +33,7 @@ pub(super) struct BlockStart {
 }
 
 pub(super) enum Remote {
-    AwaitingHead(Responder, Option<usize>, Option<Charge>),
+    AwaitingHead(Responder, Wanted),
     Streaming(Inbound),
     Closed,
 }
@@ -39,10 +41,25 @@ pub(super) enum Remote {
 pub(super) struct Stream {
     pub(super) remote: Remote,
     pub(super) pending: Bytes,
+    /// Whether our side of the stream ends with `pending`.
+    pub(super) ends: bool,
+    tunnel: Option<Outbound>,
     pub(super) send_window: i64,
     pub(super) recv_window: RecvWindow,
     head_request: bool,
     weight: Option<Weight>,
+}
+
+/// The sending half of a tunnel's stream, which outlives the receiving one.
+struct Outbound {
+    max_data: u32,
+    pipe: Arc<Pipe>,
+}
+
+impl Drop for Outbound {
+    fn drop(&mut self) {
+        self.pipe.close();
+    }
 }
 
 /// The stream a request of `weight` depends on as Chromium's `Http2PriorityDependencies` picks it:
@@ -66,14 +83,22 @@ impl Stream {
         Open {
             request,
             respond,
-            buffer,
-            charge,
+            wanted,
         }: Open,
         send_window: u32,
         recv_window: RecvWindow,
     ) -> Self {
+        let tunnel = match &wanted {
+            Wanted::Tunnel(opening) => Some(Outbound {
+                max_data: opening.max_data.get(),
+                pipe: Arc::clone(&opening.pipe),
+            }),
+            Wanted::Streamed(_) | Wanted::Buffered(..) => None,
+        };
         Self {
-            remote: Remote::AwaitingHead(respond, buffer, charge),
+            remote: Remote::AwaitingHead(respond, wanted),
+            ends: tunnel.is_none(),
+            tunnel,
             head_request: request.method == "HEAD",
             weight: request.weight,
             pending: request.body,
@@ -90,8 +115,12 @@ impl Stream {
         matches!(&self.remote, Remote::Streaming(inbound) if inbound.is_buffered())
     }
 
+    pub(super) const fn is_tunnel(&self) -> bool {
+        self.tunnel.is_some()
+    }
+
     pub(super) fn is_closed(&self) -> bool {
-        self.pending.is_empty() && matches!(self.remote, Remote::Closed)
+        self.ends && self.pending.is_empty() && matches!(self.remote, Remote::Closed)
     }
 
     pub(super) fn send_data(
@@ -100,7 +129,11 @@ impl Stream {
         window: &mut i64,
         max_frame_size: u32,
     ) -> Option<Data> {
-        let allowed = self.send_window.min(*window).min(i64::from(max_frame_size));
+        let max_data = self
+            .tunnel
+            .as_ref()
+            .map_or(max_frame_size, |tunnel| tunnel.max_data.min(max_frame_size));
+        let allowed = self.send_window.min(*window).min(i64::from(max_data));
         let len = usize::try_from(allowed)
             .unwrap_or(0)
             .min(self.pending.len());
@@ -111,7 +144,10 @@ impl Stream {
         let sent = i64::try_from(len).unwrap_or(i64::MAX);
         self.send_window -= sent;
         *window -= sent;
-        let end_stream = self.pending.is_empty();
+        if let Some(tunnel) = &self.tunnel {
+            tunnel.pipe.sent(len);
+        }
+        let end_stream = self.ends && self.pending.is_empty();
         Some(Data {
             stream_id,
             payload,
@@ -210,14 +246,22 @@ impl Stream {
             return Ok(());
         }
         let length = content_length(&headers)?;
-        let no_content = self.head_request || matches!(status, 204 | 304);
+        let no_content = self.head_request || self.is_tunnel() || matches!(status, 204 | 304);
         let remaining = length.filter(|_| !no_content);
-        let (buffer, charge) = match &mut self.remote {
-            Remote::AwaitingHead(_, buffer, charge) => (*buffer, charge.take()),
-            Remote::Streaming(_) | Remote::Closed => (None, None),
+        let Remote::AwaitingHead(respond, wanted) =
+            std::mem::replace(&mut self.remote, Remote::Closed)
+        else {
+            return Err(malformed("a second response head"));
         };
-        let (mut inbound, events) = Inbound::new(buffer, remaining, charge);
-        inbound.count(0, start.end_stream)?;
+        let limit = match &wanted {
+            Wanted::Buffered(limit, _) => Some(*limit),
+            Wanted::Streamed(_) | Wanted::Tunnel(_) => None,
+        };
+        let (mut inbound, events) = Inbound::new(wanted, remaining);
+        if let Err((code, error)) = inbound.count(0, start.end_stream) {
+            respond.send(Err(error.clone())).ok();
+            return Err((code, error));
+        }
         let body = Body {
             stream_id: start.stream_id,
             events: Some(events),
@@ -229,15 +273,13 @@ impl Stream {
             headers,
             body,
         };
-        let remote = std::mem::replace(&mut self.remote, Remote::Streaming(inbound));
-        if let Remote::AwaitingHead(respond, ..) = remote {
-            respond.send(Ok(response)).map_err(|_| CANCELLED)?;
-        }
+        self.remote = Remote::Streaming(inbound);
+        respond.send(Ok(response)).map_err(|_| CANCELLED)?;
         if start.end_stream {
             self.end(None);
             return Ok(());
         }
-        match (buffer, remaining) {
+        match (limit, remaining) {
             (Some(limit), Some(announced))
                 if announced > u64::try_from(limit).unwrap_or(u64::MAX) =>
             {

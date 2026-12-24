@@ -31,6 +31,7 @@ fn page(status: u16, header: Option<(&'static str, &str)>) -> Response {
         headers: headers.into_iter().collect(),
         body: Bytes::new(),
         attempts: Vec::new(),
+        cached: None,
     }
 }
 

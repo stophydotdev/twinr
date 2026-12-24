@@ -36,8 +36,8 @@ static PROCESS: LazyLock<Resolver> = LazyLock::new(Resolver::new);
 /// failure from the system resolver. The cache holds up to 1,000 hosts. The session's
 /// [`PrivateAddresses`](crate::PrivateAddresses) check runs on every answer each time a
 /// connection is dialed, whether it came from DNS, the cache or a pin, on every redirect hop.
-/// A proxy that resolves names itself, an `http://` or `socks5h://` one, still gets the name;
-/// the resolver answers only the local check made before it.
+/// Behind a proxy it is asked too, except for a host the session trusts when the proxy is an
+/// `http://` or `socks5h://` one, which then gets the name.
 #[derive(Clone)]
 pub struct Resolver {
     shared: Arc<Shared>,

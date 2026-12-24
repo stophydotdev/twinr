@@ -1,0 +1,110 @@
+{
+  "browser": "Google Chrome for Testing 156.0.8078.80",
+  "http2": {
+    "raw": "505249202a20485454502f322e300d0a0d0a534d0d0a0d0a00001804000000000000010001000000020000000000040060000000060004000000000408000000000000ef00010001bd01250000000180000000ff82418ba0e41d139d09b8c85d10bf87048763c16341c9d4a940874148b1275ad1ffa2fe749d37215aed83aa4fe7efbc1fcbdfcfd29fcde9ec3d26b69fe7efbc1fc85b73f9408b4148b1275ad1ad49e33505023f30408d4148b1275ad1ad5d034ca7b29f07224c696e7578224092b6b9ac1c8558d520a4b6c2ad617b5a54251f01317ad3d07f66a281b0dae053fafc087ed4ce6aadf2a7979c89c6bfb521aeba0bc8b1e632586d975765c53facd8f7e8cff4a506ea5531149d4ffda98ca39282a117a7b0f49580b6e2e05c0b814dc394761986d975765c53ec497ca589d34d1f43aeba0c41a4c7a98f33a69a3fdf9a68fa1d75d0620d263d4c79a68fbed00177fe8d48e62b1d3cd1f46a4731581f734bf46a473158f058ebfa352398ac0ebaa6faf963e7efb4005defa1d75d0620d263d4c20d35459162f924e3aa62fdf782367efb4005dd408a4148b4a549275906497f83a8f517408a4148b4a549275a93c85f86a87dcd30d25f408a4148b4a549275ad416cf023f31408a4148b4a549275a42a13f8690e4b692d49f50929bd9abfa5242cb40d25fa523b3e94f684c9f518b2d4b70ddf45abefb4005df4086aec31ec327d785b6007d286f0000000401000000000000a601240000000380000000920207434f4e4e454354cb87048561072752a70087b95d8749c87a3f87f058d072752a7f4085aec1cd48ff86a8eb10649cbf5886a8eb10649cbfc840853d8698d57f909d29ad1718628390744e7426e3217442408f4148b782c68393a952b772d8831eaf023133c4c360854f8355640140914148b782c68393a952b17ca4b520c7a91f9eacb65254207315690b2d03497ed425062d498a91f98bc1aa90fe228cc94700000d000000000003c187cca2abe906ea662005a5ab00000b000000000003c1855b319fbf91318ebf5b000010000000000003c18aa02dace28a04632e8b7fb4db842d000018000100000003c286951e7929f77e1dd39a1e888689fbb9b88a13ddd7e79e00004d01240000000580000000920207434f4e4e454354d187048960938d3fe5873d30070087b95d8749c87a3f87f058d072752a7fc3c2ccc1c0c6c5bfbe408f4148b782c68393a952b5761d2721e88624e34fd29dc500000d000000000005c187671041fdad588c34ae174100000b000000000005c185c586cb670f86da67c5000028000100000005c18a33d754c819fe9b0418854cf117d7c28669b81f510bd87bab66b8888607b759d9045f3db669d2",
+    "preface": "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+    "frames": [
+      {"type": 4, "name": "SETTINGS", "flags": 0, "stream_id": 0, "length": 24, "settings": [{"id": 1, "value": 65536}, {"id": 2, "value": 0}, {"id": 4, "value": 6291456}, {"id": 6, "value": 262144}]},
+      {"type": 8, "name": "WINDOW_UPDATE", "flags": 0, "stream_id": 0, "length": 4, "increment": 15663105},
+      {
+        "type": 1,
+        "name": "HEADERS",
+        "flags": 37,
+        "stream_id": 1,
+        "length": 445,
+        "headers": {
+          "priority": {"exclusive": true, "depends_on": 0, "weight": 256},
+          "fields": [
+            {"name": ":method", "value": "GET", "hpack": "indexed", "index": 2},
+            {"name": ":authority", "value": "localhost:31722", "hpack": "incremental_indexing", "index": 1, "value_huffman": true},
+            {"name": ":scheme", "value": "https", "hpack": "indexed", "index": 7},
+            {"name": ":path", "value": "/websocket", "hpack": "without_indexing", "index": 4, "value_huffman": true},
+            {"name": "sec-ch-ua", "value": "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\"", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-ch-ua-mobile", "value": "?0", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": false},
+            {"name": "sec-ch-ua-platform", "value": "\"Linux\"", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": false},
+            {"name": "upgrade-insecure-requests", "value": "1", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": false},
+            {"name": "user-agent", "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36", "hpack": "incremental_indexing", "index": 58, "value_huffman": true},
+            {
+              "name": "accept",
+              "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+              "hpack": "incremental_indexing",
+              "index": 19,
+              "value_huffman": true
+            },
+            {"name": "sec-fetch-site", "value": "none", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-fetch-mode", "value": "navigate", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-fetch-user", "value": "?1", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": false},
+            {"name": "sec-fetch-dest", "value": "document", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "accept-encoding", "value": "gzip, deflate, br, zstd", "hpack": "incremental_indexing", "index": 16, "value_huffman": true},
+            {"name": "accept-language", "value": "en-US,en;q=0.9", "hpack": "incremental_indexing", "index": 17, "value_huffman": true},
+            {"name": "priority", "value": "u=0, i", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true}
+          ]
+        }
+      }
+    ],
+    "after": [
+      {"type": 4, "name": "SETTINGS", "flags": 1, "stream_id": 0, "length": 0, "settings": []},
+      {
+        "type": 1,
+        "name": "HEADERS",
+        "flags": 36,
+        "stream_id": 3,
+        "length": 166,
+        "headers": {
+          "priority": {"exclusive": true, "depends_on": 0, "weight": 147},
+          "fields": [
+            {"name": ":method", "value": "CONNECT", "hpack": "without_indexing", "index": 2, "value_huffman": false},
+            {"name": ":authority", "value": "localhost:31722", "hpack": "indexed", "index": 75},
+            {"name": ":scheme", "value": "https", "hpack": "indexed", "index": 7},
+            {"name": ":path", "value": "/socket", "hpack": "without_indexing", "index": 4, "value_huffman": true},
+            {"name": ":protocol", "value": "websocket", "hpack": "without_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "pragma", "value": "no-cache", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "cache-control", "value": "no-cache", "hpack": "incremental_indexing", "index": 24, "value_huffman": true},
+            {"name": "user-agent", "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36", "hpack": "indexed", "index": 72},
+            {"name": "origin", "value": "https://localhost:31722", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "sec-websocket-version", "value": "13", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": false},
+            {"name": "accept-encoding", "value": "gzip, deflate, br, zstd", "hpack": "indexed", "index": 68},
+            {"name": "accept-language", "value": "en-US,en;q=0.9", "hpack": "indexed", "index": 67},
+            {"name": "cookie", "value": "twinr=1", "hpack": "incremental_indexing", "index": 32, "value_huffman": true},
+            {"name": "sec-websocket-extensions", "value": "permessage-deflate; client_max_window_bits", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true}
+          ]
+        }
+      },
+      {"type": 0, "name": "DATA", "flags": 0, "stream_id": 3, "length": 13, "payload": "c187cca2abe906ea662005a5ab"},
+      {"type": 0, "name": "DATA", "flags": 0, "stream_id": 3, "length": 11, "payload": "c1855b319fbf91318ebf5b"},
+      {"type": 0, "name": "DATA", "flags": 0, "stream_id": 3, "length": 16, "payload": "c18aa02dace28a04632e8b7fb4db842d"},
+      {"type": 0, "name": "DATA", "flags": 1, "stream_id": 3, "length": 24, "payload": "c286951e7929f77e1dd39a1e888689fbb9b88a13ddd7e79e"},
+      {
+        "type": 1,
+        "name": "HEADERS",
+        "flags": 36,
+        "stream_id": 5,
+        "length": 77,
+        "headers": {
+          "priority": {"exclusive": true, "depends_on": 0, "weight": 147},
+          "fields": [
+            {"name": ":method", "value": "CONNECT", "hpack": "without_indexing", "index": 2, "value_huffman": false},
+            {"name": ":authority", "value": "localhost:31722", "hpack": "indexed", "index": 81},
+            {"name": ":scheme", "value": "https", "hpack": "indexed", "index": 7},
+            {"name": ":path", "value": "/chat?room=1", "hpack": "without_indexing", "index": 4, "value_huffman": true},
+            {"name": ":protocol", "value": "websocket", "hpack": "without_indexing", "name_huffman": true, "value_huffman": true},
+            {"name": "pragma", "value": "no-cache", "hpack": "indexed", "index": 67},
+            {"name": "cache-control", "value": "no-cache", "hpack": "indexed", "index": 66},
+            {"name": "user-agent", "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36", "hpack": "indexed", "index": 76},
+            {"name": "origin", "value": "https://localhost:31722", "hpack": "indexed", "index": 65},
+            {"name": "sec-websocket-version", "value": "13", "hpack": "indexed", "index": 64},
+            {"name": "accept-encoding", "value": "gzip, deflate, br, zstd", "hpack": "indexed", "index": 70},
+            {"name": "accept-language", "value": "en-US,en;q=0.9", "hpack": "indexed", "index": 69},
+            {"name": "cookie", "value": "twinr=1", "hpack": "indexed", "index": 63},
+            {"name": "sec-websocket-extensions", "value": "permessage-deflate; client_max_window_bits", "hpack": "indexed", "index": 62},
+            {"name": "sec-websocket-protocol", "value": "chat, v2", "hpack": "incremental_indexing", "name_huffman": true, "value_huffman": true}
+          ]
+        }
+      },
+      {"type": 0, "name": "DATA", "flags": 0, "stream_id": 5, "length": 13, "payload": "c187671041fdad588c34ae1741"},
+      {"type": 0, "name": "DATA", "flags": 0, "stream_id": 5, "length": 11, "payload": "c185c586cb670f86da67c5"},
+      {"type": 0, "name": "DATA", "flags": 1, "stream_id": 5, "length": 40, "payload": "c18a33d754c819fe9b0418854cf117d7c28669b81f510bd87bab66b8888607b759d9045f3db669d2"}
+    ]
+  },
+  "error": null
+}

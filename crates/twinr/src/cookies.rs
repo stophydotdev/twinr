@@ -1,6 +1,8 @@
 mod evict;
+mod partition;
 mod rules;
 
+use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,12 +12,14 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::error::Error;
-use crate::site::{is_trustworthy, registrable};
+use crate::site::{Ancestors, is_trustworthy, registrable};
+pub use partition::CookiePartitionKey;
+use partition::Exported;
 
 /// A cookie as browsers export it, with the field names of the Chrome `DevTools` protocol's
 /// `Network.Cookie` and Playwright's `cookies()`. Fields such as `size` are ignored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "Exported")]
 pub struct Cookie {
     /// The name.
     pub name: String,
@@ -24,23 +28,22 @@ pub struct Cookie {
     /// `.example.com` for a cookie its subdomains get too, `example.com` for that host only.
     pub domain: String,
     /// The path it applies under.
-    #[serde(default = "root_path")]
     pub path: String,
     /// When it expires, in seconds since the Unix epoch, or `-1` when the session ends.
-    #[serde(default = "session_end")]
     pub expires: f64,
     /// Hidden from page JavaScript.
-    #[serde(default)]
     pub http_only: bool,
     /// Sent over HTTPS only.
-    #[serde(default)]
     pub secure: bool,
     /// The `SameSite` attribute, if it had one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub same_site: Option<SameSite>,
     /// The `Priority` attribute: what the jar keeps longest when a site or the jar is full.
-    #[serde(default)]
     pub priority: Priority,
+    /// What a `Partitioned` cookie is kept for; `None` for any other cookie. Playwright's string, the
+    /// site alone, is read too; its `addCookies` wants that back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partition_key: Option<CookiePartitionKey>,
 }
 
 /// A cookie's `Priority` attribute, spelled as the `DevTools` protocol spells it. A cookie
@@ -86,8 +89,8 @@ pub(crate) enum Context {
     CrossSitePage,
 }
 
-/// It follows RFC 6265bis as Chrome does: a cookie's identity is its name, domain, host-only flag
-/// and path; `Domain` may not name a public suffix; the `__Secure-` and `__Host-` prefixes,
+/// It follows RFC 6265bis as Chrome does: a cookie's identity is its name, domain, host-only flag,
+/// path and partition; `Domain` may not name a public suffix; the `__Secure-` and `__Host-` prefixes,
 /// matched case-insensitively, and `SameSite=None` require `Secure`; a lifetime is capped at 400
 /// days; a name and value past 4096 bytes are refused. A registrable domain past 180 cookies or the
 /// jar past 3300 drops its expired cookies, then evicts by priority, security and last access as
@@ -109,17 +112,27 @@ impl Jar {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The `cookie` header for a navigation to `url`: longer paths first, then older cookies, as
-    /// Chrome's `CookieSorter` orders them across every domain. Each cookie sent counts as
-    /// accessed at `now`.
-    pub(crate) fn header(&self, url: &Url, context: Context, now: SystemTime) -> Option<String> {
+    /// The `cookie` header for a request to `url` made `within` some pages, or for a whole page's
+    /// navigation there: longer paths first, then older cookies, as Chrome's `CookieSorter` orders
+    /// them across every domain. Each cookie sent counts as accessed at `now`.
+    pub(crate) fn header(
+        &self,
+        url: &Url,
+        (context, within): (Context, Option<&Ancestors>),
+        now: SystemTime,
+    ) -> Option<String> {
         let mut cookies = self.lock();
         if cookies.is_empty() {
             return None;
         }
+        let key = LazyCell::new(|| CookiePartitionKey::of(url, within));
+        let shares = |stored: &Stored| {
+            let kept = stored.cookie.partition_key.as_ref();
+            kept.is_none_or(|kept| key.as_ref() == Some(kept))
+        };
         let sent = cookies
             .iter_mut()
-            .filter(|stored| rules::goes_to(stored, url, context, now));
+            .filter(|stored| rules::goes_to(stored, url, context, now) && shares(stored));
         let mut sent: Vec<&Cookie> = sent
             .map(|stored| {
                 stored.accessed = now;
@@ -134,18 +147,15 @@ impl Jar {
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }
 
-    /// Keeps the cookies a navigation or a request to the page's own site was answered with.
-    pub(crate) fn remember(&self, url: &Url, headers: &[Field], now: SystemTime) {
-        self.keep(url, headers, (now, false));
-    }
-
-    /// Keeps the cookies a page's request to another site was answered with: only those marked
-    /// `SameSite=None`, as Chrome refuses the rest there.
-    pub(crate) fn remember_cross_site(&self, url: &Url, headers: &[Field], now: SystemTime) {
-        self.keep(url, headers, (now, true));
-    }
-
-    fn keep(&self, url: &Url, headers: &[Field], (now, cross_site): (SystemTime, bool)) {
+    /// Keeps the cookies a request to `url` made `within` some pages, or a whole page's navigation
+    /// there, was answered with; of a `cross_site` one only those marked `SameSite=None`, as Chrome
+    /// refuses the rest.
+    pub(crate) fn remember(
+        &self,
+        (url, headers): (&Url, &[Field]),
+        (within, cross_site): (Option<&Ancestors>, bool),
+        now: SystemTime,
+    ) {
         let lines = headers.iter().filter(|field| field.name == "set-cookie");
         let mut lines = lines
             .filter_map(|field| std::str::from_utf8(&field.value).ok())
@@ -155,7 +165,7 @@ impl Jar {
         }
         let mut cookies = self.lock();
         for cookie in lines
-            .filter_map(|line| rules::parse(line, url, now))
+            .filter_map(|line| rules::parse(line, (url, within), now))
             .filter(|cookie| !cross_site || cookie.same_site == Some(SameSite::None))
         {
             let kept = is_trustworthy(url) || !rules::overlays_secure(&cookies, &cookie);
@@ -185,12 +195,10 @@ impl Jar {
 /// Puts `cookie` in place of its namesake, keeping the namesake's place and creation time as RFC
 /// 6265 asks, or deletes the namesake when `cookie` has expired; then collects garbage.
 fn set(cookies: &mut Vec<Stored>, cookie: Cookie, now: SystemTime) {
-    let key = (&cookie.name, &cookie.domain, &cookie.path);
-    let namesake = cookies.iter().position(|stored| {
-        let kept = &stored.cookie;
-        (&kept.name, &kept.domain, &kept.path) == key
-    });
-    let home = site(&cookie).to_owned();
+    let namesake = cookies
+        .iter()
+        .position(|stored| is_namesake(&stored.cookie, &cookie));
+    let home = (site(&cookie).to_owned(), cookie.partition_key.clone());
     match (namesake, alive(&cookie, now)) {
         (Some(index), true) => {
             if let Some(stored) = cookies.get_mut(index) {
@@ -208,8 +216,19 @@ fn set(cookies: &mut Vec<Stored>, cookie: Cookie, now: SystemTime) {
         }),
         (None, false) => {}
     }
-    evict::purge_site(cookies, now, &home);
-    evict::purge_jar(cookies, now);
+    let partitioned = home.1.is_some();
+    match home {
+        (site, None) => evict::purge_site(cookies, now, &site),
+        (site, Some(key)) => evict::purge_partition(cookies, now, (&site, &key)),
+    }
+    evict::purge_jar(cookies, now, partitioned);
+}
+
+fn is_namesake(kept: &Cookie, cookie: &Cookie) -> bool {
+    kept.name == cookie.name
+        && kept.domain == cookie.domain
+        && kept.path == cookie.path
+        && kept.partition_key == cookie.partition_key
 }
 
 fn alive(cookie: &Cookie, now: SystemTime) -> bool {

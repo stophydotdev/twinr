@@ -56,7 +56,9 @@ You get the newest unless you set `version`. If twinr cannot send a browser's TL
 | `Session::builder()` | The browser, proxy, language, limits, and what sessions share |
 | `session.get(url).send()` | One request, with its own `timeout`, `header_timeout`, `max_body_size`, `proxy` and `on_head` |
 | `session.tab()` | A tab that remembers its page, so links and forms send what a browser sends |
-| `tab.fetch`, `tab.script`, `tab.async_script` | [The requests the open page makes](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust). Chrome only, and no CORS preflight |
+| `tab.fetch`, `tab.load`, `tab.frame` | [The requests the open page makes](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust). Chrome only, with its CORS rules and preflights |
+| `.stream()` | [The body as it arrives](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust), or the events of a `text/event-stream` |
+| `Session::builder().cache(bytes)` | [Chrome's HTTP cache](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#keep-responses-in-a-cache-in-rust), off unless you ask |
 | `session.websocket(url, page)` | [A WebSocket](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#open-a-websocket-in-rust), as a script on `page` opens one. Chrome, Edge, Brave and Opera |
 | `Limiter` | Learns how many requests at once each site takes. Share it between sessions |
 | `BodyBudget` | One memory limit for the bodies of all sessions |

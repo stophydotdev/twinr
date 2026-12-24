@@ -4,7 +4,7 @@ use twinr_h2::hpack::{self, Literal, Representation};
 
 use super::{Client, Http2Capture, MAX_BYTES, MAX_LIST_SIZE, response_headers};
 use crate::Error;
-use crate::answers::{Answers, CLIENT_HINTS};
+use crate::answers::{Answers, CLIENT_HINTS, Sockets};
 use crate::tls::Hex;
 
 const HEADER_BLOCK: &str =
@@ -122,6 +122,7 @@ fn asking_for_client_hints_names_every_one_as_accepted_and_critical() {
         let answers = Answers {
             client_hints,
             subresources: false,
+            sockets: Sockets::default(),
         };
         let mut representations = Vec::new();
         let mut decoder = hpack::Decoder::new(4_096);

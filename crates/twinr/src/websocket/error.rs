@@ -4,11 +4,12 @@ use std::io;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum WebSocketError {
-    /// The server answered the handshake with this status rather than `101`. Browsers follow no
+    /// The server answered the handshake with this status rather than `101`, or
+    /// `200` over HTTP/2. Browsers follow no
     /// redirect here.
     #[error("the server answered the handshake with {0}")]
     Refused(u16),
-    /// The server's `101` broke RFC 6455 or accepted something never offered; the text names it.
+    /// The server's `101`, or `200` over HTTP/2, broke RFC 6455 or accepted something never offered; the text names it.
     #[error("invalid handshake response: {0}")]
     Handshake(&'static str),
     /// A page on `https` may open `ws://` only to a loopback host: browsers block mixed content.

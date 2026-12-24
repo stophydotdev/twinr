@@ -33,10 +33,13 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twi
 - Python: sessions do not survive a fork. Make them after it.
 - Rust: `Session` is cheap to clone. `fork()` shares connections but not cookies.
 - Rust: `session.get`, `session.post` and `session.request` are navigations. `.query(pairs)` and `.form(fields)` encode for you. `page.is_success()` is a 2xx whose verdict is `Ok`.
-- Rust, Chrome only: after `let tab = session.tab(); tab.open(url).await?`, `tab.fetch(method, url)`, `tab.script(url)` and `tab.async_script(url)` send what that page sends. `.json(&value)` and `.credentials(Credentials::Include)` work on a fetch only. No CORS preflight is sent.
+- Rust, Chrome only: after `let tab = session.tab(); tab.open(url).await?`, `tab.fetch(method, url)`, `tab.script(url)` and `tab.async_script(url)` send what that page sends. `.json(&value)` and `.credentials(Credentials::Include)` work on a fetch only. CORS applies as in Chrome, preflight included: `Error::Cors`, `.no_cors()`, `.ignore_cors()`. `tab.load(Load::Module, url)` sends what a page loads by itself, and `tab.frame()?` is an `<iframe>`, itself a `Tab`.
+- Rust: `.stream().await?` in place of `.send()`, then `chunk().await?` until `None`, or `events()` for a `text/event-stream`. `Session::builder().cache(max_bytes)` keeps responses as Chrome's HTTP cache does, off by default.
+- Cookies import and export in the Chrome DevTools format, `Partitioned` ones with their `partitionKey`.
+- Proxies: names are looked up locally first, to refuse private addresses, and the proxy gets an address. Allowing private addresses gives an `http://` or `socks5h://` proxy the name.
 - Rust, Chrome, Edge, Brave and Opera only: `session.websocket(url, page).connect().await?` opens a WebSocket, with `send`, `receive` and `close`.
-- Python and Node.js have no page requests and no WebSockets.
-- twinr does not solve CAPTCHAs, stream bodies or speak HTTP/3.
+- Python and Node.js have no page requests, streaming, cache or WebSockets.
+- twinr does not solve CAPTCHAs, run JavaScript or speak HTTP/3.
 
 ## Guide
 
@@ -447,7 +450,9 @@ async fn add_to_cart(session: &Session) -> Result<Response, twinr::Error> {
 - A fetch sends cookies to the page's own origin only. `.credentials(Credentials::Include)` sends them to others too.
 - You cannot set `origin`, `referer`, `accept-encoding` or `sec-fetch-*` on a fetch. The browser sets them.
 - `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does. They send cookies to other origins too, and take no headers of yours.
-- twinr sends no CORS preflight. Chrome sends an `OPTIONS` request first for some requests to another origin, such as one with a JSON body, and a site can notice that it is missing.
+- A fetch to another origin follows CORS as in Chrome, with the `OPTIONS` request Chrome sends first when one is needed. An answer the page may not read fails with `Error::Cors`. `.ignore_cors()` gives you the answer anyway, and `.no_cors()` sends as a page does in `no-cors` mode.
+- `tab.load(Load::Style, url)` sends what a page loads by itself: `Script`, `AsyncScript`, `Module`, `Style`, `Image`, `Font`, `Worker`, `Events` and `Beacon`.
+- `tab.frame()?` is an `<iframe>` in the page. It is a `Tab` too, and its requests carry the cookies of a page inside another.
 - Only Chrome can do this, on any system. The header order was recorded on Linux. Other browsers fail with `Error::NoSubresources`. Python and Node.js have no such methods.
 
 ## Open a WebSocket, in Rust
@@ -475,7 +480,7 @@ async fn watch(session: &Session) -> Result<(), twinr::Error> {
 - `receive` returns `None` once the server closes the socket.
 - `socket.close(1000, "")` closes it from your side. A page may close only with 1000 or 3000 to 4999.
 
-Chrome, Edge, Brave and Opera can open one, and there is no CORS preflight. Python and Node.js have no WebSockets.
+The socket opens on the page's own HTTP/2 connection when the server allows it, as in Chrome. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
 
 ## Read the data behind a page
 
@@ -515,7 +520,47 @@ async fn quotes(session: &Session) -> Result<String, twinr::Error> {
 
 The body is already decompressed. The text is decoded as Chrome does it, so a page in Shift_JIS or windows-1251 reads right.
 
-twinr reads the whole body before it returns, up to 20 MiB. [Large bodies](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#large-bodies) says how to change that. It does not stream.
+twinr reads the whole body before it returns, up to 20 MiB. [Large bodies](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#large-bodies) says how to change that.
+
+## Read a body as it arrives, in Rust
+
+`.stream()` in place of `.send()` returns as soon as the headers are there. Use it for a large file, or an answer that never ends:
+
+```rust,no_run
+use twinr::Session;
+
+async fn download(session: &Session, url: &str) -> Result<usize, twinr::Error> {
+    let mut stream = session.get(url).stream().await?;
+    let mut read = 0;
+    while let Some(chunk) = stream.chunk().await? {
+        read += chunk.len();
+    }
+    Ok(read)
+}
+```
+
+- The chunks are already decompressed.
+- If you stop reading, the server stops sending. Drop the stream to cancel it.
+- The session's body limit does not apply. Set `.max_body_size(..)` on the request to have one.
+- For `text/event-stream`, `stream.events()` gives one event at a time.
+
+## Keep responses in a cache, in Rust
+
+A session can keep responses as Chrome's HTTP cache does, so a script or image shared by many pages is downloaded once. It is off unless you say how many bytes it may hold:
+
+```rust,no_run
+use twinr::{Browser, Os, Session};
+
+fn cached() -> Result<Session, twinr::Error> {
+    Session::builder()
+        .browser(Browser::Chrome)
+        .os(Os::Linux)
+        .cache(64 * 1024 * 1024)
+        .build()
+}
+```
+
+`page.cached` says whether an answer came from it. `.cache_mode(CacheMode::Reload)` on a request goes to the server whatever is kept. A stream is never kept.
 
 ## Redirects
 
@@ -598,6 +643,8 @@ fn save(session: &Session) -> Result<String, serde_json::Error> {
 ```
 
 Start the later session with the same browser and system, and from the same country. A login that changes browser looks stolen.
+
+A cookie marked `Partitioned` belongs to the page it was set under, as in Chrome. It is saved with its `partitionKey`, and goes back only under that page.
 
 ## Take over from a real browser
 
@@ -690,7 +737,7 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 |---|---|
 | `http://` | You, to refuse private addresses. The proxy gets the address |
 | `socks5://` | You. The proxy gets the address |
-| `socks5h://` | The proxy. You look it up as well, to refuse private addresses |
+| `socks5h://` | You, to refuse private addresses. The proxy gets the address |
 
 So with all three, your own DNS server sees the names of the sites you visit. If you choose every address yourself, [allow private addresses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name.
 
@@ -881,7 +928,7 @@ fn budgeted(budget: &BodyBudget) -> Result<Session, twinr::Error> {
 
 A body that does not fit fails with `Error::BodyBudgetExceeded`. It does not wait.
 
-In Rust, an open session with one idle connection takes about 18 KiB, its TLS tickets included. That was measured with 100 sessions of the same browser and language (`bench/clients/twinr idle`).
+In Rust, an open session with one idle connection takes about 20 KiB, its TLS tickets included. That was measured with 100 sessions of the same browser and language (`bench/clients/twinr idle`).
 
 <!-- docs/guide/untrusted.md -->
 
@@ -927,7 +974,7 @@ async fn read(session: &Session, url: &str) {
 
 `via` on the error is the site whose redirect led there, if one did.
 
-**With a `socks5h://` proxy** the proxy looks the name up again and may get another answer. Use `http://` or `socks5://` for addresses you do not trust.
+**With a proxy** the same holds: twinr looks the name up, checks it, and gives the proxy the address it checked, `socks5h://` included.
 
 To reach your own test server, allow private addresses for that session:
 
@@ -987,7 +1034,7 @@ session = Session(browser="chrome", os="linux", max_body_size=2 * 1024 * 1024)
 const small = new Session({ browser: "chrome", os: "linux", maxBodySize: 2 * 1024 * 1024 });
 ```
 
-In Rust, `.max_body_size(..)` works on the session and on one request. The session's limit also holds for each WebSocket message.
+In Rust, `.max_body_size(..)` works on the session and on one request. The session's limit also holds for each WebSocket message, but not for a [stream](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust).
 
 ## Stop before the body, in Rust
 
@@ -1193,6 +1240,7 @@ When you send a request:
 | `H1`, `H2` | The site broke the rules of HTTP/1.1 or HTTP/2, or dropped the connection |
 | `Http1` | The site speaks only HTTP/1.1 and twinr has no HTTP/1.1 recording of the browser, or the browser cannot open a WebSocket |
 | `BodyBudgetExceeded`, `Cancelled` | A `BodyBudget` was full, or `on_head` stopped the request. Rust only |
+| `Cors` | A page may not read what [another origin answered](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust) |
 | `NoPage`, `NoSubresources` | A [page's request](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
 | `Json` | A value given to `.json(..)` did not serialize. Rust only |
 | `WebSocket` | A [WebSocket](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#open-a-websocket-in-rust) did not open, or failed. Rust only |
@@ -1325,7 +1373,7 @@ What you may notice:
 - **A request ends after 120 seconds** unless you set `timeout`. requests waits for ever.
 - **Failed connections are [tried again](https://github.com/stophydotdev/twinr/blob/main/docs/guide/errors.md#retries),** up to 2 times. `retries=0` turns that off.
 - **Certificates are always checked.** There is no `verify=False`.
-- **No streaming, file uploads or HTTP/3.** WebSockets are in the [Rust crate](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#open-a-websocket-in-rust) only.
+- **No file uploads or HTTP/3.** [Streaming](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#open-a-websocket-in-rust) are in the Rust crate only.
 
 ## From fetch, axios or got
 
@@ -1402,14 +1450,12 @@ Each client opened [tls.peet.ws](https://tls.peet.ws/api/all), which reports wha
 ### What a site can still notice
 
 - **No JavaScript runs.** A wall that scores the page with a script sees that nothing ran.
-- **Only the page is loaded,** not its images, styles and scripts.
-- **`sec-ch-ua` says Chromium, not Google Chrome.** The recordings come from Chrome for Testing, which calls itself that.
+- **Only the page is loaded,** not its images, styles and scripts. In Rust you can [ask for them](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust) yourself.
+- **On Linux, `sec-ch-ua` says Chromium, not Google Chrome.** The recordings come from Chrome for Testing, which calls itself that. On Windows and macOS it says Google Chrome.
 - **A request looks like a page opened in a tab,** unless you send it as [a page's `fetch`](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust), which only the Rust crate can, with Chrome.
-- **No CORS preflight.** A page's `fetch` to another origin goes out without the `OPTIONS` request Chrome sends first for some requests.
 - **No HTTP/3.** Chrome moves to it on sites that offer it, unless it uses a proxy.
 - **Firefox and Safari resume no TLS session.** Chrome, Edge, Brave and Opera resume one where the session connected before.
 - **One connection for each host.** Chrome shares one between hosts with the same address and certificate.
-- **A WebSocket gets its own HTTP/1.1 connection,** where Chrome may use an HTTP/2 one it already has.
 - **An `http://` address stays `http://`,** where Chrome tries `https://` first.
 
 ## Live sites
@@ -1456,7 +1502,7 @@ On a real site the network takes most of the time. These numbers tell you how ma
 
 ### Where we lose
 
-- **Memory of an idle session:** 235 to 248 KiB, against 65 to 122 KiB with the others. 10,000 open sessions took about 2.4 GB. Idle sessions have since become smaller: about [18 KiB in Rust](https://github.com/stophydotdev/twinr/blob/main/docs/guide/many-requests.md#cap-the-memory-in-rust), in a separate run that is not comparable with this table.
+- **Memory of an idle session:** 235 to 248 KiB, against 65 to 122 KiB with the others. 10,000 open sessions took about 2.4 GB. Idle sessions have since become smaller: about [20 KiB in Rust](https://github.com/stophydotdev/twinr/blob/main/docs/guide/many-requests.md#cap-the-memory-in-rust), in a separate run that is not comparable with this table.
 - **A new session,** 5 to 6 ms to its first page: wreq-python, curl_cffi and wreq-js are up to 2 ms faster.
 - **The slowest 1% in Node.js,** 64 at once: 4.0 ms, against 3.4 ms with wreq-js.
 - **Starting a Python program:** 1 ms slower than wreq-python.
@@ -1491,7 +1537,7 @@ One folder per browser, one JSON file per major release. Each profile is checked
 
 Each Chrome profile's `subresources` holds how that Chrome's pages send a `fetch()` and classic scripts: header orders, defaults and HTTP/2 weights. `cargo xtask subresources 155..=159` serves a page that makes each request over HTTP/2, HTTP/1.1 and plain HTTP, with and without client hints asked for, and writes the bytes to `<major>.<mode>.subresources.json`, which a golden test replays through a `Tab`. It captures the last build of each major, a later patch than some of the navigation captures; the test names that build in the profile. Making a profile again with `cargo xtask profiles` drops `subresources`, so run `cargo xtask subresources` after it. No other browser has them yet, and a page request from one fails with `Error::NoSubresources`.
 
-Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent. Every profile is bundled into the crate.
+Those builds brand themselves `Chromium` in `sec-ch-ua`, as Chrome for Testing does, and the profiles keep what they sent on Linux. On Windows and macOS a profile sends the brands Google Chrome sent there, `Google Chrome` among them. Every profile is bundled into the crate.
 
 Each version runs only on the operating systems it was captured on:
 
@@ -1503,7 +1549,7 @@ Each version runs only on the operating systems it was captured on:
 
 `Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
 
-The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, made as [CAPTURING.md](https://github.com/stophydotdev/twinr/blob/main/crates/twinr/profiles/CAPTURING.md) describes, fill them as each release is captured.
+The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token, `sec-ch-ua` and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. `sec-ch-ua-full-version-list` names the brands of the captured `sec-ch-ua`, in its order, at the captured build, as the captures of Edge, Brave and Opera show Chromium does. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, made as [CAPTURING.md](https://github.com/stophydotdev/twinr/blob/main/crates/twinr/profiles/CAPTURING.md) describes, fill them as each release is captured.
 
 ## Edge, Brave and Opera
 

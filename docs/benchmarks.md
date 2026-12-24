@@ -25,14 +25,12 @@ Each client opened [tls.peet.ws](https://tls.peet.ws/api/all), which reports wha
 ### What a site can still notice
 
 - **No JavaScript runs.** A wall that scores the page with a script sees that nothing ran.
-- **Only the page is loaded,** not its images, styles and scripts.
-- **`sec-ch-ua` says Chromium, not Google Chrome.** The recordings come from Chrome for Testing, which calls itself that.
+- **Only the page is loaded,** not its images, styles and scripts. In Rust you can [ask for them](guide/requests.md#send-a-pages-own-requests-in-rust) yourself.
+- **On Linux, `sec-ch-ua` says Chromium, not Google Chrome.** The recordings come from Chrome for Testing, which calls itself that. On Windows and macOS it says Google Chrome.
 - **A request looks like a page opened in a tab,** unless you send it as [a page's `fetch`](guide/requests.md#send-a-pages-own-requests-in-rust), which only the Rust crate can, with Chrome.
-- **No CORS preflight.** A page's `fetch` to another origin goes out without the `OPTIONS` request Chrome sends first for some requests.
 - **No HTTP/3.** Chrome moves to it on sites that offer it, unless it uses a proxy.
 - **Firefox and Safari resume no TLS session.** Chrome, Edge, Brave and Opera resume one where the session connected before.
 - **One connection for each host.** Chrome shares one between hosts with the same address and certificate.
-- **A WebSocket gets its own HTTP/1.1 connection,** where Chrome may use an HTTP/2 one it already has.
 - **An `http://` address stays `http://`,** where Chrome tries `https://` first.
 
 ## Live sites
@@ -79,7 +77,7 @@ On a real site the network takes most of the time. These numbers tell you how ma
 
 ### Where we lose
 
-- **Memory of an idle session:** 235 to 248 KiB, against 65 to 122 KiB with the others. 10,000 open sessions took about 2.4 GB. Idle sessions have since become smaller: about [18 KiB in Rust](guide/many-requests.md#cap-the-memory-in-rust), in a separate run that is not comparable with this table.
+- **Memory of an idle session:** 235 to 248 KiB, against 65 to 122 KiB with the others. 10,000 open sessions took about 2.4 GB. Idle sessions have since become smaller: about [20 KiB in Rust](guide/many-requests.md#cap-the-memory-in-rust), in a separate run that is not comparable with this table.
 - **A new session,** 5 to 6 ms to its first page: wreq-python, curl_cffi and wreq-js are up to 2 ms faster.
 - **The slowest 1% in Node.js,** 64 at once: 4.0 ms, against 3.4 ms with wreq-js.
 - **Starting a Python program:** 1 ms slower than wreq-python.

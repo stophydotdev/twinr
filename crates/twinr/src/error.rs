@@ -57,6 +57,19 @@ pub enum Error {
         /// The persona's name.
         persona: String,
     },
+    /// A page may not read what `origin` answered, or not ask it: a request of an open page's that
+    /// CORS governs. [`RequestBuilder::ignore_cors`](crate::RequestBuilder::ignore_cors) gives the
+    /// response all the same.
+    #[error("{origin} does not let the page read its answer: {reason}")]
+    Cors {
+        /// The origin of the URL that answered, without its path or query, which may carry tokens.
+        origin: String,
+        /// The status it answered with, or `None` when it was not asked.
+        status: Option<u16>,
+        /// What CORS found wrong.
+        #[source]
+        reason: crate::CorsError,
+    },
     /// A value given to [`RequestBuilder::json`](crate::RequestBuilder::json) did not serialize.
     #[error("request JSON: {0}")]
     Json(#[source] serde_json::Error),
@@ -160,7 +173,8 @@ pub enum Error {
         available: usize,
     },
     /// A response body, as it arrived or after a content coding, grew past its limit: the
-    /// request's own, or else the session's.
+    /// request's own, or else the session's. An [`EventStream`](crate::EventStream) fails with it
+    /// too, for one line or event that long.
     #[error("body larger than {limit} bytes")]
     BodyTooLarge {
         /// The limit in bytes.

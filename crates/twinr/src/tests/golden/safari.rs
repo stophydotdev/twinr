@@ -32,6 +32,7 @@ fn session(capturing: &Capturing) -> Session {
         secure: false,
         same_site: None,
         priority: Priority::Medium,
+        partition_key: None,
     };
     session.import_cookies([cookie]).unwrap();
     session

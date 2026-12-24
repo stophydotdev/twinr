@@ -141,4 +141,4 @@ fn budgeted(budget: &BodyBudget) -> Result<Session, twinr::Error> {
 
 A body that does not fit fails with `Error::BodyBudgetExceeded`. It does not wait.
 
-In Rust, an open session with one idle connection takes about 18 KiB, its TLS tickets included. That was measured with 100 sessions of the same browser and language (`bench/clients/twinr idle`).
+In Rust, an open session with one idle connection takes about 20 KiB, its TLS tickets included. That was measured with 100 sessions of the same browser and language (`bench/clients/twinr idle`).

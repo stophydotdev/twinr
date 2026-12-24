@@ -125,7 +125,9 @@ async fn add_to_cart(session: &Session) -> Result<Response, twinr::Error> {
 - A fetch sends cookies to the page's own origin only. `.credentials(Credentials::Include)` sends them to others too.
 - You cannot set `origin`, `referer`, `accept-encoding` or `sec-fetch-*` on a fetch. The browser sets them.
 - `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does. They send cookies to other origins too, and take no headers of yours.
-- twinr sends no CORS preflight. Chrome sends an `OPTIONS` request first for some requests to another origin, such as one with a JSON body, and a site can notice that it is missing.
+- A fetch to another origin follows CORS as in Chrome, with the `OPTIONS` request Chrome sends first when one is needed. An answer the page may not read fails with `Error::Cors`. `.ignore_cors()` gives you the answer anyway, and `.no_cors()` sends as a page does in `no-cors` mode.
+- `tab.load(Load::Style, url)` sends what a page loads by itself: `Script`, `AsyncScript`, `Module`, `Style`, `Image`, `Font`, `Worker`, `Events` and `Beacon`.
+- `tab.frame()?` is an `<iframe>` in the page. It is a `Tab` too, and its requests carry the cookies of a page inside another.
 - Only Chrome can do this, on any system. The header order was recorded on Linux. Other browsers fail with `Error::NoSubresources`. Python and Node.js have no such methods.
 
 ## Open a WebSocket, in Rust
@@ -153,7 +155,7 @@ async fn watch(session: &Session) -> Result<(), twinr::Error> {
 - `receive` returns `None` once the server closes the socket.
 - `socket.close(1000, "")` closes it from your side. A page may close only with 1000 or 3000 to 4999.
 
-Chrome, Edge, Brave and Opera can open one, and there is no CORS preflight. Python and Node.js have no WebSockets.
+The socket opens on the page's own HTTP/2 connection when the server allows it, as in Chrome. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
 
 ## Read the data behind a page
 
@@ -193,7 +195,47 @@ async fn quotes(session: &Session) -> Result<String, twinr::Error> {
 
 The body is already decompressed. The text is decoded as Chrome does it, so a page in Shift_JIS or windows-1251 reads right.
 
-twinr reads the whole body before it returns, up to 20 MiB. [Large bodies](untrusted.md#large-bodies) says how to change that. It does not stream.
+twinr reads the whole body before it returns, up to 20 MiB. [Large bodies](untrusted.md#large-bodies) says how to change that.
+
+## Read a body as it arrives, in Rust
+
+`.stream()` in place of `.send()` returns as soon as the headers are there. Use it for a large file, or an answer that never ends:
+
+```rust,no_run
+use twinr::Session;
+
+async fn download(session: &Session, url: &str) -> Result<usize, twinr::Error> {
+    let mut stream = session.get(url).stream().await?;
+    let mut read = 0;
+    while let Some(chunk) = stream.chunk().await? {
+        read += chunk.len();
+    }
+    Ok(read)
+}
+```
+
+- The chunks are already decompressed.
+- If you stop reading, the server stops sending. Drop the stream to cancel it.
+- The session's body limit does not apply. Set `.max_body_size(..)` on the request to have one.
+- For `text/event-stream`, `stream.events()` gives one event at a time.
+
+## Keep responses in a cache, in Rust
+
+A session can keep responses as Chrome's HTTP cache does, so a script or image shared by many pages is downloaded once. It is off unless you say how many bytes it may hold:
+
+```rust,no_run
+use twinr::{Browser, Os, Session};
+
+fn cached() -> Result<Session, twinr::Error> {
+    Session::builder()
+        .browser(Browser::Chrome)
+        .os(Os::Linux)
+        .cache(64 * 1024 * 1024)
+        .build()
+}
+```
+
+`page.cached` says whether an answer came from it. `.cache_mode(CacheMode::Reload)` on a request goes to the server whatever is kept. A stream is never kept.
 
 ## Redirects
 

@@ -3,6 +3,8 @@ node_modules/
 npm/
 index.js
 index.d.ts
+cookie.js
+cookie.d.ts
 errors.js
 errors.d.ts
 THIRD_PARTY_NOTICES

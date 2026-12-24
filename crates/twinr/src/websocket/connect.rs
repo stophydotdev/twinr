@@ -1,6 +1,8 @@
+use std::fmt;
 use std::time::SystemTime;
 
 use boring::rand::rand_bytes;
+use bytes::BytesMut;
 use data_encoding::BASE64;
 use tokio::time::timeout;
 use twinr_h2::Field;
@@ -10,20 +12,24 @@ use super::WebSocket;
 use super::decoder::Decoder;
 use super::deflate::{Deflater, Inflater};
 use super::error::WebSocketError;
-use super::handshake::accept;
-use super::io::Io;
+use super::extended;
+use super::handshake::{accept, upgraded};
+use super::io::{Io, Transport};
 use crate::cookies::Context;
 use crate::error::Error;
 use crate::http1::{encode, is_token, ordered, template};
 use crate::pool::{Origin, Route};
 use crate::session::{Inner, Session, pseudo_headers};
-use crate::site::{Relation, is_trustworthy};
+use crate::site::{Document, Relation, is_trustworthy, shown};
 
 impl Session {
     /// A WebSocket to `url`, as a script on the page at `page` opens one with
     /// `new WebSocket(url)`. The page's origin goes out as `Origin` and decides which `SameSite`
-    /// cookies do; a relative `url` is resolved against `page`. It has a connection of its own,
-    /// dialed through the session's proxy and private-address check, and speaks HTTP/1.1.
+    /// cookies do; a relative `url` is resolved against `page`. As Chrome does, it
+    /// opens on the session's HTTP/2 connection to a `wss` origin when there is one whose server
+    /// allows it (RFC 8441), beside other requests. Otherwise it has an HTTP/1.1 connection of its
+    /// own, dialed through the session's proxy and private-address check; none is ever dialed to
+    /// speak HTTP/2.
     ///
     /// ```no_run
     /// # async fn run(session: twinr::Session) -> Result<(), twinr::Error> {
@@ -48,13 +54,25 @@ impl Session {
 }
 
 /// A WebSocket about to open, from [`Session::websocket`].
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 #[must_use = "a WebSocket opens when `connect` is awaited"]
 pub struct WebSocketBuilder {
     session: Session,
     url: String,
     page: String,
     protocols: Vec<String>,
+}
+
+impl fmt::Debug for WebSocketBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let origin = |url: &str| Url::parse(url).ok().map(|url| shown(&url));
+        f.debug_struct("WebSocketBuilder")
+            .field("session", &self.session)
+            .field("url", &origin(&self.url))
+            .field("page", &origin(&self.page))
+            .field("protocols", &self.protocols)
+            .finish()
+    }
 }
 
 impl WebSocketBuilder {
@@ -65,7 +83,9 @@ impl WebSocketBuilder {
     }
 
     /// Opens the WebSocket, within the session's `connect_timeout` for the connection and its
-    /// `timeout` in all. It is never retried. Cookies the answer sets go to the jar.
+    /// `timeout` in all. A handshake an HTTP/2 connection lost or refused unanswered goes out
+    /// again as Chrome sends it, over HTTP/1.1 once no such connection is left; no other is
+    /// retried. Cookies the answer sets go to the jar.
     ///
     /// # Errors
     ///
@@ -86,33 +106,41 @@ impl WebSocketBuilder {
         rand_bytes(&mut key).map_err(std::io::Error::other)?;
         let key = BASE64.encode(&key);
         let fields = self.fields(&page, &url, &key)?;
-        let (_, path) = pseudo_headers(&url);
-        let request = encode("GET", &path, &fields, b"")?;
         let route = Route {
             origin: Origin::of(&url)?,
             proxy: inner.proxy.clone(),
+            private: false,
         };
-        let conn = inner.dial_http1(&route).await?;
-        let (head, stream, unread) = conn.upgrade(&request).await.map_err(Error::H1)?;
-        let answer = head.fields();
-        let (jar, now) = (&self.session.jar, SystemTime::now());
-        if Relation::between(&page.origin(), &url) == Relation::CrossSite {
-            jar.remember_cross_site(&url, &answer, now);
-        } else {
-            jar.remember(&url, &answer, now);
-        }
-        if head.status != 101 {
-            return Err(WebSocketError::Refused(head.status).into());
+        let (status, answer, transport, unread) =
+            if let Some(mut tunnel) = extended::open(inner, &route, &url, &fields).await? {
+                let answer = std::mem::take(&mut tunnel.headers);
+                let (status, unread) = (tunnel.status, BytesMut::new());
+                (status, answer, Transport::H2(Box::new(tunnel)), unread)
+            } else {
+                let (_, path) = pseudo_headers(&url);
+                let request = encode("GET", &path, &fields, b"")?;
+                let conn = inner.dial_http1(&route).await?;
+                let (head, stream, unread) = conn.upgrade(&request).await.map_err(Error::H1)?;
+                (head.status, head.fields(), Transport::Http1(stream), unread)
+            };
+        let within = Document::top(page).within;
+        let from = (Some(&within), within.relation(&url) == Relation::CrossSite);
+        let jar = &self.session.jar;
+        jar.remember((&url, &answer), from, SystemTime::now());
+        match (status, &transport) {
+            (101, Transport::Http1(_)) => upgraded(&answer, &key)?,
+            (200, Transport::H2(_)) => {}
+            _ => return Err(WebSocketError::Refused(status).into()),
         }
         let offered = fields.iter().any(|field| {
             let name = &field.name;
             name.eq_ignore_ascii_case(b"sec-websocket-extensions")
         });
-        let accepted = accept(&answer, &key, offered, &self.protocols)?;
+        let accepted = accept(&answer, offered, &self.protocols)?;
         let max = inner.limits.max_body;
         let inflater = accepted.deflate.map(Inflater::new);
         Ok(WebSocket {
-            io: Io::new(stream, unread, max),
+            io: Io::new(transport, unread, max),
             decoder: Decoder::new(max, inflater),
             deflater: accepted.deflate.map(Deflater::new),
             protocol: accepted.protocol,
@@ -125,7 +153,7 @@ impl WebSocketBuilder {
     /// trustworthiness are judged by.
     fn urls(&self) -> Result<(Url, Url), Error> {
         let invalid =
-            |url: &str, why: &dyn std::fmt::Display| Error::InvalidUrl(format!("{url:?}: {why}"));
+            |url: &str, why: &dyn fmt::Display| Error::InvalidUrl(format!("{url:?}: {why}"));
         let page = Url::parse(&self.page).map_err(|error| invalid(&self.page, &error))?;
         let url = page.join(&self.url);
         let mut url = url.map_err(|error| invalid(&self.url, &error))?;
@@ -167,11 +195,15 @@ impl WebSocketBuilder {
             Field::new("origin", page.origin().ascii_serialization()),
             Field::new("sec-websocket-key", key.to_owned()),
         ];
-        let context = match Relation::between(&page.origin(), url) {
+        let within = Document::top(page.clone()).within;
+        let context = match within.relation(url) {
             Relation::CrossSite => Context::CrossSitePage,
             Relation::SameOrigin | Relation::SameSite => Context::SameSite,
         };
-        let cookie = self.session.jar.header(url, context, SystemTime::now());
+        let cookie = self
+            .session
+            .jar
+            .header(url, (context, Some(&within)), SystemTime::now());
         given.extend(cookie.map(|cookie| Field::new("cookie", cookie)));
         if !self.protocols.is_empty() {
             let protocols = self.protocols.join(", ");

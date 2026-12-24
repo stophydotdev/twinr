@@ -120,6 +120,10 @@ test("cookies a browser exported import, go out and come back out", async () => 
     assert.throws(() => session.importCookies([{ name: "x", value: "y", domain: "a b" }]), CookieError);
     assert.throws(() => session.importCookies([{ value: "no name" }]), CookieError);
     assert.equal(session.exportCookies().length, 1);
+    const partitioned = { name: "p", value: "1", domain: "example.com", secure: true };
+    session.importCookies([{ ...partitioned, partitionKey: "https://example.com" }]);
+    const key = { topLevelSite: "https://example.com", hasCrossSiteAncestor: false };
+    assert.deepEqual(session.exportCookies().find(({ name }) => name === "p").partitionKey, key);
   } finally {
     echo.close();
   }

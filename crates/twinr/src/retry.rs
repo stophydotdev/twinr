@@ -66,7 +66,8 @@ pub struct Attempt {
     /// From the same start as `elapsed` until the response head, or `None` without a head.
     pub time_to_headers: Option<Duration>,
     /// Body bytes consumed before content decoding, excluding HTTP framing and TLS overhead.
-    /// `None` for an unread body, `Some(0)` for an empty body read to completion.
+    /// `None` for an unread body, `Some(0)` for an empty body read to completion or one from the
+    /// session's cache.
     pub encoded_body_len: Option<usize>,
     /// Why this try was sent again without spending a retry.
     pub resent: Option<Resend>,

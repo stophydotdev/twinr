@@ -8,7 +8,7 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use twinr_h2::{Charge, Client, Driver, Request};
-use twinr_tls::{Alpn, TlsStream, ffi, negotiated_alpn};
+use twinr_tls::{Alpn, RecordStream, ffi, negotiated_alpn};
 use url::Url;
 
 use super::Inner;
@@ -52,7 +52,7 @@ impl Line<'_> {
 /// An HTTP/2 connection: the pool's, or one just dialed whose driver has not started.
 pub(super) enum H2<'pool> {
     Open(Client),
-    Dialed(Client, Box<Driver<TlsStream<Wire>>>, Opening<'pool>),
+    Dialed(Client, Box<Driver<RecordStream<Wire>>>, Opening<'pool>),
 }
 
 /// The pool's place for a connection being dialed: the origin's first, or one more HTTP/1.1 one.
@@ -72,7 +72,7 @@ impl Opening<'_> {
 
 /// A connection just dialed, by the protocol the server chose.
 enum Dialed {
-    H2(Client, Box<Driver<TlsStream<Wire>>>),
+    H2(Client, Box<Driver<RecordStream<Wire>>>),
     H1(Conn),
 }
 
@@ -133,7 +133,7 @@ impl Inner {
         if negotiated_alpn(&tls) != Some(Alpn::H2) {
             return Ok(Dialed::H1(Conn::new(tls)));
         }
-        let (client, driver) = twinr_h2::connect(tls, &self.persona.h2);
+        let (client, driver) = twinr_h2::connect(RecordStream::new(tls), &self.persona.h2);
         Ok(Dialed::H2(client, Box::new(driver)))
     }
 
@@ -166,19 +166,19 @@ impl H2<'_> {
     pub(super) async fn send(
         self,
         request: Request,
-        (max_body, charge): (usize, Option<Charge>),
+        (max_body, charge): (Option<usize>, Option<Charge>),
         sent: &mut Option<Instant>,
     ) -> Result<twinr_h2::Response, Error> {
         *sent = Some(Instant::now());
         let (client, driver, opening) = match self {
             Self::Open(client) => {
-                let response = buffered(&client, request, max_body, charge).await;
+                let response = begin(&client, request, max_body, charge).await;
                 return response.map_err(Error::H2);
             }
             Self::Dialed(client, driver, opening) => (client, driver, opening),
         };
         let sending = client.clone();
-        let mut response = pin!(buffered(&sending, request, max_body, charge));
+        let mut response = pin!(begin(&sending, request, max_body, charge));
         let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
         tokio::spawn(*driver);
         opening.open(client);
@@ -190,15 +190,18 @@ impl H2<'_> {
     }
 }
 
-/// `request` on `client`, its body buffered up to `max_body` and charged by `charge` if given.
-async fn buffered(
+/// `request` on `client`, its body buffered up to `max_body`, or streamed without one, and charged
+/// by `charge` if given.
+async fn begin(
     client: &Client,
     request: Request,
-    max_body: usize,
+    max_body: Option<usize>,
     charge: Option<Charge>,
 ) -> Result<twinr_h2::Response, twinr_h2::Error> {
-    match charge {
-        Some(charge) => client.send_charged(request, max_body, charge).await,
-        None => client.send_buffered(request, max_body).await,
+    match (max_body, charge) {
+        (Some(limit), Some(charge)) => client.send_charged(request, limit, charge).await,
+        (Some(limit), None) => client.send_buffered(request, limit).await,
+        (None, Some(charge)) => client.stream_charged(request, charge).await,
+        (None, None) => client.send(request).await,
     }
 }

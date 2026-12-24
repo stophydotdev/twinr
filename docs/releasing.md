@@ -12,7 +12,7 @@ The tag starts two workflows. They check that the versions agree, build everythi
 | [`release`](../.github/workflows/release.yml) | The crates to crates.io, and a GitHub release with the notes | The secret `CARGO_REGISTRY_TOKEN` |
 | [`packages`](../.github/workflows/packages.yml) | `@stophy/twinr` to npm and `twinr` to PyPI, compiled for every platform | The secret `NPM_TOKEN`, and trusted publishing for PyPI |
 
-A pull request that touches the release or the packages runs the same steps without publishing. You can start either workflow by hand for a trial too.
+A pull request that touches the release or the packages runs the same steps without publishing. Name the release's branch `chore/release-` and its version: only then do the macOS jobs run. You can start either workflow by hand for a trial too.
 
 ## New browser versions
 

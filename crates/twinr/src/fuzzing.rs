@@ -7,8 +7,10 @@ use bytes::{Bytes, BytesMut};
 use url::Url;
 
 use crate::cookies::{Context, Jar};
+use crate::decode::{Piece, Pieces, codings};
+use crate::response::EventParser;
 use crate::websocket::fuzz_decoder;
-use crate::{Cookie, Error, Field, Message};
+use crate::{Cookie, Error, Field, Message, ServerEvent};
 
 /// Undoes `content_encoding` on `body`, refusing any layer that decodes past `limit` bytes.
 ///
@@ -17,6 +19,53 @@ use crate::{Cookie, Error, Field, Message};
 /// When a layer is malformed or decodes past `limit`.
 pub fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
     crate::decode::decode(body, content_encoding, limit)
+}
+
+/// Undoes `content_encoding` on a body that arrives in `chunks`, as a streamed response does,
+/// asking the decoder for what it holds back after each chunk marked `true`. Returns what decoded
+/// before the body ended or failed, and whether it failed, which passing `limit` bytes does too.
+#[must_use]
+pub fn decode_streamed(
+    chunks: &[(&[u8], bool)],
+    content_encoding: &str,
+    limit: usize,
+) -> (Vec<u8>, bool) {
+    let mut decoded = Vec::new();
+    let pieces = codings(content_encoding).map(|codings| Pieces::new(&codings, limit));
+    let Ok(Some(mut pieces)) = pieces else {
+        return (decoded, true);
+    };
+    for (chunk, flush) in chunks {
+        pieces.feed(Bytes::copy_from_slice(chunk));
+        match drain(&mut pieces, *flush, (&mut decoded, limit)) {
+            Drained::Starved => {}
+            Drained::Ended => return (decoded, false),
+            Drained::Failed => return (decoded, true),
+        }
+    }
+    pieces.end();
+    let ended = drain(&mut pieces, false, (&mut decoded, limit));
+    (decoded, !matches!(ended, Drained::Ended))
+}
+
+enum Drained {
+    Starved,
+    Ended,
+    Failed,
+}
+
+fn drain(pieces: &mut Pieces, flush: bool, (out, limit): (&mut Vec<u8>, usize)) -> Drained {
+    loop {
+        match pieces.next() {
+            Ok(Piece::Decoded(decoded)) if decoded.len() <= limit - out.len() => {
+                out.extend_from_slice(&decoded);
+            }
+            Ok(Piece::Starved) if flush && pieces.holds_back() => pieces.flush(),
+            Ok(Piece::Starved) => return Drained::Starved,
+            Ok(Piece::End) => return Drained::Ended,
+            Ok(Piece::Decoded(_)) | Err(_) => return Drained::Failed,
+        }
+    }
 }
 
 /// What a jar made of the `set-cookie` lines a response from `url` carried.
@@ -37,10 +86,10 @@ pub fn remember(url: &Url, set_cookie: &[&[u8]]) -> Remembered {
         .iter()
         .map(|line| Field::new("set-cookie", Bytes::copy_from_slice(line)))
         .collect();
-    jar.remember(url, &headers, now);
+    jar.remember((url, &headers), (None, false), now);
     let context = Context::SameSite;
     Remembered {
-        header: jar.header(url, context, now),
+        header: jar.header(url, (context, None), now),
         cookies: jar.export(),
     }
 }
@@ -74,4 +123,23 @@ pub fn websocket(extension: &str, limit: usize, chunks: &[&[u8]]) -> (Vec<Messag
         }
     }
     (messages, false)
+}
+
+/// Feeds `chunks` of a `text/event-stream` body, one read each, to a parser that takes no line and
+/// no event's data past `limit` bytes, and returns the events it made and whether it refused what
+/// came next.
+#[must_use]
+pub fn events(limit: usize, chunks: &[&[u8]]) -> (Vec<ServerEvent>, bool) {
+    let (mut parser, mut events) = (EventParser::new(limit), Vec::new());
+    for chunk in chunks {
+        let mut unread = Bytes::copy_from_slice(chunk);
+        loop {
+            match parser.next(&mut unread) {
+                Ok(Some(event)) => events.push(event),
+                Ok(None) => break,
+                Err(_) => return (events, true),
+            }
+        }
+    }
+    (events, false)
 }

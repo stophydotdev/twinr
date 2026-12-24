@@ -39,7 +39,7 @@
     "hpack": {
       "max_table_size": null,
       "default_indexing": "incremental",
-      "rules": [{"name": ":method", "indexing": "without_indexing"}, {"name": ":scheme", "indexing": "without_indexing"}, {"name": ":path", "indexing": "without_indexing"}],
+      "rules": [{"name": ":method", "indexing": "without_indexing"}, {"name": ":scheme", "indexing": "without_indexing"}, {"name": ":path", "indexing": "without_indexing"}, {"name": ":protocol", "indexing": "without_indexing"}],
       "huffman": "when_shorter",
       "split_cookies": true
     },
@@ -59,10 +59,10 @@
       ["sec-ch-ua-bitness", null],
       ["sec-ch-ua-wow64", null],
       ["sec-ch-ua-full-version-list", null],
-      ["origin", null],
-      ["content-type", null],
       ["upgrade-insecure-requests", "1"],
+      ["content-type", null],
       ["user-agent", "Mozilla/5.0 ({user_agent_platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"],
+      ["origin", null],
       ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8"],
       ["sec-gpc", "1"],
       ["sec-fetch-site", "none"],
@@ -144,6 +144,7 @@
       ["Sec-WebSocket-Key", null],
       ["Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits"],
       ["Sec-WebSocket-Protocol", null]
-    ]
+    ],
+    "websocket_h2": {"weight": 147, "max_data": 16375}
   }
 }

@@ -1,0 +1,6 @@
+{
+  "browser": "Google Chrome for Testing 156.0.8078.80",
+  "http1": {
+    "/beacon": "POST /beacon HTTP/1.1\r\nHost: localhost:35979\r\nConnection: keep-alive\r\nContent-Length: 1\r\nsec-ch-ua-full-version-list: \"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.80\"\r\nsec-ch-ua-platform: \"Linux\"\r\nsec-ch-ua: \"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\"\r\nsec-ch-ua-bitness: \"64\"\r\nsec-ch-ua-model: \"\"\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-form-factors: \"Desktop\"\r\nsec-ch-ua-wow64: ?0\r\nsec-ch-ua-arch: \"x86\"\r\nsec-ch-ua-full-version: \"156.0.8078.80\"\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36\r\nContent-Type: text/plain;charset=UTF-8\r\nsec-ch-ua-platform-version: \"\"\r\nAccept: */*\r\nOrigin: https://localhost:35979\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: empty\r\nReferer: https://localhost:35979/\r\nAccept-Encoding: gzip, deflate, br, zstd\r\nAccept-Language: en-US,en;q=0.9\r\nCookie: twinr=1\r\n\r\n"
+  }
+}

@@ -103,6 +103,27 @@ async fn the_least_recently_used_and_idle_connections_close() {
 }
 
 #[tokio::test]
+async fn connections_that_turn_idle_together_close_down_to_the_most_kept() {
+    let stalled = |_: &_| Reply::ok("some").then(Then::Stall);
+    let first = Server::start(stalled).await;
+    let second = Server::start(stalled).await;
+    let limited = chromium_session(first.roots.clone())
+        .max_connections(1)
+        .build()
+        .unwrap();
+    let busy = limited.get(&first.url("/")).stream().await.unwrap();
+    let busy_too = limited.get(&second.url("/")).stream().await.unwrap();
+    assert_eq!((first.open(), second.open()), (1, 1));
+    drop(busy);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(busy_too);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(limited.get(&second.url("/")).stream().await.unwrap());
+    assert!(all_closed(&first).await, "two idle connections were kept");
+    assert_eq!(second.connections(), 1);
+}
+
+#[tokio::test]
 async fn a_stalled_dial_or_body_fails_at_its_deadline_and_a_waiter_dials_again() {
     let silent = Server::start_with(Quirk::SilentFirst, |_| Reply::ok("never")).await;
     let dial = Duration::from_millis(200);

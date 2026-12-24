@@ -45,8 +45,9 @@ impl Crawl {
     pub async fn next(&mut self) -> Option<Result<Page, Error>> {
         let mut page = None;
         while page.is_none() {
-            self.dispatch(Instant::now());
-            let joined = self.join(self.wake()).await?;
+            let now = Instant::now();
+            self.dispatch(now);
+            let joined = self.join(self.wake(now)).await?;
             page = joined.and_then(|joined| self.finish(joined));
         }
         page
@@ -69,6 +70,9 @@ impl Crawl {
     /// Sends what may go now: robots.txt files first, then pages, then sitemaps while fewer URLs
     /// are queued than pages are left.
     fn dispatch(&mut self, now: Instant) {
+        if self.is_spent() {
+            return;
+        }
         for origin in self.waiting_origins() {
             self.send_robots(origin, now);
         }
@@ -78,6 +82,10 @@ impl Crawl {
         while let Some(url) = self.next_sitemap(now) {
             self.send_sitemap(url, now);
         }
+    }
+
+    fn is_spent(&self) -> bool {
+        self.started >= self.settings.max_pages
     }
 
     /// The origins with URLs or sitemaps queued.
@@ -92,7 +100,7 @@ impl Crawl {
     }
 
     fn next_page(&mut self, now: Instant) -> Option<Queued> {
-        (self.has_room() && self.started < self.settings.max_pages).then_some(())?;
+        (self.has_room() && !self.is_spent()).then_some(())?;
         let sites = &self.sites;
         self.frontier.next(|origin| sites.ready(origin, now))
     }
@@ -190,9 +198,12 @@ impl Crawl {
         self.running.insert(id, work);
     }
 
-    /// The soonest a `Crawl-delay` or `Retry-After` lets a waiting origin send, if later than now.
-    fn wake(&self) -> Option<Instant> {
-        let now = Instant::now();
+    /// The soonest a `Crawl-delay` or `Retry-After` lets a waiting origin send, if later than
+    /// `now`, when [`dispatch`](Self::dispatch) last looked.
+    fn wake(&self, now: Instant) -> Option<Instant> {
+        if self.is_spent() {
+            return None;
+        }
         let origins = self.waiting_origins();
         let wakes = origins.iter().filter_map(|origin| self.sites.wake(origin));
         wakes.filter(|wake| *wake > now).min()
@@ -277,7 +288,7 @@ impl Crawl {
             && (200..300).contains(&response.status)
             && response
                 .header("content-type")
-                .is_none_or(|kind| kind.contains("html"));
+                .is_none_or(|kind| kind.to_ascii_lowercase().contains("html"));
         let document = readable.then(|| {
             Document::read(
                 &response.url,

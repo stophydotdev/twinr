@@ -5,6 +5,7 @@ mod connect;
 mod decoder;
 mod deflate;
 mod error;
+mod extended;
 mod frame;
 mod handshake;
 mod io;
@@ -18,8 +19,8 @@ use tokio::time::timeout;
 use crate::error::Error;
 use decoder::{Decoder, Event};
 use deflate::Deflater;
-use frame::{Opcode, control, message};
-use io::Io;
+use frame::{Opcode, message};
+use io::{Io, MAX_UNSENT};
 
 pub use connect::WebSocketBuilder;
 pub use error::WebSocketError;
@@ -35,8 +36,6 @@ const TOO_LARGE: u16 = 1009;
 const BROKE_PROTOCOL: u16 = 1002;
 const NO_CODE: u16 = 1005;
 const MAX_REASON: usize = 123;
-/// Past this many unsent bytes no pong is queued, and a message waits for them to go out.
-const MAX_UNSENT: usize = 64 * 1024;
 
 /// A message, whole, whichever frames carried it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,7 +96,8 @@ impl Closed {
 }
 
 /// An open WebSocket, from [`Session::websocket`](crate::Session::websocket). Dropping it closes
-/// the connection without a close frame, as closing the tab does.
+/// its connection, or over HTTP/2 resets its stream alone, without a close frame, as closing the
+/// tab does.
 ///
 /// [`send`](Self::send) and [`receive`](Self::receive) may be cancelled, by `select!` or a
 /// timeout, without losing or repeating a byte. No task runs behind it: pings are answered while
@@ -134,7 +134,8 @@ impl WebSocket {
         self.closed.as_ref()
     }
 
-    /// Sends one message and waits until the operating system has all of it. A cancelled `send`
+    /// Sends one message and waits until the operating system has all of it, or over HTTP/2 the
+    /// connection has framed all of it, which takes room in the server's flow-control window. A cancelled `send`
     /// has queued its message whole: what is left of it goes out with the next call to either
     /// method. While more than 64 KiB of earlier messages are still unsent, `send` waits for them
     /// first, and one cancelled then has queued nothing.
@@ -148,7 +149,7 @@ impl WebSocket {
         if self.ended {
             return Err(WebSocketError::Closed.into());
         }
-        if self.io.out.len() > MAX_UNSENT {
+        if self.io.unsent() > MAX_UNSENT {
             self.io.flush().await.map_err(WebSocketError::Lost)?;
         }
         let message = message.into();
@@ -176,13 +177,13 @@ impl WebSocket {
             Err(closed) => closed,
         };
         self.ended = true;
-        control(&mut self.io.out, Opcode::Close, &closed.payload()).ok();
+        self.io.close(&closed.payload()).ok();
         self.closed = Some(closed);
         self.hang_up().await;
         Ok(None)
     }
 
-    /// Lets the server close TCP first, then gives up the connection. If it is cancelled, the next
+    /// Lets the server close TCP or its side of the stream first, then gives up the connection. If it is cancelled, the next
     /// [`receive`](Self::receive) finishes it.
     async fn hang_up(&mut self) {
         timeout(DISCONNECTING, self.io.disconnected()).await.ok();
@@ -209,7 +210,9 @@ impl WebSocket {
         if self.ended {
             return self.closed.ok_or_else(|| WebSocketError::Closed.into());
         }
-        control(&mut self.io.out, Opcode::Close, &sent.payload()).map_err(WebSocketError::Lost)?;
+        self.io
+            .close(&sent.payload())
+            .map_err(WebSocketError::Lost)?;
         self.decoder.drop_messages();
         let answered = timeout(CLOSING, self.answered()).await;
         let closed = answered.map_err(|_| WebSocketError::CloseTimeout)??;
@@ -252,10 +255,7 @@ impl WebSocket {
     }
 
     fn pong(&mut self, payload: &[u8]) -> Result<(), Error> {
-        if self.io.out.len() >= MAX_UNSENT {
-            return Ok(());
-        }
-        let queued = control(&mut self.io.out, Opcode::Pong, payload);
+        let queued = self.io.pong(payload);
         queued.map_err(|error| self.lost(error))
     }
 
@@ -276,7 +276,7 @@ impl WebSocket {
             code,
             reason: reason.to_owned(),
         };
-        if control(&mut self.io.out, Opcode::Close, &told.payload()).is_ok() {
+        if self.io.close(&told.payload()).is_ok() {
             timeout(DISCONNECTING, self.io.flush()).await.ok();
         }
         self.io.discard();

@@ -1,0 +1,9 @@
+ÿï»¿: hi
+event: add
+id: 7
+retry: 1500
+data: a
+data: b
+
+data:cdata
+

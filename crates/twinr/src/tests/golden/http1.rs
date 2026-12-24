@@ -217,3 +217,26 @@ async fn session_sends_the_capture((browser, major): (Browser, u32)) {
         assert_eq!(ours[1].body, form.body);
     }
 }
+
+/// Chromium orders a form's headers the same over HTTP/2, but no HTTP/2 form of a whole page was
+/// captured.
+#[test]
+fn a_chromium_form_goes_over_http2_in_the_order_captured_over_http1() {
+    for (browser, major) in http1_profiles() {
+        let headers = &profile(browser, major).headers;
+        if headers.post.is_empty() {
+            continue;
+        }
+        let http2 = headers
+            .navigation
+            .iter()
+            .map(|(name, _)| name.as_str().to_owned());
+        let http2: Vec<String> = http2.filter(|name| name != "priority").collect();
+        let http1 = headers
+            .http1
+            .iter()
+            .map(|(name, _)| name.to_ascii_lowercase());
+        let http1 = http1.filter(|name| !matches!(name.as_str(), "host" | "connection"));
+        assert_eq!(http2, http1.collect::<Vec<_>>(), "{browser} {major}");
+    }
+}

@@ -8,6 +8,7 @@ mod subresources;
 pub(crate) mod third_party;
 mod tls;
 mod websocket;
+mod websocket_h2;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -155,6 +156,7 @@ async fn extra_headers_and_cookies_take_their_template_slots() {
                 secure: true,
                 same_site: None,
                 priority: Priority::Medium,
+                partition_key: None,
             });
             session.import_cookies(jar).unwrap();
             session

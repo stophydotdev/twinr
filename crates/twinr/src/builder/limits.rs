@@ -77,8 +77,8 @@ impl SessionBuilder {
         self
     }
 
-    /// How long a connection may go unused before it closes; 5 minutes by default. A request
-    /// that outlasts it, under a longer [`timeout`](Self::timeout), leaves its connection unpooled.
+    /// How long a connection may go unused before it closes; 5 minutes by default. The time
+    /// counts from the end of its last request, so one that is busy never closes for it.
     #[must_use]
     pub const fn idle_timeout(mut self, timeout: Duration) -> Self {
         self.limits.idle_timeout = timeout;

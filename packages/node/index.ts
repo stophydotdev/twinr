@@ -1,7 +1,9 @@
 import type * as Native from "./native";
 import type { Browser, LimitSnapshot, LimiterOptions, Os, SessionOptions as NativeSessionOptions, Vendor, Verdict } from "./native";
+import type { Cookie } from "./cookie";
 import { type TwinrError, errorClasses } from "./errors";
 
+export type { Cookie, CookiePartitionKey } from "./cookie";
 export type { Browser, LimiterOptions, LimitSnapshot, Os, Vendor, Verdict };
 export {
   TwinrError,
@@ -41,14 +43,15 @@ export {
   CheckpointError,
   NoPageError,
   NoSubresourcesError,
+  CorsError,
   JsonError,
   WebSocketError,
 } from "./errors";
 export type { AnyTwinrError, TwinrErrorCode } from "./errors";
 
 /**
- * The addon: `twinr.node` from `npm run build`, else the prebuilt one for this platform, from
- * `npm run build:platform` here or from its `@stophy/twinr-<platform>` package.
+ * The addon: `twinr.node` from `npm run build`, else the one prebuilt for this platform by
+ * `npm run build:platform` or in its `@stophy/twinr-<platform>` package.
  */
 function loadNative(): typeof Native {
   const { platform, arch } = process;
@@ -138,27 +141,6 @@ export interface RequestInit {
   body?: string | Uint8Array;
 }
 
-/**
- * A cookie in the format of the Chrome DevTools protocol's `Network.Cookie` and Playwright's
- * `cookies()`, so cookies a real browser earned import as they are. Fields such as `size` are
- * ignored.
- */
-export interface Cookie {
-  name: string;
-  value: string;
-  /** `.example.com` for a cookie its subdomains get too, `example.com` for that host only. */
-  domain: string;
-  /** `/` when left out. */
-  path?: string;
-  /** Seconds since the Unix epoch, or `-1` (the default) for a session cookie. */
-  expires?: number;
-  httpOnly?: boolean;
-  secure?: boolean;
-  sameSite?: "Strict" | "Lax" | "None";
-  /** What the jar keeps longest when a site or the jar is full; `Medium` when left out. */
-  priority?: "Low" | "Medium" | "High";
-}
-
 /** A twinr error the addon carried as JSON in a napi `GenericFailure`, else `error` as it is. */
 function typedError(error: unknown): unknown {
   const failure = error as { code?: string; message?: string } | null;
@@ -194,7 +176,7 @@ export class Response {
     return this.#native.url;
   }
 
-  /** Whether the response is a wall, a throttle or an empty shell. */
+  /** Whether the response is a wall, a throttle or an empty shell. Judged from {@link body} when first read. */
   get verdict(): Verdict {
     return (this.#verdict ??= this.#native.verdict(this.body));
   }

@@ -1,8 +1,9 @@
+use std::future::Future;
 use std::io::{self, IoSlice};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::task::{Context, Poll, ready};
 
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 
 /// BoringSSL reads each TLS record in two calls, its 5-byte header and then its body, so the
@@ -28,15 +29,10 @@ impl Wire {
     }
 
     fn poll_fill(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.ahead = loop {
-            ready!(self.tcp.poll_read_ready(cx))?;
-            let mut chunk = Vec::with_capacity(READ_AHEAD);
-            match self.tcp.try_read_buf(&mut chunk) {
-                Ok(_) => break chunk,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
-                Err(error) => return Poll::Ready(Err(error)),
-            }
-        };
+        ready!(self.tcp.poll_read_ready(cx))?;
+        let mut chunk = Vec::with_capacity(READ_AHEAD);
+        ready!(pin!(self.tcp.read_buf(&mut chunk)).poll(cx))?;
+        self.ahead = chunk;
         Poll::Ready(Ok(()))
     }
 }

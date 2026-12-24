@@ -200,6 +200,15 @@ class NoSubresources(Error):
     persona: str
 
 
+class Cors(Error):
+    """CORS keeps the answer of `origin` from the page that asked, for `reason`. `status` is what it
+    answered with, or `None` when it was not asked."""
+
+    origin: str
+    status: int | None
+    reason: str
+
+
 class Json(Error):
     """A JSON body did not serialize."""
 

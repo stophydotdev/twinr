@@ -39,7 +39,7 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 |---|---|
 | `http://` | You, to refuse private addresses. The proxy gets the address |
 | `socks5://` | You. The proxy gets the address |
-| `socks5h://` | The proxy. You look it up as well, to refuse private addresses |
+| `socks5h://` | You, to refuse private addresses. The proxy gets the address |
 
 So with all three, your own DNS server sees the names of the sites you visit. If you choose every address yourself, [allow private addresses](untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name.
 

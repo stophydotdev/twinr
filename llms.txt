@@ -33,10 +33,13 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twi
 - Python: sessions do not survive a fork. Make them after it.
 - Rust: `Session` is cheap to clone. `fork()` shares connections but not cookies.
 - Rust: `session.get`, `session.post` and `session.request` are navigations. `.query(pairs)` and `.form(fields)` encode for you. `page.is_success()` is a 2xx whose verdict is `Ok`.
-- Rust, Chrome only: after `let tab = session.tab(); tab.open(url).await?`, `tab.fetch(method, url)`, `tab.script(url)` and `tab.async_script(url)` send what that page sends. `.json(&value)` and `.credentials(Credentials::Include)` work on a fetch only. No CORS preflight is sent.
+- Rust, Chrome only: after `let tab = session.tab(); tab.open(url).await?`, `tab.fetch(method, url)`, `tab.script(url)` and `tab.async_script(url)` send what that page sends. `.json(&value)` and `.credentials(Credentials::Include)` work on a fetch only. CORS applies as in Chrome, preflight included: `Error::Cors`, `.no_cors()`, `.ignore_cors()`. `tab.load(Load::Module, url)` sends what a page loads by itself, and `tab.frame()?` is an `<iframe>`, itself a `Tab`.
+- Rust: `.stream().await?` in place of `.send()`, then `chunk().await?` until `None`, or `events()` for a `text/event-stream`. `Session::builder().cache(max_bytes)` keeps responses as Chrome's HTTP cache does, off by default.
+- Cookies import and export in the Chrome DevTools format, `Partitioned` ones with their `partitionKey`.
+- Proxies: names are looked up locally first, to refuse private addresses, and the proxy gets an address. Allowing private addresses gives an `http://` or `socks5h://` proxy the name.
 - Rust, Chrome, Edge, Brave and Opera only: `session.websocket(url, page).connect().await?` opens a WebSocket, with `send`, `receive` and `close`.
-- Python and Node.js have no page requests and no WebSockets.
-- twinr does not solve CAPTCHAs, stream bodies or speak HTTP/3.
+- Python and Node.js have no page requests, streaming, cache or WebSockets.
+- twinr does not solve CAPTCHAs, run JavaScript or speak HTTP/3.
 
 ## Guide
 

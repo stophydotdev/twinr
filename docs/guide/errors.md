@@ -100,6 +100,7 @@ When you send a request:
 | `H1`, `H2` | The site broke the rules of HTTP/1.1 or HTTP/2, or dropped the connection |
 | `Http1` | The site speaks only HTTP/1.1 and twinr has no HTTP/1.1 recording of the browser, or the browser cannot open a WebSocket |
 | `BodyBudgetExceeded`, `Cancelled` | A `BodyBudget` was full, or `on_head` stopped the request. Rust only |
+| `Cors` | A page may not read what [another origin answered](requests.md#send-a-pages-own-requests-in-rust) |
 | `NoPage`, `NoSubresources` | A [page's request](requests.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
 | `Json` | A value given to `.json(..)` did not serialize. Rust only |
 | `WebSocket` | A [WebSocket](requests.md#open-a-websocket-in-rust) did not open, or failed. Rust only |

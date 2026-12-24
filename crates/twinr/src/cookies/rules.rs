@@ -2,9 +2,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use url::{Host, Url};
 
-use super::{Context, Cookie, Priority, SameSite, Stored, alive, session_end};
+use super::{Context, Cookie, CookiePartitionKey, Priority, SameSite, Stored, alive, session_end};
 use crate::error::Error;
-use crate::site::{is_trustworthy, registrable};
+use crate::site::{Ancestors, is_trustworthy, registrable};
 
 /// Chrome caps a cookie's lifetime at 400 days from when it is set.
 const MAX_LIFETIME: Duration = Duration::from_hours(400 * 24);
@@ -46,8 +46,8 @@ pub(super) fn goes_to(stored: &Stored, url: &Url, context: Context, now: SystemT
 }
 
 /// Whether `cookie`, set from a URL that is not potentially trustworthy, would overlay a live
-/// `Secure` cookie of the same name: their domains cover one another and its path is at or below
-/// the `Secure` one's. RFC 6265bis and Chrome leave such a `Secure` cookie alone.
+/// `Secure` cookie of the same name and partition: their domains cover one another and its path is
+/// at or below the `Secure` one's. RFC 6265bis and Chrome leave such a `Secure` cookie alone.
 pub(super) fn overlays_secure(cookies: &[Stored], cookie: &Cookie) -> bool {
     let bare = |domain: &str| domain.strip_prefix('.').unwrap_or(domain).to_owned();
     let within = |host: &str, domain: &str| {
@@ -62,17 +62,23 @@ pub(super) fn overlays_secure(cookies: &[Stored], cookie: &Cookie) -> bool {
         let below = below.is_some_and(|rest| {
             rest.is_empty() || kept.path.ends_with('/') || rest.starts_with('/')
         });
-        kept.secure && kept.name == cookie.name && related && below
+        let same = kept.name == cookie.name && kept.partition_key == cookie.partition_key;
+        kept.secure && same && related && below
     })
 }
 
-/// The cookie `line` sets from a response from `url`, or `None` when the rules refuse it.
+/// The cookie `line` sets from a response from `url` to a request made `within` some pages, or
+/// `None` when the rules refuse it.
 ///
 /// `Domain` decides the scope as Chromium's `GetCookieDomainWithString` does: none makes a
 /// host-only cookie; a host with no registrable domain, such as a public suffix or an IP address,
 /// may only name itself, which makes a host-only cookie; any other may name itself or a parent at
 /// or below its registrable domain.
-pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
+pub(super) fn parse(
+    line: &str,
+    (url, within): (&Url, Option<&Ancestors>),
+    now: SystemTime,
+) -> Option<Cookie> {
     let (line, priority) = attributes(line);
     let parsed = cookie::Cookie::parse(line).ok()?;
     let host = url.host_str()?.to_ascii_lowercase();
@@ -102,6 +108,10 @@ pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
         at.duration_since(UNIX_EPOCH)
             .map_or(0.0, |at| at.as_secs_f64())
     };
+    let partition_key = match parsed.partitioned() {
+        Some(true) => Some(CookiePartitionKey::of(url, within)?),
+        Some(false) | None => None,
+    };
     let cookie = Cookie {
         name: parsed.name().to_owned(),
         value: parsed.value().to_owned(),
@@ -116,6 +126,7 @@ pub(super) fn parse(line: &str, url: &Url, now: SystemTime) -> Option<Cookie> {
             cookie::SameSite::None => SameSite::None,
         }),
         priority,
+        partition_key,
     };
     allowed(&cookie, parsed.path() == Some("/")).ok()?;
     (!cookie.secure || is_trustworthy(url)).then_some(cookie)
@@ -171,13 +182,18 @@ pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
     if cookie.domain.len() > MAX_ATTRIBUTE {
         return Err(refuse("the domain is over 1024 bytes"));
     }
+    if let Some(key) = cookie.partition_key.take() {
+        let key = key.normal();
+        let named = key.ok_or_else(|| refuse("the partition's top-level site is not a site"));
+        cookie.partition_key = Some(named?);
+    }
     allowed(&cookie, cookie.path == "/").map_err(refuse)?;
     Ok(cookie)
 }
 
 /// The rules every kept cookie passes: `__Secure-` needs `Secure`; `__Host-` also needs a
 /// host-only scope and an explicit `Path=/`, both prefixes matched case-insensitively as Chrome
-/// checks them; `SameSite=None` needs `Secure`; and no name or value may break the `cookie` header.
+/// checks them; `SameSite=None` and `Partitioned` need `Secure`; and no name or value may break the `cookie` header.
 fn allowed(cookie: &Cookie, explicit_root: bool) -> Result<(), &'static str> {
     let prefixed = |prefix: &str| {
         let head = cookie.name.get(..prefix.len());
@@ -197,6 +213,8 @@ fn allowed(cookie: &Cookie, explicit_root: bool) -> Result<(), &'static str> {
         Err("a __Host- cookie must be Secure, host-only and on Path=/")
     } else if cookie.same_site == Some(SameSite::None) && !cookie.secure {
         Err("a SameSite=None cookie must be Secure")
+    } else if cookie.partition_key.is_some() && !cookie.secure {
+        Err("a Partitioned cookie must be Secure")
     } else if breaks(&cookie.name) || breaks(&cookie.value) || cookie.name.contains('=') {
         Err("a name or value holds ;, CR, LF or NUL, or the name holds =")
     } else {
