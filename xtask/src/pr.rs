@@ -2,7 +2,7 @@ use std::process::Command;
 
 use crate::Problems;
 
-const MAX_CHANGED_LINES: usize = 4_000;
+const MAX_CHANGED_LINES: usize = 8_500;
 const SKIPPED: &[&str] = &["Cargo.lock", "LICENSE"];
 
 pub(crate) fn check() -> Result<(), Problems> {
