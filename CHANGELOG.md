@@ -28,6 +28,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `Session::on_event` and `Tab::on_event` report each request as it starts, goes out, is answered, downloads and ends, and `Session::intercept` and `Tab::intercept` let it go, block it with `Error::Blocked` or answer it. A `fork` and WebSockets are left out.
 - `Attempt::timing` says when a try's DNS lookup, connection, TLS handshake and request happened.
 - `RequestBuilder::body_reader` sends a body while it reads it, holding at most 64 KiB, over HTTP/2 and HTTP/1.1. A body of unknown length goes only with a `Tab::fetch` over HTTP/2, as in Chrome. It fails with `Error::Upload` or `Error::UploadSpent`. `twinr_h2::upload` and `twinr_h2::Request::upload` do the same for one connection.
+- Chrome 158 and 159 on Windows and 159 on macOS. Every Chrome there is now recorded from Google Chrome itself, so a server that asks also gets `sec-ch-ua-platform-version`, and `sec-ch-ua-arch` on macOS, which were left out before.
 - `Load::Audio`, `Video`, `Track`, `Manifest`, `Prefetch` and `SharedWorker`, captured from Chrome 155 to 159 on Linux.
 
 ### Changed

@@ -3,7 +3,7 @@
 One folder per browser, one JSON file per major release. Each profile is checked one of two ways:
 
 - **Byte-captured**: `<major>.capture.json` and its siblings hold the bytes the real browser sent to `twinr-capture`, and a golden test compares twinr's bytes with them.
-- **Checked against a third-party capture**: `third-party.<os>.json` holds what [leyline-http](https://github.com/manaforged/leyline-http)'s tls.peet.ws captures show (JA4, Akamai HTTP/2 fingerprint, user agent, `sec-ch-ua-platform` and header order), and a test compares those fields, not bytes. Chrome on Windows and macOS is checked this way.
+- **Checked against a third-party capture**: `third-party.<os>.json` holds what [leyline-http](https://github.com/manaforged/leyline-http)'s tls.peet.ws captures show (JA4, Akamai HTTP/2 fingerprint, user agent, `sec-ch-ua-platform` and header order), and a test compares those fields, not bytes.
 
  `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS only some versions were captured on, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it, and a `.resumed` one of the ClientHello that resumed TLS. A profile resumes, by `"resumption": true`, only where that capture exists.
 
@@ -19,12 +19,12 @@ Each version runs only on the operating systems it was captured on:
 | `Os` | Versions | OS values from |
 |---|---|---|
 | `Linux` | 155 to 159 | `chrome/os.json`, the Linux builds above |
-| `Windows` | 155 to 157 | `chrome/<major>.windows.json`, from Google Chrome on Windows |
-| `MacOs` | 155 to 158 | `chrome/<major>.macos.json`, from Google Chrome on macOS |
+| `Windows` | 155 to 159 | `chrome/<major>.windows.json`, from Google Chrome on Windows |
+| `MacOs` | 155 to 159 | `chrome/<major>.macos.json`, from Google Chrome on macOS |
 
 `Browser::versions_for(os)` lists them. Asking for any other version on an OS fails with `Error::NoProfile` naming the range there; leaving out the version picks the newest captured on that OS. Nothing falls back to another OS's values.
 
-The Windows and macOS values come from [leyline-http](https://github.com/manaforged/leyline-http)'s raw [tls.peet.ws](https://tls.peet.ws/api/all) captures of each release. For each one a test checks that JA4, the sorted JA3, the Akamai HTTP/2 fingerprint and the order of request headers match the Linux capture of the same major, so only the user agent's platform token, `sec-ch-ua` and `sec-ch-ua-platform` differ. Those captures carry no high-entropy client hints. `sec-ch-ua-full-version-list` names the brands of the captured `sec-ch-ua`, in its order, at the captured build, as the captures of Edge, Brave and Opera show Chromium does. Where the captured user agent settles one, twinr sends it: `sec-ch-ua-arch: "x86"` and `sec-ch-ua-bitness: "64"` on Windows (`Win64; x64`), and `sec-ch-ua-bitness: "64"` on macOS. The rest stay out when a server asks for them with `Accept-CH`, rather than sending a guess: `sec-ch-ua-platform-version` on both, because it differs from machine to machine, and `sec-ch-ua-arch` on macOS, because Chrome reports `Intel Mac OS X` on Apple silicon too. Our own captures, made as [CAPTURING.md](CAPTURING.md) describes, fill them as each release is captured.
+The Windows and macOS values are read from Google Chrome itself on GitHub's `windows-latest` and `macos-latest` (Apple silicon) machines, as [CAPTURING.md](CAPTURING.md) describes, high-entropy client hints included. Each release there sends the same bytes as on Linux but for those values and its patch version, which `full_version` names; landing one that differs otherwise fails, and a golden test compares every one byte for byte. `sec-ch-ua-platform-version` is that machine's: `19.0.0`, which Windows 11 24H2 and Windows Server 2025 both send, and `26.7.3` on macOS. `sec-ch-ua-arch` is `x86` on Windows and `arm` on macOS. To send another machine's, change the persona's `client_hints`.
 
 ## Edge, Brave and Opera
 

@@ -1,21 +1,11 @@
-use std::collections::BTreeMap;
+use std::fs;
 
-use serde_json::Value;
+use twinr_capture::Capture;
 
 use super::{Hints, Unmatched, persona};
-use crate::tests::profiles::{byte_captured, captured, golden_os};
+use crate::tests::os_captures::ours;
+use crate::tests::profiles::{byte_captured, captured, directory, golden_os};
 use crate::{Browser, Error, Os};
-
-const SEEN: [(Os, &str); 2] = [
-    (
-        Os::Windows,
-        include_str!("../../../profiles/chrome/third-party.windows.json"),
-    ),
-    (
-        Os::MacOs,
-        include_str!("../../../profiles/chrome/third-party.macos.json"),
-    ),
-];
 
 fn bundled() -> impl Iterator<Item = (Browser, Os, u16)> {
     let pairs = Browser::ALL
@@ -67,15 +57,15 @@ fn every_bundled_persona_is_picked_by_its_own_user_agent_and_hints() {
 
 #[test]
 fn real_browsers_user_agents_pick_the_persona_captured_from_them() {
-    for (os, text) in SEEN {
-        let seen: BTreeMap<u16, Value> = serde_json::from_str(text).unwrap();
-        for (major, capture) in seen {
-            let agent = capture["user-agent"].as_str().unwrap();
-            let platform = capture["sec-ch-ua-platform"].as_str().unwrap();
-            let hints = headers(&[("sec-ch-ua-platform", platform), ("sec-ch-ua-mobile", "?0")]);
-            let picked = persona(agent, &[hints]).unwrap();
-            assert_eq!(picked.name, format!("chrome-{major}-{os}"));
-        }
+    for (major, os) in ours(Browser::Chrome) {
+        let path = directory(Browser::Chrome).join(format!("{major}.{os}.capture.json"));
+        let capture = Capture::from_json(&fs::read_to_string(path).unwrap()).unwrap();
+        let agent = capture.header("user-agent").unwrap();
+        let sent = ["sec-ch-ua", "sec-ch-ua-platform", "sec-ch-ua-mobile"]
+            .map(|name| (name, capture.header(name).unwrap()));
+        let headful = agent.replace("HeadlessChrome/", "Chrome/");
+        let picked = persona(&headful, &[headers(&sent)]).unwrap();
+        assert_eq!(picked.name, format!("chrome-{major}-{os}"));
     }
     for (browser, major) in byte_captured() {
         let capture = captured(browser, major);
