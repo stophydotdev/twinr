@@ -15,21 +15,15 @@ const BAD_EXTENSION: WebSocketError =
 const BAD_PROTOCOL: WebSocketError =
     WebSocketError::Handshake("a subprotocol not asked for, or none when one was");
 
-/// What a server's `101` settled.
+/// What the server's answer settled.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Accepted {
     pub(super) deflate: Option<Agreed>,
     pub(super) protocol: Option<String>,
 }
 
-/// Checks a `101`'s header `fields` against what the handshake sent: `key`, whether it `offered`
-/// `permessage-deflate`, and the subprotocols it `asked` for.
-pub(super) fn accept(
-    fields: &[Field],
-    key: &str,
-    offered: bool,
-    asked: &[String],
-) -> Result<Accepted, WebSocketError> {
+/// Checks that a `101`'s header `fields` switch to a WebSocket and prove the server read `key`.
+pub(super) fn upgraded(fields: &[Field], key: &str) -> Result<(), WebSocketError> {
     let upgrade = only(fields, "upgrade", NO_UPGRADE)?;
     if !upgrade.is_some_and(|value| value.eq_ignore_ascii_case(b"websocket")) {
         return Err(NO_UPGRADE);
@@ -44,6 +38,16 @@ pub(super) fn accept(
     if accept.is_none_or(|accept| accept[..] != *expected.as_bytes()) {
         return Err(WRONG_ACCEPT);
     }
+    Ok(())
+}
+
+/// Checks an accepting answer's header `fields` against what the handshake sent: whether it
+/// `offered` `permessage-deflate`, and the subprotocols it `asked` for.
+pub(super) fn accept(
+    fields: &[Field],
+    offered: bool,
+    asked: &[String],
+) -> Result<Accepted, WebSocketError> {
     let mut deflate = None;
     for listed in all(fields, "sec-websocket-extensions") {
         let listed = std::str::from_utf8(listed).map_err(|_| BAD_EXTENSION)?;

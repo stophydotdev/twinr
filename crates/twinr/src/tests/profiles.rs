@@ -87,8 +87,11 @@ fn websockets(browser: Browser) -> impl Iterator<Item = String> {
     let captured = every_profile().filter(move |(of, major)| {
         *of == browser && !profile(browser, *major).headers.websocket.is_empty()
     });
-    captured.flat_map(|(_, major)| {
-        ["websocket", "websocket-plain"].map(|kind| format!("{major}.{kind}.capture.json"))
+    captured.flat_map(move |(_, major)| {
+        let h2 = profile(browser, major).headers.websocket_h2;
+        let h2 = h2.map(|_| "websocket-h2");
+        let kinds = ["websocket", "websocket-plain"].into_iter().chain(h2);
+        kinds.map(move |kind| format!("{major}.{kind}.capture.json"))
     })
 }
 

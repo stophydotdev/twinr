@@ -1,9 +1,13 @@
+use std::sync::Arc;
+
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
 use super::super::Charge;
 use super::super::body::{BodyEvent, Events, Whole};
 use super::super::slot;
+use super::super::tunnel::Pipe;
+use super::super::{Opening, Wanted};
 use super::stream::{StreamError, malformed};
 use crate::frame::ErrorCode;
 use crate::{Error, Field};
@@ -26,6 +30,7 @@ pub(super) struct Inbound {
 enum Sink {
     Streaming(Held),
     Buffered(Box<Buffer>),
+    Tunnel(Arc<Pipe>),
 }
 
 /// A streamed body's channel, and what arrived for it since the connection last handed it over:
@@ -90,15 +95,12 @@ fn unpinned(chunk: Bytes) -> Bytes {
 }
 
 impl Inbound {
-    /// A sink for the body, buffered up to `buffer` bytes when set, and the receiving end the
-    /// response's [`Body`](super::super::Body) reads.
-    pub(super) fn new(
-        buffer: Option<usize>,
-        remaining: Option<u64>,
-        charge: Option<Charge>,
-    ) -> (Self, Events) {
-        let (sink, events) = match buffer {
-            None => {
+    /// A sink for the body as it is `wanted`, and the receiving end the response's
+    /// [`Body`](super::super::Body) reads.
+    pub(super) fn new(wanted: Wanted, remaining: Option<u64>) -> (Self, Events) {
+        let (sink, events) = match wanted {
+            Wanted::Tunnel(Opening { pipe, .. }) => (Sink::Tunnel(pipe), Events::Tunnel),
+            Wanted::Streamed(charge) => {
                 let (events, listener) = mpsc::unbounded_channel();
                 let held = Held {
                     events,
@@ -108,7 +110,7 @@ impl Inbound {
                 };
                 (Sink::Streaming(held), Events::Streaming(listener))
             }
-            Some(limit) => {
+            Wanted::Buffered(limit, charge) => {
                 let (done, listener) = slot::channel();
                 let collected = Box::new(Buffer {
                     whole: Bytes::new(),
@@ -147,6 +149,10 @@ impl Inbound {
         }
         let buffer = match &mut self.sink {
             Sink::Streaming(held) => return held.hold(chunk),
+            Sink::Tunnel(pipe) => {
+                pipe.push(&chunk);
+                return Ok(());
+            }
             Sink::Buffered(buffer) => buffer,
         };
         buffer.done.arrived();
@@ -185,7 +191,7 @@ impl Inbound {
     pub(super) fn flush(&mut self) -> Result<(), StreamError> {
         match &mut self.sink {
             Sink::Streaming(held) => held.flush(),
-            Sink::Buffered(_) => Ok(()),
+            Sink::Buffered(_) | Sink::Tunnel(_) => Ok(()),
         }
     }
 
@@ -199,6 +205,7 @@ impl Inbound {
                 let body = buffer.body();
                 drop(buffer.done.send(Ok(Whole { body, trailers })));
             }
+            Sink::Tunnel(pipe) => pipe.end(),
         }
     }
 
@@ -209,6 +216,7 @@ impl Inbound {
                 drop(held.events.send(BodyEvent::Failed(error)));
             }
             Sink::Buffered(buffer) => drop(buffer.done.send(Err(error))),
+            Sink::Tunnel(pipe) => pipe.fail(error),
         }
     }
 }

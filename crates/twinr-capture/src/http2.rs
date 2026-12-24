@@ -1,6 +1,7 @@
 //! The HTTP/2 half of a capture: the client's bytes up to its first request, decoded frame by
 //! frame with `twinr-h2`.
 
+mod connect;
 mod view;
 
 use std::io::{Read, Write};
@@ -14,7 +15,7 @@ use twinr_h2::hpack::{self, HpackError};
 pub use view::{Body, Frame, HeaderBlock, HeaderField, Priority, Representation, Setting};
 
 use crate::Error;
-use crate::answers::Answers;
+use crate::answers::{Answers, Sockets};
 use crate::tls::Hex;
 
 /// The response header block: `:status: 200` from the static table, then `content-type` as a
@@ -29,13 +30,17 @@ const MAX_LIST_SIZE: usize = 1 << 18;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Http2Capture {
     /// Every byte the client sent after the handshake through the frame that completed its first
-    /// header block, or all that arrived when the exchange failed first.
+    /// header block, or its last frame when its page opened a `WebSocket`; all that arrived when the
+    /// exchange failed first.
     pub raw: Hex,
     /// The connection preface as text: `PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n` from every client.
     pub preface: String,
     /// The frames [`Http2Capture::raw`] decodes to, through the first request. A frame that
     /// arrived in part or broke the frame rules is not listed, nor is any frame after the request.
     pub frames: Vec<Frame>,
+    /// The frames after the first request, which only a page that opens a `WebSocket` sends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<Frame>,
 }
 
 impl Http2Capture {
@@ -43,8 +48,11 @@ impl Http2Capture {
     /// verdict is `Ok` when the frames end with a whole, decoded first request, and otherwise
     /// names the first broken rule.
     pub fn decode(raw: Vec<u8>) -> (Self, Result<(), Error>) {
-        let mut client = Client::new();
-        let verdict = first_request(&mut client, &mut raw.as_slice());
+        let (mut client, mut source) = (Client::new(), raw.as_slice());
+        let verdict = first_request(&mut client, &mut source);
+        let first = client.frames.len();
+        while verdict.is_ok() && next_step(&mut client, &mut source).is_ok() {}
+        let after = client.frames.split_off(first);
         let preface = client
             .received
             .get(..PREFACE.len())
@@ -53,6 +61,7 @@ impl Http2Capture {
             preface: String::from_utf8_lossy(preface).into_owned(),
             raw: Hex(raw),
             frames: client.frames,
+            after,
         };
         (capture, verdict)
     }
@@ -71,7 +80,11 @@ pub(crate) fn exchange(
     answers: Answers,
 ) -> (Vec<u8>, Result<(), Error>) {
     let mut client = Client::new();
-    let outcome = serve(stream, &mut client, answers);
+    let outcome = if answers.sockets == Sockets::ExtendedConnect {
+        connect::serve(stream, &mut client)
+    } else {
+        serve(stream, &mut client, answers)
+    };
     let raw = if outcome.is_ok() {
         client.consumed()
     } else {
@@ -320,6 +333,7 @@ impl Client {
         let request = self
             .frames
             .iter_mut()
+            .rev()
             .find_map(|frame| match &mut frame.body {
                 Body::Headers(request) => Some(request),
                 Body::Settings(_) | Body::Increment(_) | Body::Priority(_) | Body::Payload(_) => {

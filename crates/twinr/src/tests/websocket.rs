@@ -1,4 +1,5 @@
 mod closing;
+mod extended;
 mod handshake;
 mod hostile;
 mod messages;

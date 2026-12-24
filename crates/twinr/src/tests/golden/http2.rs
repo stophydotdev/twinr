@@ -1,5 +1,5 @@
 use twinr_capture::Capture;
-use twinr_capture::http2::{Frame, HeaderBlock, HeaderField};
+use twinr_capture::http2::{Frame, HeaderBlock, HeaderField, Representation};
 use twinr_h2::hpack::huffman_len;
 
 /// `field` as twinr sends it to the test's server on `port`: the captured `authority`, in the
@@ -28,6 +28,7 @@ fn grown(ours: &[HeaderField], golden: &[HeaderField]) -> isize {
     };
     ours.iter()
         .zip(golden)
+        .filter(|(_, captured)| captured.hpack != Representation::Indexed)
         .filter(|(sent, captured)| sent.value != captured.value)
         .map(|(sent, captured)| coded(sent) - coded(captured))
         .sum()
@@ -45,9 +46,13 @@ fn without_racy_settings_acks(frames: &[Frame]) -> Vec<&Frame> {
 pub(super) fn compare(ours: &Capture, golden: &Capture, port: u16) {
     let (ours, golden) = (ours.http2.as_ref().unwrap(), golden.http2.as_ref().unwrap());
     assert_eq!(ours.preface, golden.preface);
+    compare_frames(&ours.frames, &golden.frames, port);
+}
+
+pub(super) fn compare_frames(ours: &[Frame], golden: &[Frame], port: u16) {
     let (sent_frames, golden_frames) = (
-        without_racy_settings_acks(&ours.frames),
-        without_racy_settings_acks(&golden.frames),
+        without_racy_settings_acks(ours),
+        without_racy_settings_acks(golden),
     );
     let head = |frame: &&Frame| (frame.kind, frame.name.clone(), frame.flags, frame.stream_id);
     let heads = |frames: &[&Frame]| frames.iter().map(head).collect::<Vec<_>>();

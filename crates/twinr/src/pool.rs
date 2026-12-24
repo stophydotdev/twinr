@@ -12,6 +12,9 @@ use crate::proxy::Proxy;
 use http1::Http1Conns;
 pub(crate) use http1::Lease;
 
+/// The least time between looks at whether a busy connection has gone idle.
+const BUSY_CHECK: Duration = Duration::from_secs(1);
+
 /// A scheme, host and port, as Chrome groups connections.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Origin {
@@ -118,7 +121,7 @@ impl Pool {
     pub(crate) fn checkout(&self, route: &Route) -> Checkout<'_> {
         let mut state = self.0.lock();
         let now = Instant::now();
-        state.sweep(now, self.0.idle);
+        state.sweep(now, &self.0);
         match state.entries.get_mut(route) {
             Some(Entry::Open { client, used }) if client.is_open() => {
                 *used = now;
@@ -135,6 +138,22 @@ impl Pool {
             pool: self,
             route,
             _done: done,
+        })
+    }
+
+    /// The open HTTP/2 connection on `route` whose server allows extended `CONNECT`, if there is
+    /// one: Chrome neither dials nor waits for one to open a WebSocket on.
+    pub(crate) fn tunneling(&self, route: &Route) -> Option<Client> {
+        let mut state = self.0.lock();
+        let now = Instant::now();
+        state.sweep(now, &self.0);
+        let Some(Entry::Open { client, used }) = state.entries.get_mut(route) else {
+            return None;
+        };
+        let found = client.is_open() && client.allows_tunnels();
+        found.then(|| {
+            *used = now;
+            client.clone()
         })
     }
 }
@@ -167,13 +186,25 @@ impl Shared {
     }
 }
 
+/// When an HTTP/2 connection last carried a request, or `None` while it carries one, a WebSocket
+/// included. `used` is when a request last took it, which its driver may not have seen yet.
+fn idle_from(client: &Client, used: Instant) -> Option<Instant> {
+    client.idle_since().map(|since| since.max(used))
+}
+
 impl State {
-    fn sweep(&mut self, now: Instant, idle: Duration) {
+    /// Closes what sat idle for too long, then what is past the most a pool keeps idle: an HTTP/2
+    /// connection turns idle in its driver, which tells no pool.
+    fn sweep(&mut self, now: Instant, &Shared { idle, max, .. }: &Shared) {
         self.entries.retain(|_, entry| match entry {
             Entry::Dialing(_) => true,
-            Entry::Open { client, used } => client.is_open() && now.duration_since(*used) < idle,
+            Entry::Open { client, used } => {
+                let from = idle_from(client, *used);
+                client.is_open() && from.is_none_or(|from| now.duration_since(from) < idle)
+            }
             Entry::Http1(conns) => conns.sweep(now, idle),
         });
+        self.evict(max);
     }
 
     fn start_sweeping(state: &mut MutexGuard<'_, Self>, shared: &Arc<Shared>) {
@@ -181,19 +212,6 @@ impl State {
             state.sweeping = true;
             tokio::spawn(sweep(Arc::downgrade(shared)));
         }
-    }
-
-    /// Each idle connection by when it was last used: an HTTP/2 one per route, and every idle
-    /// HTTP/1.1 one.
-    fn open(&self) -> impl Iterator<Item = (&Route, Instant)> {
-        self.entries.iter().flat_map(|(route, entry)| {
-            let used: Vec<Instant> = match entry {
-                Entry::Open { used, .. } => vec![*used],
-                Entry::Http1(conns) => conns.idle.iter().map(|(_, used)| *used).collect(),
-                Entry::Dialing(_) => Vec::new(),
-            };
-            used.into_iter().map(move |used| (route, used))
-        })
     }
 
     /// Closes the least recently used idle connections past `max`: an HTTP/2 origin's, or an
@@ -210,7 +228,7 @@ impl State {
 
     fn idle_count(&self) -> usize {
         let count = |entry: &Entry| match entry {
-            Entry::Open { .. } => 1,
+            Entry::Open { client, .. } => usize::from(client.idle_since().is_some()),
             Entry::Http1(conns) => conns.idle.len(),
             Entry::Dialing(_) => 0,
         };
@@ -221,7 +239,7 @@ impl State {
     /// first, since connections are parked last.
     fn oldest_idle(&self) -> Option<Route> {
         let used = |entry: &Entry| match entry {
-            Entry::Open { used, .. } => Some(*used),
+            Entry::Open { client, used } => idle_from(client, *used),
             Entry::Http1(conns) => conns.idle.first().map(|(_, used)| *used),
             Entry::Dialing(_) => None,
         };
@@ -240,10 +258,16 @@ impl State {
     }
 
     fn next_idle(&mut self, idle: Duration) -> Option<Instant> {
-        let next = self
-            .open()
-            .filter_map(|(_, used)| used.checked_add(idle))
-            .min();
+        let now = Instant::now();
+        let first = |entry: &Entry| match entry {
+            Entry::Open { client, used } => match idle_from(client, *used) {
+                Some(from) => from.checked_add(idle),
+                None => now.checked_add(idle.max(BUSY_CHECK)),
+            },
+            Entry::Http1(conns) => conns.idle.first()?.1.checked_add(idle),
+            Entry::Dialing(_) => None,
+        };
+        let next = self.entries.values().filter_map(first).min();
         self.sweeping = next.is_some();
         next
     }
@@ -259,7 +283,7 @@ async fn sweep(pool: Weak<Shared>) {
         };
         tokio::time::sleep_until(next.into()).await;
         if let Some(shared) = pool.upgrade() {
-            shared.lock().sweep(Instant::now(), shared.idle);
+            shared.lock().sweep(Instant::now(), &shared);
         }
     }
 }

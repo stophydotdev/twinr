@@ -19,3 +19,5 @@ It prints whether headful sent the same as headless on each OS, runs the golden 
 ## WebSockets
 
 `<major>.websocket.capture.json` and `<major>.websocket-plain.capture.json` hold the handshake over TLS and over plain `http`, and the frames sent after it. The workflow does not record them yet. Start `twinr-capture --http1 --browser "$(chrome --version)"`, open `https://localhost:<port>/websocket` and `http://h1.test:<port>/websocket` with the flags `xtask/src/profiles/record.rs` passes, and keep the two captures whose path is `/chat?room=1`: that handshake fills every slot. `twinr-capture profile` copies the `websocket` template from the base profile, so a new release needs the capture for the golden test to check it.
+
+`<major>.websocket-h2.capture.json` holds the same page over HTTP/2, through a proxy, from a server that allows extended `CONNECT`. It leaves out the ClientHello and its fingerprints, which `<major>.capture.json` has. The sizes a 17,000-byte message is cut into were read from Chrome 159 and are in the test `a_large_message_is_cut_into_data_frames_where_chrome_cuts_it`.

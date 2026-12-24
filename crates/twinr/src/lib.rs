@@ -42,8 +42,6 @@
 //! - An `http://` URL is never upgraded to `https`: HSTS and Chrome's HTTPS-Upgrades are not
 //!   modelled, and through a proxy it goes in a `CONNECT` tunnel where Chrome sends the proxy an
 //!   absolute-form request. Only the proxy sees that difference.
-//! - A WebSocket always gets its own HTTP/1.1 connection: Chrome opens one over an HTTP/2
-//!   connection it already has when the server allows extended `CONNECT` (RFC 8441).
 //! - A redirect's HTTP/1.1 body is not drained: unless it is empty, its connection closes rather
 //!   than going back to the pool.
 
@@ -94,7 +92,9 @@ pub use hints::HintMemory;
 pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
-pub use persona::{HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources};
+pub use persona::{
+    HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources, WebSocketH2,
+};
 pub use redirect::RedirectPolicy;
 pub use request::RequestBuilder;
 pub use resolver::Resolver;
