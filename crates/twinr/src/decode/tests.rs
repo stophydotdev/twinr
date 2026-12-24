@@ -170,3 +170,19 @@ fn a_zstd_frame_that_does_not_match_its_checksum_is_refused() {
         Err(Error::Decode { .. })
     ));
 }
+
+#[test]
+fn a_zstd_frame_is_refused_over_its_checksum_size_and_reserved_bit_under_another_coding_too() {
+    let stacked = b"\x28\xb5\x2f\xfd\x24\x0a\x51\0\0\x8f\x02\x80hello\n\x03\0\0\0\0";
+    let empty = b"\x28\xb5\x2f\xfd\x24\0\x01\0\0\x99\xe9\xd8\x51";
+    let short = b"\x28\xb5\x2f\xfd\x24\x01\x01\0\0\x99\xe9\xd8\x51";
+    let long = b"\x28\xb5\x2f\xfd\x20\x01\x11\0\0ab";
+    let reserved = b"\x28\xb5\x2f\xfd\x2c\0\x01\0\0\x99\xe9\xd8\x51";
+    assert_eq!(streamed([&empty[..]], false).unwrap(), b"");
+    for body in [&short[..], long, reserved] {
+        let refused = streamed([body], false);
+        assert!(matches!(refused, Err(Error::Decode { .. })), "{refused:?}");
+    }
+    let refused = decoded(stacked.to_vec(), "br, zstd");
+    assert!(matches!(refused, Err(Error::Decode { .. })), "{refused:?}");
+}

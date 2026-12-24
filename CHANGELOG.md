@@ -23,6 +23,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: 10 to 25% less CPU per page.
 - An idle session holds about 20 KiB, its TLS tickets included, from 47 KiB (`bench/clients/twinr idle`, 100 sessions): an HTTP/2 connection frees its read and write buffers while no request is open, live sessions with an equal persona and `accept-language` share one copy of both, and an HPACK table entry no longer keeps the whole read buffer it arrived in.
 
+### Fixed
+
+- A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
+
 Earlier releases are in [CHANGELOG-0.2.md](CHANGELOG-0.2.md) and [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 [Unreleased]: https://github.com/stophydotdev/twinr/compare/v0.2.0...HEAD
