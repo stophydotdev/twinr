@@ -5,11 +5,13 @@ mod body;
 mod conn;
 mod head;
 mod parse;
+#[cfg(test)]
+mod properties;
 
 use std::io;
 
 pub(crate) use body::Body;
-pub(crate) use conn::Conn;
+pub(crate) use conn::{Conn, Stream};
 pub(crate) use head::{encode, is_token, ordered, template};
 
 /// Why an HTTP/1.1 exchange failed.

@@ -14,7 +14,7 @@
 //!     .build()?;
 //! while let Some(page) = crawl.next().await {
 //!     let page = page?;
-//!     println!("{} {:?}", page.response.url, page.response.verdict);
+//!     println!("{} {:?}", page.response.url, page.response.verdict());
 //! }
 //! crawl.save("shop.ckpt").await?;
 //! let resumed = Crawl::resume(&session, "shop.ckpt").await?;
@@ -197,7 +197,7 @@ pub struct Crawl {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Page {
-    /// The response the page ended on, with its verdict.
+    /// The response the page ended on.
     pub response: Response,
     /// How many links away from a seed or sitemap it is.
     pub depth: usize,

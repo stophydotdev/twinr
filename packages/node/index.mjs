@@ -42,4 +42,9 @@ export const {
   InvalidHeaderError,
   CookieError,
   CheckpointError,
+  NoPageError,
+  NoSubresourcesError,
+  CorsError,
+  JsonError,
+  WebSocketError,
 } = twinr;

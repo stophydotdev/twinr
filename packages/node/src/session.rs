@@ -36,7 +36,8 @@ pub struct SessionOptions {
     /// An exact `accept-language`, which must prefer the locale.
     pub accept_language: Option<String>,
     /// A proxy every connection goes through: `http://`, `socks5://` (names resolved here) or
-    /// `socks5h://` (names resolved by the proxy), as `scheme://[user:password@]host:port`.
+    /// `socks5h://` (names resolved by the proxy only when
+    /// private addresses are allowed), as `scheme://[user:password@]host:port`.
     pub proxy: Option<String>,
     /// PEM certificates trusted as roots in place of the Chrome Root Store twinr bundles and
     /// verifies with by default on every OS.

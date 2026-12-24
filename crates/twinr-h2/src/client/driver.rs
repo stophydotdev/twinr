@@ -13,7 +13,8 @@ use super::Command;
 use super::conn::{Conn, refuse};
 use crate::Error;
 
-const READ_CHUNK: usize = 16 * 1024;
+/// Room for one whole TLS record, 16 KiB and its overhead.
+const READ_CHUNK: usize = 16 * 1024 + 320;
 const COMMAND_BUDGET: usize = 64;
 const READ_PAUSE: usize = 1 << 20;
 
@@ -75,6 +76,11 @@ impl<T> Driver<T> {
         let frames = FRAMES_PER_POLL - self.frames_left;
         (bytes + self.read_buf.len(), streams, frames)
     }
+
+    /// Bytes the connection's buffers have allocated, used or not.
+    pub(super) fn allocated(&self) -> usize {
+        self.read_buf.capacity() + self.conn.allocated()
+    }
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
@@ -95,6 +101,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
         driver.deferred = false;
         driver.frames_left = FRAMES_PER_POLL;
         while !driver.is_closing() && driver.frames_left > 0 && driver.step(cx) {}
+        driver.conn.note_idle();
         if !driver.is_closing() && driver.frames_left == 0 {
             cx.waker().wake_by_ref();
         }
@@ -156,6 +163,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
     fn poll_io(&mut self, cx: &mut Context<'_>) -> bool {
         self.read_buf.reserve(READ_CHUNK);
         let Poll::Ready(read) = pin!(self.io.read_buf(&mut self.read_buf)).poll(cx) else {
+            self.release_idle_buffers();
             return false;
         };
         match read {
@@ -167,6 +175,15 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
             Err(error) => self.peer_gone(Some(Error::Io(error.into()))),
         }
         true
+    }
+
+    /// Frees the buffers of a connection with no request open but tunnels; one with requests
+    /// keeps them for its next read.
+    fn release_idle_buffers(&mut self) {
+        if self.conn.only_tunnels() && self.read_buf.is_empty() {
+            self.read_buf = BytesMut::new();
+            self.conn.release_buffers();
+        }
     }
 
     fn on_bytes(&mut self) {

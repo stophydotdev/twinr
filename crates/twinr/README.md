@@ -5,8 +5,8 @@
 An HTTP client for Rust that sends the same bytes as a real browser. Use it when a page loads in your browser but your code gets a 403.
 
 - **Looks like the browser it names.** The TLS handshake, HTTP/2 frames, header order and client hints are those of Chrome, Edge, Brave, Opera, Firefox or Safari.
-- **Tells you when you are blocked.** Every response has a verdict, which names the bot wall that answered instead of the page.
-- **Fast.** 103,000 requests per second on one session, for 17 µs of CPU each.
+- **Tells you when you are blocked.** Ask any response for its verdict, which names the bot wall that answered instead of the page.
+- **Fast.** 103,000 requests per second on one session, for 17 µs of CPU each, measured before 0.2.0.
 - **Bounded.** Limits on time, size, connections and memory, and private addresses refused after every redirect.
 - **A crawler,** with `robots.txt`, sitemaps, and a file to go on from.
 
@@ -29,7 +29,7 @@ async fn main() -> Result<(), twinr::Error> {
         .os(Os::Linux)
         .build()?;
     let page = session.get("https://quotes.toscrape.com").send().await?;
-    match page.verdict {
+    match page.verdict() {
         Verdict::Ok => println!("{}", page.text()),
         Verdict::Walled { vendor, signal } => println!("blocked by {vendor:?}: {signal}"),
         Verdict::Throttled { retry_after } => println!("too fast, wait {retry_after:?}"),
@@ -56,14 +56,19 @@ You get the newest unless you set `version`. If twinr cannot send a browser's TL
 | `Session::builder()` | The browser, proxy, language, limits, and what sessions share |
 | `session.get(url).send()` | One request, with its own `timeout`, `header_timeout`, `max_body_size`, `proxy` and `on_head` |
 | `session.tab()` | A tab that remembers its page, so links and forms send what a browser sends |
+| `tab.fetch`, `tab.load`, `tab.frame` | [The requests the open page makes](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust). Chrome only, with its CORS rules and preflights |
+| `.stream()` | [The body as it arrives](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust), or the events of a `text/event-stream` |
+| `Session::builder().cache(bytes)` | [Chrome's HTTP cache](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#keep-responses-in-a-cache-in-rust), off unless you ask |
+| `session.websocket(url, page)` | [A WebSocket](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#open-a-websocket-in-rust), as a script on `page` opens one. Chrome, Edge, Brave and Opera |
 | `Limiter` | Learns how many requests at once each site takes. Share it between sessions |
 | `BodyBudget` | One memory limit for the bodies of all sessions |
 | `HintMemory`, `Resolver` | What sites asked for, and DNS answers, shared between sessions |
+| `page.verdict()` | Whether a wall, a refusal, a throttle or an empty page answered. It reads the page at each call |
 | `twinr::verdict` | Judges a response from any client |
 | `page.attempts` | Every try, with its protocol, time to headers and bytes |
 | `twinr::crawl` | The crawler, behind the feature `crawl` |
 
-[`examples/`](https://github.com/stophydotdev/twinr/tree/main/crates/twinr/examples) has a request with its verdict, a proxy that keeps its exit, a fork with imported cookies and a crawl. [docs.rs](https://docs.rs/twinr) lists every item.
+[`examples/`](https://github.com/stophydotdev/twinr/tree/main/crates/twinr/examples) has a request with its verdict, a proxy that keeps its exit, a fork with imported cookies, a WebSocket and a crawl. [docs.rs](https://docs.rs/twinr) lists every item.
 
 ## Why some parts are its own
 
@@ -79,7 +84,7 @@ A common crate would change what twinr sends or accepts:
 - [Quick start](https://github.com/stophydotdev/twinr/blob/main/docs/guide/quick-start.md): installing, and reading a first page
 - [Choosing the browser](https://github.com/stophydotdev/twinr/blob/main/docs/guide/browsers.md): which browsers, versions and systems, and the language
 - [Knowing when a site blocked you](https://github.com/stophydotdev/twinr/blob/main/docs/guide/verdicts.md): the five verdicts, and what to do about each
-- [Requests and responses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md): headers, forms, JSON, text and redirects
+- [Requests and responses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md): headers, forms, JSON, text, redirects, page requests and WebSockets
 - [Cookies and logins](https://github.com/stophydotdev/twinr/blob/main/docs/guide/cookies.md): saving them, and taking over from a real browser
 - [Proxies](https://github.com/stophydotdev/twinr/blob/main/docs/guide/proxies.md): one per session, with its language
 - [Many requests at once](https://github.com/stophydotdev/twinr/blob/main/docs/guide/many-requests.md): parallel requests, and a limit for each site

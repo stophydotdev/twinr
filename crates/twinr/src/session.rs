@@ -8,8 +8,10 @@ use twinr_tls::TlsConnector;
 use url::{Position, Url};
 
 use crate::budget::{BodyBudget, Charged, Reservation};
-use crate::builder::{Limits, SessionBuilder};
+use crate::builder::{Limits, SessionBuilder, Templates};
+use crate::cache::Cache;
 use crate::cookies::{Cookie, Jar};
+use crate::cors::Leaves;
 use crate::error::Error;
 use crate::hints::{AcceptCh, is_client_hint, send_late};
 use crate::http1;
@@ -23,6 +25,7 @@ use crate::request::RequestBuilder;
 use crate::resolver::Names;
 use crate::response::{Answer, Body};
 use crate::site::is_trustworthy;
+use crate::subresource::framed;
 use line::Line;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
@@ -36,21 +39,15 @@ use line::Line;
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
     pub(crate) jar: Arc<Jar>,
+    pub(crate) cache: Option<Arc<Cache>>,
 }
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
 
 pub(crate) struct Inner {
-    pub(crate) persona: Persona,
+    pub(crate) persona: Arc<Persona>,
     pub(crate) locale: Locale,
-    pub(crate) template: Template,
-    /// The persona's `navigation_post` template, empty when `POST` follows `template`.
-    pub(crate) post_template: Template,
-    pub(crate) http1: Template,
-    pub(crate) http1_insecure: Template,
-    /// The persona's `POST` templates over HTTP/1.1, each empty when `POST` follows the other.
-    pub(crate) http1_post: Template,
-    pub(crate) http1_insecure_post: Template,
+    pub(crate) templates: Arc<Templates>,
     pub(crate) connector: Arc<TlsConnector>,
     pub(crate) proxy: Option<Arc<Proxy>>,
     pub(crate) names: Names,
@@ -59,7 +56,9 @@ pub(crate) struct Inner {
     pub(crate) body_budget: Option<BodyBudget>,
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
+    pub(crate) tickets: TicketCache,
     pub(crate) hints: AcceptCh,
+    pub(crate) leaves: Leaves,
     pub(crate) redirects: crate::RedirectPolicy,
     pub(crate) sensitive_headers: Vec<String>,
 }
@@ -84,8 +83,10 @@ impl Session {
         &self.inner.locale
     }
 
-    /// A session with its own empty cookie jar that shares everything else with this one: the
-    /// persona, connections, proxy, resolver, limits, body budget, limiter and client hint memory.
+    /// A session with its own empty cookie jar, and its own empty
+    /// [`cache`](SessionBuilder::cache) when this one has a cache, that shares everything else
+    /// with this one: the persona, connections, TLS tickets, proxy, resolver, limits, body budget,
+    /// limiter, client hint memory and the leave CORS preflights were given.
     /// Cookies either one keeps, by `set-cookie` or [`import_cookies`](Self::import_cookies), are
     /// never sent by the other, so independent callers can share warm connections without sharing
     /// cookies.
@@ -94,6 +95,7 @@ impl Session {
         Self {
             inner: Arc::clone(&self.inner),
             jar: Arc::default(),
+            cache: self.cache.as_deref().map(Cache::fork),
         }
     }
 
@@ -102,7 +104,13 @@ impl Session {
         self.request("GET", url)
     }
 
-    /// A navigation to `url` with `method`, such as `POST` for a form.
+    /// A `POST` navigation to `url`.
+    pub fn post(&self, url: &str) -> RequestBuilder {
+        self.request("POST", url)
+    }
+
+    /// A navigation to `url` with `method`. `delete`, `get`, `head`, `options`, `post` and `put` are
+    /// sent in uppercase, as browsers send them.
     pub fn request(&self, method: &str, url: &str) -> RequestBuilder {
         RequestBuilder::new(self.clone(), method, url)
     }
@@ -135,6 +143,12 @@ impl fmt::Debug for Session {
     }
 }
 
+/// The `content-length` of a request that has a body or whose method calls for one.
+fn content_length(hop: &Hop) -> Option<Field> {
+    let sized = !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT");
+    sized.then(|| Field::new("content-length", hop.body.len().to_string()))
+}
+
 impl Inner {
     pub(crate) fn reserve_body(&self) -> Option<Reservation> {
         self.body_budget.as_ref().map(BodyBudget::nothing)
@@ -153,36 +167,50 @@ impl Inner {
         let Outgoing {
             mut fields,
             hints_late,
+            page,
+            framed: frame,
+            private,
             max_body,
             proxy,
             charged,
+            placed,
             progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
         let route = Route {
             origin,
             proxy: proxy.cloned(),
+            private,
         };
         let line = self.line(&route, &hop.url).await?;
         progress.connection = Some(line.connection());
-        let framed = self.hints.frame_fields(&hop.url, &self.persona, &fields);
-        let late: Vec<Bytes> = framed.iter().map(|field| field.name.clone()).collect();
-        fields.extend(framed);
-        if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
-            fields.push(Field::new("content-length", hop.body.len().to_string()));
-        }
+        let late = if page.is_some() || frame.is_some() {
+            Vec::new()
+        } else {
+            self.hints.frame_fields(&hop.url, &self.persona, &fields)
+        };
+        fields.extend(late.iter().cloned());
+        fields.extend(content_length(hop));
         let (authority, path) = pseudo_headers(&hop.url);
-        let is_late =
-            |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
+        let is_late = |field: &Field| {
+            is_client_hint(field) && (hints_late || late.iter().any(|late| late.name == field.name))
+        };
         let navigation = self.navigation_template(&hop.method);
+        let placed = |headers| placed.among(headers, self.reloads_first());
         let (conn, lease) = match line {
             Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
-                let headers = send_late(http1::ordered(navigation, &[], fields), is_late);
+                let mut headers = match page {
+                    Some(page) => page.h2(navigation, fields),
+                    None => send_late(http1::ordered(navigation, &[], fields), is_late),
+                };
+                framed(&self.persona, None, (&mut headers, frame));
+                let headers = placed(headers);
                 let hints = hint_names(&headers);
                 let request = Request {
                     headers,
                     body: hop.body.clone(),
+                    weight: page.map(|page| page.kind.weight),
                     ..Request::new(hop.method.clone(), "https", authority, path)
                 };
                 let charge = charged.map(Charged::h2);
@@ -195,7 +223,13 @@ impl Inner {
         };
         fields.push(Field::new("host", authority));
         let template = self.http1_template(&hop.method, &hop.url, &route.origin)?;
-        let headers = send_late(http1::ordered(template, navigation, fields), is_late);
+        let trustworthy = is_trustworthy(&hop.url);
+        let mut headers = match page {
+            Some(page) => page.http1(trustworthy, template, fields),
+            None => send_late(http1::ordered(template, navigation, fields), is_late),
+        };
+        framed(&self.persona, Some(trustworthy), (&mut headers, frame));
+        let headers = placed(headers);
         let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
         *sent = Some(Instant::now());
         let park = Box::new(move |parked| lease.put(parked));
@@ -210,23 +244,32 @@ impl Inner {
         Ok(Exchanged { response, hints })
     }
 
+    /// Whether the persona's browser writes a reload's `cache-control` ahead of its other headers:
+    /// its navigations then have a slot for it.
+    fn reloads_first(&self) -> bool {
+        let mut slots = self.templates.navigation.iter();
+        slots.any(|(name, _)| name == "cache-control")
+    }
+
     /// The HTTP/2 template a navigation by `method` follows: the persona's `POST` one when it has
     /// one, else its navigation template.
     fn navigation_template(&self, method: &str) -> &Template {
-        if method == "POST" && !self.post_template.is_empty() {
-            &self.post_template
+        let templates = &self.templates;
+        if method == "POST" && !templates.navigation_post.is_empty() {
+            &templates.navigation_post
         } else {
-            &self.template
+            &templates.navigation
         }
     }
 
     /// The HTTP/1.1 template for a navigation by `method` to `url`: the plain `http` one unless
     /// the origin is potentially trustworthy, and its `POST` one when the persona has one.
     fn http1_template(&self, method: &str, url: &Url, origin: &Origin) -> Result<&Template, Error> {
+        let templates = &self.templates;
         let (get, post) = if is_trustworthy(url) {
-            (&self.http1, &self.http1_post)
+            (&templates.http1, &templates.http1_post)
         } else {
-            (&self.http1_insecure, &self.http1_insecure_post)
+            (&templates.http1_insecure, &templates.http1_insecure_post)
         };
         let template = if method == "POST" && !post.is_empty() {
             post
@@ -261,4 +304,7 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 mod line;
+mod tickets;
+mod websocket;
 mod wire;
+pub(crate) use tickets::TicketCache;

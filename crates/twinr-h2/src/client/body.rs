@@ -36,6 +36,8 @@ pub(super) struct Whole {
 pub(super) enum Events {
     Streaming(mpsc::UnboundedReceiver<BodyEvent>),
     Buffered(slot::Receiver<Result<Whole, Error>>),
+    /// Read through the stream's [`Tunnel`](super::Tunnel).
+    Tunnel,
 }
 
 /// A response body, arriving chunk by chunk, or whole from [`Client::send_buffered`].
@@ -78,6 +80,7 @@ impl Body {
                 Ok(Err(error)) => Some(Err(error)),
                 Err(_) => Some(Err(Error::Closed)),
             },
+            Events::Tunnel => return None,
         };
         self.events = None;
         ended
@@ -120,7 +123,7 @@ impl Body {
     fn last_arrival(&self) -> Option<Instant> {
         match &self.events {
             Some(Events::Buffered(whole)) => whole.arrived(),
-            Some(Events::Streaming(_)) | None => None,
+            Some(Events::Streaming(_) | Events::Tunnel) | None => None,
         }
     }
 
@@ -160,7 +163,7 @@ impl Drop for Body {
         if let Some(events) = self.events.take() {
             let unread = match events {
                 Events::Streaming(events) => Some(events),
-                Events::Buffered(_) => None,
+                Events::Buffered(_) | Events::Tunnel => None,
             };
             self.commands
                 .send(Command::Dropped(self.stream_id, unread))

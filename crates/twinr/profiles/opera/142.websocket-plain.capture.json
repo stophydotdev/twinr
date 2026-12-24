@@ -1,0 +1,11 @@
+{
+  "browser": "142.0.6098.45",
+  "http2": null,
+  "http1": [
+    {
+      "head": "GET /chat?room=1 HTTP/1.1\r\nHost: h1.test:38834\r\nConnection: Upgrade\r\nPragma: no-cache\r\nCache-Control: no-cache\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 OPR/142.0.0.0\r\nUpgrade: websocket\r\nOrigin: http://h1.test:38834\r\nSec-WebSocket-Version: 13\r\nAccept-Encoding: gzip, deflate\r\nAccept-Language: en-US,en;q=0.9\r\nCookie: twinr=1\r\nSec-WebSocket-Key: 4YQSjkScf+qpkhqkjIuqaA==\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\nSec-WebSocket-Protocol: chat, v2\r\n\r\n",
+      "body": "c187a7d1a56d6d9968a46ed6a5c18557900e4e9d901f4e57c18af79fdc44ddb61388dccdc47dd39fc28653f1bf6e3191db945cf18886fc8dc69bff65a2f492e8"
+    }
+  ],
+  "error": null
+}

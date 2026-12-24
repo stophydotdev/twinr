@@ -92,6 +92,8 @@ pub(super) fn templates(
         http1_insecure: Vec::new(),
         http1_post: Vec::new(),
         http1_insecure_post: Vec::new(),
+        websocket: base.websocket.clone(),
+        websocket_h2: base.websocket_h2.clone(),
     })
 }
 

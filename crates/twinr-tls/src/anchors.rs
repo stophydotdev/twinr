@@ -87,32 +87,37 @@ pub fn warm_anchors() {
     LazyLock::force(&PARSED);
 }
 
+/// The certificates behind those of `ids` twinr knows.
+pub(crate) fn certificates(ids: &[TrustAnchorId]) -> Vec<X509> {
+    let wanted = wire_hex(ids);
+    let found = wanted
+        .iter()
+        .filter_map(|hex| PARSED.iter().find(|(id, _)| id == hex));
+    found.map(|(_, certificate)| certificate.clone()).collect()
+}
+
 /// Offers the certificate behind each of `ids` that twinr knows as an extra intermediate in
 /// every verification the connector runs. They are picked from [`PARSED`] at the first
 /// verification, so building a connector parses none.
 pub(crate) fn install(builder: &mut SslContextBuilder, ids: &[TrustAnchorId]) {
-    let wanted: Vec<String> = (ids.iter())
-        .map(|id| {
-            id.0.iter().fold(String::new(), |mut hex, byte| {
-                write!(hex, "{byte:02x}").ok();
-                hex
-            })
-        })
-        .filter(|hex| ANCHORS.iter().any(|(known, _)| known == hex))
-        .collect();
-    if wanted.is_empty() {
+    let mut wanted = wire_hex(ids).into_iter();
+    if !wanted.any(|hex| ANCHORS.iter().any(|(known, _)| *known == hex)) {
         return;
     }
-    let chosen = OnceLock::new();
+    let (ids, chosen) = (ids.to_vec(), OnceLock::new());
     builder.set_cert_verify_callback(move |context| {
-        let extra: &Vec<X509> = chosen.get_or_init(|| {
-            let found = wanted
-                .iter()
-                .filter_map(|hex| PARSED.iter().find(|(id, _)| id == hex));
-            found.map(|(_, certificate)| certificate.clone()).collect()
-        });
-        ffi::verify_with_intermediates(context, extra)
+        ffi::verify_with_intermediates(context, chosen.get_or_init(|| certificates(&ids)))
     });
+}
+
+fn wire_hex(ids: &[TrustAnchorId]) -> Vec<String> {
+    let hex = |id: &TrustAnchorId| {
+        id.0.iter().fold(String::new(), |mut hex, byte| {
+            write!(hex, "{byte:02x}").ok();
+            hex
+        })
+    };
+    ids.iter().map(hex).collect()
 }
 
 #[cfg(test)]

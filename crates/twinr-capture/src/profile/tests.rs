@@ -10,6 +10,8 @@ pub(super) const CAPTURED_156: [&str; 2] = [
     include_str!("../../../twinr/profiles/chrome/156.capture.json"),
     include_str!("../../../twinr/profiles/chrome/156.capture-2.json"),
 ];
+pub(super) const RESUMED_156: &str =
+    include_str!("../../../twinr/profiles/chrome/156.resumed.capture.json");
 
 pub(super) fn capture(text: &str) -> Capture {
     Capture::from_json(text).unwrap()
@@ -73,12 +75,13 @@ pub(super) fn asked_for_hints(navigation: &Capture, profile: &str) -> Capture {
     repeated
 }
 
-fn without_http1(profile: &str) -> Value {
+fn navigations_only(profile: &str) -> Value {
     let mut profile = json(profile);
     let headers = profile["headers"].as_object_mut().unwrap();
     for template in ["http1", "http1_insecure"] {
         headers.remove(template).unwrap();
     }
+    profile.as_object_mut().unwrap().remove("subresources");
     profile
 }
 
@@ -86,10 +89,12 @@ fn without_http1(profile: &str) -> Value {
 fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
     let [first, second] = CAPTURED_156.map(capture);
     let hinted = asked_for_hints(&first, CHROME_156);
-    let captures = [first, second, hinted];
+    let captures = [first, second, hinted, capture(RESUMED_156)];
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &captures).unwrap();
-    assert_eq!(made.golden, 0);
-    assert_eq!(json(&made.json), without_http1(CHROME_156));
+    assert_eq!((made.golden, made.resumed_golden), (0, Some(3)));
+    assert_eq!(json(&made.json), navigations_only(CHROME_156));
+    let never_resumed = Profile::new(CHROME_156, OS_VALUES, "linux", &captures[..3]).unwrap();
+    assert!(!never_resumed.json.contains("resumption"));
     assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
     assert!(made.notes[0].starts_with("http/1.1:"), "{:?}", made.notes);
     let unknown = Profile::new(CHROME_156, OS_VALUES, "plan9", &captures);
@@ -99,9 +104,10 @@ fn the_156_profile_is_what_its_two_connections_and_a_hinted_repeat_make() {
 
 #[test]
 fn a_build_that_never_repeats_its_navigation_takes_the_base_hints_with_its_versions() {
-    let unasked = CAPTURED_156.map(capture);
+    let [first, second] = CAPTURED_156;
+    let unasked = [first, second, RESUMED_156].map(capture);
     let made = Profile::new(CHROME_156, OS_VALUES, "linux", &unasked).unwrap();
-    assert_eq!(json(&made.json), without_http1(CHROME_156));
+    assert_eq!(json(&made.json), navigations_only(CHROME_156));
     assert_eq!(made.notes.len(), 2, "{:?}", made.notes);
 }
 

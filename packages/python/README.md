@@ -5,16 +5,18 @@
 An HTTP client for Python that sends the same bytes as a real browser. Use it when a page loads in your browser but your code gets a 403.
 
 - **Looks like the browser it names.** The TLS handshake, HTTP/2 frames, header order and client hints are those of Chrome, Edge, Brave, Opera, Firefox or Safari.
-- **Tells you when you are blocked.** Every response has a verdict, which names the bot wall that answered instead of the page.
+- **Tells you when you are blocked.** Ask any response for its verdict, which names the bot wall that answered instead of the page.
 - **Fast.** 12 times the requests per second of curl_cffi and 1.3 times those of wreq-python, for less CPU.
 - **Safer by default.** Private addresses are refused after every redirect, and your credentials stay with the site you sent them to.
 - **For asyncio and for scripts.** Two sessions with the same arguments, fully typed.
 
 ![Requests per second, CPU per request and cold start of twinr, wreq, primp and curl_cffi](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/speed.svg)
 
-64 requests at once on one session, against a server on the same machine. [Performance](#performance) has the numbers.
+Measured before 0.2.0, with 64 requests at once on one session, against a server on the same machine. [Performance](#performance) has the numbers.
 
 twinr does not run JavaScript. For a page that needs it, use a browser such as [stophwright](https://github.com/stophydotdev/stophwright), then [hand its cookies to twinr](https://github.com/stophydotdev/twinr/blob/main/docs/guide/cookies.md#take-over-from-a-real-browser).
+
+This package does not send a page's own `fetch` and script requests or open WebSockets. Only the Rust crate does.
 
 ## Quick start
 
@@ -166,7 +168,7 @@ except errors.Error as error:
 | Memory of one idle session | 235 KiB | 106 KiB | 122 KiB | **92 KiB** |
 | Live pages, most behind bot walls | **13 of 27** | 10 of 27 | 11 of 27 | 11 of 27 |
 
-Medians on a server with 4 cores. Memory of idle sessions is where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
+Medians on a server with 4 cores, measured before 0.2.0. Idle sessions have since become smaller in the Rust core; this package has not been measured again. Memory of idle sessions is where we lose. The live pages were opened from one datacenter address, which 12 of them refuse whatever the client.
 
 ## Documentation
 

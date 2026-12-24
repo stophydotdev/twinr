@@ -22,13 +22,23 @@ pub(super) struct Peer {
 }
 
 /// What the driver held after its latest poll, the most bytes it ever held, the frames it
-/// handled and the most it handled in one poll.
+/// handled, the most it handled in one poll, and what its buffers had allocated after the latest.
 #[derive(Default)]
 pub(super) struct Held {
     pub(super) peak_bytes: AtomicUsize,
     pub(super) streams: AtomicUsize,
     pub(super) frames: AtomicUsize,
     pub(super) peak_frames_per_poll: AtomicUsize,
+    pub(super) allocated: AtomicUsize,
+}
+
+impl Held {
+    /// Waits until the driver's buffers have nothing allocated.
+    pub(super) async fn emptied(&self) {
+        while self.allocated.load(Ordering::Relaxed) > 0 {
+            tokio::task::yield_now().await;
+        }
+    }
 }
 
 async fn watched(mut driver: Driver<DuplexStream>, held: Arc<Held>) -> Result<(), Error> {
@@ -40,6 +50,7 @@ async fn watched(mut driver: Driver<DuplexStream>, held: Arc<Held>) -> Result<()
         held.frames.fetch_add(frames, Ordering::Relaxed);
         held.peak_frames_per_poll
             .fetch_max(frames, Ordering::Relaxed);
+        held.allocated.store(driver.allocated(), Ordering::Relaxed);
         polled
     })
     .await

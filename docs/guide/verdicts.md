@@ -39,7 +39,7 @@ use twinr::{Session, Verdict};
 
 async fn read(session: &Session) -> Result<(), twinr::Error> {
     let page = session.get("https://quotes.toscrape.com").send().await?;
-    match page.verdict {
+    match page.verdict() {
         Verdict::Ok => println!("{}", page.text()),
         Verdict::Walled { vendor, signal } => println!("blocked by {vendor:?}: {signal}"),
         Verdict::Throttled { retry_after } => println!("too fast, wait {retry_after:?}"),
@@ -48,6 +48,8 @@ async fn read(session: &Session) -> Result<(), twinr::Error> {
     Ok(())
 }
 ```
+
+In Rust, `verdict()` reads up to the first 256 KiB of the body each time you call it, so keep the answer. `page.is_success()` is true for a 2xx whose verdict is `Ok`, and `page.retry_after()` is the wait a `Retry-After` header asks for.
 
 A block is a response, not an error. `get` fails only when [no response came](errors.md).
 

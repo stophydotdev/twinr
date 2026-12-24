@@ -156,6 +156,15 @@ async fn untrusted_misnamed_or_common_name_only_certificates_are_rejected() {
 }
 
 #[tokio::test]
+async fn a_host_that_ends_in_a_dot_is_verified_without_it_as_chrome_does() {
+    let server = Server::new("example.test", true, None);
+    let (result, _) = server
+        .handshake(&chromium_156(), server.roots(), "example.test.")
+        .await;
+    assert!(result.is_ok(), "{:?}", result.err());
+}
+
+#[tokio::test]
 async fn a_peer_closing_after_the_client_hello_is_a_handshake_error() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

@@ -6,3 +6,11 @@ useDefault = true
 [[allowlists]]
 description = "cloudflare/boring v5.6.1 import"
 commits = ["d877c42b0c17d7735a98710af26ef7247fc21eaf"]
+
+# RFC 6455 makes Sec-WebSocket-Key a random nonce for each connection, not a secret.
+[[allowlists]]
+description = "Sec-WebSocket-Key in captured WebSocket handshakes"
+condition = "AND"
+paths = ['''^crates/twinr/profiles/[a-z]+/[0-9]+\.websocket(-plain)?\.capture\.json$''']
+regexTarget = "match"
+regexes = ['''Sec-WebSocket-Key: [A-Za-z0-9+/]{22}==''']

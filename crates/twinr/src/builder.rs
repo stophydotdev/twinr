@@ -6,7 +6,9 @@ use twinr_tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
 use crate::budget::BodyBudget;
+use crate::cache::Cache;
 use crate::catalog::{self, Browser, Os};
+use crate::cors::Leaves;
 use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
 use crate::limiter::Limiter;
@@ -16,10 +18,11 @@ use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::redirect::RedirectPolicy;
 use crate::resolver::{Names, Pinned, Resolver};
-use crate::session::{Inner, Session};
+use crate::session::{Inner, Session, TicketCache};
 use crate::settings::Settings;
 use agent::Agent;
 pub(crate) use limits::Limits;
+pub(crate) use templates::Templates;
 use tls::connector;
 
 /// Builds a [`Session`]. A setting that contradicts the persona fails [`build`](Self::build)
@@ -43,6 +46,7 @@ pub struct SessionBuilder {
     limits: Limits,
     body_budget: Option<BodyBudget>,
     limiter: Option<Limiter>,
+    cache: Option<usize>,
     hint_memory: Option<HintMemory>,
     redirects: RedirectPolicy,
     sensitive_headers: Vec<String>,
@@ -67,6 +71,7 @@ impl SessionBuilder {
             direct_policy: None,
             limiter: None,
             body_budget: None,
+            cache: None,
             hint_memory: None,
             redirects: RedirectPolicy::Follow,
             sensitive_headers: Vec::new(),
@@ -125,9 +130,11 @@ impl SessionBuilder {
     /// origin. Over SOCKS5 they go out with the username and password method (RFC 1929), and
     /// each takes 1 to 255 bytes.
     ///
-    /// `socks5h://` lets the proxy resolve the host, as Chrome's `socks5://` does, so the
-    /// [`PrivateAddresses`] check covers only what local DNS answers, as through an HTTP proxy.
-    /// `socks5://` resolves the host here and asks the proxy for an address that passed.
+    /// By default every host is resolved here, whatever the proxy, and the proxy gets an address that
+    /// passed the [`PrivateAddresses`] check. So this machine's DNS server sees the host, and the
+    /// address suits this machine's location rather than the proxy's. With
+    /// [`PrivateAddresses::Allow`] an `http://` or `socks5h://` proxy gets the name and nothing is
+    /// looked up here, but a URL or a redirect can then reach the proxy's own network.
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
         self.proxy = Proxy::parse(url.as_ref()).map(Some);
@@ -186,9 +193,10 @@ impl SessionBuilder {
             ));
         }
         warm::in_background();
-        let persona = self.identity()?;
-        let (locale, accept_language) = self.language(&persona)?;
-        let templates = templates::templates(&persona, accept_language.as_deref());
+        let identity = self.identity()?;
+        let (locale, accept_language) = self.language(&identity)?;
+        let templates = templates::shared(identity, accept_language);
+        let persona = Arc::clone(&templates.persona);
         let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
         let hints = self
@@ -201,12 +209,7 @@ impl SessionBuilder {
             inner: Arc::new(Inner {
                 persona,
                 locale,
-                template: templates.navigation,
-                post_template: templates.navigation_post,
-                http1: templates.http1,
-                http1_insecure: templates.http1_insecure,
-                http1_post: templates.http1_post,
-                http1_insecure_post: templates.http1_insecure_post,
+                templates,
                 connector,
                 proxy: self.proxy?.map(Arc::new),
                 names: Names {
@@ -221,11 +224,14 @@ impl SessionBuilder {
                     .limiter
                     .map(|limiter| (limiter, self.settings.lane.unwrap_or_default())),
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
+                leaves: Leaves::default(),
+                tickets: TicketCache::default(),
                 hints,
                 redirects: self.redirects,
                 sensitive_headers: self.sensitive_headers,
             }),
             jar: Arc::default(),
+            cache: self.cache.map(Cache::new),
         })
     }
 

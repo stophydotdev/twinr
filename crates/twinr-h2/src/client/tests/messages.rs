@@ -272,3 +272,14 @@ async fn field_blocks_span_continuations_and_trailers_end_the_body() {
         [Field::new("x-checksum", "42")]
     );
 }
+
+#[tokio::test]
+async fn a_head_that_ends_the_stream_short_of_its_content_length_is_malformed() {
+    let (client, mut peer) = start(&chrome_like(), &[]).await;
+    let answer = send(&client, get("/"));
+    peer.expect_headers(1).await;
+    let head = block(&[(":status", "200"), ("content-length", "5")]);
+    peer.write(&[headers(1, head, true)]).await;
+    let failed = within(answer).await.unwrap();
+    assert!(matches!(failed, Err(Error::Malformed(_))), "{failed:?}");
+}

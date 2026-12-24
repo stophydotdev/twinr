@@ -17,7 +17,7 @@
 //!     .proxy("http://user:pass@de.proxy.example:8000")
 //!     .build()?;
 //! let page = session.get("https://example.com/").send().await?;
-//! println!("{} {:?}", page.status, page.verdict);
+//! println!("{} {:?}", page.status, page.verdict());
 //! # Ok(())
 //! # }
 //! ```
@@ -32,23 +32,29 @@
 //! `sec-fetch-*`, no `Secure` cookies. A persona captured before twinr recorded HTTP/1.1 fails such
 //! an origin with [`Error::Http1`]; every bundled Chrome has been recorded.
 //!
+//! [`Session::websocket`] opens a WebSocket as a page's script does.
+//!
 //! # Where a session still differs from Chrome
 //!
 //! - Every origin gets its own connection: Chrome's coalescing of origins that share an IP
 //!   address and a certificate is not modelled.
-//! - Cookies are never partitioned: `Partitioned` cookies are kept as plain ones.
 //! - An `http://` URL is never upgraded to `https`: HSTS and Chrome's HTTPS-Upgrades are not
 //!   modelled, and through a proxy it goes in a `CONNECT` tunnel where Chrome sends the proxy an
 //!   absolute-form request. Only the proxy sees that difference.
-//! - A redirect's HTTP/1.1 body is not drained: unless it is empty, its connection closes rather
-//!   than going back to the pool.
+//! - A redirect's HTTP/1.1 body over 16 KiB, or one slower than 5 seconds, is not read: its
+//!   connection closes rather than going back to the pool.
+//! - Behind an `http://` or `socks5h://` proxy a host is still looked up here first, for the
+//!   [`PrivateAddresses`] check, and the proxy is given an address. Chrome gives it the name. See
+//!   [`SessionBuilder::proxy`].
 
 mod address;
 mod budget;
 mod builder;
+mod cache;
 mod catalog;
 mod charset;
 mod cookies;
+mod cors;
 #[cfg(feature = "crawl")]
 pub mod crawl;
 mod decode;
@@ -72,32 +78,40 @@ mod retry;
 mod session;
 mod settings;
 mod site;
+mod subresource;
 mod tab;
 mod verdict;
+mod websocket;
 
 pub use address::{PrivateAddresses, is_public};
 pub use budget::BodyBudget;
 pub use builder::SessionBuilder;
 pub use builder::warm::warm;
+pub use cache::{CacheMode, Cached};
 pub use catalog::{Browser, Os, Unmatched};
-pub use cookies::{Cookie, Priority, SameSite};
+pub use cookies::{Cookie, CookiePartitionKey, Priority, SameSite};
+pub use cors::CorsError;
 pub use error::Error;
 pub use hints::HintMemory;
 pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
-pub use persona::{HeaderTemplates, Persona};
+pub use persona::{
+    HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources, WebSocketH2,
+};
 pub use redirect::RedirectPolicy;
 pub use request::RequestBuilder;
 pub use resolver::Resolver;
-pub use response::Response;
+pub use response::{EventStream, Response, ResponseStream, ServerEvent};
 pub use retry::{Attempt, Protocol, Resend};
 pub use session::Session;
+pub use subresource::{Credentials, Load};
 pub use tab::Tab;
 pub use twinr_h2::Field;
 pub use twinr_tls::{ExtensionType, Gap, Roots};
 pub use url::Url;
 pub use verdict::{Vendor, Verdict, verdict};
+pub use websocket::{Closed, Message, WebSocket, WebSocketBuilder, WebSocketError};
 
 #[cfg(test)]
 mod tests;

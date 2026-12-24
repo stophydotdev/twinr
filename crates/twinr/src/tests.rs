@@ -2,8 +2,10 @@ mod addresses;
 mod cancellation;
 mod charsets;
 mod connections;
+mod cors;
 mod deadlines;
 mod forks;
+mod frames;
 mod golden;
 mod headers;
 mod hints;
@@ -15,13 +17,16 @@ mod os_captures;
 pub(crate) mod profiles;
 mod redirects;
 mod resolver;
+mod resumption;
 mod retries;
 mod roots;
 mod routes;
 pub(crate) mod server;
 mod settings;
-mod socks;
+pub(crate) mod socks;
+mod subresources;
 mod tabs;
+mod websocket;
 
 use std::io::Read;
 
@@ -32,13 +37,14 @@ use twinr_tls::Roots;
 use crate::{Persona, PrivateAddresses, Session, SessionBuilder};
 
 pub(crate) const CHROME_156: &str = include_str!("../profiles/chrome/156.json");
+pub(crate) const CHROME_PAGE: &str = include_str!("../profiles/chrome/155.page.json");
 pub(crate) const OS_VALUES: &str = include_str!("../profiles/chrome/os.json");
 
 pub(crate) const PAGE: &[u8] =
     b"<!doctype html><title>twinr</title><p>decoded, decoded, decoded</p>";
 
 pub(crate) fn chromium() -> Persona {
-    Persona::from_profile(CHROME_156, OS_VALUES, "linux").unwrap()
+    Persona::from_profile((CHROME_156, Some(CHROME_PAGE)), OS_VALUES, "linux").unwrap()
 }
 
 pub(crate) fn chromium_session(roots: Roots) -> SessionBuilder {

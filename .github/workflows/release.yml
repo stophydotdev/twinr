@@ -46,7 +46,9 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           npm=$(jq -r .version packages/node/package.json)
           test "$npm" = "$version" || { echo "packages/node/package.json is $npm, Cargo.toml is $version"; exit 1; }
-          grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no ## [$version] section"; exit 1; }
+          changelog=CHANGELOG.md
+          if [ -z "$TAG" ] && ! grep -q "^## \[$version\]" "$changelog"; then changelog="CHANGELOG-${version%.*}.md"; fi
+          grep -q "^## \[$version\]" "$changelog" || { echo "$changelog has no ## [$version] section"; exit 1; }
           if [ -n "$TAG" ]; then
             test "$TAG" = "v$version" || { echo "tag $TAG does not match version $version"; exit 1; }
           fi

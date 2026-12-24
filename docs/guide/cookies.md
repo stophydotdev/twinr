@@ -43,6 +43,8 @@ fn save(session: &Session) -> Result<String, serde_json::Error> {
 
 Start the later session with the same browser and system, and from the same country. A login that changes browser looks stolen.
 
+A cookie marked `Partitioned` belongs to the page it was set under, as in Chrome. It is saved with its `partitionKey`, and goes back only under that page.
+
 ## Take over from a real browser
 
 Some walls run a script before they let you in. Pass such a wall in a real browser, then go on with twinr, which is much cheaper for each page.

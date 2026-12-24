@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-use super::{Priority, Stored, alive, site};
+use super::{CookiePartitionKey, Priority, Stored, alive, site};
 
 /// Chrome's `CookieMonster` limits: a registrable domain past `DOMAIN_MAX` cookies is purged down
 /// to `DOMAIN_MAX - DOMAIN_PURGE`, the jar past `MAX` down to `MAX - PURGE`.
@@ -8,6 +8,8 @@ const DOMAIN_MAX: usize = 180;
 const DOMAIN_PURGE: usize = 30;
 const MAX: usize = 3300;
 const PURGE: usize = 300;
+/// The most bytes of names and values one registrable domain keeps in one partition.
+const PARTITION_BYTES: usize = 10 * 1024;
 
 const QUOTA_LOW: usize = 30;
 const QUOTA_MEDIUM: usize = 50;
@@ -24,13 +26,14 @@ const ROUNDS: [(Priority, usize, bool); 6] = [
     (Priority::High, QUOTA_HIGH, false),
 ];
 
-/// Purges the registrable domain `home` once it holds more than 180 cookies: expired cookies
+/// Purges the registrable domain `home` once it holds more than 180 cookies in no partition: expired cookies
 /// first, then Chrome's six rounds down to 150. A jar of 180 or fewer is not searched.
 pub(super) fn purge_site(cookies: &mut Vec<Stored>, now: SystemTime, home: &str) {
     if cookies.len() <= DOMAIN_MAX {
         return;
     }
-    let in_site = |stored: &Stored| site(&stored.cookie) == home;
+    let in_site =
+        |stored: &Stored| stored.cookie.partition_key.is_none() && site(&stored.cookie) == home;
     if cookies.iter().filter(|stored| in_site(stored)).count() <= DOMAIN_MAX {
         return;
     }
@@ -55,6 +58,51 @@ pub(super) fn purge_site(cookies: &mut Vec<Stored>, now: SystemTime, home: &str)
         doomed.extend(round);
     }
     remove(cookies, &doomed);
+}
+
+/// Purges the registrable domain `home` in the partition `key` once it holds more than 180 cookies
+/// or 10 KiB there: expired cookies first, then the least recently used until it fits.
+pub(super) fn purge_partition(
+    cookies: &mut Vec<Stored>,
+    now: SystemTime,
+    (home, key): (&str, &CookiePartitionKey),
+) {
+    let in_site = |stored: &Stored| {
+        stored.cookie.partition_key.as_ref() == Some(key) && site(&stored.cookie) == home
+    };
+    if fits(usage(cookies.iter().filter(|stored| in_site(stored)))) {
+        return;
+    }
+    cookies.retain(|stored| !in_site(stored) || alive(&stored.cookie, now));
+    let (mut count, mut bytes) = usage(cookies.iter().filter(|stored| in_site(stored)));
+    let mut order: Vec<usize> = (0..cookies.len())
+        .filter(|&index| cookies.get(index).is_some_and(in_site))
+        .collect();
+    order.sort_by_key(|&index| least_recent(cookies, index));
+    order.retain(|&index| {
+        let drop = !fits((count, bytes));
+        if drop {
+            count -= 1;
+            bytes -= cookies.get(index).map_or(0, size);
+        }
+        drop
+    });
+    remove(cookies, &order);
+}
+
+const fn fits((count, bytes): (usize, usize)) -> bool {
+    count <= DOMAIN_MAX && bytes <= PARTITION_BYTES
+}
+
+/// How many cookies there are, and the bytes of their names and values.
+fn usage<'a>(cookies: impl Iterator<Item = &'a Stored>) -> (usize, usize) {
+    cookies.fold((0, 0), |(count, bytes), stored| {
+        (count + 1, bytes + size(stored))
+    })
+}
+
+const fn size(stored: &Stored) -> usize {
+    stored.cookie.name.len() + stored.cookie.value.len()
 }
 
 fn purge_round(
@@ -98,21 +146,25 @@ fn purge_round(
     doomed
 }
 
-/// Purges the jar once it holds more than 3300 cookies: expired cookies first, then down to 3000,
-/// non-secure cookies before secure ones, each least recently used first.
+/// Purges the jar's cookies in no partition, or those in any when `partitioned`, once there are
+/// more than 3300: expired cookies first, then down to 3000, non-secure cookies before secure ones,
+/// each least recently used first.
 ///
-/// Chrome also spares cookies used in the last 30 days from this purge; twinr does not, so the jar
-/// never exceeds its limit.
-pub(super) fn purge_jar(cookies: &mut Vec<Stored>, now: SystemTime) {
-    if cookies.len() <= MAX {
+/// Chrome also spares cookies used in the last 30 days from this purge, and has no such limit for
+/// partitioned ones; twinr differs, so the jar never exceeds its limits.
+pub(super) fn purge_jar(cookies: &mut Vec<Stored>, now: SystemTime, partitioned: bool) {
+    let counts = |stored: &Stored| stored.cookie.partition_key.is_some() == partitioned;
+    if cookies.iter().filter(|stored| counts(stored)).count() <= MAX {
         return;
     }
-    cookies.retain(|stored| alive(&stored.cookie, now));
-    if cookies.len() <= MAX {
+    cookies.retain(|stored| !counts(stored) || alive(&stored.cookie, now));
+    let mut order: Vec<usize> = (0..cookies.len())
+        .filter(|&index| cookies.get(index).is_some_and(counts))
+        .collect();
+    if order.len() <= MAX {
         return;
     }
-    let goal = cookies.len() - (MAX - PURGE);
-    let mut order: Vec<usize> = (0..cookies.len()).collect();
+    let goal = order.len() - (MAX - PURGE);
     order.sort_by_key(|&index| {
         let secure = cookies
             .get(index)

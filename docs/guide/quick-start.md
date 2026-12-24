@@ -48,7 +48,7 @@ async fn main() -> Result<(), twinr::Error> {
         .os(Os::Linux)
         .build()?;
     let page = session.get("https://quotes.toscrape.com").send().await?;
-    println!("{} {:?}", page.status, page.verdict);
+    println!("{} {:?}", page.status, page.verdict());
     println!("{}", page.text());
     Ok(())
 }

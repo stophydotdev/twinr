@@ -1,3 +1,7 @@
+use std::collections::BTreeMap;
+
+use bytes::BytesMut;
+
 use super::recv::protocol;
 use super::{Conn, MAX_WINDOW};
 use crate::Error;
@@ -34,6 +38,10 @@ impl Conn {
             SettingId::MAX_CONCURRENT_STREAMS => self.peer_max_concurrent = value,
             SettingId::INITIAL_WINDOW_SIZE => return self.set_peer_initial_window(value),
             SettingId::MAX_FRAME_SIZE => self.peer_max_frame_size = value,
+            SettingId::ENABLE_CONNECT_PROTOCOL if value == 0 && self.shared.tunnels() => {
+                return Err(protocol("extended CONNECT allowed, then not"));
+            }
+            SettingId::ENABLE_CONNECT_PROTOCOL => self.shared.allow_tunnels(value == 1),
             _ => {}
         }
         Ok(())
@@ -77,5 +85,22 @@ impl Conn {
         if go_away.code != ErrorCode::NO_ERROR {
             self.peer_go_away = Some(go_away.code);
         }
+    }
+
+    /// Frees the buffers frames are written into and the stream map's last node, which the next
+    /// request allocates again, so an idle connection holds none.
+    pub(crate) fn release_buffers(&mut self) {
+        if self.out.is_empty() {
+            self.out = BytesMut::new();
+        }
+        self.block = BytesMut::new();
+        if self.streams.is_empty() {
+            self.streams = BTreeMap::new();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn allocated(&self) -> usize {
+        self.out.capacity() + self.block.capacity()
     }
 }

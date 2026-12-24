@@ -10,6 +10,12 @@ use crate::tls::{Codepoint, Ech, ExtensionBody, ExtensionView, Hex, TlsCapture};
 
 const PADDING: Codepoint = Codepoint::Value(kind::PADDING);
 
+/// Whether the ClientHello offers a TLS 1.3 session, as only a later visit's does.
+pub(super) fn resumes(hello: &TlsCapture) -> bool {
+    let mut kinds = hello.extensions.iter().map(|view| view.kind);
+    kinds.any(|kind| kind == Codepoint::Value(kind::PRE_SHARED_KEY))
+}
+
 pub(super) fn spec(
     golden: &TlsCapture,
     hellos: &[&TlsCapture],
@@ -78,6 +84,7 @@ pub(super) fn spec(
         } else {
             Padding::Never
         },
+        resumption: base.resumption,
         extensions,
     })
 }

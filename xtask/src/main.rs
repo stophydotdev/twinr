@@ -7,7 +7,8 @@
 //! Firefox releases into browser profiles, a dev tool that downloads each build and needs `curl`,
 //! `unzip` or `tar`, and `df`. `cargo xtask capture` records one release on this machine's OS, and
 //! `cargo xtask land` turns the Linux, Windows and macOS captures of a release into its profile
-//! files; `.github/workflows/capture.yml` runs both. `cargo xtask roots [commit]` writes the
+//! files; `.github/workflows/capture.yml` runs both. `cargo xtask subresources 155..=159` adds
+//! to each profile how its browser's pages fetch and load scripts. `cargo xtask roots [commit]` writes the
 //! Chrome Root Store at a Chromium commit, the recorded one by default, into `crates/twinr-tls/roots/`.
 
 mod advisories;
@@ -50,9 +51,10 @@ fn main() -> ExitCode {
         Some("kani") => hostile::kani(),
         Some("capture") => profiles::capture(&args.collect::<Vec<_>>()),
         Some("land") => profiles::land(&args.collect::<Vec<_>>()),
+        Some("subresources") => profiles::subresources(&args.collect::<Vec<_>>()),
         Some("roots") => roots::run(&args.collect::<Vec<_>>()),
         _ => Err(vec![
-            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles [firefox] <from>..=<to> | capture | land | roots [commit]"
+            "usage: cargo xtask ci | repo | advisories | boringssl | fuzz [seconds] | kani | profiles [firefox] <from>..=<to> | capture | land | subresources | roots [commit]"
                 .to_owned(),
         ]),
     };

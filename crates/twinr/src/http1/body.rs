@@ -8,7 +8,7 @@ use super::parse::{Framing, MAX_HEAD, fields};
 use extension::is_chunk_ext;
 
 /// The longest chunk size line, extensions included, that is read.
-const MAX_SIZE_LINE: usize = 4096;
+pub(super) const MAX_SIZE_LINE: usize = 4096;
 const CRLF: &[u8] = b"\r\n";
 
 /// Where a connection goes once its response is read and it may carry another request.

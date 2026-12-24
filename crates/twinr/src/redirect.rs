@@ -59,7 +59,7 @@ pub(crate) fn next(
     let mut url = hop
         .url
         .join(&location)
-        .map_err(|error| Error::InvalidUrl(format!("location {location:?}: {error}")))?;
+        .map_err(|error| Error::InvalidUrl(format!("a redirect's location: {error}")))?;
     if url.fragment().is_none() {
         url.set_fragment(hop.url.fragment());
     }
@@ -154,6 +154,8 @@ impl ReferrerPolicy {
 }
 
 mod policy;
+#[cfg(test)]
+mod properties;
 
 #[cfg(test)]
 mod tests {

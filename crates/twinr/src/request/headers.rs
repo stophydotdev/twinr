@@ -1,6 +1,7 @@
 use twinr_h2::Field;
 
 use crate::error::Error;
+use crate::persona::SubresourceKind;
 use crate::session::Inner;
 
 const SET_BY_SESSION: [&str; 3] = ["cookie", "content-length", "host"];
@@ -17,7 +18,13 @@ const FOR_THE_PROXY: [&str; 2] = ["proxy-authorization", "proxy-connection"];
 
 const IDENTITY: [&str; 3] = ["user-agent", "accept-language", "priority"];
 
-pub(super) fn checked(headers: Vec<Field>, inner: &Inner) -> Result<Vec<Field>, Error> {
+/// `headers` without those a caller may not set; `kind` is a page request's own defaults, which
+/// come before a navigation's.
+pub(super) fn checked(
+    headers: Vec<Field>,
+    inner: &Inner,
+    kind: Option<&SubresourceKind>,
+) -> Result<Vec<Field>, Error> {
     let mut kept = Vec::with_capacity(headers.len());
     for field in headers {
         let name = String::from_utf8_lossy(&field.name);
@@ -32,9 +39,10 @@ pub(super) fn checked(headers: Vec<Field>, inner: &Inner) -> Result<Vec<Field>, 
             return Err(Error::InvalidHeader(reason));
         }
         let sent = || {
-            let template = inner.template.iter().find(|(slot, _)| *slot == field.name);
-            let default = template.and_then(|(_, value)| value.as_deref());
-            default.or_else(|| inner.persona.client_hint(&field.name).map(str::as_bytes))
+            let mut own = kind.into_iter().flat_map(|kind| &kind.defaults);
+            let own = own.find(|(own, _)| own.as_str() == name);
+            let own = own.map(|(_, value)| value.as_deref().map(str::as_bytes));
+            own.unwrap_or_else(|| navigated(inner, &field.name))
         };
         if is_identity(&name) && sent() != Some(&field.value[..]) {
             let value = String::from_utf8_lossy(&field.value);
@@ -47,6 +55,14 @@ pub(super) fn checked(headers: Vec<Field>, inner: &Inner) -> Result<Vec<Field>, 
         }
     }
     Ok(kept)
+}
+
+/// What a navigation of `inner`'s persona sends as the header `name`.
+fn navigated<'a>(inner: &'a Inner, name: &[u8]) -> Option<&'a [u8]> {
+    let mut slots = inner.templates.navigation.iter();
+    let slot = slots.find(|(slot, _)| *slot == name);
+    let default = slot.and_then(|(_, value)| value.as_deref());
+    default.or_else(|| inner.persona.client_hint(name).map(str::as_bytes))
 }
 
 fn is_identity(name: &str) -> bool {

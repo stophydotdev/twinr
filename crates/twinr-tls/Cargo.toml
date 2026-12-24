@@ -11,6 +11,10 @@ keywords = ["tls", "boringssl", "clienthello", "ja4", "fingerprint"]
 categories = ["network-programming", "cryptography"]
 publish = false
 
+[features]
+# Opens the record layer to the fuzz targets in fuzz/. No stable API.
+fuzzing = []
+
 [dependencies]
 boring.workspace = true
 boring-sys.workspace = true

@@ -1,38 +1,59 @@
 //! `twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der]
-//! [--client-hints] [--http1]` serves HTTPS, and plain HTTP on the same port, and writes one JSON
-//! capture per connection. Open `https://localhost:8443/` in the browser to capture, telling it to
-//! accept the certificate or to trust the authority `--trust` writes in DER.
-//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2.
+//! [--client-hints] [--http1] [--extended-connect] [--subresources] [--resume | --resume-tls12]` serves HTTPS, and plain
+//! HTTP on the same port, and writes one JSON capture per connection. Open
+//! `https://localhost:8443/` in the browser to capture, telling it to accept the certificate or to
+//! trust the authority `--trust` writes in DER.
+//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2. `--extended-connect` lets the page at
+//! `/websocket` open its sockets over HTTP/2. `--subresources` serves pages that fetch, load
+//! scripts and styles, and frame others. `--resume` issues session tickets, so the browser's second connection resumes;
+//! `--resume-tls12` does it over TLS 1.2.
 //!
 //! `twinr-capture profile --base PROFILE [--browser NAME] --os-values OS_JSON --os OS --out PROFILE
 //! [--golden NAME.capture.json] CAPTURE...` makes a browser profile from the captures of one
-//! build, and copies its golden captures: HTTP/2 to `NAME.capture.json`, and HTTP/1.1 by TLS and by
-//! plain `http` to `NAME.http1.capture.json` and `NAME.plain.capture.json`.
+//! build, and copies its golden captures: HTTP/2 to `NAME.capture.json`, HTTP/1.1 by TLS and by
+//! plain `http` to `NAME.http1.capture.json` and `NAME.plain.capture.json`, and the ClientHello that
+//! resumed to `NAME.resumed.capture.json`.
 //!
 //! `twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE]
 //! CAPTURE...` reads what the same build puts in that profile on another operating system, checks
 //! it differs there in nothing else, and writes those values and its golden capture.
+//!
+//! `twinr-capture subresources --profile PROFILE --golden NAME DIRECTORY` reads how a profile's
+//! browser sends its pages' own requests from `--subresources` captures in a folder of DIRECTORY
+//! for each mode. It writes that to `NAME.page.json`, unless the release before sends the same, and
+//! the golden captures of each mode beside it, such as `NAME.h2.frames.json`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use twinr_capture::Capture;
-use twinr_capture::profile::{OsProfile, Profile};
+use twinr_capture::profile::{OsProfile, Profile, Subresources};
 use twinr_capture::server::CaptureServer;
 
-const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der] [--client-hints] [--http1]
+const USAGE: &str = "usage: twinr-capture [--listen 127.0.0.1:8443] [--out captures] [--browser LABEL] [--trust CA.der] [--client-hints] [--http1] [--extended-connect] [--subresources] [--resume | --resume-tls12]
        twinr-capture profile --base PROFILE [--browser NAME] --os-values OS_JSON --os OS --out PROFILE [--golden NAME.capture.json] CAPTURE...
-       twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE] CAPTURE...";
+       twinr-capture os-values --profile PROFILE --os OS [--out OS_JSON] [--golden CAPTURE] CAPTURE...
+       twinr-capture subresources --profile PROFILE --golden NAME DIRECTORY";
+
+const SWITCHES: [&str; 6] = [
+    "--client-hints",
+    "--http1",
+    "--extended-connect",
+    "--subresources",
+    "--resume",
+    "--resume-tls12",
+];
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let ran = match args.first().map(String::as_str) {
         Some("profile") => profile(args.split_off(1)),
         Some("os-values") => os_values(args.split_off(1)),
+        Some("subresources") => subresources(&args.split_off(1)),
         _ => serve(args),
     };
     if let Err(error) = ran {
@@ -46,15 +67,11 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut listen = "127.0.0.1:8443".to_owned();
     let mut out = PathBuf::from("captures");
     let (mut browser, mut trust) = (None, None);
-    let (mut client_hints, mut http1) = (false, false);
+    let mut switches = BTreeSet::new();
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
-        match flag.as_str() {
-            "--client-hints" => client_hints = true,
-            "--http1" => http1 = true,
-            _ => {}
-        }
-        if matches!(flag.as_str(), "--client-hints" | "--http1") {
+        if SWITCHES.contains(&flag.as_str()) {
+            switches.insert(flag);
             continue;
         }
         let value = args.next().ok_or(USAGE)?;
@@ -67,11 +84,23 @@ fn serve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
     }
     let mut server = CaptureServer::bind(&listen)?;
-    if client_hints {
+    if switches.contains("--client-hints") {
         server = server.ask_client_hints();
     }
-    if http1 {
+    if switches.contains("--http1") {
         server = server.http1();
+    }
+    if switches.contains("--extended-connect") {
+        server = server.extended_connect();
+    }
+    if switches.contains("--subresources") {
+        server = server.subresources();
+    }
+    if switches.contains("--resume") {
+        server = server.resume();
+    }
+    if switches.contains("--resume-tls12") {
+        server = server.resume_tls12()?;
     }
     if let Some(browser) = browser {
         server = server.browser(browser);
@@ -133,6 +162,12 @@ fn profile(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             fs::write(file, capture.to_json()?)?;
         }
     }
+    let resumed = profile.resumed_golden.and_then(|index| captures.get(index));
+    if let Some(resumed) = resumed {
+        let mut hello = resumed.clone();
+        hello.http2 = None;
+        fs::write(format!("{name}.resumed.capture.json"), hello.to_json()?)?;
+    }
     Ok(())
 }
 
@@ -149,6 +184,51 @@ fn os_values(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         fs::write(path, capture.to_json()?)?;
     }
     Ok(())
+}
+
+fn subresources(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let [flag, profile, golden, name, directory] = args else {
+        return Err(USAGE.into());
+    };
+    if (flag.as_str(), golden.as_str()) != ("--profile", "--golden") {
+        return Err(USAGE.into());
+    }
+    let mut captures = BTreeMap::new();
+    for mode in Subresources::MODES {
+        let read = |entry: io::Result<fs::DirEntry>| -> Result<Capture, Box<dyn Error>> {
+            Ok(Capture::from_json(&fs::read_to_string(entry?.path())?)?)
+        };
+        let files = fs::read_dir(Path::new(directory).join(mode))?;
+        captures.insert(mode.to_owned(), files.map(read).collect::<Result<_, _>>()?);
+    }
+    let made = Subresources::new(&fs::read_to_string(profile)?, &captures)?;
+    let page = PathBuf::from(format!("{name}.page.json"));
+    if earlier_page(&page)?.as_ref() == Some(&made.json) {
+        if page.exists() {
+            fs::remove_file(&page)?;
+        }
+    } else {
+        fs::write(&page, made.json)?;
+    }
+    for (group, sent) in made.goldens {
+        let json = serde_json::to_string_pretty(&sent)? + "\n";
+        fs::write(format!("{name}.{group}.json"), json)?;
+    }
+    Ok(())
+}
+
+/// The page data the release before `page`'s has, `MAJOR.page.json` beside it: the newest older one.
+fn earlier_page(page: &Path) -> Result<Option<String>, Box<dyn Error>> {
+    let major = |path: &Path| -> Option<u32> {
+        let name = path.file_name()?.to_str()?;
+        name.strip_suffix(".page.json")?.parse().ok()
+    };
+    let directory = page.parent().unwrap_or(Path::new("."));
+    let files = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
+    let pages = files.iter().map(fs::DirEntry::path);
+    let older = pages.filter(|path| major(path).is_some_and(|older| Some(older) < major(page)));
+    let earlier = older.max_by_key(|path| major(path));
+    Ok(earlier.map(fs::read_to_string).transpose()?)
 }
 
 type Parsed = (BTreeMap<String, String>, Vec<Capture>);

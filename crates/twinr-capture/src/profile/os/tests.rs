@@ -2,7 +2,9 @@ use twinr_h2::hpack::huffman_len;
 
 use super::OsProfile;
 use crate::http2::Body;
-use crate::profile::tests::{CAPTURED_156, CHROME_156, OS_VALUES, asked_for_hints, capture, json};
+use crate::profile::tests::{
+    CAPTURED_156, CHROME_156, OS_VALUES, RESUMED_156, asked_for_hints, capture, json,
+};
 use crate::{Capture, Error};
 
 fn captures_156() -> Vec<Capture> {
@@ -13,7 +15,7 @@ fn captures_156() -> Vec<Capture> {
         include_str!("../../../../twinr/profiles/chrome/156.plain.capture.json"),
     ]
     .map(capture);
-    vec![first, second, hinted, http1, plain]
+    vec![first, second, hinted, http1, plain, capture(RESUMED_156)]
 }
 
 fn rewrite(captures: &mut [Capture], name: &str, from: &str, to: &str) {

@@ -27,6 +27,7 @@ struct Seen {
     ja4: String,
     akamai: String,
     user_agent: String,
+    sec_ch_ua: String,
     sec_ch_ua_platform: String,
     headers: String,
 }
@@ -110,7 +111,19 @@ fn each_third_party_os_capture_matches_the_linux_profile_of_its_version_and_the_
         );
         let list = hint("sec-ch-ua-full-version-list").unwrap_or_default();
         assert!(list.contains(&format!("v={quoted}")), "{key}: {list}");
+        let brands = |text: &str| -> Vec<String> {
+            let named = text.split(", ").map(|brand| brand.split(';').next());
+            named
+                .map(|name| name.unwrap_or_default().to_owned())
+                .collect()
+        };
+        assert_eq!(brands(&list), brands(&seen.sec_ch_ua), "{key}");
         let header = |name| persona.navigation_header(name);
+        assert_eq!(header("sec-ch-ua"), Some(seen.sec_ch_ua.as_str()));
+        let http1 = persona.headers.http1.iter();
+        let mut http1 = http1.filter(|(name, _)| name.eq_ignore_ascii_case("sec-ch-ua"));
+        let http1 = http1.next().and_then(|(_, value)| value.as_deref());
+        assert_eq!(http1, Some(seen.sec_ch_ua.as_str()), "{key} over HTTP/1.1");
         assert_eq!(header("user-agent"), Some(seen.user_agent.as_str()));
         assert_eq!(
             header("sec-ch-ua-platform"),

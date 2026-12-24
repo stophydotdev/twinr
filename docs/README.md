@@ -7,7 +7,7 @@ One page for each task. Each shows Python, Node.js and Rust where all three can 
 | [Quick start](guide/quick-start.md) | Installing, and reading a first page |
 | [Choosing the browser](guide/browsers.md) | Which browsers, versions and systems, and the language |
 | [Knowing when a site blocked you](guide/verdicts.md) | The five verdicts, and what to do about each |
-| [Requests and responses](guide/requests.md) | Headers, forms, JSON, text and redirects |
+| [Requests and responses](guide/requests.md) | Headers, forms, JSON, text, redirects, and in Rust page requests and WebSockets |
 | [Cookies and logins](guide/cookies.md) | Saving them, and taking over from a real browser |
 | [Proxies](guide/proxies.md) | One per session, with its language |
 | [Many requests at once](guide/many-requests.md) | Parallel requests, and a limit for each site |

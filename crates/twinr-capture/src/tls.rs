@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 pub use twinr_tls::hello::{
-    ClientHello, Codepoint, Ech, ExtensionBody, ExtensionView, HelloRecords, Hex,
+    ClientHello, Codepoint, Ech, ExtensionBody, ExtensionView, HelloRecords, Hex, Identity,
 };
 
 /// The TLS half of a capture.
