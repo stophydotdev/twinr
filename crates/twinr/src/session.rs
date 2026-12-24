@@ -9,6 +9,7 @@ use url::{Position, Url};
 
 use crate::budget::{BodyBudget, Charged, Reservation};
 use crate::builder::{Limits, SessionBuilder, Templates};
+use crate::cache::Cache;
 use crate::cookies::{Cookie, Jar};
 use crate::error::Error;
 use crate::hints::{AcceptCh, is_client_hint, send_late};
@@ -36,6 +37,7 @@ use line::Line;
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
     pub(crate) jar: Arc<Jar>,
+    pub(crate) cache: Option<Arc<Cache>>,
 }
 
 pub(crate) type Template = Vec<(Bytes, Option<Bytes>)>;
@@ -78,7 +80,9 @@ impl Session {
         &self.inner.locale
     }
 
-    /// A session with its own empty cookie jar that shares everything else with this one: the
+    /// A session with its own empty cookie jar, and its own empty
+    /// [`cache`](SessionBuilder::cache) when this one has a cache, that shares everything else
+    /// with this one: the
     /// persona, connections, TLS tickets, proxy, resolver, limits, body budget, limiter and client
     /// hint memory.
     /// Cookies either one keeps, by `set-cookie` or [`import_cookies`](Self::import_cookies), are
@@ -89,6 +93,7 @@ impl Session {
         Self {
             inner: Arc::clone(&self.inner),
             jar: Arc::default(),
+            cache: self.cache.as_deref().map(Cache::fork),
         }
     }
 
@@ -158,6 +163,7 @@ impl Inner {
             max_body,
             proxy,
             charged,
+            placed,
             progress,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
@@ -182,6 +188,7 @@ impl Inner {
         let is_late =
             |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
         let navigation = self.navigation_template(&hop.method);
+        let placed = |headers| placed.among(headers, self.reloads_first());
         let (conn, lease) = match line {
             Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
@@ -189,6 +196,7 @@ impl Inner {
                     Some(page) => page.h2(navigation, fields),
                     None => send_late(http1::ordered(navigation, &[], fields), is_late),
                 };
+                let headers = placed(headers);
                 let hints = hint_names(&headers);
                 let request = Request {
                     headers,
@@ -210,6 +218,7 @@ impl Inner {
             Some(page) => page.http1(is_trustworthy(&hop.url), template, fields),
             None => send_late(http1::ordered(template, navigation, fields), is_late),
         };
+        let headers = placed(headers);
         let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
         *sent = Some(Instant::now());
         let park = Box::new(move |parked| lease.put(parked));
@@ -222,6 +231,13 @@ impl Inner {
         };
         let hints = hint_names(&headers);
         Ok(Exchanged { response, hints })
+    }
+
+    /// Whether the persona's browser writes a reload's `cache-control` ahead of its other headers:
+    /// its navigations then have a slot for it.
+    fn reloads_first(&self) -> bool {
+        let mut slots = self.templates.navigation.iter();
+        slots.any(|(name, _)| name == "cache-control")
     }
 
     /// The HTTP/2 template a navigation by `method` follows: the persona's `POST` one when it has

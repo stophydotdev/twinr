@@ -1,50 +1,31 @@
-use std::io::Read;
+use std::io::{self, Cursor, Read};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bytes::Bytes;
-use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
-use ruzstd::decoding::StreamingDecoder;
-use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
 
 use crate::error::Error;
+use layers::layers;
+pub(crate) use pieces::{Piece, Pieces};
 
-const BROTLI_BUFFER: usize = 4096;
-
-/// The most content codings one body may stack. Each layer's output is held while the next is
-/// decoded, so a long stack such as `gzip, gzip, ...` would hold far more than the budget
-/// charges; real servers send one.
+/// The most content codings one body may stack; real servers send one.
 const MAX_CODINGS: usize = 5;
 
-/// The largest zstd window decoded: 8 MiB, the most RFC 9659 lets an HTTP encoder use and,
-/// inferred from Chromium's `ZstdSourceStream`, the most Chrome accepts. It bounds the memory one
-/// frame header can ask for.
-const ZSTD_MAX_WINDOW: u64 = 8 * 1024 * 1024;
+/// The most a decoder produces between two charges.
+const CHARGE_STEP: usize = 64 * 1024;
 
-#[derive(Clone, Copy, Debug)]
-enum Coding {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Coding {
     Gzip,
     Deflate,
     Brotli,
     Zstd,
 }
 
-/// When any listed coding is not one of the four, `identity` included, the body stays as it
-/// arrived, as Chromium's `URLRequestHttpJob` passes it through; empty list elements are skipped.
-#[cfg(any(test, feature = "crawl", feature = "fuzzing"))]
-pub(crate) fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
-    decode_charged(body, content_encoding, limit, &mut |_| Ok(()))
-}
-
-/// Undoes `content_encoding` as `decode` does, calling `charge` with each layer's output length so far before that output is
-/// kept, so a caller can admit the decoded bytes as they are produced and stop the decoder.
-pub(crate) fn decode_charged(
-    body: Bytes,
-    content_encoding: &str,
-    limit: usize,
-    charge: Charge<'_>,
-) -> Result<Bytes, Error> {
-    if content_encoding.is_empty() || body.is_empty() {
-        return Ok(body);
-    }
+/// The codings `content_encoding` lists, in the order they were applied: none when any is not
+/// one of the four, `identity` included, so the body stays as it arrived, as Chromium's
+/// `URLRequestHttpJob` passes it through; empty list elements are skipped.
+pub(crate) fn codings(content_encoding: &str) -> Result<Vec<Coding>, Error> {
     let codings: Option<Vec<Coding>> = content_encoding
         .split(',')
         .map(str::trim)
@@ -57,149 +38,85 @@ pub(crate) fn decode_charged(
             _ => None,
         })
         .collect();
-    match codings {
-        Some(codings) if codings.len() > MAX_CODINGS => Err(Error::Decode {
+    let codings = codings.unwrap_or_default();
+    if codings.len() > MAX_CODINGS {
+        return Err(Error::Decode {
             coding: "content-encoding",
             reason: format!("{} codings, more than {MAX_CODINGS}", codings.len()),
-        }),
-        Some(codings) => {
-            let undo = |layer: Bytes, coding: &Coding| coding.undo(&layer, limit, &mut *charge);
-            codings.iter().rev().try_fold(body, undo)
-        }
-        None => Ok(body),
+        });
     }
+    Ok(codings)
 }
 
-impl Coding {
-    fn undo(self, body: &[u8], limit: usize, charge: Charge<'_>) -> Result<Bytes, Error> {
-        match self {
-            Self::Gzip => read("gzip", MultiGzDecoder::new(body), limit, charge),
-            Self::Deflate => match read("deflate", ZlibDecoder::new(body), limit, &mut *charge) {
-                Err(Error::Decode { .. }) => {
-                    read("deflate", DeflateDecoder::new(body), limit, charge)
-                }
-                decoded => decoded,
-            },
-            Self::Brotli => {
-                let reader = brotli_decompressor::Decompressor::new(body, BROTLI_BUFFER);
-                read("br", reader, limit, charge)
-            }
-            Self::Zstd => zstd(body, limit, charge),
-        }
-    }
+/// Undoes `content_encoding`, refusing any layer that decodes past `limit` bytes.
+#[cfg(any(test, feature = "crawl", feature = "fuzzing"))]
+pub(crate) fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
+    decode_charged(body, content_encoding, limit, &mut |_| Ok(()))
 }
 
-/// The most a decoder produces between two charges.
-const CHARGE_STEP: usize = 64 * 1024;
+/// Undoes `content_encoding` as `decode` does, calling `charge` with the output's length so far
+/// before that output is kept, so a caller can admit the decoded bytes as they are produced and
+/// stop the decoder. The layers run together, so only the last one's output is held.
+pub(crate) fn decode_charged(
+    body: Bytes,
+    content_encoding: &str,
+    limit: usize,
+    charge: Charge<'_>,
+) -> Result<Bytes, Error> {
+    if content_encoding.is_empty() || body.is_empty() {
+        return Ok(body);
+    }
+    let codings = codings(content_encoding)?;
+    let whole = Arc::new(AtomicBool::new(false));
+    let Some(reader) = layers(&codings, Cursor::new(body.clone()), (limit, &whole)) else {
+        return Ok(body);
+    };
+    let mut out = Vec::new();
+    let mut charging = Charging {
+        reader,
+        held: 0,
+        limit,
+        charge,
+    };
+    let read = charging.read_to_end(&mut out);
+    read.map_err(refused)?;
+    Ok(out.into())
+}
 
 /// Called with a decoder's output length so far; an error stops the decoder with it.
 pub(crate) type Charge<'a> = &'a mut dyn FnMut(usize) -> Result<(), Error>;
 
-/// A decoder's output, passed through `charge` before it is kept: `held` bytes came before.
+/// A decoder's output, at most `limit` bytes of it, passed through `charge` before it is kept.
 struct Charging<'a, R> {
     reader: R,
     held: usize,
     limit: usize,
     charge: Charge<'a>,
-    refused: Option<Error>,
 }
 
 impl<R: Read> Read for Charging<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let step = buf.len().min(CHARGE_STEP);
         let read = self.reader.read(buf.get_mut(..step).unwrap_or_default())?;
         self.held += read;
         if self.held > self.limit {
-            return Ok(read);
+            let limit = self.limit;
+            return Err(io::Error::other(Error::BodyTooLarge { limit }));
         }
-        if let Err(refused) = (self.charge)(self.held) {
-            self.refused = Some(refused);
-            return Err(std::io::Error::other(
-                "the body budget refused the decoded bytes",
-            ));
-        }
+        (self.charge)(self.held).map_err(io::Error::other)?;
         Ok(read)
     }
 }
 
-/// Reads `reader` onto `out`, at most `limit` bytes in all, charging each read first.
-fn charged(
-    coding: &'static str,
-    reader: impl Read,
-    (limit, charge): (usize, Charge<'_>),
-    out: &mut Vec<u8>,
-) -> Result<(), Error> {
-    let held = out.len();
-    let room = limit.saturating_sub(held);
-    let mut charging = Charging {
-        reader: reader.take(past(room)),
-        held,
-        limit,
-        charge,
-        refused: None,
-    };
-    let read = charging.read_to_end(out);
-    if let Some(refused) = charging.refused {
-        return Err(refused);
-    }
-    read.map_err(|error| failed(coding, &error))?;
-    Ok(())
+/// The error a decoder's `error` carries.
+fn refused(error: io::Error) -> Error {
+    error.downcast().unwrap_or_else(Error::Io)
 }
 
-fn read(
-    coding: &'static str,
-    reader: impl Read,
-    limit: usize,
-    charge: Charge<'_>,
-) -> Result<Bytes, Error> {
-    let mut out = Vec::new();
-    charged(coding, reader, (limit, charge), &mut out)?;
-    within(out, limit).map(Bytes::from)
-}
-
-fn past(limit: usize) -> u64 {
-    u64::try_from(limit).map_or(u64::MAX, |limit| limit.saturating_add(1))
-}
-
-fn within(out: Vec<u8>, limit: usize) -> Result<Vec<u8>, Error> {
-    if out.len() > limit {
-        return Err(Error::BodyTooLarge { limit });
-    }
-    Ok(out)
-}
-
-/// A zstd body may hold several frames back to back, and skippable frames among them.
-fn zstd(mut body: &[u8], limit: usize, charge: Charge<'_>) -> Result<Bytes, Error> {
-    let mut out = Vec::new();
-    while !body.is_empty() {
-        match StreamingDecoder::new_with_max_window_size(&mut body, ZSTD_MAX_WINDOW) {
-            Ok(frame) => {
-                charged("zstd", frame, (limit, &mut *charge), &mut out)?;
-                out = within(out, limit)?;
-            }
-            Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame {
-                length,
-                ..
-            })) => {
-                body = usize::try_from(length)
-                    .ok()
-                    .and_then(|length| body.get(length..))
-                    .ok_or_else(|| failed("zstd", &"a skippable frame runs past the body"))?;
-            }
-            Err(error) => return Err(failed("zstd", &error)),
-        }
-    }
-    Ok(out.into())
-}
-
-fn failed(coding: &'static str, error: &dyn std::fmt::Display) -> Error {
-    Error::Decode {
-        coding,
-        reason: error.to_string(),
-    }
-}
-
+mod layers;
+mod pieces;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]
 mod tests;
+mod zstd;

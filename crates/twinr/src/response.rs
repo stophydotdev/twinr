@@ -10,6 +10,7 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::budget::{Charged, Reservation};
+use crate::cache::{Cached, Storing};
 use crate::decode::decode_charged;
 use crate::error::Error;
 use crate::http1;
@@ -36,6 +37,9 @@ pub struct Response {
     pub body: Bytes,
     /// Every try the navigation made, redirects and repeats included, this response's last.
     pub attempts: Vec<Attempt>,
+    /// How the session's [`cache`](crate::SessionBuilder::cache) served it; `None` when the server
+    /// sent it whole.
+    pub cached: Option<Cached>,
 }
 
 impl Response {
@@ -43,7 +47,7 @@ impl Response {
         url: Url,
         answer: Answer,
         (limit, idle): (usize, Duration),
-        charged: Option<Charged>,
+        (charged, storing): (Option<Charged>, Option<Storing>),
     ) -> Result<(Self, usize), Error> {
         let Answer {
             status,
@@ -51,17 +55,18 @@ impl Response {
             mut body,
         } = answer;
         let (read, reservation) = read_body(&mut body, (limit, idle), charged.as_ref()).await?;
+        if let Some(storing) = storing {
+            storing.whole(&read);
+        }
         let mut response = Self {
             url,
             status,
             headers,
             body: read,
             attempts: Vec::new(),
+            cached: None,
         };
-        let codings = response
-            .values("content-encoding")
-            .collect::<Vec<_>>()
-            .join(",");
+        let codings = content_encoding(&response.headers);
         let encoded_len = response.body.len();
         let on_async_worker = codings.trim().is_empty();
         let abandoned = Abandoned::default();
@@ -94,8 +99,7 @@ impl Response {
     /// The first value of the header `name`, given in lowercase, if it is UTF-8.
     #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
-        let mut named = self.headers.iter().filter(|field| field.name == name);
-        named.find_map(|field| std::str::from_utf8(&field.value).ok())
+        values(&self.headers, name).next()
     }
 
     /// The body as text, decoded as Chrome decodes a page: by its byte order mark, then the
@@ -114,11 +118,20 @@ impl Response {
     }
 
     pub(crate) fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
-        self.headers
-            .iter()
-            .filter(move |field| field.name == name)
-            .filter_map(|field| std::str::from_utf8(&field.value).ok())
+        values(&self.headers, name)
     }
+}
+
+/// The values of the header `name`, given in lowercase, that are UTF-8.
+pub(crate) fn values<'a>(headers: &'a [Field], name: &str) -> impl Iterator<Item = &'a str> {
+    let named = headers.iter().filter(move |field| field.name == name);
+    named.filter_map(|field| std::str::from_utf8(&field.value).ok())
+}
+
+/// The content codings a response names, as one list.
+fn content_encoding(headers: &[Field]) -> String {
+    let named: Vec<&str> = values(headers, "content-encoding").collect();
+    named.join(",")
 }
 
 /// Grows `reservation` to `decoded` bytes, unless the request gave up waiting: then it stops
@@ -160,6 +173,8 @@ pub(crate) struct Answer {
 pub(crate) enum Body {
     H2(twinr_h2::Body),
     H1(http1::Body),
+    /// Whole, from the session's cache.
+    Kept(Bytes),
 }
 
 impl From<twinr_h2::Response> for Answer {
@@ -184,7 +199,7 @@ impl Answer {
             Body::H2(mut body) if self.declared_len().is_some_and(|len| len <= MAX_DRAIN) => {
                 drop(tokio::time::timeout(wait, body.read_all()).await);
             }
-            Body::H2(_) => {}
+            Body::H2(_) | Body::Kept(_) => {}
         }
     }
 
@@ -219,6 +234,7 @@ async fn read_body(
             return Ok((read.map_err(Error::H2)?, reservation));
         }
         Body::H1(body) => body,
+        Body::Kept(kept) => return kept_body(std::mem::take(kept), limit, charged),
     };
     let mut reservation = charged.and_then(|charged| charged.take().0);
     let mut hold = |bytes: usize| match reservation.as_mut() {
@@ -253,6 +269,22 @@ async fn read_body(
     Ok((first.unwrap_or_else(|| all.freeze()), reservation))
 }
 
+/// A body from the cache and what the budget is charged for it.
+fn kept_body(
+    kept: Bytes,
+    limit: usize,
+    charged: Option<&Charged>,
+) -> Result<(Bytes, Option<Reservation>), Error> {
+    if kept.len() > limit {
+        return Err(Error::BodyTooLarge { limit });
+    }
+    let mut reservation = charged.and_then(|charged| charged.take().0);
+    if let Some(charge) = &mut reservation {
+        charge.grow_to(kept.len())?;
+    }
+    Ok((kept, reservation))
+}
+
 /// A buffered HTTP/2 body whole, unless `idle` passes without a byte of it arriving.
 async fn h2_body(
     body: &mut twinr_h2::Body,
@@ -277,7 +309,14 @@ fn presize(known: Option<usize>, held: usize) -> usize {
         .max(held)
 }
 
+mod events;
 mod outcome;
+mod stream;
+#[cfg(feature = "fuzzing")]
+pub(crate) use events::Parser as EventParser;
+pub use events::{EventStream, ServerEvent};
+pub(crate) use stream::Limits as StreamLimits;
+pub use stream::ResponseStream;
 
 #[cfg(test)]
 mod tests {

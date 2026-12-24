@@ -166,19 +166,19 @@ impl H2<'_> {
     pub(super) async fn send(
         self,
         request: Request,
-        (max_body, charge): (usize, Option<Charge>),
+        (max_body, charge): (Option<usize>, Option<Charge>),
         sent: &mut Option<Instant>,
     ) -> Result<twinr_h2::Response, Error> {
         *sent = Some(Instant::now());
         let (client, driver, opening) = match self {
             Self::Open(client) => {
-                let response = buffered(&client, request, max_body, charge).await;
+                let response = begin(&client, request, max_body, charge).await;
                 return response.map_err(Error::H2);
             }
             Self::Dialed(client, driver, opening) => (client, driver, opening),
         };
         let sending = client.clone();
-        let mut response = pin!(buffered(&sending, request, max_body, charge));
+        let mut response = pin!(begin(&sending, request, max_body, charge));
         let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
         tokio::spawn(*driver);
         opening.open(client);
@@ -190,15 +190,18 @@ impl H2<'_> {
     }
 }
 
-/// `request` on `client`, its body buffered up to `max_body` and charged by `charge` if given.
-async fn buffered(
+/// `request` on `client`, its body buffered up to `max_body`, or streamed without one, and charged
+/// by `charge` if given.
+async fn begin(
     client: &Client,
     request: Request,
-    max_body: usize,
+    max_body: Option<usize>,
     charge: Option<Charge>,
 ) -> Result<twinr_h2::Response, twinr_h2::Error> {
-    match charge {
-        Some(charge) => client.send_charged(request, max_body, charge).await,
-        None => client.send_buffered(request, max_body).await,
+    match (max_body, charge) {
+        (Some(limit), Some(charge)) => client.send_charged(request, limit, charge).await,
+        (Some(limit), None) => client.send_buffered(request, limit).await,
+        (None, Some(charge)) => client.stream_charged(request, charge).await,
+        (None, None) => client.send(request).await,
     }
 }

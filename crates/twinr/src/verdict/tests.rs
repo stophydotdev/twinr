@@ -44,6 +44,7 @@ fn response(status: u16, headers: &str, body: &[u8]) -> Response {
             .collect(),
         body: body.to_vec().into(),
         attempts: Vec::new(),
+        cached: None,
     }
 }
 

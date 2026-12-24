@@ -68,6 +68,14 @@ impl Relation {
     }
 }
 
+/// The site of `url` with its scheme, such as `https://example.co.uk`, as Chromium's
+/// `SchemefulSite` writes one; `None` for an opaque origin.
+pub(crate) fn schemeful_site(url: &Url) -> Option<String> {
+    let origin = url.origin();
+    let (scheme, host) = site(&origin)?;
+    Some(format!("{scheme}://{host}"))
+}
+
 fn site(origin: &Origin) -> Option<(&str, String)> {
     let Origin::Tuple(scheme, host, _) = origin else {
         return None;
