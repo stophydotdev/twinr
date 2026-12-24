@@ -10,7 +10,8 @@ impl Persona {
     /// requests from `page`, such as `profiles/chrome/155.page.json`, for operating system
     /// `os` from `os_values`, such as `profiles/chrome/os.json`. Each `{placeholder}` in the
     /// profile's header values takes the value `os_values` lists for `os`: `user_agent_platform`
-    /// for the user agent's platform token, a header name for that header's whole value. A `null`
+    /// for the user agent's platform token, a header name for that header's whole value, which also
+    /// replaces one the profile spells out, such as the brands in `sec-ch-ua`. A `null`
     /// value marks one no capture of the browser on `os` recorded, such as a high-entropy client
     /// hint; a header that needs it is left out of the persona rather than sent with a guess.
     /// `full_version`, such as `150.0.7871.187`, is the build captured on `os`: the
@@ -104,8 +105,11 @@ fn filled_pair(
     mut pair: Value,
     values: &BTreeMap<String, Option<String>>,
 ) -> Result<Option<Value>, Error> {
+    let own = pair.get(0).and_then(Value::as_str);
+    let own = own.and_then(|name| values.get(name)).cloned().flatten();
     if let Some(Value::String(text)) = pair.get_mut(1) {
-        let Some(value) = filled(text, values)? else {
+        let own = own.filter(|_| !text.contains('{'));
+        let Some(value) = own.map_or_else(|| filled(text, values), |own| Ok(Some(own)))? else {
             return Ok(None);
         };
         *text = value;

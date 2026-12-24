@@ -1,6 +1,8 @@
 {
   "macos": {
     "user_agent_platform": "Macintosh; Intel Mac OS X 10_15_7",
+    "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-full-version-list": "\"Chromium\";v=\"158.0.8127.37\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.37\"",
     "sec-ch-ua-platform": "\"macOS\"",
     "sec-ch-ua-platform-version": null,
     "sec-ch-ua-arch": null,
