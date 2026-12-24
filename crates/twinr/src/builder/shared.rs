@@ -9,6 +9,24 @@ use crate::resolver::{Pinned, Resolver};
 use super::SessionBuilder;
 
 impl SessionBuilder {
+    /// Keeps up to `max_bytes` of responses in memory and uses them as Chrome uses its HTTP cache,
+    /// off by default: a fresh response is served without a request, a stale one is checked with
+    /// the server and, on a 304, served without a transfer of its body.
+    /// [`Response::cached`](crate::Response::cached) says which. The least recently used response
+    /// goes first, and [`CacheMode`](crate::CacheMode) reloads.
+    ///
+    /// The cache belongs to the cookie jar: clones of the session share it, while a
+    /// [`fork`](crate::Session::fork) starts an empty one of the same size, so each fork may take
+    /// `max_bytes` of its own. A response that came through another proxy, or for another
+    /// `authorization`, is served only once the server confirms its `etag`. A body read with
+    /// [`stream`](crate::RequestBuilder::stream) may come from the cache but is not kept in it,
+    /// nor is a server's failure.
+    #[must_use]
+    pub const fn cache(mut self, max_bytes: usize) -> Self {
+        self.cache = Some(max_bytes);
+        self
+    }
+
     /// Shares `budget` with every session using it. By default there is no shared limit.
     /// A body is charged as it arrives and as it decodes, never its whole limit up front; one
     /// that does not fit fails with [`Error::BodyBudgetExceeded`](crate::Error::BodyBudgetExceeded)

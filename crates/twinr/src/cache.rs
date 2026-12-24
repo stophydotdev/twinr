@@ -1,0 +1,224 @@
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::SystemTime;
+
+use bytes::Bytes;
+use twinr_h2::Field;
+
+use crate::response::{Answer, Body};
+use key::Key;
+pub(crate) use key::Partition;
+pub(crate) use lookup::{Asked, Lookup, Storing};
+pub(crate) use placed::Placed;
+use selected::Selected;
+
+/// How a request uses its session's [`cache`](crate::SessionBuilder::cache), as the `cache` option
+/// of JavaScript's `fetch()` says. The headers a browser adds for a mode go out whether the session
+/// has a cache or not, on every redirect too.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CacheMode {
+    /// A fresh response is taken from the cache, a stale one is checked with the server.
+    #[default]
+    Default,
+    /// Whatever is cached is checked with the server first, as a page is when the user reloads it:
+    /// `cache-control: max-age=0`, `fetch()`'s `no-cache`.
+    Revalidate,
+    /// Nothing is taken from the cache, but the response is kept in it, as when the user reloads
+    /// a page without its cache: `pragma: no-cache` and `cache-control: no-cache`, `fetch()`'s
+    /// `reload`.
+    Reload,
+    /// The cache is neither read nor written; the server is asked as for
+    /// [`Reload`](Self::Reload). `fetch()`'s `no-store`.
+    NoStore,
+}
+
+/// How the session's [`cache`](crate::SessionBuilder::cache) served a response.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cached {
+    /// It was fresh, so no request was sent.
+    Fresh,
+    /// The server answered 304 to a request without a body, so only the headers it sent are new.
+    Revalidated,
+}
+
+/// What each entry counts for beside its bytes.
+const ENTRY: usize = 512;
+const FIELD: usize = size_of::<Field>();
+
+/// One jar's responses, the least recently used dropped first once they outgrow `max` bytes.
+pub(crate) struct Cache {
+    max: usize,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    kept: HashMap<Arc<Key>, Kept>,
+    /// Every key by when it was last used.
+    used: BTreeMap<u64, Arc<Key>>,
+    uses: u64,
+    bytes: usize,
+    loading: Vec<Weak<Loading>>,
+}
+
+struct Kept {
+    entry: Arc<Entry>,
+    bytes: usize,
+    used: u64,
+}
+
+/// A response as it came, its content codings still on, without the headers never kept.
+struct Entry {
+    status: u16,
+    headers: Vec<Field>,
+    body: Bytes,
+    selected: Selected,
+    asked: SystemTime,
+    answered: SystemTime,
+}
+
+/// A request on its way whose response may be kept, unless its URL is invalidated meanwhile.
+struct Loading {
+    url: String,
+    stale: Mutex<bool>,
+}
+
+impl Cache {
+    pub(crate) fn new(max: usize) -> Arc<Self> {
+        let state = Mutex::default();
+        Arc::new(Self { max, state })
+    }
+
+    /// An empty cache of the same size.
+    pub(crate) fn fork(&self) -> Arc<Self> {
+        Self::new(self.max)
+    }
+
+    /// Drops what is kept for `url` in every partition, and what is on its way.
+    pub(crate) fn invalidate(&self, url: &url::Url) {
+        let url = key::address(url);
+        let mut state = self.lock();
+        let named = state.kept.keys().filter(|key| key.url == url);
+        for key in named.map(Arc::clone).collect::<Vec<_>>() {
+            state.remove(&key);
+        }
+        for loading in state.loading.iter().filter_map(Weak::upgrade) {
+            if loading.url == url {
+                *locked(&loading.stale) = true;
+            }
+        }
+    }
+
+    fn get(&self, key: &Key) -> Option<Arc<Entry>> {
+        let mut state = self.lock();
+        let State {
+            kept, used, uses, ..
+        } = &mut *state;
+        let found = kept.get_mut(key)?;
+        *uses += 1;
+        let key = used.remove(&std::mem::replace(&mut found.used, *uses))?;
+        used.insert(*uses, key);
+        Some(Arc::clone(&found.entry))
+    }
+
+    fn loading(&self, key: &Key) -> Arc<Loading> {
+        let loading = Arc::new(Loading {
+            url: key.url.clone(),
+            stale: Mutex::default(),
+        });
+        let mut state = self.lock();
+        state.loading.retain(|loading| loading.strong_count() > 0);
+        state.loading.push(Arc::downgrade(&loading));
+        loading
+    }
+
+    fn remove(&self, key: &Key) {
+        self.lock().remove(key);
+    }
+
+    fn insert(&self, key: Key, entry: Entry, loading: &Loading) {
+        let bytes = key.bytes() + entry.bytes();
+        let mut state = self.lock();
+        if *locked(&loading.stale) {
+            return;
+        }
+        state.remove(&key);
+        if bytes > self.max {
+            return;
+        }
+        while state.bytes > self.max - bytes {
+            let Some((_, oldest)) = state.used.pop_first() else {
+                break;
+            };
+            state.remove(&oldest);
+        }
+        state.uses += 1;
+        state.bytes += bytes;
+        let (key, used) = (Arc::new(key), state.uses);
+        state.used.insert(used, Arc::clone(&key));
+        let entry = Arc::new(entry);
+        state.kept.insert(key, Kept { entry, bytes, used });
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        locked(&self.state)
+    }
+}
+
+impl State {
+    fn remove(&mut self, key: &Key) {
+        if let Some(gone) = self.kept.remove(key) {
+            self.used.remove(&gone.used);
+            self.bytes -= gone.bytes;
+        }
+    }
+}
+
+impl Entry {
+    fn bytes(&self) -> usize {
+        let field = |field: &Field| FIELD + field.name.len() + field.value.len();
+        let headers: usize = self.headers.iter().map(field).sum();
+        ENTRY + headers + self.selected.bytes() + self.body.len()
+    }
+
+    /// The response as if it had just come, without its body to a `HEAD`.
+    fn answer(&self, method: &str) -> Answer {
+        let body = if method == "HEAD" {
+            Bytes::new()
+        } else {
+            self.body.clone()
+        };
+        Answer {
+            status: self.status,
+            headers: self.headers.clone(),
+            body: Body::Kept(body),
+        }
+    }
+}
+
+impl fmt::Debug for Cache {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = self.lock();
+        f.debug_struct("Cache")
+            .field("max", &self.max)
+            .field("bytes", &state.bytes)
+            .field("entries", &state.kept.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+mod freshness;
+mod headers;
+mod key;
+mod lookup;
+mod placed;
+mod selected;
+#[cfg(test)]
+mod tests;

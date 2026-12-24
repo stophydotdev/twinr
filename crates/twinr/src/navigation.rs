@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use tokio::time::Instant;
@@ -7,6 +7,7 @@ use twinr_h2::Field;
 use url::Url;
 
 use crate::budget::Charged;
+use crate::cache::{Cache, CacheMode, Cached, Lookup, Partition, Placed, Storing};
 use crate::cookies::Jar;
 use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
@@ -37,6 +38,8 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) max_body: Option<usize>,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) charged: Option<&'a Charged>,
+    /// What the cache adds to `fields`.
+    pub(crate) placed: Placed,
     pub(crate) progress: &'a mut Progress,
 }
 
@@ -55,6 +58,9 @@ pub(crate) struct Sending<'a> {
     pub(crate) max_body: usize,
     pub(crate) body_idle: Duration,
     pub(crate) on_head: Option<&'a OnHead>,
+    pub(crate) cache: Option<&'a Arc<Cache>>,
+    pub(crate) cache_mode: CacheMode,
+    pub(crate) partition: Option<&'a Partition>,
 }
 
 /// A request on its way: the hop it is at, and what its redirects and retries did so far.
@@ -77,6 +83,8 @@ struct Headed {
     charged: Option<Charged>,
     slot: Slot,
     progress: Progress,
+    cached: Option<Cached>,
+    storing: Option<Storing>,
 }
 
 impl<'a> Following<'a> {
@@ -114,11 +122,15 @@ impl<'a> Following<'a> {
         let held = (headed.charged, headed.slot);
         let mut stream = ResponseStream::new(self.hop.url, headed.answer, limits, held)?;
         stream.attempts = self.retries.attempts;
+        stream.cached = headed.cached;
         Ok(stream)
     }
 
     /// Goes on to the `next` hop a redirect asks for.
     async fn redirect(&mut self, headed: Headed, next: Hop) -> Result<(), Error> {
+        if let Some(storing) = headed.storing {
+            storing.redirect();
+        }
         let status = headed.answer.status;
         self.retries
             .answered(&self.hop.url, &headed.progress, status);
@@ -149,21 +161,30 @@ impl<'a> Following<'a> {
     /// Sends the hop once and keeps what its answer sets; `None` when it is to be sent again,
     /// after an error that is safe to retry or for the client hints the answer calls critical.
     async fn send(&mut self, streamed: bool) -> Result<Option<Headed>, Error> {
+        if let Some(kept) = self.kept().await? {
+            return Ok(Some(kept));
+        }
         let (inner, sending, hop) = (self.inner, &self.sending, &self.hop);
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, self.deadline).await?;
         let charged = inner.reserve_body().map(Charged::new);
+        let fields = self.navigation.fields(inner, sending.jar, hop);
+        let given = sending.cache.map(|_| fields.clone()).unwrap_or_default();
+        let lookup = sending.look_up(inner, hop, &given);
+        let validators = lookup.as_ref().map(Lookup::validators);
         let outgoing = Outgoing {
-            fields: self.navigation.fields(inner, sending.jar, hop),
+            fields,
             hints_late: !self.navigation.restarted.is_empty(),
             subresource: sending.subresource,
             max_body: (!streamed).then_some(sending.max_body),
             proxy: sending.proxy,
             charged: charged.as_ref(),
+            placed: Placed::new(sending.cache_mode, validators.unwrap_or_default()),
             progress: &mut progress,
         };
+        let sent = SystemTime::now();
         let exchange = inner.exchange(hop, outgoing, &mut slot.sent);
-        let exchanged = match headed(sending.header_timeout, exchange).await {
+        let mut exchanged = match headed(sending.header_timeout, exchange).await {
             Ok(exchanged) => exchanged,
             Err(Error::PrivateAddress { host, .. }) => {
                 let via = self.via.take();
@@ -177,16 +198,18 @@ impl<'a> Following<'a> {
             }
         };
         progress.headed();
+        let (mut cached, mut storing) = (None, None);
+        if let Some(lookup) = lookup {
+            let asked = (&sending.asked(inner, &given), sent);
+            let answered = lookup.answered(exchanged.response, asked, self.deadline);
+            (exchanged.response, cached, storing) = answered.await;
+        }
+        sending.invalidate(hop, exchanged.response.status);
         let (status, headers) = (exchanged.response.status, &exchanged.response.headers);
         slot.answered(status, headers);
         self.navigation
             .remember(inner, sending.jar, (&hop.url, headers));
-        if sending
-            .on_head
-            .is_some_and(|heard| heard(status, headers).is_break())
-        {
-            return Err(Error::Cancelled { status });
-        }
+        sending.hear(status, headers)?;
         let next = redirect::next(hop, status, headers, &sending.redirects)?;
         let method = &self.first.as_ref().unwrap_or(hop).method;
         let replayable = next.is_none() && idempotent(method);
@@ -201,6 +224,8 @@ impl<'a> Following<'a> {
             charged,
             slot,
             progress,
+            cached,
+            storing,
         }))
     }
 }
@@ -213,12 +238,16 @@ pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> 
             charged,
             mut slot,
             mut progress,
+            cached,
+            storing,
             ..
         } = head(&mut request, false).await?;
         let limits = (request.sending.max_body, request.sending.body_idle);
-        let read = Response::read(request.hop.url.clone(), answer, limits, charged).await;
-        let (read, encoded_len) = read?;
-        progress.encoded_body_len = Some(encoded_len);
+        let read =
+            Response::read(request.hop.url.clone(), answer, limits, (charged, storing)).await;
+        let (mut read, encoded_len) = read?;
+        progress.encoded_body_len = Some(if cached.is_some() { 0 } else { encoded_len });
+        read.cached = cached;
         slot.read(&read);
         drop(slot);
         let retries = &mut request.retries;
@@ -260,4 +289,5 @@ async fn headed(
         .map_err(|_| Error::HeaderTimeout)?
 }
 
+mod cached;
 mod initiated;

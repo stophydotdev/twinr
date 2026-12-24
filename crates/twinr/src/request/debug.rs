@@ -31,6 +31,8 @@ impl fmt::Debug for RequestBuilder {
             .field("header_timeout", &self.header_timeout)
             .field("body_idle_timeout", &self.body_idle_timeout)
             .field("max_body", &self.max_body)
+            .field("cache_mode", &self.cache_mode)
+            .field("partition", &self.partition)
             .field("on_head", &self.on_head.is_some())
             .finish()
     }

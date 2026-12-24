@@ -5,6 +5,7 @@ use tokio::time::Instant;
 
 use super::headers::{checked, overridden};
 use super::{OnHead, RequestBuilder};
+use crate::cache::{CacheMode, Partition};
 use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::navigation::{Following, Hop, Sending, page};
@@ -28,6 +29,8 @@ struct Ready {
     max_body: Option<usize>,
     body_idle: Option<Duration>,
     on_head: Option<Box<OnHead>>,
+    cache_mode: CacheMode,
+    partition: Option<Partition>,
 }
 
 impl Ready {
@@ -47,6 +50,9 @@ impl Ready {
             max_body: self.max_body.unwrap_or(inner.limits.max_body),
             body_idle: self.body_idle.unwrap_or(inner.limits.body_idle_timeout),
             on_head: self.on_head.as_deref(),
+            cache: self.session.cache.as_ref(),
+            cache_mode: self.cache_mode,
+            partition: self.partition.as_ref(),
         };
         let deadline = Instant::now().checked_add(self.timeout);
         Following::start(inner, self.first.clone(), sending, deadline)
@@ -164,6 +170,8 @@ impl RequestBuilder {
             max_body: self.max_body,
             body_idle: self.body_idle_timeout,
             on_head: self.on_head,
+            cache_mode: self.cache_mode,
+            partition: self.partition.transpose()?,
         })
     }
 }

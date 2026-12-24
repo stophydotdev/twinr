@@ -6,6 +6,7 @@ use twinr_tls::{Gap, Roots};
 
 use crate::address::PrivateAddresses;
 use crate::budget::BodyBudget;
+use crate::cache::Cache;
 use crate::catalog::{self, Browser, Os};
 use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
@@ -44,6 +45,7 @@ pub struct SessionBuilder {
     limits: Limits,
     body_budget: Option<BodyBudget>,
     limiter: Option<Limiter>,
+    cache: Option<usize>,
     hint_memory: Option<HintMemory>,
     redirects: RedirectPolicy,
     sensitive_headers: Vec<String>,
@@ -68,6 +70,7 @@ impl SessionBuilder {
             direct_policy: None,
             limiter: None,
             body_budget: None,
+            cache: None,
             hint_memory: None,
             redirects: RedirectPolicy::Follow,
             sensitive_headers: Vec::new(),
@@ -224,6 +227,7 @@ impl SessionBuilder {
                 sensitive_headers: self.sensitive_headers,
             }),
             jar: Arc::default(),
+            cache: self.cache.map(Cache::new),
         })
     }
 

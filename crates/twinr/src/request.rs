@@ -6,6 +6,7 @@ use bytes::Bytes;
 use twinr_h2::Field;
 use url::Url;
 
+use crate::cache::{CacheMode, Partition};
 use crate::error::Error;
 use crate::limiter::Limiter;
 use crate::proxy::Proxy;
@@ -37,6 +38,8 @@ pub struct RequestBuilder {
     max_body: Option<usize>,
     body_idle_timeout: Option<Duration>,
     on_head: Option<Box<OnHead>>,
+    cache_mode: CacheMode,
+    partition: Option<Result<Partition, Error>>,
 }
 
 /// What [`RequestBuilder::on_head`] calls with each response head's status and headers.
@@ -47,7 +50,7 @@ impl RequestBuilder {
         Self {
             session,
             method: fetch::normalized(method).to_owned(),
-            url: Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}"))),
+            url: parsed(url),
             headers: Vec::new(),
             overrides: Vec::new(),
             body: Ok(Bytes::new()),
@@ -62,6 +65,8 @@ impl RequestBuilder {
             max_body: None,
             body_idle_timeout: None,
             on_head: None,
+            cache_mode: CacheMode::Default,
+            partition: None,
         }
     }
 
@@ -158,6 +163,11 @@ impl RequestBuilder {
     }
 }
 
+fn parsed(url: &str) -> Result<Url, Error> {
+    Url::parse(url).map_err(|error| Error::InvalidUrl(format!("{url:?}: {error}")))
+}
+
+mod cache;
 mod debug;
 mod fetch;
 mod form;

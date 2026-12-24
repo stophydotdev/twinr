@@ -50,6 +50,7 @@
 mod address;
 mod budget;
 mod builder;
+mod cache;
 mod catalog;
 mod charset;
 mod cookies;
@@ -85,6 +86,7 @@ pub use address::{PrivateAddresses, is_public};
 pub use budget::BodyBudget;
 pub use builder::SessionBuilder;
 pub use builder::warm::warm;
+pub use cache::{CacheMode, Cached};
 pub use catalog::{Browser, Os, Unmatched};
 pub use cookies::{Cookie, Priority, SameSite};
 pub use error::Error;

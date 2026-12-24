@@ -7,6 +7,7 @@ use bytes::{Bytes, BytesMut};
 use url::Url;
 
 use crate::cookies::{Context, Jar};
+use crate::decode::{Piece, Pieces, codings};
 use crate::response::EventParser;
 use crate::websocket::fuzz_decoder;
 use crate::{Cookie, Error, Field, Message, ServerEvent};
@@ -18,6 +19,52 @@ use crate::{Cookie, Error, Field, Message, ServerEvent};
 /// When a layer is malformed or decodes past `limit`.
 pub fn decode(body: Bytes, content_encoding: &str, limit: usize) -> Result<Bytes, Error> {
     crate::decode::decode(body, content_encoding, limit)
+}
+
+/// Undoes `content_encoding` on a body that arrives in `chunks`, as a streamed response does,
+/// asking the decoder for what it holds back after each chunk marked `true`. Returns what decoded
+/// before the body ended or failed, and whether it failed, which passing `limit` bytes does too.
+#[must_use]
+pub fn decode_streamed(
+    chunks: &[(&[u8], bool)],
+    content_encoding: &str,
+    limit: usize,
+) -> (Vec<u8>, bool) {
+    let mut decoded = Vec::new();
+    let pieces = codings(content_encoding).map(|codings| Pieces::new(&codings, limit));
+    let Ok(Some(mut pieces)) = pieces else {
+        return (decoded, true);
+    };
+    for (chunk, flush) in chunks {
+        pieces.feed(Bytes::copy_from_slice(chunk));
+        match drain(&mut pieces, *flush, (&mut decoded, limit)) {
+            Drained::Starved => {}
+            ended => return (decoded, matches!(ended, Drained::Failed)),
+        }
+    }
+    pieces.end();
+    let ended = drain(&mut pieces, false, (&mut decoded, limit));
+    (decoded, !matches!(ended, Drained::Ended))
+}
+
+enum Drained {
+    Starved,
+    Ended,
+    Failed,
+}
+
+fn drain(pieces: &mut Pieces, flush: bool, (out, limit): (&mut Vec<u8>, usize)) -> Drained {
+    loop {
+        match pieces.next() {
+            Ok(Piece::Decoded(decoded)) if decoded.len() <= limit - out.len() => {
+                out.extend_from_slice(&decoded);
+            }
+            Ok(Piece::Starved) if flush && pieces.holds_back() => pieces.flush(),
+            Ok(Piece::Starved) => return Drained::Starved,
+            Ok(Piece::End) => return Drained::Ended,
+            Ok(Piece::Decoded(_)) | Err(_) => return Drained::Failed,
+        }
+    }
 }
 
 /// What a jar made of the `set-cookie` lines a response from `url` carried.

@@ -8,6 +8,7 @@ use url::Url;
 use super::events::EventStream;
 use super::{Answer, Body, MAX_DRAIN, content_encoding, next_within, values};
 use crate::budget::{BodyBudget, Charged};
+use crate::cache::Cached;
 use crate::decode::{Piece, Pieces, codings};
 use crate::error::Error;
 use crate::limiter::Slot;
@@ -34,6 +35,9 @@ pub struct ResponseStream {
     /// Every try the request made, redirects and repeats included, this response's last. Its
     /// `elapsed` ends at the response head and its `encoded_body_len` is `None`.
     pub attempts: Vec<Attempt>,
+    /// How the session's [`cache`](crate::SessionBuilder::cache) served it; `None` when the server
+    /// is sending it.
+    pub cached: Option<Cached>,
     open: Option<Open>,
     limits: Limits,
     arrived: usize,
@@ -78,6 +82,7 @@ impl ResponseStream {
             status: answer.status,
             headers: answer.headers,
             attempts: Vec::new(),
+            cached: None,
             open: Some(open),
             limits,
             arrived: 0,
@@ -161,6 +166,7 @@ impl Open {
                 let chunk = next_within(limits.idle, body.chunk()).await?;
                 chunk.transpose().map_err(Error::H1)
             }
+            Body::Kept(kept) => Ok(Some(std::mem::take(kept)).filter(|kept| !kept.is_empty())),
         };
         let Some(charged) = &self.charged else {
             return limits.count(next?, total);
@@ -172,7 +178,7 @@ impl Open {
         let Some(chunk) = next else {
             return Ok(None);
         };
-        if matches!(self.body, Body::H1(_)) {
+        if !matches!(self.body, Body::H2(_)) {
             charged.read(chunk.len())?;
         }
         charged.hand_over(chunk).map(Some)
@@ -230,6 +236,7 @@ impl fmt::Debug for ResponseStream {
             .field("status", &self.status)
             .field("headers", &self.headers)
             .field("attempts", &self.attempts)
+            .field("cached", &self.cached)
             .field("open", &self.open.is_some())
             .finish_non_exhaustive()
     }
