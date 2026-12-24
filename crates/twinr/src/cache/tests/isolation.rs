@@ -26,11 +26,11 @@ fn session(server: &Server) -> Session {
 /// The validators each request for `path` sent.
 fn validators(server: &Server, path: &str) -> Vec<(String, String)> {
     let seen = server.seen().into_iter().filter(|seen| seen.path == path);
-    let sent = |seen: Seen| {
-        let sent = |name| seen.header(name).to_owned();
+    seen.map(|request| {
+        let sent = |name| request.header(name).to_owned();
         (sent("if-none-match"), sent("if-modified-since"))
-    };
-    seen.map(sent).collect()
+    })
+    .collect()
 }
 
 fn pair(etag: &str, modified: &str) -> (String, String) {
@@ -114,13 +114,13 @@ async fn an_unsafe_method_drops_what_is_cached_for_its_url() {
     })
     .await;
     let session = session(&server);
-    for method in ["POST", "PUT", "DELETE", "PATCH"] {
-        for (path, kept) in [("/page", None), ("/refused", Some(Cached::Fresh))] {
-            let url = server.url(path);
-            get(&session, &url).await;
-            session.request(method, &url).send().await.unwrap();
-            assert_eq!(get(&session, &url).await.cached, kept, "{method} {path}");
-        }
+    let paths = [("/page", None), ("/refused", Some(Cached::Fresh))];
+    let methods = ["POST", "PUT", "DELETE", "PATCH"].into_iter();
+    for (method, (path, kept)) in methods.flat_map(|method| paths.map(|path| (method, path))) {
+        let url = server.url(path);
+        get(&session, &url).await;
+        session.request(method, &url).send().await.unwrap();
+        assert_eq!(get(&session, &url).await.cached, kept, "{method} {path}");
     }
 }
 

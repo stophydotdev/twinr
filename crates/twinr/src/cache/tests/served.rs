@@ -96,14 +96,14 @@ async fn neither_a_hit_nor_a_304_transfers_the_body_through_a_proxy() {
     }
 }
 
-async fn cached_session(server: &Server) -> Session {
+fn cached_session(server: &Server) -> Session {
     server.chrome().cache(8 * LARGE).build().unwrap()
 }
 
 #[tokio::test]
 async fn a_304_renews_headers_a_failure_keeps_the_entry_and_no_store_drops_it() {
     let server = Server::start(routes).await;
-    let session = cached_session(&server).await;
+    let session = cached_session(&server);
     get(&session, &server.url("/checked")).await;
     let renewed = get(&session, &server.url("/checked")).await;
     assert_eq!(renewed.header("x-renewed"), Some("1"));
@@ -127,7 +127,7 @@ async fn a_304_renews_headers_a_failure_keeps_the_entry_and_no_store_drops_it() 
 #[tokio::test]
 async fn redirects_heads_and_streams_are_served_from_the_cache_too() {
     let server = Server::start(routes).await;
-    let session = cached_session(&server).await;
+    let session = cached_session(&server);
     for cached in [None, Some(Cached::Fresh)] {
         let page = get(&session, &server.url("/moved")).await;
         assert_eq!(served(&page), (PAGE, cached));
@@ -171,7 +171,7 @@ async fn a_cached_body_still_counts_against_the_budget_and_the_size_limit() {
 #[tokio::test]
 async fn requests_for_one_page_at_once_all_finish_and_a_session_without_a_cache_keeps_nothing() {
     let server = Server::start(routes).await;
-    let session = cached_session(&server).await;
+    let session = cached_session(&server);
     let url = server.url("/fresh");
     let (one, two, three) = tokio::join!(
         get(&session, &url),
