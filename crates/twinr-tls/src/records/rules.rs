@@ -28,6 +28,9 @@ const MAX_EMPTY: u8 = 32;
 const MAX_WARNINGS: u8 = 4;
 const MAX_KEY_UPDATES: u8 = 32;
 const MAX_MESSAGE: usize = 100 * 1024;
+/// How many session tickets one connection's server may have read. BoringSSL reads any number, but
+/// each costs a key derivation, and only the newest two are kept.
+const MAX_TICKETS: u8 = 32;
 
 /// Why a connection cannot go on, and the alert BoringSSL would tell the peer so with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +48,7 @@ pub(super) struct Rules {
     empty: u8,
     warnings: u8,
     key_updates: u8,
+    tickets: u8,
     /// Part of a post-handshake message whose rest is in a later record.
     message: Vec<u8>,
     /// A `KeyUpdate` is to go out before the next record, one for all the peer asked for till then.
@@ -97,13 +101,20 @@ impl Rules {
         content: &[u8],
         (ssl, keys): (&mut SslRef, &mut Keys),
     ) -> Result<Heard, Failure> {
-        self.message.extend_from_slice(content);
-        while let Some(message) = self.next_message()? {
-            match message.as_slice() {
-                [NEW_SESSION_TICKET, ..] => Self::ticket(ssl, &message)?,
-                [KEY_UPDATE, _, _, _, body @ ..] => self.key_update(body, keys)?,
+        let mut message = std::mem::take(&mut self.message);
+        message.extend_from_slice(content);
+        let mut read = 0;
+        while let Some((next, rest)) = split_message(message.get(read..).unwrap_or_default())? {
+            read = message.len() - rest.len();
+            match next {
+                [NEW_SESSION_TICKET, ..] => self.ticket(ssl, next)?,
+                [KEY_UPDATE, _, _, _, body @ ..] => self.key_update((body, rest), keys)?,
                 _ => return Err(UNEXPECTED_MESSAGE),
             }
+        }
+        if read < message.len() {
+            message.drain(..read);
+            self.message = message;
         }
         Ok(Heard::More)
     }
@@ -121,41 +132,46 @@ impl Rules {
         }
     }
 
-    fn next_message(&mut self) -> Result<Option<Vec<u8>>, Failure> {
-        let Some(&[_, high, middle, low]) = self.message.first_chunk() else {
-            return Ok(None);
-        };
-        let length = [high, middle, low]
-            .iter()
-            .fold(0, |length, byte| length << 8 | usize::from(*byte));
-        if length > MAX_MESSAGE {
-            return Err(ILLEGAL_PARAMETER);
+    /// Keeps the ticket, or passes over it once the server sent more than any needs to.
+    fn ticket(&mut self, ssl: &mut SslRef, message: &[u8]) -> Result<(), Failure> {
+        if self.tickets == MAX_TICKETS {
+            return Ok(());
         }
-        if self.message.len() < 4 + length {
-            return Ok(None);
-        }
-        let rest = self.message.split_off(4 + length);
-        Ok(Some(std::mem::replace(&mut self.message, rest)))
-    }
-
-    fn ticket(ssl: &mut SslRef, message: &[u8]) -> Result<(), Failure> {
+        self.tickets += 1;
         let session = ffi::session_from_ticket(ssl, message).ok_or(DECODE_ERROR)?;
         resume::keep(ssl, session);
         Ok(())
     }
 
-    fn key_update(&mut self, body: &[u8], keys: &mut Keys) -> Result<(), Failure> {
+    fn key_update(&mut self, (body, rest): (&[u8], &[u8]), keys: &mut Keys) -> Result<(), Failure> {
         one_more(&mut self.key_updates, MAX_KEY_UPDATES)?;
         let [asked @ (0 | 1)] = *body else {
             return Err(DECODE_ERROR);
         };
-        if !self.message.is_empty() {
+        if !rest.is_empty() {
             return Err(UNEXPECTED_MESSAGE);
         }
         keys.update_read().ok_or(INTERNAL_ERROR)?;
         self.update_owed |= asked == 1;
         Ok(())
     }
+}
+
+/// A handshake message, and the bytes after it.
+type Split<'a> = (&'a [u8], &'a [u8]);
+
+/// The first handshake message in `bytes` and what follows it, once it is whole.
+fn split_message(bytes: &[u8]) -> Result<Option<Split<'_>>, Failure> {
+    let Some(&[_, high, middle, low]) = bytes.first_chunk() else {
+        return Ok(None);
+    };
+    let length = [high, middle, low]
+        .iter()
+        .fold(0, |length, byte| length << 8 | usize::from(*byte));
+    if length > MAX_MESSAGE {
+        return Err(ILLEGAL_PARAMETER);
+    }
+    Ok(bytes.split_at_checked(4 + length))
 }
 
 const fn one_more(count: &mut u8, most: u8) -> Result<(), Failure> {

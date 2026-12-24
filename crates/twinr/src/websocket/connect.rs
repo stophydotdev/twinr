@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::SystemTime;
 
 use boring::rand::rand_bytes;
@@ -19,7 +20,7 @@ use crate::error::Error;
 use crate::http1::{encode, is_token, ordered, template};
 use crate::pool::{Origin, Route};
 use crate::session::{Inner, Session, pseudo_headers};
-use crate::site::{Document, Relation, is_trustworthy};
+use crate::site::{Document, Relation, is_trustworthy, shown};
 
 impl Session {
     /// A WebSocket to `url`, as a script on the page at `page` opens one with
@@ -53,13 +54,25 @@ impl Session {
 }
 
 /// A WebSocket about to open, from [`Session::websocket`].
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 #[must_use = "a WebSocket opens when `connect` is awaited"]
 pub struct WebSocketBuilder {
     session: Session,
     url: String,
     page: String,
     protocols: Vec<String>,
+}
+
+impl fmt::Debug for WebSocketBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let origin = |url: &str| Url::parse(url).ok().map(|url| shown(&url));
+        f.debug_struct("WebSocketBuilder")
+            .field("session", &self.session)
+            .field("url", &origin(&self.url))
+            .field("page", &origin(&self.page))
+            .field("protocols", &self.protocols)
+            .finish()
+    }
 }
 
 impl WebSocketBuilder {
@@ -140,7 +153,7 @@ impl WebSocketBuilder {
     /// trustworthiness are judged by.
     fn urls(&self) -> Result<(Url, Url), Error> {
         let invalid =
-            |url: &str, why: &dyn std::fmt::Display| Error::InvalidUrl(format!("{url:?}: {why}"));
+            |url: &str, why: &dyn fmt::Display| Error::InvalidUrl(format!("{url:?}: {why}"));
         let page = Url::parse(&self.page).map_err(|error| invalid(&self.page, &error))?;
         let url = page.join(&self.url);
         let mut url = url.map_err(|error| invalid(&self.url, &error))?;

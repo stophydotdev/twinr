@@ -39,7 +39,8 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 ///   every minute.
 /// - It halves, at most once per round trip, on a throttle (a 429, or a 503 with `Retry-After`),
 ///   a 502, 503, 504, 521, 522 or 524 that is not a bot wall, and a request that timed out after
-///   its connection was up. Bot walls, proxy failures, DNS and connect errors leave it alone.
+///   its connection was up. Bot walls, proxy failures, DNS and connect errors leave it alone. A
+///   200 is judged by its headers, so a wall told only by its page counts as an answer.
 /// - A throttle's `Retry-After`, up to an hour, holds back every request to that site and lane
 ///   until it passes.
 ///

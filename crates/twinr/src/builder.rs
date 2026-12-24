@@ -130,9 +130,11 @@ impl SessionBuilder {
     /// origin. Over SOCKS5 they go out with the username and password method (RFC 1929), and
     /// each takes 1 to 255 bytes.
     ///
-    /// `socks5h://` lets the proxy resolve the host, as Chrome's `socks5://` does, so the
-    /// [`PrivateAddresses`] check covers only what local DNS answers, as through an HTTP proxy.
-    /// `socks5://` resolves the host here and asks the proxy for an address that passed.
+    /// By default every host is resolved here, whatever the proxy, and the proxy gets an address that
+    /// passed the [`PrivateAddresses`] check. So this machine's DNS server sees the host, and the
+    /// address suits this machine's location rather than the proxy's. With
+    /// [`PrivateAddresses::Allow`] an `http://` or `socks5h://` proxy gets the name and nothing is
+    /// looked up here, but a URL or a redirect can then reach the proxy's own network.
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
         self.proxy = Proxy::parse(url.as_ref()).map(Some);

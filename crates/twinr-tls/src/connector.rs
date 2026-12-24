@@ -105,7 +105,7 @@ impl TlsConnector {
         );
         match address {
             Ok(ip) => param.set_ip(ip)?,
-            Err(_) => param.set_host(server_name)?,
+            Err(_) => param.set_host(server_name.strip_suffix('.').unwrap_or(server_name))?,
         }
         ffi::set_client_hello_padding(&mut ssl, self.spec.padding == Padding::To512);
         let tls13: Vec<u16> = (self.spec.cipher_suites.iter())

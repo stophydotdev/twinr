@@ -35,7 +35,7 @@ struct Ready {
 }
 
 impl Ready {
-    fn following(&self) -> Result<Following<'_>, Error> {
+    fn following(&self, deadline: Option<Instant>) -> Result<Following<'_>, Error> {
         let inner = &self.session.inner;
         let sending = Sending {
             subresource: self.subresource.as_ref(),
@@ -56,7 +56,6 @@ impl Ready {
             cache_mode: self.cache_mode,
             partition: self.partition.as_ref(),
         };
-        let deadline = Instant::now().checked_add(self.timeout);
         Following::start(inner, self.first.clone(), sending, deadline)
     }
 }
@@ -93,10 +92,9 @@ impl RequestBuilder {
     /// [`Error::Cancelled`] when [`on_head`](Self::on_head) stops it, and any connection error.
     pub async fn send(self) -> Result<Response, Error> {
         let ready = self.ready()?;
-        let whole = Box::pin(async { page(ready.following()?).await });
-        tokio::time::timeout(ready.timeout, whole)
-            .await
-            .map_err(|_| Error::Timeout)?
+        let deadline = Instant::now().checked_add(ready.timeout);
+        let whole = Box::pin(async { page(ready.following(deadline)?).await });
+        by(deadline, whole).await
     }
 
     /// Sends the request as [`send`](Self::send) does, but returns at the final response's head
@@ -126,10 +124,9 @@ impl RequestBuilder {
     /// What [`send`](Self::send) fails with before a body is read.
     pub async fn stream(self) -> Result<ResponseStream, Error> {
         let ready = self.ready()?;
-        let head = Box::pin(async { ready.following()?.stream(ready.max_body).await });
-        tokio::time::timeout(ready.timeout, head)
-            .await
-            .map_err(|_| Error::Timeout)?
+        let deadline = Instant::now().checked_add(ready.timeout);
+        let head = async { ready.following(deadline)?.stream(ready.max_body).await };
+        by(deadline, Box::pin(head)).await
     }
 
     fn ready(self) -> Result<Ready, Error> {
@@ -177,4 +174,18 @@ impl RequestBuilder {
             partition: self.partition.transpose()?,
         })
     }
+}
+
+/// `sent`, failed with [`Error::Timeout`] at `deadline`. It is the same instant the limiter gives
+/// up at, so a request that never got a slot fails as [`Error::Overloaded`] and not either way.
+async fn by<T>(
+    deadline: Option<Instant>,
+    sent: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    let Some(deadline) = deadline else {
+        return sent.await;
+    };
+    tokio::time::timeout_at(deadline, sent)
+        .await
+        .map_err(|_| Error::Timeout)?
 }

@@ -21,6 +21,8 @@ pub(super) struct Navigation<'a> {
     initiator: Option<Origin>,
     relation: Relation,
     policy: ReferrerPolicy,
+    /// The policy it started with, which a restart goes back to.
+    initial: ReferrerPolicy,
     pub(super) restarted: Vec<Origin>,
     /// The request as an open page's own, when it is one and no navigation.
     pub(super) page: Option<PageRequest<'a>>,
@@ -77,10 +79,12 @@ impl<'a> Navigation<'a> {
         policy: Option<ReferrerPolicy>,
         frame: Option<&'a Frame>,
     ) -> Self {
+        let initial = policy.unwrap_or_default();
         Self {
             initiator,
             relation: Relation::SameOrigin,
-            policy: policy.unwrap_or_default(),
+            policy: initial,
+            initial,
             restarted: Vec::new(),
             page: None,
             frame,
@@ -130,7 +134,7 @@ impl<'a> Navigation<'a> {
             return None;
         }
         self.restarted.push(origin);
-        (self.relation, self.policy) = (Relation::SameOrigin, ReferrerPolicy::default());
+        (self.relation, self.policy) = (Relation::SameOrigin, self.initial);
         Some(missing)
     }
 

@@ -249,3 +249,26 @@ async fn an_endless_tree_of_sitemap_indexes_is_read_a_thousand_files_deep_at_mos
         .count();
     assert_eq!(read, 1_000);
 }
+
+#[tokio::test]
+async fn a_crawl_out_of_pages_asks_for_nothing_more_and_reads_html_in_any_case() {
+    let other = Server::start_with(Quirk::Plain, |_| html("<p>other</p>")).await;
+    let away = other.url("/");
+    let server = Server::start_with(Quirk::Plain, move |seen| match seen.path.as_str() {
+        "/robots.txt" => Reply::status(404),
+        "/" => Reply::ok(format!(r#"<a href="/a">a</a><a href="{away}">away</a>"#))
+            .with("content-type", "Text/HTML"),
+        _ => html("<p>page</p>"),
+    })
+    .await;
+    let session = server.chrome().build().unwrap();
+    for (pages, robots) in [(1, 0), (2, 1)] {
+        let mut crawl = session
+            .crawl(&server.url("/"))
+            .max_pages(pages)
+            .build()
+            .unwrap();
+        assert_eq!(drain(&mut crawl).await.len(), pages);
+        assert!(other.seen().len() <= robots, "{:?}", other.seen().len());
+    }
+}

@@ -16,9 +16,8 @@ use crate::resolver::Names;
 /// Every redirect hop is checked the same way. Through an `http://` proxy the URL's host is
 /// resolved locally, every address it has must be public, and `CONNECT` names one of those
 /// addresses, not the host, so the proxy cannot resolve the name again to a private one; TLS's
-/// server name and `Host` still name the host. Through a `socks5h://` proxy the same check runs,
-/// but the proxy is asked for the name and resolves it with its own DNS, so there the check covers
-/// only what local DNS answers. Through a `socks5://` proxy the host is resolved locally and the
+/// server name and `Host` still name the host. A `socks5h://` proxy is used the same way.
+/// Through a `socks5://` proxy the host is resolved locally and the
 /// proxy is asked only for addresses that passed, as a direct connection dials them. A host the
 /// session trusts is named as the URL names it. The proxy's own address is never checked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
