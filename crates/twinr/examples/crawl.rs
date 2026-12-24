@@ -23,7 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     while let Some(page) = crawl.next().await {
         match page {
-            Ok(page) => println!("{} {:?}", page.response.url, page.response.verdict),
+            Ok(page) => println!("{} {:?}", page.response.url, page.response.verdict()),
             Err(error) => println!("failed: {error}"),
         }
     }

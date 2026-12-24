@@ -21,7 +21,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     account.import_cookies(cookies)?;
     let signed_in = account.get(&url).send().await?;
     let anonymous = shared.get(&url).send().await?;
-    println!("with cookies: {} {:?}", signed_in.status, signed_in.verdict);
-    println!("without: {} {:?}", anonymous.status, anonymous.verdict);
+    println!(
+        "with cookies: {} {:?}",
+        signed_in.status,
+        signed_in.verdict()
+    );
+    println!("without: {} {:?}", anonymous.status, anonymous.verdict());
     Ok(())
 }

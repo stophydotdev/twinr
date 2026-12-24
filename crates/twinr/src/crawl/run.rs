@@ -272,7 +272,8 @@ impl Crawl {
             target.inspect(|target| self.enqueue(target, depth));
             return None;
         }
-        let readable = matches!(response.verdict, Verdict::Ok | Verdict::Hollow)
+        let verdict = response.verdict();
+        let readable = matches!(verdict, Verdict::Ok | Verdict::Hollow)
             && (200..300).contains(&response.status)
             && response
                 .header("content-type")
@@ -296,7 +297,7 @@ impl Crawl {
             return None;
         }
         self.stats.pages += 1;
-        match response.verdict {
+        match verdict {
             Verdict::Walled { .. } => self.stats.walled += 1,
             Verdict::Throttled { .. } => self.stats.throttled += 1,
             Verdict::Ok | Verdict::Hollow | Verdict::Refused => {}

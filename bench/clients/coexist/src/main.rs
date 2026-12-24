@@ -16,7 +16,7 @@ async fn main() -> Result<(), BoxError> {
     let wreq = wreq::Client::builder().build()?;
     for url in URLS {
         let page = twinr.get(url).send().await?;
-        println!("twinr {url} {} {:?}", page.status, page.verdict);
+        println!("twinr {url} {} {:?}", page.status, page.verdict());
         let response = wreq.get(url).send().await?;
         println!("wreq  {url} {}", response.status());
     }

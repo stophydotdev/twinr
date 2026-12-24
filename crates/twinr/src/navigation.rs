@@ -121,7 +121,7 @@ pub(crate) async fn follow(
         let Some(next) = next else {
             let (page, encoded_len) = sending.read(&hop, response, charged).await?;
             progress.encoded_body_len = Some(encoded_len);
-            slot.finished(page.verdict);
+            slot.read(&page);
             drop(slot);
             match retries.after_page(&hop, &progress, page).await {
                 Some(page) => return Ok(page),

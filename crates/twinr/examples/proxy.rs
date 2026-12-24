@@ -25,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "{} {:?}: exit {}",
             page.status,
-            page.verdict,
+            page.verdict(),
             page.text().trim()
         );
     }

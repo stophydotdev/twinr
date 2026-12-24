@@ -43,7 +43,6 @@ fn response(status: u16, headers: &str, body: &[u8]) -> Response {
             .map(|(name, value)| Field::new(name.to_owned(), value.to_owned()))
             .collect(),
         body: body.to_vec().into(),
-        verdict: Verdict::Ok,
         attempts: Vec::new(),
     }
 }

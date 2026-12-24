@@ -64,7 +64,7 @@ async fn plain_http_follows_redirects_keeps_cookies_and_decodes_chunked_gzip() {
         .unwrap();
     assert_eq!((page.status, &page.body[..]), (200, PAGE));
     assert_eq!(page.url.as_str(), server.url("/next"));
-    assert_eq!(page.verdict, Verdict::Ok);
+    assert_eq!(page.verdict(), Verdict::Ok);
     let seen = server.seen();
     assert_eq!(seen[1].cookies(), "a=1");
     assert_eq!(server.connections(), 1);
@@ -111,9 +111,9 @@ async fn body_limits_and_verdicts_hold_over_http1() {
     );
     let wall = session.get(&server.url("/wall")).send().await.unwrap();
     assert!(
-        matches!(wall.verdict, Verdict::Walled { .. }),
+        matches!(wall.verdict(), Verdict::Walled { .. }),
         "{:?}",
-        wall.verdict
+        wall.verdict()
     );
 }
 

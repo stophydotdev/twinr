@@ -61,6 +61,7 @@ describe("Session", () => {
     const page = await session().get(`${server.url}/page`);
     assert.equal(page.status, 200);
     assert.equal(page.url, `${server.url}/page`);
+    assert.ok(page.text());
     assert.deepEqual(page.verdict, { kind: "ok" });
     assert.equal(page.text(), "<html><body><h1>hello, browser</h1></body></html>");
     assert.ok(Buffer.isBuffer(page.body));

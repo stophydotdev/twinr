@@ -13,7 +13,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .os(Os::Linux)
         .build()?;
     let page = session.get(url).send().await?;
-    match &page.verdict {
+    match page.verdict() {
         Verdict::Ok => println!("{} ok: {} characters", page.status, page.text().len()),
         Verdict::Walled { vendor, signal } => println!("walled by {vendor:?} ({signal})"),
         other @ (Verdict::Hollow | Verdict::Refused | Verdict::Throttled { .. }) => {

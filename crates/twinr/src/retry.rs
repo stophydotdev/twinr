@@ -189,8 +189,11 @@ impl Retries {
     }
 
     fn gateway_wait(&self, hop: &Hop, page: &Response) -> Option<Duration> {
-        let gateway = GATEWAY.contains(&page.status) && page.verdict == Verdict::Ok;
+        let gateway = GATEWAY.contains(&page.status);
         if !gateway || self.left == 0 || !idempotent(&hop.method) {
+            return None;
+        }
+        if page.verdict() != Verdict::Ok {
             return None;
         }
         let asked = page.header("retry-after");

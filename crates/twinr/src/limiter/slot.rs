@@ -8,7 +8,8 @@ use url::Url;
 
 use super::{Key, Limiter, Outcome, Ticket, key};
 use crate::error::Error;
-use crate::verdict::{Verdict, classify};
+use crate::response::Response;
+use crate::verdict::{Verdict, classify, verdict};
 
 /// Statuses that mean the site, or the gateway in front of it, is overloaded: a 429 whose body
 /// never arrived, Cloudflare's 521, 522 and 524, and the gateway errors.
@@ -59,6 +60,9 @@ impl Slot {
     pub(crate) fn answered(&mut self, status: u16, headers: &[Field]) {
         let latency = self.sent.map_or(Duration::ZERO, |sent| sent.elapsed());
         self.answered = Some((status, latency));
+        if self.held.is_none() {
+            return;
+        }
         let heard = classify(status, headers, &[], SystemTime::now());
         self.asked_until = if let Verdict::Throttled {
             retry_after: Some(wait),
@@ -70,7 +74,16 @@ impl Slot {
         };
     }
 
-    /// The response was read and classified.
+    /// The response was read. Only a limiter needs its verdict, and a 200 is judged by its
+    /// headers alone.
+    pub(crate) fn read(&mut self, page: &Response) {
+        if self.held.is_none() {
+            return;
+        }
+        let body: &[u8] = if page.status == 200 { &[] } else { &page.body };
+        self.finished(verdict(page.status, &page.headers, body));
+    }
+
     pub(crate) const fn finished(&mut self, verdict: Verdict) {
         self.verdict = Some(verdict);
     }
