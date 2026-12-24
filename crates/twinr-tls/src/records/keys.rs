@@ -136,8 +136,31 @@ impl Keys {
             write: direction(read.secret, writing),
         }
     }
+}
 
-    pub(super) fn rotate_write(&mut self) {
-        self.write = self.write.next(self.suite).unwrap();
+#[cfg(any(test, feature = "fuzzing"))]
+impl Keys {
+    pub(super) fn rotate_write(&mut self) -> Option<()> {
+        self.write = self.write.next(self.suite)?;
+        Some(())
+    }
+}
+
+#[cfg(feature = "fuzzing")]
+impl Keys {
+    /// The same made-up keys both ways, so either end of a connection can hold them.
+    pub(super) fn made_up(pick: u8) -> Option<Self> {
+        let (suite, length) = match pick % 3 {
+            0 => (Suite::Aes128, 32),
+            1 => (Suite::Aes256, 48),
+            _ => (Suite::ChaCha20, 32),
+        };
+        let direction = || {
+            let secret = Secret(vec![7; length]);
+            let key = Key::new(suite, &secret, 0)?;
+            Some(Direction { secret, key })
+        };
+        let (read, write) = (direction()?, direction()?);
+        Some(Self { suite, read, write })
     }
 }

@@ -23,6 +23,8 @@ pub use error::{Error, Invalid};
 pub use gap::Gap;
 pub use protocol::{Alpn, AlpsCodepoint, CertCompression, PskMode, TlsVersion};
 pub use records::RecordStream;
+#[cfg(feature = "fuzzing")]
+pub use records::fuzzing;
 pub use resume::Tickets;
 pub use roots::{Roots, warm_roots};
 pub use spec::{AlpsProtocol, Extension, ExtensionOrder, Padding, TlsSpec};

@@ -17,6 +17,8 @@ use rules::{
     RECORD_OVERFLOW, Rules,
 };
 
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 mod keys;
 mod rules;
 
@@ -41,7 +43,7 @@ thread_local! {
 /// BoringSSL sends. A connection it cannot take over, such as a TLS 1.2 one, stays BoringSSL's.
 ///
 /// It holds a read buffer only while bytes wait in it. The stream itself must not be read or
-/// written once wrapped.
+/// written, neither before it is wrapped, as its keys may have changed since, nor after.
 pub struct RecordStream<S> {
     tls: TlsStream<S>,
     own: Option<Own>,
@@ -65,18 +67,7 @@ impl<S> RecordStream<S> {
     /// Takes over `tls`, whose handshake is over, if it can.
     #[must_use]
     pub fn new(mut tls: TlsStream<S>) -> Self {
-        let own = Keys::take(tls.ssl_mut()).map(|keys| Own {
-            keys,
-            rules: Rules::default(),
-            inbound: Vec::new(),
-            start: 0,
-            plain: 0..0,
-            closed: false,
-            failed: None,
-            outbound: Vec::new(),
-            sent: 0,
-            shut: false,
-        });
+        let own = Keys::take(tls.ssl_mut()).map(Own::new);
         Self { tls, own }
     }
 
@@ -102,6 +93,21 @@ impl Drop for Own {
 }
 
 impl Own {
+    fn new(keys: Keys) -> Self {
+        Self {
+            keys,
+            rules: Rules::default(),
+            inbound: Vec::new(),
+            start: 0,
+            plain: 0..0,
+            closed: false,
+            failed: None,
+            outbound: Vec::new(),
+            sent: 0,
+            shut: false,
+        }
+    }
+
     /// BoringSSL too leaves no plaintext behind in the buffers it frees.
     fn wipe_plain(&mut self, end: usize) {
         let plain = self.inbound.get_mut(self.plain.start..end);
