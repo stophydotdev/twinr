@@ -1,6 +1,6 @@
 # twinr
 
-> An HTTP client for scraping, for Python, Node.js and Rust, on one Rust engine. Its TLS handshake, HTTP/2 frames, header order and client hints are those of a real browser, and every response has a verdict that says whether a bot wall answered. It does not run JavaScript.
+> An HTTP client for scraping, for Python, Node.js and Rust, on one Rust engine. Its TLS handshake, HTTP/2 frames, header order and client hints are those of a real browser, and the verdict on any response says whether a bot wall answered. It does not run JavaScript.
 
 All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twinr/main/llms-full.txt
 
@@ -22,6 +22,7 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twi
 - Versions: Chrome 155 to 159 on Linux, 155 to 157 on Windows, 155 to 158 on macOS. Edge 159, Brave 159, Opera 142, Firefox 160 to 162 on Linux only. Safari 27 on macOS, and `safari-ios` 27 on `ios`. Any other fails with `NoProfile`. Leave `version` out for the newest.
 - One session is one visitor for life. Keep it for its connections and cookies. After a block, make a new session with another proxy. twinr never does that by itself.
 - Do not set `user-agent`, `accept-language`, `priority` or `sec-ch-ua` headers. One that does not fit fails with `Conflict`. Use `locale` for the language.
+- Rust: `page.verdict()` is a method that reads the page at each call, so keep the answer. Python and Node.js have the property `page.verdict`.
 - Check the verdict before you parse. A block is a response, not an error, and often has status 200.
 - `Ok` means no sign of a block. A 404 or 500 is `Ok` too, so check the status.
 - Python verdicts are classes to `match`: `Ok()`, `Walled(vendor=, signal=)`, `Throttled(retry_after=)`, `Refused()`, `Hollow()`. Node.js has `verdict.kind`: `"ok"`, `"walled"`, `"throttled"`, `"refused"`, `"hollow"`.
@@ -31,14 +32,18 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twi
 - To go on from a real browser, give the session its exact user agent and its cookies, and use the same proxy. `HeadlessChrome` is refused.
 - Python: sessions do not survive a fork. Make them after it.
 - Rust: `Session` is cheap to clone. `fork()` shares connections but not cookies.
-- twinr does not solve CAPTCHAs, stream bodies, or speak WebSockets or HTTP/3.
+- Rust: `session.get`, `session.post` and `session.request` are navigations. `.query(pairs)` and `.form(fields)` encode for you. `page.is_success()` is a 2xx whose verdict is `Ok`.
+- Rust, Chrome only: after `let tab = session.tab(); tab.open(url).await?`, `tab.fetch(method, url)`, `tab.script(url)` and `tab.async_script(url)` send what that page sends. `.json(&value)` and `.credentials(Credentials::Include)` work on a fetch only. No CORS preflight is sent.
+- Rust, Chrome, Edge, Brave and Opera only: `session.websocket(url, page).connect().await?` opens a WebSocket, with `send`, `receive` and `close`.
+- Python and Node.js have no page requests and no WebSockets.
+- twinr does not solve CAPTCHAs, stream bodies or speak HTTP/3.
 
 ## Guide
 
 - [Quick start](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/quick-start.md): installing, and reading a first page
 - [Choosing the browser](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/browsers.md): browsers, versions, systems and the language
 - [Knowing when a site blocked you](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/verdicts.md): the five verdicts, and what to do about each
-- [Requests and responses](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/requests.md): headers, forms, JSON, text and redirects
+- [Requests and responses](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/requests.md): headers, forms, JSON, text, redirects, and in Rust page requests and WebSockets
 - [Cookies and logins](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/cookies.md): saving them, and taking over from a real browser
 - [Proxies](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/proxies.md): one per session, with its language
 - [Many requests at once](https://raw.githubusercontent.com/stophydotdev/twinr/main/docs/guide/many-requests.md): parallel requests, `Limiter`, lanes, `HintMemory`, `BodyBudget`

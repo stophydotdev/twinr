@@ -5,16 +5,18 @@
 An HTTP client that sends the same bytes as a real browser, for Python, Node.js and Rust. Use it when a page loads in your browser but your code gets a 403.
 
 - **Looks like the browser it names.** The TLS handshake, HTTP/2 frames, header order and client hints are those of Chrome, Edge, Brave, Opera, Firefox or Safari.
-- **Tells you when you are blocked.** Every response has a verdict, which names the bot wall that answered instead of the page.
+- **Tells you when you are blocked.** Ask any response for its verdict, which names the bot wall that answered instead of the page.
 - **Fast.** From Python, 12 times the requests per second of curl_cffi and 1.3 times those of wreq-python, for less CPU.
 - **Safer by default.** Private addresses are refused after every redirect, and your credentials stay with the site you sent them to.
 - **One engine.** The Python and Node.js packages call the Rust core. Nothing to compile on Linux and macOS, or on Windows with Node.js.
 
 ![Requests per second, CPU per request and cold start of twinr, wreq, primp and curl_cffi](docs/speed.svg)
 
-64 requests at once on one session, against a server on the same machine. [Benchmarks](docs/benchmarks.md) has every number, how we measured it and where we lose.
+Measured before 0.2.0, with 64 requests at once on one session, against a server on the same machine. [Benchmarks](docs/benchmarks.md) has every number, how we measured it and where we lose.
 
 twinr does not run JavaScript. For a page that needs it, use a browser such as [stophwright](https://github.com/stophydotdev/stophwright), then [hand its cookies to twinr](docs/guide/cookies.md#take-over-from-a-real-browser).
+
+In Rust, twinr also sends [the `fetch` and script requests of a page](docs/guide/requests.md#send-a-pages-own-requests-in-rust) as Chrome does, and opens [WebSockets](docs/guide/requests.md#open-a-websocket-in-rust) as Chrome, Edge, Brave and Opera do. Python and Node.js have neither.
 
 ## Quick start
 
@@ -67,7 +69,7 @@ async fn main() -> Result<(), twinr::Error> {
         .os(Os::Linux)
         .build()?;
     let page = session.get("https://quotes.toscrape.com").send().await?;
-    println!("{} {:?}", page.status, page.verdict);
+    println!("{} {:?}", page.status, page.verdict());
     println!("{}", page.text());
     Ok(())
 }
@@ -77,7 +79,7 @@ async fn main() -> Result<(), twinr::Error> {
 
 ## What a site can check
 
-Bot walls read how a client connects before they read what it asks for. A `User-Agent` changes none of this. Each client with its newest Chrome on Linux, compared with a real Chrome of the same version:
+Bot walls read how a client connects before they read what it asks for. A `User-Agent` changes none of this. Each client with its newest Chrome on Linux, compared with a real Chrome of the same version, measured before 0.2.0:
 
 | What a site can check | twinr | wreq-python | wreq-js | primp | curl_cffi |
 |---|---|---|---|---|---|
@@ -103,12 +105,14 @@ A wall often answers with a normal status. The verdict tells you:
 | `Refused` | A 403, 418 or 999 from no wall we know |
 | `Hollow` | A page with nothing to see, usually because it needs JavaScript |
 
+The verdict is `page.verdict` in Python and Node.js, and `page.verdict()` in Rust. `twinr::verdict` in Rust judges a response from any client.
+
 ## Documentation
 
 - [Quick start](docs/guide/quick-start.md): installing, and reading a first page
 - [Choosing the browser](docs/guide/browsers.md): which browsers, versions and systems, and the language
 - [Knowing when a site blocked you](docs/guide/verdicts.md): the five verdicts, and what to do about each
-- [Requests and responses](docs/guide/requests.md): headers, forms, JSON, text and redirects
+- [Requests and responses](docs/guide/requests.md): headers, forms, JSON, text, redirects, and in Rust page requests and WebSockets
 - [Cookies and logins](docs/guide/cookies.md): saving them, and taking over from a real browser
 - [Proxies](docs/guide/proxies.md): one per session, with its language
 - [Many requests at once](docs/guide/many-requests.md): parallel requests, and a limit for each site

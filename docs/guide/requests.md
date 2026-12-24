@@ -74,6 +74,8 @@ async fn order(session: &Session) -> Result<(), twinr::Error> {
 
 `tab.follow("/next")` clicks a link.
 
+Without a tab, `session.post(url).form(&[("size", "small")])` sends a form with no page behind it, and `.query(&[("page", "2")])` adds to the address.
+
 ## Send JSON
 
 Encode it yourself and name its type:
@@ -98,7 +100,54 @@ const answer = await session.request("POST", "https://httpbin.org/post", {
 
 In Rust, pass the text to `.body(..)`.
 
-twinr sends every request as a page opened in a tab. A page's own script sends a few other headers, and a strict site can tell the two apart.
+These are sent as a page opened in a tab. A page's own script sends a few other headers, and a strict site can tell the two apart. In Rust, you can [send the request as the page would](#send-a-pages-own-requests-in-rust).
+
+## Send a page's own requests, in Rust
+
+Open the page in a `Tab`, then use `fetch`. The headers and cookies are those of a `fetch()` on that page, and the tab stays on it:
+
+```rust,no_run
+use twinr::{Response, Session};
+
+async fn add_to_cart(session: &Session) -> Result<Response, Box<dyn std::error::Error>> {
+    let tab = session.tab();
+    tab.open("https://shop.example/cart").await?;
+    let added = tab
+        .fetch("POST", "/api/cart")
+        .json(&["sku-1", "sku-2"])
+        .send()
+        .await?;
+    Ok(added)
+}
+```
+
+- `.json(..)` takes anything serde can serialize. It works on a fetch only, not on `get` or `post`.
+- Cookies go to the page's own origin. `.credentials(Credentials::Include)` sends them to others too.
+- `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does.
+- twinr sends no CORS preflight. Chrome sends an `OPTIONS` request first for some requests to another origin, such as one with a JSON body, and a site can notice that it is missing.
+- Only the Chrome profiles can do this. Their header order was recorded from Chrome on Linux. Others fail with `Error::NoSubresources`. Python and Node.js have no such methods.
+
+## Open a WebSocket, in Rust
+
+Name the socket's address and the page whose script opens it. The session's cookies and proxy apply:
+
+```rust,no_run
+use twinr::Session;
+
+async fn watch(session: &Session) -> Result<(), twinr::Error> {
+    let mut socket = session
+        .websocket("wss://shop.example/live", "https://shop.example/")
+        .connect()
+        .await?;
+    socket.send("hello").await?;
+    while let Some(message) = socket.receive().await? {
+        println!("{message:?}");
+    }
+    Ok(())
+}
+```
+
+`socket.close(1000, "")` closes it. Chrome, Edge, Brave and Opera can open one, and there is no CORS preflight. Python and Node.js have no WebSockets.
 
 ## Read the data behind a page
 
@@ -134,11 +183,11 @@ async fn quotes(session: &Session) -> Result<String, twinr::Error> {
 | JSON | `json.loads(page.content)` | `page.json()` | your own parser |
 | One header | `page.header("etag")` | `page.header("etag")` | `page.header("etag")` |
 | All headers, in order | `page.headers` | `page.headers` | `page.headers` |
-| [Verdict](verdicts.md) | `page.verdict` | `page.verdict` | `page.verdict` |
+| [Verdict](verdicts.md) | `page.verdict` | `page.verdict` | `page.verdict()` |
 
 The body is already decompressed. The text is decoded as Chrome does it, so a page in Shift_JIS or windows-1251 reads right.
 
-twinr reads the whole body before it returns, up to 20 MiB. [Large bodies](untrusted.md#large-bodies) says how to change that. It does not stream, and has no WebSockets.
+twinr reads the whole body before it returns, up to 20 MiB. [Large bodies](untrusted.md#large-bodies) says how to change that. It does not stream.
 
 ## Redirects
 

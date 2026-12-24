@@ -18,7 +18,7 @@ async fn crawl(session: &Session) -> Result<(), twinr::Error> {
         .build()?;
     while let Some(page) = crawl.next().await {
         match page {
-            Ok(page) => println!("{} {:?}", page.response.url, page.response.verdict),
+            Ok(page) => println!("{} {:?}", page.response.url, page.response.verdict()),
             Err(error) => println!("{error}"),
         }
     }
@@ -48,7 +48,7 @@ Python and Node.js have no crawler.
 
 - **It is polite.** At most 4 requests at once go to one host, and one at a time if `robots.txt` sets a `Crawl-delay`. It waits as long as a throttle says.
 - **It skips copies.** A page with the same visible text as an earlier one is counted and left out.
-- **It stops at walls.** A blocked page comes back with its verdict. Its links are not followed, and it is not tried again.
+- **It stops at walls.** A blocked page comes back like any other, and `verdict()` names the wall. Its links are not followed, and it is not tried again.
 
 It does not run JavaScript, so it finds only the links in the HTML. Turn on `sitemaps` for a site that builds its links with a script.
 

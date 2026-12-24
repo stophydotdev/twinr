@@ -84,7 +84,7 @@ When you send a request:
 | Name | What went wrong |
 |---|---|
 | `InvalidUrl`, `UnsupportedScheme` | The address is wrong, or not `http` or `https` |
-| `InvalidHeader` | A header twinr sets itself, or one HTTP cannot carry |
+| `InvalidHeader` | A header twinr or the browser sets itself, or one HTTP cannot carry |
 | `PrivateAddress` | The address is [not public](untrusted.md#private-networks) |
 | `NoSuchHost` | The name does not exist |
 | `ResolverUnavailable` | Your DNS server did not answer. The name may exist |
@@ -98,7 +98,10 @@ When you send a request:
 | `BodyTooLarge` | The body is over the [limit](untrusted.md#large-bodies) |
 | `Decode` | The body could not be decompressed |
 | `H1`, `H2` | The site broke the rules of HTTP/1.1 or HTTP/2, or dropped the connection |
-| `Http1` | The site speaks only HTTP/1.1, and the browser has no recording of it |
+| `Http1` | The site speaks only HTTP/1.1, or you opened a WebSocket, and the browser has no recording of it |
 | `BodyBudgetExceeded`, `Cancelled` | A `BodyBudget` was full, or `on_head` stopped the request. Rust only |
+| `NoPage`, `NoSubresources` | A [page's request](requests.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
+| `Json` | A value given to `.json(..)` did not serialize. Rust only |
+| `WebSocket` | A [WebSocket](requests.md#open-a-websocket-in-rust) did not open, or failed. Rust only |
 
 Elsewhere: `Cookie` for a cookie that cannot be imported, and `Checkpoint` for a saved crawl this version cannot read.

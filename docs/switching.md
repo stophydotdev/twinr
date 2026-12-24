@@ -36,7 +36,7 @@ What you may notice:
 - **A request ends after 120 seconds** unless you set `timeout`. requests waits for ever.
 - **Failed connections are [tried again](guide/errors.md#retries),** up to 2 times. `retries=0` turns that off.
 - **Certificates are always checked.** There is no `verify=False`.
-- **No streaming, file uploads, WebSockets or HTTP/3.**
+- **No streaming, file uploads or HTTP/3.** WebSockets are in the [Rust crate](guide/requests.md#open-a-websocket-in-rust) only.
 
 ## From fetch, axios or got
 
@@ -69,7 +69,9 @@ The points under [Python](#from-requests-httpx-or-curl_cffi) hold here too, as `
 | `client.get(url).send().await?` | The same, on the session |
 | `response.text().await?` | `page.text()`. The body is already read |
 | `response.status()` | `page.status`, a number |
-| `error_for_status()?` | Check `page.verdict` and `page.status` |
+| `error_for_status()?` | Check `page.is_success()`, a 2xx that is not blocked |
+| `.query(..)`, `.form(..)` | The same, with pairs of strings |
+| `.json(..)` | On [a page's `fetch`](guide/requests.md#send-a-pages-own-requests-in-rust). Elsewhere, `.body(..)` with a `content-type` |
 | `redirect::Policy::none()` | `RedirectPolicy::Manual` |
 | `Proxy::all(url)?` | `.proxy(url)` on the session or the request |
 
