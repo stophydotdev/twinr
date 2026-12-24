@@ -2,7 +2,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use url::{Host, Url};
 
-use super::{Context, Cookie, CookiePartitionKey, Priority, SameSite, Stored, alive, session_end};
+use super::line::Line;
+use super::{Context, Cookie, CookiePartitionKey, SameSite, Stored, alive, session_end};
 use crate::error::Error;
 use crate::site::{Ancestors, is_trustworthy, registrable};
 
@@ -79,10 +80,9 @@ pub(super) fn parse(
     (url, within): (&Url, Option<&Ancestors>),
     now: SystemTime,
 ) -> Option<Cookie> {
-    let (line, priority) = attributes(line);
-    let parsed = cookie::Cookie::parse(line).ok()?;
+    let read = Line::parse(line);
     let host = url.host_str()?.to_ascii_lowercase();
-    let domain = match parsed.domain().filter(|domain| !domain.is_empty()) {
+    let domain = match read.domain.filter(|domain| !domain.is_empty()) {
         None => host,
         Some(domain) => {
             let domain = domain.to_ascii_lowercase();
@@ -95,67 +95,37 @@ pub(super) fn parse(
         }
     };
     let directory = url.path().rsplit_once('/').map(|(directory, _)| directory);
-    let path = parsed.path().filter(|path| path.starts_with('/'));
+    let path = read.path.filter(|path| path.starts_with('/'));
     let path = path.or(directory.filter(|directory| !directory.is_empty()));
-    let expires = match (parsed.max_age(), parsed.expires_datetime()) {
-        (Some(age), _) => {
-            Some(Duration::try_from(age).map_or(UNIX_EPOCH, |age| now + age.min(MAX_LIFETIME)))
-        }
-        (None, Some(at)) => Some(SystemTime::from(at).min(now + MAX_LIFETIME)),
+    let expires = match (read.max_age, read.expires) {
+        (Some(Duration::ZERO), _) => Some(UNIX_EPOCH),
+        (Some(age), _) => Some(now + age.min(MAX_LIFETIME)),
+        (None, Some(at)) => Some(at.min(now + MAX_LIFETIME)),
         (None, None) => None,
     };
     let since_epoch = |at: SystemTime| {
         at.duration_since(UNIX_EPOCH)
             .map_or(0.0, |at| at.as_secs_f64())
     };
-    let partition_key = match parsed.partitioned() {
-        Some(true) => Some(CookiePartitionKey::of(url, within)?),
-        Some(false) | None => None,
+    let partition_key = if read.partitioned {
+        Some(CookiePartitionKey::of(url, within)?)
+    } else {
+        None
     };
     let cookie = Cookie {
-        name: parsed.name().to_owned(),
-        value: parsed.value().to_owned(),
+        name: read.name.to_owned(),
+        value: read.value.to_owned(),
         domain,
         path: path.unwrap_or("/").to_owned(),
         expires: expires.map_or(session_end(), since_epoch),
-        http_only: parsed.http_only() == Some(true),
-        secure: parsed.secure() == Some(true),
-        same_site: parsed.same_site().map(|same_site| match same_site {
-            cookie::SameSite::Strict => SameSite::Strict,
-            cookie::SameSite::Lax => SameSite::Lax,
-            cookie::SameSite::None => SameSite::None,
-        }),
-        priority,
+        http_only: read.http_only,
+        secure: read.secure,
+        same_site: read.same_site,
+        priority: read.priority,
         partition_key,
     };
-    allowed(&cookie, parsed.path() == Some("/")).ok()?;
+    allowed(&cookie, read.path == Some("/")).ok()?;
     (!cookie.secure || is_trustworthy(url)).then_some(cookie)
-}
-
-/// `line` without the attributes whose value passes 1024 bytes, which Chrome ignores, and its
-/// `Priority`: the last one named, `Medium` when absent or unknown.
-fn attributes(line: &str) -> (String, Priority) {
-    let mut priority = Priority::Medium;
-    let kept: Vec<&str> = line
-        .split(';')
-        .enumerate()
-        .filter(|&(index, part)| {
-            let Some((key, value)) = part.split_once('=').filter(|_| index > 0) else {
-                return true;
-            };
-            let kept = value.trim().len() <= MAX_ATTRIBUTE;
-            if kept && key.trim().eq_ignore_ascii_case("priority") {
-                priority = match value.trim().to_ascii_lowercase().as_str() {
-                    "low" => Priority::Low,
-                    "high" => Priority::High,
-                    _ => Priority::Medium,
-                };
-            }
-            kept
-        })
-        .map(|(_, part)| part)
-        .collect();
-    (kept.join(";"), priority)
 }
 
 pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
@@ -166,6 +136,9 @@ pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
         None => (cookie.domain.as_str(), true),
     };
     let host = match Host::parse(host) {
+        Ok(Host::Domain(domain)) if domain.starts_with('.') => {
+            return Err(refuse("the domain cannot start with a coded dot"));
+        }
         Ok(Host::Domain(domain)) if host_only || registrable(&domain).is_some() => domain,
         Ok(Host::Domain(_)) => return Err(refuse("a domain cookie cannot cover a public suffix")),
         Ok(Host::Ipv4(ip)) if host_only => ip.to_string(),
@@ -193,12 +166,17 @@ pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
 
 /// The rules every kept cookie passes: `__Secure-` needs `Secure`; `__Host-` also needs a
 /// host-only scope and an explicit `Path=/`, both prefixes matched case-insensitively as Chrome
-/// checks them; `SameSite=None` and `Partitioned` need `Secure`; and no name or value may break the `cookie` header.
+/// checks them; `__Http-` and `__Host-Http-` also need `HttpOnly`; `SameSite=None` and `Partitioned` need `Secure`; and no name or value may break the `cookie` header.
 fn allowed(cookie: &Cookie, explicit_root: bool) -> Result<(), &'static str> {
-    let prefixed = |prefix: &str| {
-        let head = cookie.name.get(..prefix.len());
+    let starts = |text: &str, prefix: &str| {
+        let head = text.get(..prefix.len());
         head.is_some_and(|head| head.eq_ignore_ascii_case(prefix))
     };
+    let prefixed = |prefix| starts(&cookie.name, prefix);
+    let http_only = prefixed("__Http-") || prefixed("__Host-Http-");
+    let disguised = ["__Secure-", "__Host-", "__Http-"]
+        .iter()
+        .any(|prefix| starts(&cookie.value, prefix));
     let breaks = |text: &str| text.contains([';', '\r', '\n', '\0']);
     let host_only = !cookie.domain.starts_with('.');
     if cookie.name.len() + cookie.value.len() > MAX_NAME_AND_VALUE {
@@ -211,6 +189,10 @@ fn allowed(cookie: &Cookie, explicit_root: bool) -> Result<(), &'static str> {
         Err("a __Secure- cookie must be Secure")
     } else if prefixed("__Host-") && !(cookie.secure && host_only && explicit_root) {
         Err("a __Host- cookie must be Secure, host-only and on Path=/")
+    } else if http_only && !(cookie.secure && cookie.http_only) {
+        Err("a __Http- cookie must be Secure and HttpOnly")
+    } else if cookie.name.is_empty() && (cookie.value.is_empty() || disguised) {
+        Err("a cookie without a name needs a value with no prefix")
     } else if cookie.same_site == Some(SameSite::None) && !cookie.secure {
         Err("a SameSite=None cookie must be Secure")
     } else if cookie.partition_key.is_some() && !cookie.secure {

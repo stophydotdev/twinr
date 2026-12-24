@@ -1,5 +1,6 @@
 use super::navigation::route;
 use super::server::{Reply, Seen, Server};
+use crate::Error;
 
 fn pages(seen: &Seen) -> Reply {
     match seen.path.as_str() {
@@ -105,6 +106,36 @@ async fn a_navigation_restarted_for_critical_ch_keeps_its_pages_referrer_policy(
             .seen()
             .iter()
             .all(|seen| seen.header("referer") == "-")
+    );
+}
+
+#[tokio::test]
+async fn what_a_script_writes_goes_out_and_what_it_deletes_does_not() {
+    let server = Server::start(|seen| match seen.path.as_str() {
+        "/login" => Reply::ok("in")
+            .with("set-cookie", "login=1; Path=/; HttpOnly")
+            .with("set-cookie", "seen=1; Path=/"),
+        _ => Reply::ok("ok"),
+    })
+    .await;
+    let tab = server.session().tab();
+    assert!(matches!(tab.cookie(), Err(Error::NoPage)));
+    assert!(matches!(tab.set_cookie("a=1"), Err(Error::NoPage)));
+    tab.open(&server.url("/login")).await.unwrap();
+    assert_eq!(tab.cookie().unwrap(), "seen=1");
+    tab.set_cookie("theme=dark; Path=/").unwrap();
+    assert_eq!(tab.cookie().unwrap(), "seen=1; theme=dark");
+    tab.follow("/written").await.unwrap();
+    for name in ["seen", "login"] {
+        tab.set_cookie(&format!("{name}=; Path=/; Max-Age=0"))
+            .unwrap();
+    }
+    tab.follow("/deleted").await.unwrap();
+    let seen = server.seen();
+    let sent: Vec<String> = seen.iter().map(Seen::cookies).collect();
+    assert_eq!(
+        sent,
+        ["-", "login=1; seen=1; theme=dark", "login=1; theme=dark"]
     );
 }
 

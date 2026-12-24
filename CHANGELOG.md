@@ -18,6 +18,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `SessionBuilder::cache(max_bytes)` keeps responses in memory as Chromium's HTTP cache does, off unless set: freshness, `vary`, validators and 304s, one partition per top page and frame. A hit or a 304 downloads no body. A response that came through one proxy answers a request through another only once the server confirms its `etag`. Forks start with an empty cache. `RequestBuilder::cache_mode` reloads or goes past it, and `Response::cached` says how a response was served.
 - `Tab::fetch` follows CORS as Chrome does. It asks with an `OPTIONS` when a request needs leave, on the connection for requests without cookies and through the same proxy, and reuses the leave for as long as Chrome does. An answer the page may not read fails with `Error::Cors`, and one it may read shows only the headers a page sees. `RequestBuilder::no_cors` sends without asking, and `ignore_cors` gives a caller that is no page the whole answer.
 - `Tab::load` sends what a page loads: module scripts, stylesheets, images, fonts, worker scripts, `EventSource` and `sendBeacon`, beside the classic scripts. `Tab::frame` is an `<iframe>`, whose requests carry the cookies and `sec-fetch-*` of a page inside another. All of it, and the preflight, is persona data captured from Chrome 155 to 159 on Linux.
+- `Tab::cookie` and `Tab::set_cookie` read and write `document.cookie` on the open page or frame. `HttpOnly` cookies are neither shown nor replaced, domain, path, `Secure`, `SameSite` and partition rules hold, and an expired cookie deletes its namesake.
 - A WebSocket opens on the page's own HTTP/2 connection when the server allows it (RFC 8441), as Chrome does, also through an HTTP or SOCKS5 proxy, and so needs no tunnel of its own. Otherwise it speaks HTTP/1.1. The handshake matches the bytes captured from Chrome 155 to 159, Edge 159, Brave 159 and Opera 142.
 
 ### Changed
@@ -29,6 +30,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - **Breaking:** `Response::verdict` is a method that reads the page only when called, not a field filled in for every response. Node and Python keep `page.verdict`. A `Limiter` judges a 200 by its headers alone.
 - HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: 10 to 25% less CPU per page.
 - An idle session holds about 20 KiB, its TLS tickets included, from 47 KiB (`bench/clients/twinr idle`, 100 sessions): an HTTP/2 connection frees its read and write buffers while no request is open, live sessions with an equal persona and `accept-language` share one copy of both, and an HPACK table entry no longer keeps the whole read buffer it arrived in.
+- Cookies are read by RFC 6265's own rules, no longer by the `cookie` crate. An `Expires` in any form a browser reads now counts, so `expires=Thu, 01 Jan 1970 00:00:00 UTC` deletes a cookie instead of keeping it empty. A cookie without a name is kept and sent as its value alone, and `__Http-` cookies need `Secure` and `HttpOnly`.
 
 ### Fixed
 

@@ -175,6 +175,8 @@ fn imports_are_checked_all_or_nothing_and_expired_ones_skipped() {
         cookie("suffix", ".co.uk"),
         cookie("ip", ".127.0.0.1"),
         cookie("space", "exa mple.com"),
+        cookie("coded dot", "%2eexample.com"),
+        cookie("two dots", "..example.com"),
         cookie("__Host-scoped", ".example.com"),
         Cookie {
             expires: f64::NAN,
