@@ -161,6 +161,21 @@ fn a_304_renews_headers_but_never_the_bodys_own() {
 }
 
 #[test]
+fn a_slow_older_response_never_replaces_a_newer_one() {
+    let cache = Cache::new(1 << 20);
+    let asked = |seconds, body| Entry {
+        asked: at(seconds),
+        ..entry(200, "", body)
+    };
+    let (slow, quick) = (cache.loading(&key("/")), cache.loading(&key("/")));
+    cache.insert(key("/"), asked(1, b"new"), &quick);
+    cache.insert(key("/"), asked(0, b"old"), &slow);
+    assert_eq!(cache.get(&key("/")).unwrap().body, "new");
+    cache.insert(key("/"), asked(2, b"newest"), &quick);
+    assert_eq!(cache.get(&key("/")).unwrap().body, "newest");
+}
+
+#[test]
 fn the_least_recently_used_go_first_and_nothing_outgrows_the_limit() {
     let body = &[0; 1000];
     let bytes = key("/a").bytes() + entry(200, "", body).bytes();

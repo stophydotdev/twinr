@@ -117,7 +117,7 @@ impl<R: BufRead> Zstd<R> {
             return Err(io::Error::other("not a zstd frame"));
         }
         self.gather(5)?;
-        let descriptor = self.part.last().copied().unwrap_or_default();
+        let descriptor = self.part.get(4).copied().unwrap_or_default();
         let one_segment = descriptor & 0x20 != 0;
         let dictionary = (1 << (descriptor & 3)) >> 1;
         let size = match descriptor >> 6 {

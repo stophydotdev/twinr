@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
-use super::decode;
+use super::{Piece, Pieces, codings, decode};
 use crate::Error;
 use crate::tests::{PAGE, encoded, gzip};
 
@@ -107,4 +107,24 @@ fn five_stacked_codings_decode_and_a_sixth_is_refused() {
         ),
         "{six:?}"
     );
+}
+
+#[test]
+fn a_zstd_header_cut_anywhere_decodes_the_same() {
+    let content = [b'a'; 256];
+    let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x60, 0, 0, 1, 8, 0];
+    frame.extend_from_slice(&content);
+    assert_eq!(decoded(frame.clone(), "zstd").unwrap(), content[..]);
+    for cut in 1..frame.len() {
+        let (head, rest) = frame.split_at(cut);
+        let mut pieces = Pieces::new(&codings("zstd").unwrap(), LIMIT).unwrap();
+        let mut whole = Vec::new();
+        for part in [head, rest] {
+            pieces.feed(Bytes::copy_from_slice(part));
+            while let Piece::Decoded(piece) = pieces.next().unwrap() {
+                whole.extend_from_slice(&piece);
+            }
+        }
+        assert_eq!(whole, content, "cut at {cut}");
+    }
 }

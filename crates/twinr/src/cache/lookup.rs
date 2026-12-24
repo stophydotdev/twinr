@@ -37,8 +37,10 @@ pub(crate) struct Asked<'a> {
 impl Asked<'_> {
     /// What the request sends as the header `name`, given in lowercase.
     pub(super) fn value(&self, name: &str) -> Option<Bytes> {
-        if let Some(set) = self.fields.iter().find(|field| field.name == name) {
-            return Some(set.value.clone());
+        let set = self.fields.iter().filter(|field| field.name == name);
+        let set: Vec<&[u8]> = set.map(|field| &field.value[..]).collect();
+        if !set.is_empty() {
+            return Some(set.join(&b", "[..]).into());
         }
         let page = self.subresource;
         let page = page.and_then(|sent| sent.sent_by(&self.inner.persona));
