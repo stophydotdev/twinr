@@ -135,13 +135,14 @@ pub(super) fn imported(mut cookie: Cookie) -> Result<Cookie, Error> {
         Some(parent) => (parent, false),
         None => (cookie.domain.as_str(), true),
     };
-    let host = match Host::parse(host) {
-        Ok(Host::Domain(domain)) if host_only || registrable(&domain).is_some() => domain,
-        Ok(Host::Domain(_)) => return Err(refuse("a domain cookie cannot cover a public suffix")),
-        Ok(Host::Ipv4(ip)) if host_only => ip.to_string(),
-        Ok(Host::Ipv6(ip)) if host_only => format!("[{ip}]"),
-        Ok(Host::Ipv4(_) | Host::Ipv6(_)) => return Err(refuse("an IP takes host-only cookies")),
-        Err(_) => return Err(refuse("the domain is not a host name")),
+    let parsed = Host::parse(host).ok();
+    let parsed = parsed.filter(|host| !matches!(host, Host::Domain(name) if name.starts_with('.')));
+    let host = match parsed.ok_or_else(|| refuse("the domain is not a host name"))? {
+        Host::Domain(domain) if host_only || registrable(&domain).is_some() => domain,
+        Host::Domain(_) => return Err(refuse("a domain cookie cannot cover a public suffix")),
+        Host::Ipv4(ip) if host_only => ip.to_string(),
+        Host::Ipv6(ip) if host_only => format!("[{ip}]"),
+        Host::Ipv4(_) | Host::Ipv6(_) => return Err(refuse("an IP takes host-only cookies")),
     };
     cookie.domain = if host_only { host } else { format!(".{host}") };
     let session = cookie.expires < 0.0;
