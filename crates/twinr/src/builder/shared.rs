@@ -18,9 +18,13 @@ impl SessionBuilder {
     /// The cache belongs to the cookie jar: clones of the session share it, while a
     /// [`fork`](crate::Session::fork) starts an empty one of the same size, so each fork may take
     /// `max_bytes` of its own. A response that came through another proxy, or for another
-    /// `authorization`, is served only once the server confirms its `etag`. A body read with
-    /// [`stream`](crate::RequestBuilder::stream) may come from the cache but is not kept in it,
-    /// nor is a server's failure.
+    /// `authorization`, is served only once the server confirms its `etag`. A server's
+    /// failure is not kept.
+    ///
+    /// A body read with [`stream`](crate::RequestBuilder::stream) is kept once it was read to its
+    /// end. Until then the session holds a copy of it, up to the request's `max_body_size` or the
+    /// session's, and charges it to the [`body_budget`](Self::body_budget). It gives the copy up,
+    /// not the stream, when the body is larger or less than half of the budget is left.
     #[must_use]
     pub const fn cache(mut self, max_bytes: usize) -> Self {
         self.cache = Some(max_bytes);

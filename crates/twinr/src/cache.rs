@@ -7,6 +7,7 @@ use bytes::Bytes;
 use twinr_h2::Field;
 
 use crate::response::{Answer, Body};
+pub(crate) use filling::Filling;
 use key::Key;
 pub(crate) use key::Partition;
 pub(crate) use lookup::{Asked, Lookup, Storing};
@@ -232,6 +233,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+mod filling;
 mod freshness;
 mod headers;
 mod key;

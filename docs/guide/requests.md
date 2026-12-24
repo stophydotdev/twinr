@@ -239,7 +239,7 @@ fn cached() -> Result<Session, twinr::Error> {
 }
 ```
 
-`page.cached` says whether an answer came from it. `.cache_mode(CacheMode::Reload)` on a request goes to the server whatever is kept. A stream is never kept.
+`page.cached` says whether an answer came from it. `.cache_mode(CacheMode::Reload)` on a request goes to the server whatever is kept. A stream is kept once you have read it to its end, unless it is larger than the session's body limit.
 
 ## Redirects
 

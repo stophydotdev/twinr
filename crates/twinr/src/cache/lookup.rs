@@ -68,7 +68,7 @@ pub(crate) struct Lookup {
 
 /// A response to keep once its body is whole.
 pub(crate) struct Storing {
-    cache: Arc<Cache>,
+    pub(super) cache: Arc<Cache>,
     key: Key,
     loading: Arc<Loading>,
     entry: Entry,

@@ -8,7 +8,7 @@ use url::Url;
 use super::events::EventStream;
 use super::{Answer, Body, MAX_DRAIN, content_encoding, next_within, values};
 use crate::budget::{BodyBudget, Charged};
-use crate::cache::Cached;
+use crate::cache::{Cached, Filling, Storing};
 use crate::decode::{Piece, Pieces, codings};
 use crate::error::Error;
 use crate::limiter::Slot;
@@ -25,6 +25,9 @@ const QUIET: Duration = Duration::from_millis(20);
 /// stream's window, or the socket's buffers over HTTP/1.1. A caller that stops reading stops the
 /// server. Dropping the stream before its end cancels it: an HTTP/2 stream is reset with `CANCEL`
 /// and its connection carries on, an HTTP/1.1 connection closes.
+///
+/// A session with a [`cache`](crate::SessionBuilder::cache) keeps the response once
+/// [`chunk`](Self::chunk) returns `None`, and keeps nothing of one that is not read that far.
 pub struct ResponseStream {
     /// The URL that answered: the request's, or the last redirect's.
     pub url: Url,
@@ -50,6 +53,7 @@ struct Open {
     pieces: Option<Pieces>,
     charged: Option<Charged>,
     budget: Option<BodyBudget>,
+    filling: Option<Filling>,
     _slot: Slot,
 }
 
@@ -67,13 +71,16 @@ impl ResponseStream {
         url: Url,
         answer: Answer,
         limits: Limits,
-        (charged, slot): (Option<Charged>, Slot),
+        (charged, slot, storing): (Option<Charged>, Slot, Option<Storing>),
     ) -> Result<Self, Error> {
         let codings = codings(&content_encoding(&answer.headers))?;
+        let budget = charged.as_ref().and_then(Charged::budget);
+        let filling = storing.map(|kept| Filling::new(kept, limits.part, budget.clone()));
         let open = Open {
             body: answer.body,
             pieces: Pieces::new(&codings, limits.part),
-            budget: charged.as_ref().and_then(Charged::budget),
+            filling,
+            budget,
             charged,
             _slot: slot,
         };
@@ -154,9 +161,18 @@ impl ResponseStream {
 }
 
 impl Open {
-    /// The next bytes as they arrive, counted in `total` and charged to the budget until their
-    /// last handle drops.
     async fn arrive(&mut self, limits: Limits, total: &mut usize) -> Result<Option<Bytes>, Error> {
+        let arrived = self.receive(limits, total).await?;
+        match (self.filling.take(), &arrived) {
+            (Some(filling), Some(chunk)) => self.filling = filling.with(chunk),
+            (Some(filling), None) => filling.whole(),
+            (None, _) => {}
+        }
+        Ok(arrived)
+    }
+
+    /// The next bytes, counted in `total` and charged to the budget until their last handle drops.
+    async fn receive(&mut self, limits: Limits, total: &mut usize) -> Result<Option<Bytes>, Error> {
         let next = match &mut self.body {
             Body::H2(body) => {
                 let chunk = next_within(limits.idle, body.chunk()).await?;
