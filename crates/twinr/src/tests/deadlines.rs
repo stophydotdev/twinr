@@ -100,6 +100,8 @@ async fn a_header_timeout_resets_its_stream_alone_and_is_not_retried() {
 async fn a_total_timeout_cuts_a_body_that_stalls_midway() {
     let server = stalling(Quirk::None).await;
     let session = server.session();
+    let warm = session.get(&server.url("/")).send().await.unwrap();
+    assert_eq!(warm.text(), "fine");
     let total = Duration::from_millis(300);
     let body = session.get(&server.url("/body")).timeout(total);
     let (error, elapsed) = failed(body.header_timeout(Duration::from_millis(100))).await;
