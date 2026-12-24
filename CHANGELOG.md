@@ -22,9 +22,14 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Changed
 
+- **Breaking:** `Partitioned` cookies are kept apart by the page they were set under, as Chrome keeps them; they were plain cookies. `Cookie` has a new `partition_key`, a `CookiePartitionKey`, so Rust code that builds one names it. Imports read it as DevTools or Playwright writes it, exports carry it as DevTools does.
 - **Breaking:** `Response::verdict` is a method that reads the page only when called, not a field filled in for every response. Node and Python keep `page.verdict`. A `Limiter` judges a 200 by its headers alone.
 - HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: 10 to 25% less CPU per page.
 - An idle session holds about 20 KiB, its TLS tickets included, from 47 KiB (`bench/clients/twinr idle`, 100 sessions): an HTTP/2 connection frees its read and write buffers while no request is open, live sessions with an equal persona and `accept-language` share one copy of both, and an HPACK table entry no longer keeps the whole read buffer it arrived in.
+
+### Fixed
+
+- A zstd body whose frame does not match its checksum fails with `Error::Decode`, as in Chrome, and one whose header arrives in two pieces decodes.
 
 Earlier releases are in [CHANGELOG-0.2.md](CHANGELOG-0.2.md) and [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 

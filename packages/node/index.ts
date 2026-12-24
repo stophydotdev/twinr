@@ -1,7 +1,9 @@
 import type * as Native from "./native";
 import type { Browser, LimitSnapshot, LimiterOptions, Os, SessionOptions as NativeSessionOptions, Vendor, Verdict } from "./native";
+import type { Cookie } from "./cookie";
 import { type TwinrError, errorClasses } from "./errors";
 
+export type { Cookie, CookiePartitionKey } from "./cookie";
 export type { Browser, LimiterOptions, LimitSnapshot, Os, Vendor, Verdict };
 export {
   TwinrError,
@@ -137,27 +139,6 @@ export interface RequestInit {
   lane?: string;
   /** Sent with `content-length`; a `POST` or `PUT` without one sends `content-length: 0`. */
   body?: string | Uint8Array;
-}
-
-/**
- * A cookie in the format of the Chrome DevTools protocol's `Network.Cookie` and Playwright's
- * `cookies()`, so cookies a real browser earned import as they are. Fields such as `size` are
- * ignored.
- */
-export interface Cookie {
-  name: string;
-  value: string;
-  /** `.example.com` for a cookie its subdomains get too, `example.com` for that host only. */
-  domain: string;
-  /** `/` when left out. */
-  path?: string;
-  /** Seconds since the Unix epoch, or `-1` (the default) for a session cookie. */
-  expires?: number;
-  httpOnly?: boolean;
-  secure?: boolean;
-  sameSite?: "Strict" | "Lax" | "None";
-  /** What the jar keeps longest when a site or the jar is full; `Medium` when left out. */
-  priority?: "Low" | "Medium" | "High";
 }
 
 /** A twinr error the addon carried as JSON in a napi `GenericFailure`, else `error` as it is. */

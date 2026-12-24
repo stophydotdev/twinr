@@ -86,10 +86,10 @@ pub fn remember(url: &Url, set_cookie: &[&[u8]]) -> Remembered {
         .iter()
         .map(|line| Field::new("set-cookie", Bytes::copy_from_slice(line)))
         .collect();
-    jar.remember(url, &headers, now);
+    jar.remember((url, &headers), (None, false), now);
     let context = Context::SameSite;
     Remembered {
-        header: jar.header(url, context, now),
+        header: jar.header(url, (context, None), now),
         cookies: jar.export(),
     }
 }

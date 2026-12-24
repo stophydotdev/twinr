@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-use super::{Priority, Stored, alive, site};
+use super::{CookiePartitionKey, Priority, Stored, alive, site};
 
 /// Chrome's `CookieMonster` limits: a registrable domain past `DOMAIN_MAX` cookies is purged down
 /// to `DOMAIN_MAX - DOMAIN_PURGE`, the jar past `MAX` down to `MAX - PURGE`.
@@ -8,6 +8,8 @@ const DOMAIN_MAX: usize = 180;
 const DOMAIN_PURGE: usize = 30;
 const MAX: usize = 3300;
 const PURGE: usize = 300;
+/// The most bytes of names and values one registrable domain keeps in one partition.
+const PARTITION_BYTES: usize = 10 * 1024;
 
 const QUOTA_LOW: usize = 30;
 const QUOTA_MEDIUM: usize = 50;
@@ -24,13 +26,14 @@ const ROUNDS: [(Priority, usize, bool); 6] = [
     (Priority::High, QUOTA_HIGH, false),
 ];
 
-/// Purges the registrable domain `home` once it holds more than 180 cookies: expired cookies
+/// Purges the registrable domain `home` once it holds more than 180 cookies in no partition: expired cookies
 /// first, then Chrome's six rounds down to 150. A jar of 180 or fewer is not searched.
 pub(super) fn purge_site(cookies: &mut Vec<Stored>, now: SystemTime, home: &str) {
     if cookies.len() <= DOMAIN_MAX {
         return;
     }
-    let in_site = |stored: &Stored| site(&stored.cookie) == home;
+    let in_site =
+        |stored: &Stored| stored.cookie.partition_key.is_none() && site(&stored.cookie) == home;
     if cookies.iter().filter(|stored| in_site(stored)).count() <= DOMAIN_MAX {
         return;
     }
@@ -55,6 +58,35 @@ pub(super) fn purge_site(cookies: &mut Vec<Stored>, now: SystemTime, home: &str)
         doomed.extend(round);
     }
     remove(cookies, &doomed);
+}
+
+/// Purges the registrable domain `home` in the partition `key` once it holds more than 180 cookies
+/// or 10 KiB there: expired cookies first, then the least recently used until it fits.
+pub(super) fn purge_partition(
+    cookies: &mut Vec<Stored>,
+    now: SystemTime,
+    (home, key): (&str, &CookiePartitionKey),
+) {
+    let in_site = |stored: &Stored| {
+        stored.cookie.partition_key.as_ref() == Some(key) && site(&stored.cookie) == home
+    };
+    let size = |stored: &Stored| stored.cookie.name.len() + stored.cookie.value.len();
+    let held = |kept: &[Stored]| {
+        let sizes = kept.iter().filter(|stored| in_site(stored)).map(size);
+        sizes.fold((0, 0), |(count, bytes), more| (count + 1, bytes + more))
+    };
+    let fits = |(count, bytes): (usize, usize)| count <= DOMAIN_MAX && bytes <= PARTITION_BYTES;
+    if fits(held(cookies)) {
+        return;
+    }
+    cookies.retain(|stored| !in_site(stored) || alive(&stored.cookie, now));
+    while !fits(held(cookies)) {
+        let own = (0..cookies.len()).filter(|&index| cookies.get(index).is_some_and(in_site));
+        let Some(oldest) = own.min_by_key(|&index| least_recent(cookies, index)) else {
+            return;
+        };
+        cookies.remove(oldest);
+    }
 }
 
 fn purge_round(

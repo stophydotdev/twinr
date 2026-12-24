@@ -3,6 +3,15 @@
 from typing import Literal, TypedDict
 
 
+class CookiePartitionKey(TypedDict):
+    """The key of a `Partitioned` cookie, as the Chrome DevTools protocol writes it."""
+
+    topLevelSite: str
+    """The site of the page in the address bar, such as `https://example.com`."""
+    hasCrossSiteAncestor: bool
+    """Whether the request went to another site than that one, or came from a frame of one."""
+
+
 class _Named(TypedDict):
     name: str
     value: str
@@ -22,3 +31,6 @@ class Cookie(_Named, total=False):
     secure: bool
     sameSite: Literal["Strict", "Lax", "None"]
     priority: Literal["Low", "Medium", "High"]
+    partitionKey: CookiePartitionKey | str
+    """What a `Partitioned` cookie is kept for: only requests with the same key get it. Exported as a
+    dict; Playwright's string, the site alone, is taken too, and its `add_cookies` wants that back."""

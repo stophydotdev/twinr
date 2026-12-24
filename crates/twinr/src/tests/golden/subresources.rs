@@ -88,6 +88,7 @@ fn session(persona: Persona, server: &CaptureServer, proxy: &Proxy, page: &Url) 
         secure: false,
         same_site: None,
         priority: Priority::Medium,
+        partition_key: None,
     };
     session.import_cookies([cookie]).unwrap();
     session

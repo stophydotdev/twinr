@@ -138,7 +138,11 @@ impl<'a> PageRequest<'a> {
             Relation::SameOrigin | Relation::SameSite => Context::SameSite,
         };
         if self.credentialed() {
-            let cookie = jar.header(&hop.url, context, SystemTime::now());
+            let cookie = jar.header(
+                &hop.url,
+                (context, Some(&self.document.within)),
+                SystemTime::now(),
+            );
             fields.extend(cookie.map(|cookie| Field::new("cookie", cookie)));
         }
         if here == Relation::CrossSite && self.includes() {
@@ -153,15 +157,11 @@ impl<'a> PageRequest<'a> {
     }
 
     /// Keeps the cookies the answer from `url` sets, unless the request goes without them.
-    pub(super) fn remember(&self, jar: &Jar, (url, headers): (&Url, &[Field])) {
-        let now = SystemTime::now();
-        if !self.credentialed() {
-            return;
-        }
-        if self.document.within.relation(url) == Relation::CrossSite {
-            jar.remember_cross_site(url, headers, now);
-        } else {
-            jar.remember(url, headers, now);
+    pub(super) fn remember(&self, jar: &Jar, answer @ (url, _): (&Url, &[Field])) {
+        if self.credentialed() {
+            let within = &self.document.within;
+            let cross_site = within.relation(url) == Relation::CrossSite;
+            jar.remember(answer, (Some(within), cross_site), SystemTime::now());
         }
     }
 
