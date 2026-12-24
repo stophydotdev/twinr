@@ -36,7 +36,7 @@ There is no 0.3.0.
 
 ### Changed
 
-- A 1 KB page takes 25 to 37% less client CPU than in 0.2.0: 55,035 requests per second from 36,190 with 32 sessions of 8 requests each, and 46,153 from 32,505 through an HTTP proxy (medians of 3 runs, client on one core of an i5-10310U).
+- A 1 KB page takes 17 to 33% less client CPU than in 0.2.0: 47,653 requests per second from 32,626 with 32 sessions of 8 requests each, and 40,455 from 31,895 through an HTTP proxy (medians of 3 runs, client on one core of an i5-10310U).
 - **Breaking** for Rust code that builds these with every field named: `Persona` has `subresources`, `HeaderTemplates` has `websocket` and `websocket_h2`, `twinr_tls::TlsSpec` has `resumption`, and `twinr_h2::Request` has `weight` and `upload`. `None`, `Vec::new()` and `false` keep what 0.2.0 did. Persona JSON needs no change.
 - `Session::request` writes `delete`, `get`, `head`, `options`, `post` and `put` in capitals, as `fetch()` does. A lowercase `get` or `head` is now retried like any other.
 - A connection's `idle_timeout` counts from the end of its last request, so a long request no longer costs its connection.
