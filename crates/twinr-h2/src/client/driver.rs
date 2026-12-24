@@ -13,7 +13,8 @@ use super::Command;
 use super::conn::{Conn, refuse};
 use crate::Error;
 
-const READ_CHUNK: usize = 16 * 1024;
+/// Room for one whole TLS record, 16 KiB and its overhead.
+const READ_CHUNK: usize = 16 * 1024 + 320;
 const COMMAND_BUDGET: usize = 64;
 const READ_PAUSE: usize = 1 << 20;
 
