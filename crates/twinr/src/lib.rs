@@ -41,8 +41,11 @@
 //! - An `http://` URL is never upgraded to `https`: HSTS and Chrome's HTTPS-Upgrades are not
 //!   modelled, and through a proxy it goes in a `CONNECT` tunnel where Chrome sends the proxy an
 //!   absolute-form request. Only the proxy sees that difference.
-//! - A redirect's HTTP/1.1 body is not drained: unless it is empty, its connection closes rather
-//!   than going back to the pool.
+//! - A redirect's HTTP/1.1 body over 16 KiB, or one slower than 5 seconds, is not read: its
+//!   connection closes rather than going back to the pool.
+//! - Behind an `http://` or `socks5h://` proxy a host is still looked up here first, for the
+//!   [`PrivateAddresses`] check, and the proxy is given an address. Chrome gives it the name. See
+//!   [`SessionBuilder::proxy`].
 
 mod address;
 mod budget;

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use url::{Host, Origin, Url};
 
 use crate::error::Error;
@@ -71,10 +73,24 @@ impl Relation {
 }
 
 /// An open page, or the page of a frame in one.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Document {
     pub(crate) url: Url,
     pub(crate) within: Ancestors,
+}
+
+impl fmt::Debug for Document {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Document")
+            .field("origin", &shown(&self.url))
+            .field("within", &self.within)
+            .finish()
+    }
+}
+
+/// What `Debug` shows of `url`: its origin, since the rest may carry credentials or tokens.
+pub(crate) fn shown(url: &Url) -> String {
+    url.origin().ascii_serialization()
 }
 
 impl Document {

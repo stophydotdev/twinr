@@ -260,3 +260,17 @@ async fn tickets_between_key_updates_do_not_reset_their_limit() {
     }
     assert_eq!(forged.refused().await, [2, 10, 21]);
 }
+
+#[tokio::test]
+async fn a_flood_of_tickets_is_passed_over_unread() {
+    let ticket = [4, 0, 0, 14, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 7, 0, 0];
+    let malformed = [4, 0, 0, 1, 0];
+    let mut forged = Forged::new().await;
+    forged
+        .send(&[(22, &ticket.repeat(32)), (22, &malformed)])
+        .await;
+    assert!(forged.waits().await);
+    let mut few = Forged::new().await;
+    few.send(&[(22, &ticket), (22, &malformed)]).await;
+    assert_eq!(few.refused().await, [2, 50, 21]);
+}

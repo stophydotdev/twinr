@@ -10,7 +10,7 @@
 - `ResponseStream`: `.stream().await?` in place of `.send()`, then `chunk().await?` until `None`, or `events()` for a `text/event-stream`.
 - HTTP cache: `Session::builder().cache(max_bytes)`, off by default; `.cache_mode(CacheMode::Reload)` on a request, and `response.cached`.
 - `session.websocket(url, page)`: a WebSocket as that page opens one, over the page's HTTP/2 connection when the server allows it.
-- `Response`: public fields `url`, `status`, `verdict`; `header(name)`, `text()`.
+- `Response`: public fields `url`, `status`, `headers`, `body`, `cached`; `verdict()`, `header(name)`, `text()`.
 - `Verdict`: `Ok`, `Hollow`, `Walled { vendor, signal }`, `Refused`, `Throttled { retry_after }`. `twinr::verdict(status, headers, body)` judges a response fetched by any client.
 - `Error`: one variant per failure, such as `NoProfile`, `Conflict`, `PrivateAddress`, `Overloaded`.
 - `Limiter`: learns how many requests may be in flight to each site from how it answers; one limiter given to many sessions with `SessionBuilder::limiter` holds them to one limit per site.
@@ -23,7 +23,7 @@
 - A locale or `accept-language` that contradicts the profile fails `build` with a conflict.
 - If BoringSSL can't send a profile's `ClientHello` exactly, `build` fails with `Error::Tls(twinr_tls::Error::Unsupported(gaps))`, unless `SessionBuilder::accept_tls_gaps` lists it.
 - Hosts that resolve to private or loopback addresses are refused on every redirect hop; `SessionBuilder::private_addresses` turns that off for tests.
-- Proxies: `http://` (CONNECT), `socks5://`, `socks5h://`, each with optional `user:password@`.
+- Proxies: `http://` (CONNECT), `socks5://`, `socks5h://`, each with optional `user:password@`. Hosts are still looked up locally for the private-address check, and the proxy gets an address; `PrivateAddresses::Allow` turns the check off and gives an `http://` or `socks5h://` proxy the name.
 - Cookies import and export in the Chrome DevTools format, `Partitioned` ones with their `partitionKey`. Each goes only to requests under the page it was set under.
 - twinr runs no JavaScript: pages scored by a JS sensor need a real browser, such as stophium, whose cookies can be imported.
 

@@ -195,7 +195,8 @@ export interface SessionOptions {
   acceptLanguage?: string
   /**
    * A proxy every connection goes through: `http://`, `socks5://` (names resolved here) or
-   * `socks5h://` (names resolved by the proxy), as `scheme://[user:password@]host:port`.
+   * `socks5h://` (names resolved by the proxy only when
+   * private addresses are allowed), as `scheme://[user:password@]host:port`.
    */
   proxy?: string
   /**

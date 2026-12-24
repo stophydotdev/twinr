@@ -29,13 +29,13 @@ impl Origin {
         let tls = match url.scheme() {
             "https" => true,
             "http" => false,
-            _ => return Err(Error::UnsupportedScheme(url.to_string())),
+            _ => return Err(Error::UnsupportedScheme(url.scheme().to_owned())),
         };
         let host = match url.host() {
             Some(Host::Domain(name)) => name.to_owned(),
             Some(Host::Ipv4(ip)) => ip.to_string(),
             Some(Host::Ipv6(ip)) => ip.to_string(),
-            None => return Err(Error::InvalidUrl(format!("{url} has no host"))),
+            None => return Err(Error::InvalidUrl("a URL without a host".to_owned())),
         };
         let port = url.port_or_known_default().unwrap_or(443);
         Ok(Self { tls, host, port })

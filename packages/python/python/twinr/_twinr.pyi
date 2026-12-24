@@ -101,7 +101,8 @@ class Session:
 
     `version` is the browser's major version, the newest bundled one when left out. `locale`
     replaces the persona's language, and `accept-language` follows it. `proxy` is an
-    `http://`, `socks5://` (names resolved here) or `socks5h://` (names resolved by the proxy)
+    `http://`, `socks5://` (names resolved here) or `socks5h://` (names resolved by the proxy only when
+    private addresses are allowed)
     proxy, as `scheme://[user:password@]host:port`. `roots` is a PEM bundle trusted in place of the
     Chrome Root Store twinr bundles and verifies with by default on every OS. Timeouts are in seconds: `connect_timeout` covers TCP, the proxy and TLS
     (30), `timeout` a whole request with its redirects and body (120), `idle_timeout` how long a

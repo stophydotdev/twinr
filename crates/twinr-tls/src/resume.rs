@@ -159,10 +159,19 @@ pub(crate) fn keep(ssl: &SslRef, session: SslSession) {
     let kept = KEPT.and_then(|index| ssl.ex_data(index));
     if let Some(kept) = kept
         && !exchanged_rsa_keys(ssl)
-        && session.to_der().is_ok_and(|der| der.len() <= MAX_SESSION)
+        && fits(&session)
     {
         kept.put(session);
     }
+}
+
+/// Whether `session` is small enough to keep. Its serialized form, only measured, holds its key.
+fn fits(session: &SslSessionRef) -> bool {
+    session.to_der().is_ok_and(|mut der| {
+        let length = der.len();
+        ffi::wipe(&mut der);
+        length <= MAX_SESSION
+    })
 }
 
 fn trust_anchors(spec: &TlsSpec) -> &[TrustAnchorId] {

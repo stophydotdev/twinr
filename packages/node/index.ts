@@ -176,7 +176,7 @@ export class Response {
     return this.#native.url;
   }
 
-  /** Whether the response is a wall, a throttle or an empty shell. */
+  /** Whether the response is a wall, a throttle or an empty shell. Judged from {@link body} when first read. */
   get verdict(): Verdict {
     return (this.#verdict ??= this.#native.verdict(this.body));
   }

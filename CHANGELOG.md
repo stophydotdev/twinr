@@ -22,6 +22,9 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Changed
 
+- **Breaking** for Rust code that builds these with every field named: `Persona` has `subresources`, `HeaderTemplates` has `websocket` and `websocket_h2`, `twinr_tls::TlsSpec` has `resumption`, and `twinr_h2::Request` has `weight`. `None`, `Vec::new()` and `false` keep what 0.2.0 did. Persona JSON needs no change.
+- `Session::request` writes `delete`, `get`, `head`, `options`, `post` and `put` in capitals, as `fetch()` does. A lowercase `get` or `head` is now retried like any other.
+- A connection's `idle_timeout` counts from the end of its last request, so a long request no longer costs its connection.
 - **Breaking:** `Partitioned` cookies are kept apart by the page they were set under, as Chrome keeps them; they were plain cookies. `Cookie` has a new `partition_key`, a `CookiePartitionKey`, so Rust code that builds one names it. Imports read it as DevTools or Playwright writes it, exports carry it as DevTools does.
 - **Breaking:** `Response::verdict` is a method that reads the page only when called, not a field filled in for every response. Node and Python keep `page.verdict`. A `Limiter` judges a 200 by its headers alone.
 - HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: 10 to 25% less CPU per page.
@@ -30,6 +33,13 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 ### Fixed
 
 - A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
+- An error for a redirect to an invalid URL or an unknown scheme no longer repeats the URL, and `Debug` of a `Tab` or a `WebSocketBuilder` shows only origins: both could carry a password or a token.
+- A form sent over HTTP/2 as Chrome, Edge, Brave or Opera has `content-type` and `origin` where Chrome has them. They came before `upgrade-insecure-requests`, which no such browser sends.
+- `https://` URLs whose host ends in a dot connect; the certificate was matched with the dot.
+- A server that floods a TLS 1.3 connection with session tickets no longer holds up other sessions: past 32 on a connection they are passed over.
+- A navigation restarted for `critical-ch` keeps the referrer policy it started with.
+- A crawl no longer ends early when a `Crawl-delay` passes just as it looks for the next page, sends nothing more once `max_pages` is spent, and reads pages whose `content-type` is in capitals.
+- The docs said a `socks5h://` proxy resolves every name. By default twinr looks the host up first and gives the proxy an address, as it does with an `http://` proxy; `PrivateAddresses::Allow` gives it the name.
 
 Earlier releases are in [CHANGELOG-0.2.md](CHANGELOG-0.2.md) and [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
