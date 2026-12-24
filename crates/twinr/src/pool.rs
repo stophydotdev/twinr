@@ -56,6 +56,9 @@ impl Origin {
 pub(crate) struct Route {
     pub(crate) origin: Origin,
     pub(crate) proxy: Option<Arc<Proxy>>,
+    /// Whether it carries requests without cookies, which Chrome's privacy mode keeps from the
+    /// connections and TLS sessions of the rest.
+    pub(crate) private: bool,
 }
 
 #[derive(Debug)]

@@ -1,12 +1,13 @@
 use bytes::Bytes;
 use twinr_h2::Field;
-use url::{Origin, Url};
+use url::Origin;
 
+use crate::cors::is_safelisted;
 use crate::error::Error;
-use crate::hints::is_client_hint;
-use crate::persona::{HeaderOrders, Persona, SubresourceKind, Subresources, names};
-use crate::session::Template;
-use crate::site::{Relation, is_trustworthy};
+use crate::persona::Persona;
+use crate::site::{Document, Relation};
+
+pub(crate) use sent::{Sent, framed};
 
 /// Which cookies a page's [`fetch`](crate::Tab::fetch) sends and keeps, as the `credentials`
 /// option of JavaScript's `fetch()` says.
@@ -22,24 +23,80 @@ pub enum Credentials {
     Include,
 }
 
+/// What a page loads by itself, for [`Tab::load`](crate::Tab::load).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Load {
+    /// A classic `<script src>` that blocks the parser. A `<link rel=preload as=script>` sends the
+    /// same.
+    Script,
+    /// A classic script that does not block it: `async`, `defer` or inserted by another script.
+    AsyncScript,
+    /// A module script, by `<script type=module>`, `import` or `<link rel=modulepreload>`.
+    Module,
+    /// A stylesheet that blocks rendering.
+    Style,
+    /// An image in the page's HTML, with the priority Chrome first gives one. Chrome raises it to
+    /// that of [`Module`](Self::Module) when layout shows the image in view before it is sent.
+    Image,
+    /// A font a stylesheet names.
+    Font,
+    /// The script of a dedicated classic worker, which only the page's own origin may serve.
+    Worker,
+    /// An `EventSource`. The answer is read until it ends or the request's timeout does.
+    Events,
+    /// A `navigator.sendBeacon()`: a `POST` of the request's body, as `text/plain` unless its
+    /// `content-type` says it is a form.
+    Beacon,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Fetch(Credentials),
-    Script,
-    AsyncScript,
+    Load(Load),
+    /// The `OPTIONS` before a fetch from another origin.
+    Preflight,
+}
+
+/// Who may read what another origin answers, as the Fetch standard's request modes say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// The page, when CORS allows it.
+    Cors,
+    /// Nobody, but the request goes out.
+    NoCors,
+    /// Nobody, and it does not.
+    SameOrigin,
 }
 
 /// A request an open page makes, rather than a navigation.
 #[derive(Clone, Debug)]
 pub(crate) struct Subresource {
     pub(crate) kind: Kind,
-    pub(crate) page: Option<Url>,
+    pub(crate) page: Option<Document>,
+    pub(crate) no_cors: bool,
+    pub(crate) ignore_cors: bool,
 }
 
 /// Headers the browser sets on a page's request and refuses from the page's JavaScript.
-const SET_BY_BROWSER: [&str; 3] = ["accept-encoding", "origin", "referer"];
+const SET_BY_BROWSER: [&str; 5] = [
+    "accept-encoding",
+    "access-control-request-headers",
+    "access-control-request-method",
+    "origin",
+    "referer",
+];
 
 impl Subresource {
+    pub(crate) const fn new(kind: Kind, page: Option<Document>) -> Self {
+        Self {
+            kind,
+            page,
+            no_cors: false,
+            ignore_cors: false,
+        }
+    }
+
     /// Refuses a request no page can send, or whose persona was captured without a page's.
     pub(crate) fn check(
         &self,
@@ -49,18 +106,14 @@ impl Subresource {
         if self.page.is_none() {
             return Err(Error::NoPage);
         }
-        let named = |field: &&Field| {
+        if let Some(field) = headers.iter().find(|field| self.refuses(field)) {
             let name = String::from_utf8_lossy(&field.name);
-            SET_BY_BROWSER.contains(&name.as_ref()) || name.starts_with("sec-fetch-")
-        };
-        let refused = headers.iter().find(|field| match self.kind {
-            Kind::Fetch(_) => named(field),
-            Kind::Script | Kind::AsyncScript => true,
-        });
-        if let Some(field) = refused {
-            let name = String::from_utf8_lossy(&field.name);
-            let reason = format!("the browser sets a page request's {name:?} itself");
+            let reason = format!("a page cannot set {name:?} on this request");
             return Err(Error::InvalidHeader(reason));
+        }
+        if self.no_cors && !matches!(method, "GET" | "HEAD" | "POST") {
+            let reason = format!("a page cannot send {method} without CORS");
+            return Err(Error::Conflict(reason));
         }
         if !body.is_empty() && matches!(method, "GET" | "HEAD") {
             let reason = format!("a page cannot send a body with {method}");
@@ -73,124 +126,87 @@ impl Subresource {
         Ok(())
     }
 
-    /// Refuses mixed content, as Chrome does: a page on `https` requests nothing over plain `http`
-    /// but from a loopback host.
-    pub(crate) fn check_target(&self, url: &Url) -> Result<(), Error> {
-        let page = self.page.as_ref();
-        if page.is_some_and(|page| page.scheme() == "https") && !is_trustworthy(url) {
-            let reason = "a page on https cannot request http://".to_owned();
-            return Err(Error::Conflict(reason));
+    fn refuses(&self, field: &Field) -> bool {
+        let name = String::from_utf8_lossy(&field.name);
+        let safe = is_safelisted(&name, &field.value);
+        match self.kind {
+            Kind::Fetch(_) if self.no_cors => {
+                let simple = [
+                    "accept",
+                    "accept-language",
+                    "content-language",
+                    "content-type",
+                ];
+                !(safe && simple.contains(&name.as_ref()))
+            }
+            Kind::Fetch(_) => {
+                SET_BY_BROWSER.contains(&name.as_ref()) || name.starts_with("sec-fetch-")
+            }
+            Kind::Load(Load::Beacon) => !(safe && name == "content-type"),
+            Kind::Load(_) | Kind::Preflight => true,
         }
-        Ok(())
+    }
+
+    pub(crate) const fn mode(&self) -> Mode {
+        match self.kind {
+            Kind::Fetch(_) if self.no_cors => Mode::NoCors,
+            Kind::Fetch(_)
+            | Kind::Preflight
+            | Kind::Load(Load::Module | Load::Font | Load::Events) => Mode::Cors,
+            Kind::Load(Load::Worker) => Mode::SameOrigin,
+            Kind::Load(_) => Mode::NoCors,
+        }
     }
 
     /// How `persona`'s browser sends the request; `None` when it was captured without one.
     pub(crate) fn sent_by<'a>(&self, persona: &'a Persona) -> Option<Sent<'a>> {
         let captured = persona.subresources.as_ref()?;
-        let kind = match self.kind {
-            Kind::Fetch(_) => &captured.fetch,
-            Kind::Script => &captured.script,
-            Kind::AsyncScript => &captured.async_script,
-        };
-        Some(Sent { captured, kind })
+        Some(Sent::new(captured, self.kind))
+    }
+
+    pub(crate) const fn credentials(&self) -> Credentials {
+        match self.kind {
+            Kind::Fetch(credentials) => credentials,
+            Kind::Preflight => Credentials::Omit,
+            Kind::Load(Load::Module | Load::Font | Load::Worker | Load::Events) => {
+                Credentials::SameOrigin
+            }
+            Kind::Load(_) => Credentials::Include,
+        }
     }
 
     /// Whether cookies go with the request, `relation` being its page's to every URL so far.
     pub(crate) fn credentialed(&self, relation: Relation) -> bool {
-        match self.kind {
-            Kind::Fetch(Credentials::Omit) => false,
-            Kind::Fetch(Credentials::SameOrigin) => relation == Relation::SameOrigin,
-            Kind::Fetch(Credentials::Include) | Kind::Script | Kind::AsyncScript => true,
+        match self.credentials() {
+            Credentials::Omit => false,
+            Credentials::SameOrigin => relation == Relation::SameOrigin,
+            Credentials::Include => true,
         }
     }
 
-    /// The `origin` the request names, as the Fetch standard appends one: to a `fetch()` that has
-    /// left the page's origin or whose `method` may change something; `null` once `tainted`.
+    /// The `origin` the request names, as the Fetch standard appends one: to one CORS governs that
+    /// has left the page's origin, and to one whose `method` may change something; `null` once
+    /// `tainted`. Chrome names it on every module script and font too.
     pub(crate) fn origin(
         &self,
         page: &Origin,
         relation: Relation,
         (method, tainted): (&str, bool),
     ) -> Option<String> {
-        let names = relation != Relation::SameOrigin || !matches!(method, "GET" | "HEAD");
-        let whole = (!tainted).then(|| page.ascii_serialization());
-        let origin = whole.unwrap_or_else(|| "null".to_owned());
-        (matches!(self.kind, Kind::Fetch(_)) && names).then_some(origin)
+        let left = self.mode() == Mode::Cors && relation != Relation::SameOrigin;
+        let always = matches!(self.kind, Kind::Load(Load::Module | Load::Font));
+        let names = left || always || !matches!(method, "GET" | "HEAD");
+        names.then(|| serialized(page, tainted))
     }
 }
 
-/// How a persona's browser sends one kind of page request.
-#[derive(Clone, Copy)]
-pub(crate) struct Sent<'a> {
-    captured: &'a Subresources,
-    pub(crate) kind: &'a SubresourceKind,
-}
-
-impl Sent<'_> {
-    pub(crate) fn h2(self, navigation: &Template, given: Vec<Field>) -> Vec<Field> {
-        self.ordered(&self.captured.h2, navigation, given)
-    }
-
-    /// The fields over HTTP/1.1, to a `trustworthy` origin or over plain `http`.
-    pub(crate) fn http1(
-        self,
-        trustworthy: bool,
-        navigation: &Template,
-        given: Vec<Field>,
-    ) -> Vec<Field> {
-        let orders = if trustworthy {
-            &self.captured.http1
-        } else {
-            &self.captured.http1_insecure
-        };
-        self.ordered(orders, navigation, given)
-    }
-
-    /// The fields a page's request sends: every name of the order that `given`, the kind or else
-    /// `navigation`, the template of a navigation over the same protocol, has a value for. A header
-    /// no order names, which only the page can have set, goes before `origin`, where the headers a
-    /// page sets end; one that only HTTP/2 or a secure context sends is left out elsewhere.
-    fn ordered(
-        self,
-        orders: &HeaderOrders,
-        navigation: &Template,
-        given: Vec<Field>,
-    ) -> Vec<Field> {
-        let is = |name: &str, field: &Field| name.as_bytes().eq_ignore_ascii_case(&field.name);
-        let listed = |order: &str, field: &Field| names(order).any(|name| is(name, field));
-        let asked = |field: &Field| is_client_hint(field) && !listed(&orders.order, field);
-        let hinted = given.iter().any(asked);
-        let accepts = given.iter().any(|field| field.name == "accept");
-        let order = match (hinted, accepts) {
-            (true, true) => orders.hinted_accept.as_ref().unwrap_or(&orders.accept),
-            (true, false) => orders.hinted.as_ref().unwrap_or(&orders.order),
-            (false, true) => &orders.accept,
-            (false, false) => &orders.order,
-        };
-        let default = |name: &str| {
-            let mut own = self.kind.defaults.iter();
-            let own = own.find(|(own, _)| own.as_str().eq_ignore_ascii_case(name));
-            let mut slots = navigation.iter();
-            let slot = slots.find(|(slot, _)| slot.eq_ignore_ascii_case(name.as_bytes()));
-            own.map_or_else(
-                || slot.and_then(|(_, value)| value.clone()),
-                |(_, value)| value.clone().map(Bytes::from),
-            )
-        };
-        let filled = |name: &str| {
-            let set = given.iter().find(|field| is(name, field));
-            let value = set.map(|field| field.value.clone());
-            let value = value.or_else(|| default(name))?;
-            Some(Field::new(Bytes::copy_from_slice(name.as_bytes()), value))
-        };
-        let before = names(order).take_while(|name| !name.eq_ignore_ascii_case("origin"));
-        let page_set = before.filter_map(filled).count();
-        let mut fields: Vec<Field> = names(order).filter_map(filled).collect();
-        let unlisted = given
-            .into_iter()
-            .filter(|field| !listed(order, field) && !listed(&self.captured.h2.order, field));
-        let unlisted: Vec<Field> = unlisted.collect();
-        fields.splice(page_set..page_set, unlisted);
-        fields
+/// The origin a page's request and its server's leave name.
+pub(crate) fn serialized(page: &Origin, tainted: bool) -> String {
+    if tainted {
+        "null".to_owned()
+    } else {
+        page.ascii_serialization()
     }
 }
+
+mod sent;

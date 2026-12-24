@@ -7,6 +7,7 @@ use twinr_tls::{Gap, Roots};
 use crate::address::PrivateAddresses;
 use crate::budget::BodyBudget;
 use crate::catalog::{self, Browser, Os};
+use crate::cors::Leaves;
 use crate::error::Error;
 use crate::hints::{AcceptCh, HintMemory};
 use crate::limiter::Limiter;
@@ -218,6 +219,7 @@ impl SessionBuilder {
                     .limiter
                     .map(|limiter| (limiter, self.settings.lane.unwrap_or_default())),
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
+                leaves: Leaves::default(),
                 tickets: TicketCache::default(),
                 hints,
                 redirects: self.redirects,

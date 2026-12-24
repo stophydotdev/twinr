@@ -18,6 +18,7 @@ fn direct(text: &str) -> Route {
     Route {
         origin,
         proxy: None,
+        private: false,
     }
 }
 

@@ -91,6 +91,7 @@ impl WebSocketBuilder {
         let route = Route {
             origin: Origin::of(&url)?,
             proxy: inner.proxy.clone(),
+            private: false,
         };
         let conn = inner.dial_http1(&route).await?;
         let (head, stream, unread) = conn.upgrade(&request).await.map_err(Error::H1)?;

@@ -3,8 +3,8 @@
 //! HTTP on the same port, and writes one JSON capture per connection. Open
 //! `https://localhost:8443/` in the browser to capture, telling it to accept the certificate or to
 //! trust the authority `--trust` writes in DER.
-//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2. `--subresources` serves pages that fetch
-//! and load scripts. `--resume` issues session tickets, so the browser's second connection resumes;
+//! `--http1` offers HTTP/1.1 over TLS in place of HTTP/2. `--subresources` serves pages that fetch,
+//! load scripts and styles, and frame others. `--resume` issues session tickets, so the browser's second connection resumes;
 //! `--resume-tls12` does it over TLS 1.2.
 //!
 //! `twinr-capture profile --base PROFILE [--browser NAME] --os-values OS_JSON --os OS --out PROFILE
@@ -17,9 +17,10 @@
 //! CAPTURE...` reads what the same build puts in that profile on another operating system, checks
 //! it differs there in nothing else, and writes those values and its golden capture.
 //!
-//! `twinr-capture subresources --profile PROFILE --golden NAME DIRECTORY` adds to a profile how its
-//! browser sends a page's fetches and scripts, from `--subresources` captures in a folder of
-//! DIRECTORY for each mode, and writes each mode's golden capture to `NAME.MODE.subresources.json`.
+//! `twinr-capture subresources --profile PROFILE --golden NAME DIRECTORY` reads how a profile's
+//! browser sends its pages' own requests from `--subresources` captures in a folder of DIRECTORY
+//! for each mode. It writes that to `NAME.page.json`, unless the release before sends the same, and
+//! the golden captures of each mode beside it, such as `NAME.h2.frames.json`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -196,12 +197,33 @@ fn subresources(args: &[String]) -> Result<(), Box<dyn Error>> {
         captures.insert(mode.to_owned(), files.map(read).collect::<Result<_, _>>()?);
     }
     let made = Subresources::new(&fs::read_to_string(profile)?, &captures)?;
-    fs::write(profile, made.json)?;
-    for (mode, sent) in made.goldens {
+    let page = PathBuf::from(format!("{name}.page.json"));
+    if earlier_page(&page)?.as_ref() == Some(&made.json) {
+        if page.exists() {
+            fs::remove_file(&page)?;
+        }
+    } else {
+        fs::write(&page, made.json)?;
+    }
+    for (golden, sent) in made.goldens {
         let json = serde_json::to_string_pretty(&sent)? + "\n";
-        fs::write(format!("{name}.{mode}.subresources.json"), json)?;
+        fs::write(format!("{name}.{golden}.json"), json)?;
     }
     Ok(())
+}
+
+/// The page data the release before `page`'s has, `MAJOR.page.json` beside it: the newest older one.
+fn earlier_page(page: &Path) -> Result<Option<String>, Box<dyn Error>> {
+    let major = |path: &Path| -> Option<u32> {
+        let name = path.file_name()?.to_str()?;
+        name.strip_suffix(".page.json")?.parse().ok()
+    };
+    let directory = page.parent().unwrap_or(Path::new("."));
+    let files = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
+    let pages = files.iter().map(fs::DirEntry::path);
+    let older = pages.filter(|path| major(path).is_some_and(|older| Some(older) < major(page)));
+    let earlier = older.max_by_key(|path| major(path));
+    Ok(earlier.map(fs::read_to_string).transpose()?)
 }
 
 type Parsed = (BTreeMap<String, String>, Vec<Capture>);

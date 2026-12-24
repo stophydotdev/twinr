@@ -16,7 +16,8 @@ use crate::request::OnHead;
 use crate::response::{Answer, Response};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
-use crate::subresource::Subresource;
+use crate::subresource::{Kind, Sent, Subresource};
+pub(crate) use initiated::Frame;
 use initiated::Navigation;
 
 #[derive(Clone, Debug)]
@@ -28,23 +29,34 @@ pub(crate) struct Hop {
 }
 
 /// The fields a hop sends, whether its client hints go out late because `critical-ch`
-/// restarted the navigation, and the proxy it goes through.
+/// restarted the navigation, how a page sends it when one does or its frame when that navigates,
+/// whether it goes without credentials, and the proxy it goes through.
 pub(crate) struct Outgoing<'a> {
     pub(crate) fields: Vec<Field>,
     pub(crate) hints_late: bool,
-    pub(crate) subresource: Option<&'a Subresource>,
+    pub(crate) page: Option<Sent<'a>>,
+    pub(crate) framed: Option<Framed>,
+    pub(crate) private: bool,
     pub(crate) max_body: usize,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) charged: Option<&'a Charged>,
     pub(crate) progress: &'a mut Progress,
 }
 
+/// What sets a frame's navigation apart: whether the page above loads it, so no user gesture did,
+/// and the headers a third party's adds.
+pub(crate) struct Framed {
+    pub(crate) loaded: bool,
+    pub(crate) added: Vec<Field>,
+}
+
 /// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
 /// the limiter that holds it, which redirects it follows rather than answers with, how long
 /// each try waits for its response head, how large its body may be, and who hears each head. It is
-/// a navigation unless it is a `subresource`.
+/// a navigation unless it is a `subresource`, and a whole page's unless it is a `frame`'s.
 pub(crate) struct Sending<'a> {
     pub(crate) subresource: Option<&'a Subresource>,
+    pub(crate) frame: Option<&'a Frame>,
     pub(crate) jar: &'a Jar,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
@@ -68,22 +80,34 @@ pub(crate) async fn follow(
     let mut via = None;
     let mut retries = Retries::new(inner.limits.retries, deadline);
     loop {
-        if let Some(sent) = sending.subresource {
-            sent.check_target(&hop.url)?;
-        }
+        navigation.arrive(&hop.url, first.is_some())?;
+        let page = navigation.page.as_ref();
+        let ask = page.and_then(|page| page.asks(inner, &hop));
+        let preflight = ask.as_ref().map(|ask| ask.preflight(&hop));
+        let trying = preflight.as_ref().unwrap_or(&hop);
+        let private = page.is_some_and(|page| preflight.is_some() || !page.credentialed());
+        let kind = preflight.as_ref().map(|_| Kind::Preflight);
+        let sent = sending.subresource.map(|sent| sent.kind);
+        let captured = inner.persona.subresources.as_ref();
+        let sent = captured.zip(kind.or(sent));
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, deadline).await?;
         let charged = inner.reserve_body().map(Charged::new);
         let outgoing = Outgoing {
-            fields: navigation.fields(inner, sending.jar, &hop),
+            fields: match (&preflight, page) {
+                (Some(preflight), Some(page)) => page.preflight_fields(preflight),
+                _ => navigation.fields(inner, sending.jar, &hop),
+            },
             hints_late: !navigation.restarted.is_empty(),
-            subresource: sending.subresource,
+            page: sent.map(|(captured, kind)| Sent::new(captured, kind)),
+            framed: navigation.framed(inner, &hop.url),
+            private,
             max_body: sending.max_body,
             proxy: sending.proxy,
             charged: charged.as_ref(),
             progress: &mut progress,
         };
-        let exchange = inner.exchange(&hop, outgoing, &mut slot.sent);
+        let exchange = inner.exchange(trying, outgoing, &mut slot.sent);
         let exchanged = match headed(sending.header_timeout, exchange).await {
             Ok(exchanged) => exchanged,
             Err(Error::PrivateAddress { host, .. }) => {
@@ -92,7 +116,7 @@ pub(crate) async fn follow(
             Err(error) => {
                 drop(charged);
                 drop(slot);
-                retries.after_error(&hop, &progress, error).await?;
+                retries.after_error(trying, &progress, error).await?;
                 continue;
             }
         };
@@ -100,12 +124,21 @@ pub(crate) async fn follow(
         let (url, status) = (&hop.url, exchanged.response.status);
         let headers = &exchanged.response.headers;
         slot.answered(status, headers);
+        if let (Some(ask), Some(page)) = (&ask, &mut navigation.page) {
+            page.allow(inner, ask, (url, status, headers))?;
+            retries.answered(url, &progress, status);
+            exchanged.response.drain(deadline).await;
+            continue;
+        }
         navigation.remember(inner, sending.jar, (url, headers));
         if sending
             .on_head
             .is_some_and(|heard| heard(status, headers).is_break())
         {
             return Err(Error::Cancelled { status });
+        }
+        if let Some(page) = &navigation.page {
+            page.check((url, status, headers))?;
         }
         let next = redirect::next(&hop, status, headers, &sending.redirects)?;
         let replayable = next.is_none() && idempotent(&first.as_ref().unwrap_or(&hop).method);
@@ -124,7 +157,13 @@ pub(crate) async fn follow(
             slot.read(&page);
             drop(slot);
             match retries.after_page(&hop, &progress, page).await {
-                Some(page) => return Ok(page),
+                Some(answer) => {
+                    let page = navigation.page.as_ref();
+                    return Ok(match page {
+                        Some(page) => page.filtered(answer),
+                        None => answer,
+                    });
+                }
                 None => continue,
             }
         };
@@ -170,3 +209,4 @@ async fn headed(
 }
 
 mod initiated;
+mod page;

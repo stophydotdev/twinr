@@ -4,7 +4,7 @@ use super::chromium;
 use super::server::{Reply, Seen, Server};
 use crate::{Credentials, Error, RequestBuilder, Url};
 
-const COOKIES: [&str; 3] = [
+pub(super) const COOKIES: [&str; 3] = [
     "plain=1; Path=/",
     "strict=1; SameSite=Strict; Path=/",
     "none=1; SameSite=None; Secure; Path=/",
@@ -29,7 +29,7 @@ fn site(seen: &Seen) -> Reply {
     }
 }
 
-fn line(seen: &Seen) -> String {
+pub(super) fn line(seen: &Seen) -> String {
     let header = |name| seen.header(name);
     format!(
         "{} {} site={} origin={} storage={} cookie={}",
@@ -64,9 +64,10 @@ async fn cookies_follow_the_credentials_and_the_site_of_the_page() {
             .join(" ")
     };
     tab.set_page(Some(page("https://h1.test/")));
-    status(tab.fetch("GET", &url)).await;
+    status(tab.fetch("GET", &url).ignore_cors()).await;
     assert_eq!(names(), "", "another origin's cookies need include");
-    status(tab.fetch("GET", &url).credentials(Credentials::Include)).await;
+    let include = tab.fetch("GET", &url).credentials(Credentials::Include);
+    status(include.ignore_cors()).await;
     assert_eq!(names(), "none", "only SameSite=None is set cross-site");
     tab.set_page(Some(page(&server.url("/"))));
     status(tab.fetch("GET", &url).credentials(Credentials::Omit)).await;
@@ -97,7 +98,7 @@ async fn a_redirected_fetch_names_its_origin_as_the_fetch_standard_does() {
     tab.set_page(Some(page(&own.url("/"))));
     status(tab.fetch("GET", "/set")).await;
     let back = other.url(&format!("/to?{}", own.url("/back")));
-    status(tab.fetch("GET", &format!("/to?{back}"))).await;
+    status(tab.fetch("GET", &format!("/to?{back}")).ignore_cors()).await;
     let origin = own.url("").trim_end_matches('/').to_owned();
     let cookies = "plain=1; strict=1; none=1";
     let seen = [own.seen(), other.seen()].concat();
@@ -119,7 +120,8 @@ async fn a_method_in_lowercase_is_sent_and_redirected_as_the_browser_writes_it()
     let tab = session.tab();
     tab.set_page(Some(page(&own.url("/"))));
     let login = format!("/found?{}", other.url("/landing"));
-    status(tab.fetch("post", &login).json(&json!({"password": "p"}))).await;
+    let post = tab.fetch("post", &login).json(&json!({"password": "p"}));
+    status(post.ignore_cors()).await;
     status(session.request("post", &own.url(&login)).body("p=p")).await;
     status(tab.fetch("patch", "/patch")).await;
     let sent = own.seen();

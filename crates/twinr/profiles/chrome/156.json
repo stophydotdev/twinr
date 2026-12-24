@@ -181,27 +181,5 @@
       ["Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits"],
       ["Sec-WebSocket-Protocol", null]
     ]
-  },
-  "subresources": {
-    "fetch": {"weight": 220, "defaults": [["accept", "*/*"], ["sec-fetch-mode", "cors"], ["sec-fetch-dest", "empty"], ["priority", "u=1, i"]]},
-    "script": {"weight": 220, "defaults": [["accept", "*/*"], ["sec-fetch-mode", "no-cors"], ["sec-fetch-dest", "script"], ["priority", "u=1"]]},
-    "async_script": {"weight": 147, "defaults": [["accept", "*/*"], ["sec-fetch-mode", "no-cors"], ["sec-fetch-dest", "script"], ["priority", null]]},
-    "cross_site": [["sec-fetch-storage-access", "active"]],
-    "h2": {
-      "order": "content-length, sec-ch-ua-platform, authorization, x-requested-with, user-agent, sec-ch-ua, content-type, sec-ch-ua-mobile, accept, origin, sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-storage-access, referer, accept-encoding, accept-language, cookie, priority",
-      "accept": "content-length, sec-ch-ua-platform, authorization, x-requested-with, user-agent, accept, sec-ch-ua, content-type, sec-ch-ua-mobile, origin, sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-storage-access, referer, accept-encoding, accept-language, cookie, priority",
-      "hinted": "content-length, sec-ch-ua-full-version-list, sec-ch-ua-platform, authorization, sec-ch-ua, sec-ch-ua-bitness, sec-ch-ua-model, sec-ch-ua-mobile, sec-ch-ua-form-factors, sec-ch-ua-wow64, sec-ch-ua-arch, x-requested-with, sec-ch-ua-full-version, user-agent, content-type, sec-ch-ua-platform-version, accept, origin, sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-storage-access, referer, accept-encoding, accept-language, cookie, priority",
-      "hinted_accept": "content-length, sec-ch-ua-full-version-list, sec-ch-ua-platform, authorization, sec-ch-ua, sec-ch-ua-bitness, sec-ch-ua-model, sec-ch-ua-mobile, sec-ch-ua-form-factors, sec-ch-ua-wow64, sec-ch-ua-arch, x-requested-with, sec-ch-ua-full-version, accept, content-type, user-agent, sec-ch-ua-platform-version, origin, sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-storage-access, referer, accept-encoding, accept-language, cookie, priority"
-    },
-    "http1": {
-      "order": "Host, Connection, Content-Length, sec-ch-ua-platform, authorization, x-requested-with, User-Agent, sec-ch-ua, content-type, sec-ch-ua-mobile, Accept, Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Sec-Fetch-Storage-Access, Referer, Accept-Encoding, Accept-Language, Cookie",
-      "accept": "Host, Connection, Content-Length, sec-ch-ua-platform, authorization, x-requested-with, User-Agent, accept, sec-ch-ua, content-type, sec-ch-ua-mobile, Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Sec-Fetch-Storage-Access, Referer, Accept-Encoding, Accept-Language, Cookie",
-      "hinted": "Host, Connection, Content-Length, sec-ch-ua-full-version-list, sec-ch-ua-platform, authorization, sec-ch-ua, sec-ch-ua-bitness, sec-ch-ua-model, sec-ch-ua-mobile, sec-ch-ua-form-factors, sec-ch-ua-wow64, sec-ch-ua-arch, x-requested-with, sec-ch-ua-full-version, User-Agent, content-type, sec-ch-ua-platform-version, Accept, Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Sec-Fetch-Storage-Access, Referer, Accept-Encoding, Accept-Language, Cookie",
-      "hinted_accept": "Host, Connection, Content-Length, sec-ch-ua-full-version-list, sec-ch-ua-platform, authorization, sec-ch-ua, sec-ch-ua-bitness, sec-ch-ua-model, sec-ch-ua-mobile, sec-ch-ua-form-factors, sec-ch-ua-wow64, sec-ch-ua-arch, x-requested-with, sec-ch-ua-full-version, accept, content-type, User-Agent, sec-ch-ua-platform-version, Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Sec-Fetch-Storage-Access, Referer, Accept-Encoding, Accept-Language, Cookie"
-    },
-    "http1_insecure": {
-      "order": "Host, Connection, Content-Length, authorization, x-requested-with, User-Agent, content-type, Accept, Origin, Referer, Accept-Encoding, Accept-Language, Cookie",
-      "accept": "Host, Connection, Content-Length, authorization, x-requested-with, User-Agent, accept, content-type, Origin, Referer, Accept-Encoding, Accept-Language, Cookie"
-    }
   }
 }

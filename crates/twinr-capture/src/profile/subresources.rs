@@ -2,21 +2,107 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::http1::place;
 use super::{Base, profile};
 use crate::capture::fold;
-use crate::http2::Http2Capture;
 use crate::tls::Hex;
 use crate::{Capture, Error};
+use page::Page;
 
 type Slots = Vec<(String, Option<String>)>;
 
-const KEY: &str = ",\n  \"subresources\": ";
-/// What every mode's page fetches from its own origin, in the order whose names place the rest.
-const PLAIN: [&str; 5] = ["/post-custom", "/post", "/get", "/script", "/async-script"];
+/// The requests that show each header order. The first of each names the headers that place the
+/// rest; those to another origin come last.
+const PLAIN: [&str; 14] = [
+    "/post-custom",
+    "/post",
+    "/get",
+    "/script",
+    "/async-script",
+    "/style",
+    "/beacon",
+    "/cross-post",
+    "/cross-get",
+    "/cross-script",
+    "/cross-style",
+    "/cross-image",
+    "/cross-beacon",
+    "/cross-opaque",
+];
 const ACCEPT: [&str; 2] = ["/accept-post", "/accept-get"];
-/// Requests to another origin, which no origin's `accept-ch` adds hints to.
-const CROSS: [&str; 3] = ["/cross-post", "/cross-get", "/cross-script"];
+const ORIGIN: [&str; 4] = ["/module", "/font", "/cross-module", "/cross-font"];
+const EVENTS: [&str; 2] = ["/events", "/cross-events"];
+const WORKER: [&str; 1] = ["/worker"];
+const FRAME_POSTS: [&str; 2] = ["/frame-post", "/cross-frame-post"];
+const PREFLIGHTS: [&str; 3] = [
+    "OPTIONS /cross-custom",
+    "OPTIONS /cross-put",
+    "OPTIONS /cross-post",
+];
+/// The image whose priority is Chrome's first for one: it goes out at once, on a connection of its
+/// own. The page's own waits for one, and layout may raise its priority before it is sent.
+const IMAGE: &str = "/cross-image";
+/// The requests each golden file of a mode holds, few enough to keep it small.
+const GOLDENS: [(&str, &[&str]); 4] = [
+    (
+        "subresources",
+        &[
+            "/accept-get",
+            "/accept-post",
+            "/async-script",
+            "/cross-get",
+            "/cross-post",
+            "/cross-script",
+            "/get",
+            "/post",
+            "/post-custom",
+            "/script",
+        ],
+    ),
+    (
+        "loads",
+        &[
+            "/cross-events",
+            "/cross-font",
+            "/cross-image",
+            "/cross-module",
+            "/cross-style",
+            "/events",
+            "/font",
+            "/module",
+            "/style",
+            "/worker",
+        ],
+    ),
+    (
+        "cors",
+        &[
+            "OPTIONS /cross-custom",
+            "OPTIONS /cross-post",
+            "OPTIONS /cross-put",
+            "/beacon",
+            "/cross-beacon",
+            "/cross-frame-own",
+            "/cross-opaque",
+            "/cross-put",
+            "/nested-get",
+        ],
+    ),
+    (
+        "frames",
+        &[
+            "/cross-frame",
+            "/cross-frame-get",
+            "/cross-frame-next",
+            "/cross-frame-post",
+            "/cross-frame-top",
+            "/frame",
+            "/frame-get",
+            "/frame-next",
+            "/frame-post",
+            "/nested-frame",
+        ],
+    ),
+];
 /// Headers a request sends for itself or its page rather than by its kind.
 const VARYING: [&str; 8] = [
     "authorization",
@@ -29,8 +115,8 @@ const VARYING: [&str; 8] = [
     "x-requested-with",
 ];
 
-/// The golden bytes of one page's subresources, by path: each the first request of its own
-/// connection, so its HPACK depends on nothing before it.
+/// The golden bytes of one page's subresources, by path, a preflight's after `OPTIONS `: each the
+/// first request of its own connection, so its HPACK depends on nothing before it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubresourceCapture {
     /// The browser build that sent them, as its `--version` prints it.
@@ -47,9 +133,9 @@ pub struct SubresourceCapture {
 /// [`CaptureServer`](crate::server::CaptureServer) that serves subresources took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Subresources {
-    /// The profile JSON with its `subresources`; the rest is the text it was given.
+    /// The page data as JSON, which names no build: releases that send alike share one.
     pub json: String,
-    /// The golden capture of each mode, by the mode's name.
+    /// The golden captures, by [`golden_names`](Self::golden_names).
     pub goldens: BTreeMap<String, SubresourceCapture>,
 }
 
@@ -58,7 +144,15 @@ struct Data {
     fetch: Kind,
     script: Kind,
     async_script: Kind,
+    module: Kind,
+    style: Kind,
+    image: Kind,
+    font: Kind,
+    worker: Kind,
+    events: Kind,
+    beacon: Kind,
     cross_site: Vec<(String, String)>,
+    frame: Vec<(String, String)>,
     h2: Orders,
     http1: Orders,
     http1_insecure: Orders,
@@ -68,36 +162,51 @@ struct Data {
 struct Kind {
     weight: u16,
     defaults: Slots,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    http1_names: Vec<String>,
 }
 
 #[derive(Default, Serialize)]
 struct Orders {
     order: String,
     accept: String,
+    origin: String,
+    events: String,
+    worker: String,
+    preflight: String,
+    frame_post: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     hinted: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     hinted_accept: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    hinted_origin: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    hinted_events: String,
 }
-
-/// One mode's requests by path.
-struct Page<'a>(BTreeMap<&'a str, &'a Capture>);
 
 impl Subresources {
     /// The modes a browser is captured in: over HTTP/2 and over HTTP/1.1 by TLS, each also with
     /// every client hint asked for, and over plain `http`.
     pub const MODES: [&str; 5] = ["h2", "h2-hinted", "http1", "http1-hinted", "http1-insecure"];
 
-    /// Adds to `base`, profile JSON, the `subresources` that `captures` show, by mode.
+    /// What each golden capture is named: a mode and which of its requests it holds, such as
+    /// `h2.frames`.
+    pub fn golden_names() -> impl Iterator<Item = (&'static str, String)> {
+        Self::MODES.into_iter().flat_map(|mode| {
+            GOLDENS
+                .iter()
+                .map(move |(group, _)| (mode, format!("{mode}.{group}")))
+        })
+    }
+
+    /// What `captures`, by mode, show of a page whose browser has the profile JSON `base`.
     ///
     /// # Errors
     ///
     /// [`Error::Json`] if `base` is not a profile, [`Error::Profile`] when a mode or one of its
     /// requests is missing, or two requests of a mode send the same headers in different orders.
     pub fn new(base: &str, captures: &BTreeMap<String, Vec<Capture>>) -> Result<Self, Error> {
-        let whole = base.trim_end();
-        let end = whole.find(KEY).unwrap_or(whole.len().saturating_sub(1));
-        let text = whole.get(..end).unwrap_or_default().trim_end();
         let navigation = serde_json::from_str::<Base>(base)?.headers.navigation;
         let page = |name: &str| {
             let captures = captures.get(name);
@@ -107,154 +216,82 @@ impl Subresources {
         };
         let [h2, h2_hinted, http1, http1_hinted, insecure] = Self::MODES.map(page);
         let (h2, http1) = (h2?, http1?);
-        let kind = |path| h2.kind(path, &navigation);
+        let http1_orders = Orders::new(&http1, Some(&http1_hinted?))?;
+        let kind = |path| {
+            let kind = h2.kind(path, &navigation)?;
+            let http1_names = http1.recased(path, &http1_orders.order)?;
+            Ok::<_, Error>(Kind {
+                http1_names,
+                ..kind
+            })
+        };
         let data = Data {
             fetch: kind("/get")?,
             script: kind("/script")?,
             async_script: kind("/async-script")?,
+            module: kind("/module")?,
+            style: kind("/style")?,
+            image: kind(IMAGE)?,
+            font: kind("/font")?,
+            worker: kind("/worker")?,
+            events: kind("/events")?,
+            beacon: kind("/beacon")?,
             cross_site: h2.cross_site()?,
+            frame: h2.frame(&navigation)?,
             h2: Orders::new(&h2, Some(&h2_hinted?))?,
-            http1: Orders::new(&http1, Some(&http1_hinted?))?,
+            http1: http1_orders,
             http1_insecure: Orders::new(&insecure?, None)?,
         };
-        let data = fold(&serde_json::to_string_pretty(&data)?);
-        let data = data.trim_end().replace('\n', "\n  ");
-        let goldens = captures
-            .iter()
-            .map(|(mode, captures)| Ok((mode.clone(), Page::new(captures).golden(mode)?)));
+        let mut goldens = BTreeMap::new();
+        for (mode, captures) in captures {
+            for (group, paths) in GOLDENS {
+                let golden = Page::new(captures).golden(mode, paths)?;
+                goldens.insert(format!("{mode}.{group}"), golden);
+            }
+        }
         Ok(Self {
-            json: format!("{text}{KEY}{data}\n}}\n"),
-            goldens: goldens.collect::<Result<_, Error>>()?,
+            json: fold(&serde_json::to_string_pretty(&data)?),
+            goldens,
         })
     }
 }
 
 impl Orders {
     fn new(page: &Page<'_>, hinted: Option<&Page<'_>>) -> Result<Self, Error> {
-        let mut every = PLAIN.to_vec();
-        every.extend(CROSS);
-        let order = page.order(&every, &[])?;
-        let accept = page.order(&ACCEPT, &order)?;
+        let order = page.order(&PLAIN, &[])?;
+        let joined = |paths: &[&str], rest| Ok::<_, Error>(page.order(paths, rest)?.join(", "));
         let mut orders = Self {
-            order: order.join(", "),
-            accept: accept.join(", "),
+            accept: joined(&ACCEPT, &order)?,
+            origin: joined(&ORIGIN, &[])?,
+            events: joined(&EVENTS, &[])?,
+            worker: joined(&WORKER, &[])?,
+            preflight: joined(&PREFLIGHTS, &[])?,
+            frame_post: joined(&FRAME_POSTS, &[])?,
             ..Self::default()
         };
         if let Some(hinted) = hinted {
-            orders.hinted = hinted.order(&PLAIN, &order)?.join(", ");
-            orders.hinted_accept = hinted.order(&ACCEPT, &order)?.join(", ");
+            let joined = |paths: &[&str], rest: &str| {
+                let own = paths.iter().filter(|path| !is_cross(path)).copied();
+                let own: Vec<&str> = own.collect();
+                let rest: Vec<String> = rest.split(", ").map(str::to_owned).collect();
+                Ok::<_, Error>(hinted.order(&own, &rest)?.join(", "))
+            };
+            orders.hinted = joined(&PLAIN, &order.join(", "))?;
+            orders.hinted_accept = joined(&ACCEPT, &order.join(", "))?;
+            orders.hinted_origin = joined(&ORIGIN, &orders.origin)?;
+            orders.hinted_events = joined(&EVENTS, &orders.events)?;
         }
+        orders.order = order.join(", ");
         Ok(orders)
     }
 }
 
-impl<'a> Page<'a> {
-    fn new(captures: &'a [Capture]) -> Self {
-        let whole = captures.iter().filter(|capture| capture.error.is_none());
-        let sent = whole.filter(|capture| !is_preflight(capture));
-        let named = sent.filter_map(|capture| Some((capture.header(":path")?, capture)));
-        Self(named.collect())
-    }
-
-    fn capture(&self, path: &str) -> Result<&'a Capture, Error> {
-        let capture = self.0.get(path).copied();
-        capture.ok_or_else(|| profile(&format!("the page's {path} was not captured")))
-    }
-
-    fn fields(&self, path: &str) -> Result<Vec<(&'a str, &'a str)>, Error> {
-        let capture = self.capture(path)?;
-        if let Some(request) = capture.http1.as_ref().and_then(|sent| sent.first()) {
-            return Ok(request.fields().collect());
-        }
-        let request = capture.http2.as_ref().and_then(Http2Capture::request);
-        let request = request.ok_or_else(|| profile(&format!("{path} is not a request")))?;
-        let fields = request.fields.iter();
-        let fields = fields.filter(|field| !field.name.starts_with(':'));
-        Ok(fields
-            .map(|field| (field.name.as_str(), field.value.as_str()))
-            .collect())
-    }
-
-    /// One order that every one of `paths` sends its headers in, with a place for each name only
-    /// `rest` has.
-    fn order(&self, paths: &[&str], rest: &[String]) -> Result<Vec<String>, Error> {
-        let mut order: Slots = Vec::new();
-        let sent = paths.iter().map(|path| Ok((*path, self.fields(path)?)));
-        let sent = sent.collect::<Result<Vec<_>, Error>>()?;
-        for (_, fields) in &sent {
-            let names: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
-            place(&mut order, &names, |_| true);
-        }
-        let at = |name: &str| order.iter().position(|(placed, _)| placed == name);
-        let unlike = sent
-            .iter()
-            .find(|(_, fields)| !fields.iter().map(|(name, _)| at(name)).is_sorted());
-        if let Some((path, _)) = unlike {
-            let reason = format!("{path} orders its headers unlike {paths:?}");
-            return Err(profile(&reason));
-        }
-        let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
-        place(&mut order, &rest, |_| true);
-        Ok(order.into_iter().map(|(name, _)| name).collect())
-    }
-
-    /// The weight of the request to `path`, and each header it values otherwise than `navigation`
-    /// does, or leaves out where `navigation` has a default.
-    fn kind(&self, path: &str, navigation: &Slots) -> Result<Kind, Error> {
-        let sent = self.fields(path)?;
-        let value = |name: &str| sent.iter().find(|(field, _)| *field == name);
-        let names = self.fields("/get")?;
-        let own = names.iter().filter(|(name, _)| {
-            !(VARYING.contains(name) || *name == "user-agent" || name.starts_with("sec-ch-ua"))
-        });
-        let defaults = own.filter_map(|(name, _)| {
-            let value = value(name).map(|(_, value)| (*value).to_owned());
-            let slot = ((*name).to_owned(), value);
-            (!navigation.contains(&slot)).then_some(slot)
-        });
-        let http2 = self.capture(path)?.http2.as_ref();
-        let priority = http2.and_then(|http2| http2.request()?.priority);
-        let priority = priority.ok_or_else(|| profile(&format!("{path} has no priority")))?;
-        Ok(Kind {
-            weight: priority.weight,
-            defaults: defaults.collect(),
-        })
-    }
-
-    /// The headers a request to another site adds when it may carry cookies.
-    fn cross_site(&self) -> Result<Vec<(String, String)>, Error> {
-        let same = self.fields("/get")?;
-        let added = self.fields("/cross-get")?.into_iter().filter(|(name, _)| {
-            !VARYING.contains(name) && !same.iter().any(|(field, _)| field == name)
-        });
-        Ok(added
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect())
-    }
-
-    /// The golden bytes of `mode`; a hinted mode's requests to another origin carry no hint and
-    /// so repeat what the unhinted mode holds.
-    fn golden(&self, mode: &str) -> Result<SubresourceCapture, Error> {
-        let mut golden = SubresourceCapture::default();
-        let cross = CROSS.into_iter().filter(|_| !mode.ends_with("-hinted"));
-        for path in PLAIN.into_iter().chain(ACCEPT).chain(cross) {
-            let capture = self.capture(path)?;
-            golden.browser = capture.browser.clone().unwrap_or_default();
-            let http2 = capture.http2.iter();
-            let http2 = http2.map(|http2| (path.to_owned(), http2.raw.clone()));
-            golden.http2.extend(http2);
-            let http1 = capture.http1.iter().filter_map(|sent| sent.first());
-            let http1 = http1.map(|request| (path.to_owned(), request.head.clone()));
-            golden.http1.extend(http1);
-        }
-        Ok(golden)
-    }
+/// Whether the request to `path` leaves the page's origin, so that no `accept-ch` adds hints to it.
+fn is_cross(path: &str) -> bool {
+    path.contains("/cross-") || path == "/nested-get"
 }
 
-fn is_preflight(capture: &Capture) -> bool {
-    let method = "access-control-request-method";
-    capture.header(method).is_some()
-}
+mod page;
 
 #[cfg(test)]
 mod tests;
