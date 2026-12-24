@@ -126,6 +126,22 @@ fn leave_covers_the_methods_and_headers_it_lists() {
     );
     let garbled = leave(&[(methods, "GET, P T")], false).unwrap_err();
     assert_eq!(garbled, CorsError::InvalidList(methods));
+    let padded = leave(&[(methods, "GET, \u{a0}PUT")], false).unwrap_err();
+    assert_eq!(padded, CorsError::InvalidList(methods));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_holds_for_no_time_takes_earlier_leave_back() {
+    let (leaves, now, put) = (Leaves::default(), Instant::now(), ask("PUT", &[]).unwrap());
+    let key = ("https://a.test", ORIGIN, &url("/"));
+    for (age, holds) in [("60", true), ("0", false)] {
+        let lines = [
+            ("access-control-allow-methods", "PUT"),
+            ("access-control-max-age", age),
+        ];
+        leaves.keep(key, leave(&lines, false).unwrap(), now);
+        assert_eq!(leaves.cover(key, (&put, false), now), holds, "{age}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

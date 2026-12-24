@@ -14,6 +14,7 @@ use crate::response::Answer;
 use crate::retry::idempotent;
 use crate::session::{Exchanged, Inner};
 use crate::site::{Ancestors, Relation};
+use crate::subresource::serialized;
 
 /// Who started a request and what its redirects have changed so far.
 pub(super) struct Navigation<'a> {
@@ -46,6 +47,7 @@ impl<'a> Navigation<'a> {
         let page = subresource.and_then(|sent| Some((sent, sent.page.as_ref()?)));
         if let Some((sent, document)) = page {
             let referer = Field::new("referer", document.url.as_str().to_owned());
+            hop.headers = combined(std::mem::take(&mut hop.headers));
             hop.headers.push(referer);
             let mut started = Self::by(None, policy, None);
             started.page = Some(PageRequest::new(sent, document, hop.url.clone()));
@@ -54,16 +56,19 @@ impl<'a> Navigation<'a> {
         }
         let initiator = initiator(&hop.headers)?;
         let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
-        let origin = initiator.as_ref().filter(|_| unsafe_method);
-        let origin = origin.map(|by| Field::new("origin", by.ascii_serialization()));
+        let navigation = Self::by(initiator, policy, sending.frame);
+        let has_referer = |hop: &Hop| hop.headers.iter().any(|field| field.name == "referer");
+        let referred = has_referer(hop);
+        navigation.refer(hop);
+        let hidden = referred && !has_referer(hop);
+        let origin = navigation.initiator.as_ref().filter(|_| unsafe_method);
+        let origin = origin.map(|by| Field::new("origin", serialized(by, hidden)));
         let post = &inner.persona.headers.post;
         let form = post.iter().filter(|_| hop.method == "POST");
         let form = form.map(|(name, value)| Field::new(name.as_str().to_owned(), value.clone()));
         for field in origin.into_iter().chain(form) {
             add(&mut hop.headers, field);
         }
-        let navigation = Self::by(initiator, policy, sending.frame);
-        navigation.refer(hop);
         Ok(navigation)
     }
 
@@ -252,6 +257,20 @@ fn initiator(headers: &[Field]) -> Result<Option<Origin>, Error> {
         Error::InvalidHeader(format!("{name:?}: {text:?} is not a URL: {error}"))
     })?;
     Ok(Some(page.origin()))
+}
+
+/// One field for each name, as a page's `Headers` joins the values of a repeated one.
+fn combined(fields: Vec<Field>) -> Vec<Field> {
+    let mut whole: Vec<Field> = Vec::new();
+    for field in fields {
+        let same = |set: &&mut Field| set.name.eq_ignore_ascii_case(&field.name);
+        let Some(first) = whole.iter_mut().find(same) else {
+            whole.push(field);
+            continue;
+        };
+        first.value = [&first.value[..], &field.value].join(&b", "[..]).into();
+    }
+    whole
 }
 
 pub(super) fn add(fields: &mut Vec<Field>, field: Field) {

@@ -273,7 +273,7 @@ impl Leaves {
     }
 
     pub(crate) fn keep(&self, (site, origin, url): (&str, &str, &Url), leave: Leave, now: Instant) {
-        if spec(url).len() >= MAX_URL || leave.listed() > MAX_LISTED || leave.until <= now {
+        if spec(url).len() >= MAX_URL || leave.listed() > MAX_LISTED {
             return;
         }
         let mut sites = self.0.lock().unwrap_or_else(PoisonError::into_inner);

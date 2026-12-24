@@ -99,6 +99,24 @@ async fn an_unsafe_request_asks_once_while_the_leave_holds() {
 }
 
 #[tokio::test]
+async fn a_repeated_header_is_judged_and_sent_as_one() {
+    let server = Server::start(site).await;
+    let tab = at(&server);
+    let twice = |name: &'static str| {
+        let request = tab.fetch("GET", &server.url("/open"));
+        request
+            .header(name, "bytes=0-9")
+            .header(name, "bytes=20-29")
+    };
+    let ranges = refusal(twice("range")).await;
+    assert_eq!(ranges, (Some(204), CorsError::Header("range".to_owned())));
+    answer(twice("x-token")).await;
+    let seen = server.seen();
+    let token = seen.last().unwrap().header("x-token");
+    assert_eq!(token, "bytes=0-9, bytes=20-29");
+}
+
+#[tokio::test]
 async fn an_answer_the_page_may_not_read_fails_but_keeps_its_cookies() {
     let server = Server::start(site).await;
     let session = server.chrome().build().unwrap();

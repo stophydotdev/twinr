@@ -127,7 +127,7 @@ fn names(headers: &[Field], name: &str) -> Option<Vec<String>> {
     let list = joined(headers, name).unwrap_or_default();
     let listed = list
         .split(',')
-        .map(str::trim)
+        .map(|each| each.trim_matches([' ', '\t']))
         .filter(|each| !each.is_empty());
     let listed: Vec<String> = listed.map(str::to_owned).collect();
     let valid = |each: &String| crate::http1::is_token(each.as_bytes());
