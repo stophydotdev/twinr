@@ -29,7 +29,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Fixed
 
-- A zstd body whose frame does not match its checksum fails with `Error::Decode`, as in Chrome, and one whose header arrives in two pieces decodes.
+- A zstd body fails with `Error::Decode`, as in Chrome, when a frame does not match its checksum or declared size.
 
 Earlier releases are in [CHANGELOG-0.2.md](CHANGELOG-0.2.md) and [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 

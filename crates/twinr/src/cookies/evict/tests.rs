@@ -195,3 +195,20 @@ fn a_partition_holds_180_cookies_or_10_kib_of_each_site_and_leaves_the_rest_alon
     let elsewhere: Vec<String> = elsewhere.map(|cookie| cookie.name).collect();
     assert_eq!(elsewhere, ["l1", "l2", "l3"]);
 }
+
+#[test]
+fn a_crowd_of_partitions_leaves_cookies_in_none_alone() {
+    let jar = Jar::default();
+    jar.import([cookie("plain", "example.com")]).unwrap();
+    let crowd = (0..3301).map(|index| Cookie {
+        secure: true,
+        partition_key: Some(CookiePartitionKey {
+            top_level_site: format!("https://site{index}.com"),
+            has_cross_site_ancestor: true,
+        }),
+        ..cookie("id", "example.org")
+    });
+    jar.import(crowd).unwrap();
+    let kept = names(&jar);
+    assert_eq!((kept.len(), kept[0].as_str()), (3001, "plain"));
+}

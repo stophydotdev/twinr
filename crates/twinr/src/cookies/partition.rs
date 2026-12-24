@@ -38,6 +38,9 @@ impl CookiePartitionKey {
     }
 }
 
+/// How an opaque origin is written, which names no site, so an import refuses it.
+const OPAQUE: &str = "null";
+
 /// A [`Cookie`] as `DevTools` and Playwright write one.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +60,8 @@ pub(super) struct Exported {
     #[serde(default)]
     priority: Priority,
     partition_key: Option<Partition>,
+    /// In place of a key `DevTools` cannot write: an opaque page's, or an anonymous frame's.
+    partition_key_opaque: Option<bool>,
     #[serde(rename = "_crHasCrossSiteAncestor")]
     crosses: Option<bool>,
 }
@@ -66,20 +71,26 @@ pub(super) struct Exported {
 enum Partition {
     Key(CookiePartitionKey),
     /// Playwright's, which says beside it whether another site is involved, and older `DevTools`
-    /// versions', which do not.
+    /// versions', which do not; it is then taken for its own site's when the cookie's domain is in
+    /// that site.
     Site(String),
 }
 
 impl From<Exported> for Cookie {
     fn from(exported: Exported) -> Self {
         let (domain, crosses) = (exported.domain, exported.crosses);
-        let partition_key = exported.partition_key.map(|partition| match partition {
-            Partition::Key(key) => key,
-            Partition::Site(site) => CookiePartitionKey {
-                has_cross_site_ancestor: crosses.unwrap_or_else(|| is_foreign(&domain, &site)),
-                top_level_site: site,
-            },
-        });
+        let lost = exported.partition_key_opaque;
+        let lost = lost.map(|_| Partition::Site(OPAQUE.to_owned()));
+        let partition_key = exported
+            .partition_key
+            .or(lost)
+            .map(|partition| match partition {
+                Partition::Key(key) => key,
+                Partition::Site(site) => CookiePartitionKey {
+                    has_cross_site_ancestor: crosses.unwrap_or_else(|| is_foreign(&domain, &site)),
+                    top_level_site: site,
+                },
+            });
         Self {
             name: exported.name,
             value: exported.value,

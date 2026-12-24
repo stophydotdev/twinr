@@ -68,17 +68,13 @@ fn a_site_framed_in_another_is_apart_from_its_own_pages() {
 }
 
 #[test]
-fn a_partitioned_cookie_must_be_secure_and_an_opaque_page_has_no_partition() {
+fn a_partitioned_cookie_must_be_secure_and_is_refused_under_an_opaque_page() {
     let jar = Jar::default();
     set(&jar, "id=1; Partitioned", None);
     assert_eq!(sent(&jar, None), "-");
-    let opaque = on("data:,x");
-    set(
-        &jar,
-        "id=1; Secure; SameSite=None; Partitioned",
-        Some(&opaque),
-    );
-    assert_eq!(jar.export()[0].partition_key, None);
+    let line = "id=1; Secure; SameSite=None; Partitioned";
+    set(&jar, line, Some(&on("data:,x")));
+    assert_eq!(jar.export(), []);
 }
 
 fn imported(partition: &str) -> Result<Vec<Cookie>, Error> {
@@ -120,6 +116,11 @@ fn devtools_and_playwright_partitions_import() {
         let text = serde_json::to_string(&kept).unwrap();
         assert_eq!(serde_json::from_str::<Vec<Cookie>>(&text).unwrap(), kept);
     }
-    let refused = imported(r#""partitionKey": "nowhere""#);
-    assert!(matches!(refused, Err(Error::Cookie(_))), "{refused:?}");
+    for unknown in [
+        r#""partitionKey": "nowhere""#,
+        r#""partitionKeyOpaque": true"#,
+    ] {
+        let refused = imported(unknown);
+        assert!(matches!(refused, Err(Error::Cookie(_))), "{refused:?}");
+    }
 }

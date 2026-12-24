@@ -108,6 +108,10 @@ pub(super) fn parse(
         at.duration_since(UNIX_EPOCH)
             .map_or(0.0, |at| at.as_secs_f64())
     };
+    let partition_key = match parsed.partitioned() {
+        Some(true) => Some(CookiePartitionKey::of(url, within)?),
+        Some(false) | None => None,
+    };
     let cookie = Cookie {
         name: parsed.name().to_owned(),
         value: parsed.value().to_owned(),
@@ -122,9 +126,7 @@ pub(super) fn parse(
             cookie::SameSite::None => SameSite::None,
         }),
         priority,
-        partition_key: (parsed.partitioned() == Some(true))
-            .then(|| CookiePartitionKey::of(url, within))
-            .flatten(),
+        partition_key,
     };
     allowed(&cookie, parsed.path() == Some("/")).ok()?;
     (!cookie.secure || is_trustworthy(url)).then_some(cookie)

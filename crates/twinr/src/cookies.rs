@@ -216,11 +216,12 @@ fn set(cookies: &mut Vec<Stored>, cookie: Cookie, now: SystemTime) {
         }),
         (None, false) => {}
     }
+    let partitioned = home.1.is_some();
     match home {
         (site, None) => evict::purge_site(cookies, now, &site),
         (site, Some(key)) => evict::purge_partition(cookies, now, (&site, &key)),
     }
-    evict::purge_jar(cookies, now);
+    evict::purge_jar(cookies, now, partitioned);
 }
 
 fn is_namesake(kept: &Cookie, cookie: &Cookie) -> bool {
