@@ -1,10 +1,11 @@
 use std::time::Duration;
 
 use bytes::Bytes;
+use tokio::time::timeout;
 
 use super::{Parser, ServerEvent};
-use crate::Error;
 use crate::tests::server::{Quirk, Reply, Server, Then};
+use crate::{BodyBudget, Error};
 
 fn event(event: &str, data: &str, id: &str) -> ServerEvent {
     ServerEvent {
@@ -102,4 +103,20 @@ async fn events_come_as_they_arrive_and_the_response_stays_readable() {
         assert!(matches!(quiet, Err(Error::BodyIdleTimeout(_))), "{quiet:?}");
         assert_eq!(events.next().await.unwrap(), None);
     }
+}
+
+#[tokio::test]
+async fn an_event_read_to_its_end_holds_none_of_the_budget() {
+    let server = Server::start(|_| Reply::ok("data: hello\n\n").then(Then::Stall)).await;
+    let budget = BodyBudget::new(1 << 20);
+    let session = server.chrome().body_budget(&budget).build().unwrap();
+    let request = session.get(&server.url("/"));
+    let mut events = request.stream().await.unwrap().events();
+    assert_eq!(
+        events.next().await.unwrap(),
+        Some(event("message", "hello", ""))
+    );
+    let next = timeout(Duration::from_millis(20), events.next()).await;
+    assert!(next.is_err(), "{next:?}");
+    assert_eq!(budget.available(), budget.limit());
 }

@@ -66,6 +66,7 @@ impl EventStream {
 
     /// Waits for more of the stream; `false` once it has ended.
     async fn arrive(&mut self) -> Result<bool, Error> {
+        self.unread = Bytes::new();
         let chunk = self.stream.chunk().await?;
         let arrived = chunk.is_some();
         self.unread = chunk.unwrap_or_default();
