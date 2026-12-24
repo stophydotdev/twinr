@@ -69,8 +69,8 @@ impl Hints {
     }
 
     /// Checks these hints against what `persona`, of major version `major`, sends: the same
-    /// `sec-ch-ua-platform`, and the brand its `sec-ch-ua` names at `major`, at that major. Brands
-    /// the persona does not send, such as `Google Chrome` on Linux, are not compared.
+    /// `sec-ch-ua-platform`, and each brand its `sec-ch-ua` names at `major`, at that major. Brands
+    /// the persona does not send are not compared.
     pub(crate) fn check(&self, persona: &Persona, major: u16) -> Result<(), Error> {
         let contradiction = |reason: String| Err(Error::UserAgent(Unmatched::Hints(reason)));
         let persona_name = &persona.name;

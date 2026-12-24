@@ -58,11 +58,10 @@ impl SessionBuilder {
 
     /// What the browser's `navigator.userAgentData` reported, as JSON: its `toJSON()` or what
     /// `getHighEntropyValues` resolves to. Its `mobile`, `platform` and `brands` must agree with
-    /// the persona [`user_agent`](Self::user_agent) picks: the same platform, and the brand
-    /// the persona's `sec-ch-ua` names at its major, such as `Chromium`, at that major. Brands the
-    /// persona does not send are not compared, such as `Google Chrome` on Linux, where the bundled
-    /// Chrome brands itself `Chromium` alone. A contradiction fails [`build`](Self::build) with
-    /// [`Error::UserAgent`].
+    /// the persona [`user_agent`](Self::user_agent) picks: the same platform, and each brand
+    /// the persona's `sec-ch-ua` names at its major, such as `Google Chrome` and `Chromium`, at
+    /// that major. Brands the persona does not send are not compared. A contradiction fails
+    /// [`build`](Self::build) with [`Error::UserAgent`].
     #[must_use]
     pub fn user_agent_data(mut self, json: impl AsRef<str>) -> Self {
         let data = Hints::from_user_agent_data(json.as_ref());

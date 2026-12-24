@@ -181,6 +181,6 @@
       ["Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits"],
       ["Sec-WebSocket-Protocol", null]
     ],
-    "websocket_h2": {"max_data": 16375, "weight": 147}
+    "websocket_h2": {"weight": 147, "max_data": 16375}
   }
 }
