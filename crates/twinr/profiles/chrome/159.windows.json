@@ -1,0 +1,10 @@
+{
+  "windows": {
+    "user_agent_platform": "Windows NT 10.0; Win64; x64",
+    "sec-ch-ua-platform": "\"Windows\"",
+    "sec-ch-ua-arch": "\"x86\"",
+    "sec-ch-ua-platform-version": "\"19.0.0\"",
+    "sec-ch-ua-bitness": "\"64\"",
+    "full_version": "159.0.8154.113"
+  }
+}

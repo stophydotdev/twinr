@@ -110,12 +110,12 @@ mod tests {
         let uncaptured = persona(Browser::Chrome, Os::Windows, Some(120)).unwrap_err();
         assert_eq!(
             uncaptured.to_string(),
-            "no chrome 120 on windows; twinr has chrome on windows 155 to 157"
+            "no chrome 120 on windows; twinr has chrome on windows 155 to 159"
         );
-        let newer = persona(Browser::Chrome, Os::MacOs, Some(159)).unwrap_err();
+        let newer = persona(Browser::Chrome, Os::MacOs, Some(160)).unwrap_err();
         assert_eq!(
             newer.to_string(),
-            "no chrome 159 on macos; twinr has chrome on macos 155 to 158"
+            "no chrome 160 on macos; twinr has chrome on macos 155 to 159"
         );
     }
 }

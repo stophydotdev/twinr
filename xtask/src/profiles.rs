@@ -5,6 +5,7 @@ mod family;
 mod firefox;
 mod record;
 mod subresources;
+mod update;
 
 use std::io::Write;
 use std::ops::RangeInclusive;

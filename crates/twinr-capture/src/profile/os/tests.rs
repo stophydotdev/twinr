@@ -89,6 +89,18 @@ fn another_os_gives_its_own_values_the_user_agent_first_then_in_profile_order() 
 }
 
 #[test]
+fn another_patch_of_the_release_is_named_and_not_a_difference() {
+    let build = "156.0.8078.79";
+    let mut captures = captures_156();
+    for name in ["sec-ch-ua-full-version", "sec-ch-ua-full-version-list"] {
+        rewrite(&mut captures, name, build, "156.0.8078.80");
+    }
+    let made = json(&OsProfile::new(CHROME_156, "linux", &captures).unwrap().json);
+    let named = made.pointer("/linux/full_version");
+    assert_eq!(named, Some(&"156.0.8078.80".into()));
+}
+
+#[test]
 fn a_build_that_differs_beyond_the_os_values_is_refused_by_name() {
     let mut captures = captures_156();
     rewrite(&mut captures, "accept-language", "en-US", "en-GB");

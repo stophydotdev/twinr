@@ -1,12 +1,10 @@
 {
   "macos": {
     "user_agent_platform": "Macintosh; Intel Mac OS X 10_15_7",
-    "sec-ch-ua": "\"Not-A.Brand\";v=\"99\", \"Google Chrome\";v=\"157\", \"Chromium\";v=\"157\"",
-    "sec-ch-ua-full-version-list": "\"Not-A.Brand\";v=\"99.0.0.0\", \"Google Chrome\";v=\"157.0.8103.39\", \"Chromium\";v=\"157.0.8103.39\"",
     "sec-ch-ua-platform": "\"macOS\"",
-    "sec-ch-ua-platform-version": null,
-    "sec-ch-ua-arch": null,
+    "sec-ch-ua-arch": "\"arm\"",
+    "sec-ch-ua-platform-version": "\"26.7.3\"",
     "sec-ch-ua-bitness": "\"64\"",
-    "full_version": "157.0.8103.39"
+    "full_version": "157.0.8103.79"
   }
 }

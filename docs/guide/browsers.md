@@ -24,7 +24,7 @@ The system is the one the site sees. It does not have to be the one your program
 
 | Browser | Linux | Windows | macOS | iOS |
 |---|---|---|---|---|
-| `chrome` | 155 to 159 | 155 to 157 | 155 to 158 | |
+| `chrome` | 155 to 159 | 155 to 159 | 155 to 159 | |
 | `edge` | 159 | | | |
 | `brave` | 159 | | | |
 | `opera` | 142 | | | |
@@ -40,8 +40,8 @@ In Rust, `Browser::versions_for(os)` lists them.
 
 ## Where the bytes come from
 
-- **Linux, and Safari on macOS:** recorded from the real browser. A test compares every byte twinr sends with the recording.
-- **Chrome on Windows and macOS, and Safari on iOS:** checked against someone else's recordings, which hold the TLS and HTTP/2 fingerprints and the header order, not every byte.
+- **Chrome, every other browser on Linux, and Safari on macOS:** recorded from the real browser. A test compares every byte twinr sends with the recording.
+- **Safari on iOS:** checked against someone else's recording, which holds the TLS and HTTP/2 fingerprints and the header order, not every byte.
 
 [Browser profiles](../../crates/twinr/profiles/README.md) has the details.
 

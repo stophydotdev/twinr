@@ -14,7 +14,7 @@ mod idle;
 mod live;
 mod navigation;
 mod network;
-mod os_captures;
+pub(crate) mod os_captures;
 pub(crate) mod profiles;
 mod redirects;
 mod resolver;

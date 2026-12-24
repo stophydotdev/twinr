@@ -1,12 +1,10 @@
 {
   "windows": {
     "user_agent_platform": "Windows NT 10.0; Win64; x64",
-    "sec-ch-ua": "\"Not-A.Brand\";v=\"99\", \"Google Chrome\";v=\"157\", \"Chromium\";v=\"157\"",
-    "sec-ch-ua-full-version-list": "\"Not-A.Brand\";v=\"99.0.0.0\", \"Google Chrome\";v=\"157.0.8103.39\", \"Chromium\";v=\"157.0.8103.39\"",
     "sec-ch-ua-platform": "\"Windows\"",
-    "sec-ch-ua-platform-version": null,
     "sec-ch-ua-arch": "\"x86\"",
+    "sec-ch-ua-platform-version": "\"19.0.0\"",
     "sec-ch-ua-bitness": "\"64\"",
-    "full_version": "157.0.8103.39"
+    "full_version": "157.0.8103.79"
   }
 }
