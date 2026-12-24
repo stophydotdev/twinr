@@ -22,9 +22,9 @@ impl SessionBuilder {
     /// failure is not kept.
     ///
     /// A body read with [`stream`](crate::RequestBuilder::stream) is kept once it was read to its
-    /// end. Until then the session holds a copy of it, up to the request's `max_body_size` or the
-    /// session's, and charges it to the [`body_budget`](Self::body_budget). It gives the copy up,
-    /// not the stream, when the body is larger or less than half of the budget is left.
+    /// end. Until then the session holds a copy of it, unless it is larger than the request's
+    /// `max_body_size` or the session's. The copies of all streams being read take up to
+    /// `max_bytes` more, and a stream there is no room for is read but not kept.
     #[must_use]
     pub const fn cache(mut self, max_bytes: usize) -> Self {
         self.cache = Some(max_bytes);

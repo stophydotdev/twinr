@@ -1,15 +1,20 @@
 use super::{get, paths, served};
 use crate::tests::server::{Quirk, Reply, Seen, Server, Then};
 use crate::tests::{PAGE, gzip};
-use crate::{BodyBudget, Cached, ResponseStream, Session};
+use crate::{BodyBudget, Cached, Error, ResponseStream, Session};
 
 const MIB: usize = 1 << 20;
 
 fn routes(seen: &Seen) -> Reply {
     let known = seen.header("if-none-match") == "\"v1\"";
     let fresh = |reply: Reply| reply.with("cache-control", "max-age=60");
-    match seen.path.as_str() {
+    match seen.path.split('?').next().unwrap() {
         "/gzip" => fresh(Reply::ok(gzip(PAGE))).with("content-encoding", "gzip"),
+        "/cut" => {
+            let whole = gzip(&vec![7; MIB]);
+            let half = whole[..whole.len() / 2].to_vec();
+            fresh(Reply::ok(half)).with("content-encoding", "gzip")
+        }
         "/large" => fresh(Reply::ok(vec![7; MIB])),
         "/checked" if known => Reply::status(304),
         "/checked" => Reply::ok(vec![7; MIB]).with("etag", "\"v1\""),
@@ -93,16 +98,53 @@ async fn a_stream_the_cache_or_a_whole_response_has_no_room_for_is_read_but_not_
 }
 
 #[tokio::test]
-async fn keeping_a_stream_never_takes_the_budget_from_reading_one() {
+async fn a_body_cut_short_is_never_kept() {
     let server = Server::start(routes).await;
-    let url = server.url("/large");
-    for (limit, cached) in [(MIB, None), (4 * MIB, Some(Cached::Fresh))] {
-        let budget = BodyBudget::new(limit);
-        let session = server.chrome().cache(8 * MIB).body_budget(&budget);
-        let session = session.build().unwrap();
-        read(&session, &url).await;
-        assert_eq!(budget.available(), limit);
-        assert_eq!(read(&session, &url).await, (vec![7; MIB], cached));
-        assert_eq!(budget.available(), limit);
+    let session = server.chrome().cache(8 * MIB).build().unwrap();
+    let url = server.url("/cut");
+    for _ in 0..2 {
+        let mut stream = open(&session, &url).await;
+        assert_eq!(stream.cached, None);
+        let mut next = stream.chunk().await;
+        while matches!(next, Ok(Some(_))) {
+            next = stream.chunk().await;
+        }
+        assert!(matches!(next, Err(Error::Decode(_))), "{next:?}");
+        assert!(session.get(&url).send().await.is_err());
     }
+    assert_eq!(paths(&server), ["/cut"; 4]);
+}
+
+#[tokio::test]
+async fn keeping_a_stream_takes_nothing_from_the_body_budget() {
+    let server = Server::start(routes).await;
+    let budget = BodyBudget::new(MIB);
+    let session = server.chrome().cache(8 * MIB).body_budget(&budget);
+    let session = session.build().unwrap();
+    let mut stalled = open(&session, &server.url("/stalls")).await;
+    drop(stalled.chunk().await.unwrap());
+    assert_eq!(budget.available(), MIB);
+    let url = server.url("/large");
+    read(&session, &url).await;
+    assert_eq!(budget.available(), MIB);
+    assert_eq!(
+        read(&session, &url).await,
+        (vec![7; MIB], Some(Cached::Fresh))
+    );
+}
+
+#[tokio::test]
+async fn streams_read_at_once_copy_no_more_than_the_cache_holds() {
+    let server = Server::start(routes).await;
+    let session = server.chrome().cache(MIB + MIB / 2).build().unwrap();
+    let (url, other) = (server.url("/large"), server.url("/large?other"));
+    let mut first = open(&session, &url).await;
+    let mut second = open(&session, &other).await;
+    while let (Some(_), Some(_)) = (first.chunk().await.unwrap(), second.chunk().await.unwrap()) {}
+    while first.chunk().await.unwrap().is_some() {}
+    while second.chunk().await.unwrap().is_some() {}
+    let cached = [open(&session, &url).await, open(&session, &other).await];
+    assert!(cached.iter().any(|stream| stream.cached.is_none()));
+    assert_eq!(read(&session, &url).await.0.len(), MIB);
+    assert_eq!(read(&session, &url).await.1, Some(Cached::Fresh));
 }

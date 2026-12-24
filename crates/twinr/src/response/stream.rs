@@ -75,7 +75,7 @@ impl ResponseStream {
     ) -> Result<Self, Error> {
         let codings = codings(&content_encoding(&answer.headers))?;
         let budget = charged.as_ref().and_then(Charged::budget);
-        let filling = storing.map(|kept| Filling::new(kept, limits.part, budget.clone()));
+        let filling = storing.map(|kept| Filling::new(kept, limits.part));
         let open = Open {
             body: answer.body,
             pieces: Pieces::new(&codings, limits.part),
@@ -116,8 +116,12 @@ impl ResponseStream {
     /// any connection error.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
         let next = self.next().await;
-        if !matches!(next, Ok(Some(_))) {
-            self.open = None;
+        if matches!(next, Ok(Some(_))) {
+            return next;
+        }
+        let filled = self.open.take().and_then(|open| open.filling);
+        if let Some(filling) = filled.filter(|_| next.is_ok()) {
+            filling.keep();
         }
         next
     }
@@ -163,11 +167,8 @@ impl ResponseStream {
 impl Open {
     async fn arrive(&mut self, limits: Limits, total: &mut usize) -> Result<Option<Bytes>, Error> {
         let arrived = self.receive(limits, total).await?;
-        match (self.filling.take(), &arrived) {
-            (Some(filling), Some(chunk)) => self.filling = filling.with(chunk),
-            (Some(filling), None) => filling.whole(),
-            (None, _) => {}
-        }
+        let filling = self.filling.take();
+        self.filling = filling.and_then(|filling| filling.with(arrived.as_ref()));
         Ok(arrived)
     }
 

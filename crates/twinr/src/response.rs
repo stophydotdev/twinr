@@ -55,9 +55,6 @@ impl Response {
             mut body,
         } = answer;
         let (read, reservation) = read_body(&mut body, (limit, idle), charged.as_ref()).await?;
-        if let Some(storing) = storing {
-            storing.whole(&read);
-        }
         let mut response = Self {
             url,
             status,
@@ -75,7 +72,10 @@ impl Response {
             let mut reservation = reservation;
             let mut charge = |decoded| hold_decoded(&given_up, reservation.as_mut(), decoded);
             let encoded = std::mem::take(&mut response.body);
-            let decoded = decode_charged(encoded, &codings, limit, &mut charge)?;
+            let decoded = decode_charged(encoded.clone(), &codings, limit, &mut charge)?;
+            if let Some(storing) = storing {
+                storing.whole(&encoded);
+            }
             response.body = match reservation {
                 Some(kept) => kept.retain(decoded)?,
                 None => decoded,
