@@ -12,10 +12,12 @@ use boring::error::ErrorStack;
 use boring::ssl::{SslContextBuilder, SslRef};
 use foreign_types::ForeignTypeRef;
 
+mod aead;
 mod chacha;
 mod resume;
 mod verify;
 
+pub(crate) use aead::{HEADER, Key, Secret, Suite, sequences, session_from_ticket};
 pub use chacha::chacha20_mask;
 pub(crate) use resume::{set_session, verify_as};
 pub use verify::verify_with_intermediates;
