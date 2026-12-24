@@ -41,7 +41,7 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 | `socks5://` | You. The proxy gets the address |
 | `socks5h://` | You, to refuse private addresses. The proxy gets the address |
 
-So with all three, your own DNS server sees the names of the sites you visit. If you choose every address yourself, [allow private addresses](untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name.
+So with all three, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
 
 ## Change the exit after a block
 

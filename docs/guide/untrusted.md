@@ -74,9 +74,11 @@ const lab = new Session({
 
 In Rust, use `.resolve(host, addresses)`.
 
+With private addresses allowed, an `http://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
+
 ## Keep your keys on their site
 
-When a redirect leaves the site, twinr drops `authorization`, `cookie` and `proxy-authorization`. Name any other header that holds a secret, and it is dropped too:
+When a redirect goes to another scheme, host or port, twinr drops `authorization`, `cookie` and `proxy-authorization`. Name any other header that holds a secret, and it is dropped too:
 
 ```python
 session = Session(browser="chrome", os="linux", sensitive_headers=["x-api-key"])
@@ -87,6 +89,8 @@ const keyed = new Session({ browser: "chrome", os: "linux", sensitiveHeaders: ["
 ```
 
 In Rust, use `.sensitive_header("x-api-key")`.
+
+The body is not dropped: a 307 or 308 sends it on to the new address, as in a browser. If it holds a secret, set `redirect` to [`"same-origin"` or `"manual"`](requests.md#redirects).
 
 ## Large bodies
 

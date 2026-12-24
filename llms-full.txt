@@ -450,7 +450,10 @@ async fn add_to_cart(session: &Session) -> Result<Response, twinr::Error> {
 - A fetch sends cookies to the page's own origin only. `.credentials(Credentials::Include)` sends them to others too.
 - You cannot set `origin`, `referer`, `accept-encoding` or `sec-fetch-*` on a fetch. The browser sets them.
 - `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does. They send cookies to other origins too, and take no headers of yours.
-- A fetch to another origin follows CORS as in Chrome, with the `OPTIONS` request Chrome sends first when one is needed. An answer the page may not read fails with `Error::Cors`. `.ignore_cors()` gives you the answer anyway, and `.no_cors()` sends as a page does in `no-cors` mode.
+- A fetch to another origin follows CORS as in Chrome, with the `OPTIONS` request Chrome sends first when one is needed. An answer the page may not read fails with `Error::Cors`. `.ignore_cors()` gives you the answer anyway.
+- When the page may read an answer from another origin, you still see only the headers a page sees. `.ignore_cors()` gives you all of them.
+- `.no_cors()` sends without asking the other origin, as `mode: "no-cors"` does in a browser. The answer then has status 0 and no headers or body, and you cannot send JSON.
+- A page on `https://` cannot ask for an `http://` address. That fails with `Error::Conflict`.
 - `tab.load(Load::Style, url)` sends what a page loads by itself: `Script`, `AsyncScript`, `Module`, `Style`, `Image`, `Font`, `Worker`, `Events` and `Beacon`.
 - `tab.frame()?` is an `<iframe>` in the page. It is a `Tab` too, and its requests carry the cookies of a page inside another.
 - Only Chrome can do this, on any system. The header order was recorded on Linux. Other browsers fail with `Error::NoSubresources`. Python and Node.js have no such methods.
@@ -480,7 +483,7 @@ async fn watch(session: &Session) -> Result<(), twinr::Error> {
 - `receive` returns `None` once the server closes the socket.
 - `socket.close(1000, "")` closes it from your side. A page may close only with 1000 or 3000 to 4999.
 
-The socket opens on the page's own HTTP/2 connection when the server allows it, as in Chrome. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
+The socket opens on an HTTP/2 connection the session already has to that host, if the server allows it, as in Chrome. Otherwise it gets a connection of its own. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
 
 ## Read the data behind a page
 
@@ -540,13 +543,14 @@ async fn download(session: &Session, url: &str) -> Result<usize, twinr::Error> {
 ```
 
 - The chunks are already decompressed.
+- The request's `timeout` ends at the headers. After that, 30 seconds without a byte fail with `Error::BodyIdleTimeout`. For a stream that is quiet for longer, raise `.body_idle_timeout(..)`.
 - If you stop reading, the server stops sending. Drop the stream to cancel it.
 - The session's body limit does not apply. Set `.max_body_size(..)` on the request to have one.
 - For `text/event-stream`, `stream.events()` gives one event at a time.
 
 ## Keep responses in a cache, in Rust
 
-A session can keep responses as Chrome's HTTP cache does, so a script or image shared by many pages is downloaded once. It is off unless you say how many bytes it may hold:
+A session can keep responses as Chrome's HTTP cache does, so a script or image shared by many pages of one site is downloaded once. As in Chrome, another site's pages download their own copy. It is off unless you say how many bytes it may hold:
 
 ```rust,no_run
 use twinr::{Browser, Os, Session};
@@ -591,7 +595,7 @@ async fn location(session: &Session, url: &str) -> Result<Option<String>, twinr:
 }
 ```
 
-`"same-origin"`, or `RedirectPolicy::SameOrigin`, follows only those that stay on the site.
+`"same-origin"`, or `RedirectPolicy::SameOrigin`, follows only those that keep the scheme, host and port. One from `example.com` to `www.example.com` is not followed.
 
 ## See what each try did, in Rust
 
@@ -739,7 +743,7 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 | `socks5://` | You. The proxy gets the address |
 | `socks5h://` | You, to refuse private addresses. The proxy gets the address |
 
-So with all three, your own DNS server sees the names of the sites you visit. If you choose every address yourself, [allow private addresses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name.
+So with all three, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
 
 ## Change the exit after a block
 
@@ -1008,9 +1012,11 @@ const lab = new Session({
 
 In Rust, use `.resolve(host, addresses)`.
 
+With private addresses allowed, an `http://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
+
 ## Keep your keys on their site
 
-When a redirect leaves the site, twinr drops `authorization`, `cookie` and `proxy-authorization`. Name any other header that holds a secret, and it is dropped too:
+When a redirect goes to another scheme, host or port, twinr drops `authorization`, `cookie` and `proxy-authorization`. Name any other header that holds a secret, and it is dropped too:
 
 ```python
 session = Session(browser="chrome", os="linux", sensitive_headers=["x-api-key"])
@@ -1021,6 +1027,8 @@ const keyed = new Session({ browser: "chrome", os: "linux", sensitiveHeaders: ["
 ```
 
 In Rust, use `.sensitive_header("x-api-key")`.
+
+The body is not dropped: a 307 or 308 sends it on to the new address, as in a browser. If it holds a secret, set `redirect` to [`"same-origin"` or `"manual"`](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#redirects).
 
 ## Large bodies
 
@@ -1187,7 +1195,7 @@ In seconds. In Rust, a `Duration`.
 
 | Python | Node.js | Rust | What it limits | Without it |
 |---|---|---|---|---|
-| `timeout` | `timeout` | `timeout` | The whole request, with redirects, retries and the body | 120 |
+| `timeout` | `timeout` | `timeout` | The whole request, with redirects, retries and the body. A [stream](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust) only up to its headers | 120 |
 | `connect_timeout` | `connectTimeout` | `connect_timeout` | Connecting, with the proxy and the TLS handshake | 30 |
 | `body_idle_timeout` | `bodyIdleTimeout` | `body_idle_timeout` | A body that stops arriving | 30 |
 | | | `header_timeout` | The wait for the status and headers. Only for one request | none |
@@ -1199,7 +1207,7 @@ These are set on the session. In Rust, `timeout` and `body_idle_timeout` work on
 twinr tries a request up to 2 more times when that is safe: the connection failed before an answer, or a gateway answered 502, 503, 504, 521, 522 or 524. It waits 1 second, then 2, or as long as `Retry-After` says.
 
 - It repeats only `GET`, `HEAD` and `OPTIONS`, unless the request surely never reached the site.
-- It never repeats a block, a throttle, a 403 or a 429. Going again as the same visitor rarely helps, so that choice is yours.
+- It never repeats a block, a throttle, a 403 or a 429. A 503 with a `Retry-After` is a throttle. Going again as the same visitor rarely helps, so that choice is yours.
 
 Set `retries` to change the number. 0 turns them off.
 
@@ -1230,7 +1238,7 @@ When you send a request:
 | `ResolverUnavailable` | Your DNS server did not answer. The name may exist |
 | `Io` | The connection failed |
 | `Tls` | The handshake failed, or the certificate is not trusted |
-| `ProxyRefused` | The proxy said no. `status` is its answer: 407 is a wrong login |
+| `ProxyRefused` | The proxy said no. `status` is its answer. 407 is a wrong login. For any other reason, a SOCKS5 proxy gives a code from 1 to 8 |
 | `ProxyFailed` | The proxy broke off |
 | `ConnectTimeout`, `Timeout`, `HeaderTimeout`, `BodyIdleTimeout` | [Too slow](#timeouts) |
 | `Overloaded` | The [limiter](https://github.com/stophydotdev/twinr/blob/main/docs/guide/many-requests.md#hold-every-site-to-its-limit) had no free place in time |
@@ -1240,7 +1248,7 @@ When you send a request:
 | `H1`, `H2` | The site broke the rules of HTTP/1.1 or HTTP/2, or dropped the connection |
 | `Http1` | The site speaks only HTTP/1.1 and twinr has no HTTP/1.1 recording of the browser, or the browser cannot open a WebSocket |
 | `BodyBudgetExceeded`, `Cancelled` | A `BodyBudget` was full, or `on_head` stopped the request. Rust only |
-| `Cors` | A page may not read what [another origin answered](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust) |
+| `Cors` | A page may not read what [another origin answered](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust). Rust only |
 | `NoPage`, `NoSubresources` | A [page's request](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
 | `Json` | A value given to `.json(..)` did not serialize. Rust only |
 | `WebSocket` | A [WebSocket](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#open-a-websocket-in-rust) did not open, or failed. Rust only |

@@ -125,7 +125,10 @@ async fn add_to_cart(session: &Session) -> Result<Response, twinr::Error> {
 - A fetch sends cookies to the page's own origin only. `.credentials(Credentials::Include)` sends them to others too.
 - You cannot set `origin`, `referer`, `accept-encoding` or `sec-fetch-*` on a fetch. The browser sets them.
 - `tab.script(url)` and `tab.async_script(url)` load a script as a `<script>` tag does. They send cookies to other origins too, and take no headers of yours.
-- A fetch to another origin follows CORS as in Chrome, with the `OPTIONS` request Chrome sends first when one is needed. An answer the page may not read fails with `Error::Cors`. `.ignore_cors()` gives you the answer anyway, and `.no_cors()` sends as a page does in `no-cors` mode.
+- A fetch to another origin follows CORS as in Chrome, with the `OPTIONS` request Chrome sends first when one is needed. An answer the page may not read fails with `Error::Cors`. `.ignore_cors()` gives you the answer anyway.
+- When the page may read an answer from another origin, you still see only the headers a page sees. `.ignore_cors()` gives you all of them.
+- `.no_cors()` sends without asking the other origin, as `mode: "no-cors"` does in a browser. The answer then has status 0 and no headers or body, and you cannot send JSON.
+- A page on `https://` cannot ask for an `http://` address. That fails with `Error::Conflict`.
 - `tab.load(Load::Style, url)` sends what a page loads by itself: `Script`, `AsyncScript`, `Module`, `Style`, `Image`, `Font`, `Worker`, `Events` and `Beacon`.
 - `tab.frame()?` is an `<iframe>` in the page. It is a `Tab` too, and its requests carry the cookies of a page inside another.
 - Only Chrome can do this, on any system. The header order was recorded on Linux. Other browsers fail with `Error::NoSubresources`. Python and Node.js have no such methods.
@@ -155,7 +158,7 @@ async fn watch(session: &Session) -> Result<(), twinr::Error> {
 - `receive` returns `None` once the server closes the socket.
 - `socket.close(1000, "")` closes it from your side. A page may close only with 1000 or 3000 to 4999.
 
-The socket opens on the page's own HTTP/2 connection when the server allows it, as in Chrome. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
+The socket opens on an HTTP/2 connection the session already has to that host, if the server allows it, as in Chrome. Otherwise it gets a connection of its own. Chrome, Edge, Brave and Opera can open one. Python and Node.js have no WebSockets.
 
 ## Read the data behind a page
 
@@ -215,13 +218,14 @@ async fn download(session: &Session, url: &str) -> Result<usize, twinr::Error> {
 ```
 
 - The chunks are already decompressed.
+- The request's `timeout` ends at the headers. After that, 30 seconds without a byte fail with `Error::BodyIdleTimeout`. For a stream that is quiet for longer, raise `.body_idle_timeout(..)`.
 - If you stop reading, the server stops sending. Drop the stream to cancel it.
 - The session's body limit does not apply. Set `.max_body_size(..)` on the request to have one.
 - For `text/event-stream`, `stream.events()` gives one event at a time.
 
 ## Keep responses in a cache, in Rust
 
-A session can keep responses as Chrome's HTTP cache does, so a script or image shared by many pages is downloaded once. It is off unless you say how many bytes it may hold:
+A session can keep responses as Chrome's HTTP cache does, so a script or image shared by many pages of one site is downloaded once. As in Chrome, another site's pages download their own copy. It is off unless you say how many bytes it may hold:
 
 ```rust,no_run
 use twinr::{Browser, Os, Session};
@@ -266,7 +270,7 @@ async fn location(session: &Session, url: &str) -> Result<Option<String>, twinr:
 }
 ```
 
-`"same-origin"`, or `RedirectPolicy::SameOrigin`, follows only those that stay on the site.
+`"same-origin"`, or `RedirectPolicy::SameOrigin`, follows only those that keep the scheme, host and port. One from `example.com` to `www.example.com` is not followed.
 
 ## See what each try did, in Rust
 
