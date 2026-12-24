@@ -30,6 +30,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - **Breaking:** `Response::verdict` is a method that reads the page only when called, not a field filled in for every response. Node and Python keep `page.verdict`. A `Limiter` judges a 200 by its headers alone.
 - HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: 10 to 25% less CPU per page.
 - An idle session holds about 20 KiB, its TLS tickets included, from 47 KiB (`bench/clients/twinr idle`, 100 sessions): an HTTP/2 connection frees its read and write buffers while no request is open, live sessions with an equal persona and `accept-language` share one copy of both, and an HPACK table entry no longer keeps the whole read buffer it arrived in.
+- Cookies are read by RFC 6265's own rules, no longer by the `cookie` crate. An `Expires` in any form a browser reads now counts, so `expires=Thu, 01 Jan 1970 00:00:00 UTC` deletes a cookie instead of keeping it empty. A cookie without a name is kept and sent as its value alone, and `__Http-` cookies need `Secure` and `HttpOnly`.
 
 ### Fixed
 

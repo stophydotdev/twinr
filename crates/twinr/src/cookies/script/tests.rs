@@ -7,7 +7,7 @@ use super::super::Jar;
 use crate::site::Document;
 
 const PAGE: &str = "https://www.example.com/shop/cart";
-const GONE: &str = "Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+const GONE: &str = "Expires=Thu, 01 Jan 1970 00:00:00";
 
 fn top(url: &str) -> Document {
     Document::top(Url::parse(url).unwrap())
@@ -71,7 +71,8 @@ fn a_write_replaces_and_an_expired_one_deletes_only_its_namesake() {
         ("a=9; Path=/; Max-Age=60", "a=9; b=2"),
         ("a=; Path=/; Max-Age=0", "b=2"),
         ("a=; Path=/; Max-Age=-1", "b=2"),
-        (&format!("a=; Path=/; {GONE}"), "b=2"),
+        (&format!("a=; Path=/; {GONE} GMT"), "b=2"),
+        (&format!("a=; {GONE} UTC; path=/"), "b=2"),
         ("a=; Max-Age=0", "a=1; b=2"),
         ("a=; Path=/; Domain=example.com; Max-Age=0", "a=1; b=2"),
         ("c=; Path=/; Max-Age=0", "a=1; b=2"),
@@ -112,6 +113,17 @@ fn a_script_neither_sets_replaces_nor_deletes_an_http_only_cookie() {
 }
 
 #[test]
+fn a_cookie_without_a_name_is_its_value_alone() {
+    let page = top(PAGE);
+    assert_eq!(written(&page, &["a=1", "bare"]), "a=1; bare");
+    assert_eq!(written(&page, &["bare", "=other"]), "other");
+    assert_eq!(
+        written(&page, &["bare", "=; Max-Age=0", "x; Max-Age=0"]),
+        ""
+    );
+}
+
+#[test]
 fn a_write_the_page_may_not_make_is_ignored() {
     for line in [
         "a=1; Domain=example.org",
@@ -119,6 +131,11 @@ fn a_write_the_page_may_not_make_is_ignored() {
         "a=1; Domain=com",
         "a=1; SameSite=None",
         "__Host-a=1; Secure",
+        "__Http-a=1; Secure; Path=/",
+        "__Host-Http-a=1; Secure; Path=/",
+        "__Secure-a",
+        "=__Host-a=1; Secure; Path=/",
+        "=",
         "a=1\r\nset-cookie: b=2",
         "a=1\n",
         "a\0=1",

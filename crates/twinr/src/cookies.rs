@@ -1,4 +1,6 @@
+mod date;
 mod evict;
+mod line;
 mod partition;
 mod rules;
 mod script;
@@ -154,7 +156,10 @@ impl Jar {
         sent.sort_by_key(|cookie| Reverse(cookie.path.len()));
         let pairs: Vec<String> = sent
             .iter()
-            .map(|c| format!("{}={}", c.name, c.value))
+            .map(|c| match c.name.as_str() {
+                "" => c.value.clone(),
+                name => format!("{name}={}", c.value),
+            })
             .collect();
         (!pairs.is_empty()).then(|| pairs.join("; "))
     }
