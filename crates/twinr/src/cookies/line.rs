@@ -5,6 +5,7 @@ use super::{Priority, SameSite, date};
 const MAX_ATTRIBUTE: usize = 1024;
 
 #[derive(Default)]
+#[expect(clippy::struct_excessive_bools, reason = "three attributes are flags")]
 pub(super) struct Line<'a> {
     pub(super) name: &'a str,
     pub(super) value: &'a str,
@@ -31,16 +32,14 @@ impl<'a> Line<'a> {
         };
         for part in parts {
             let (key, given) = part.split_once('=').unwrap_or((part, ""));
-            let given = given.trim();
-            if given.len() <= MAX_ATTRIBUTE {
-                read.take(&key.trim().to_ascii_lowercase(), given);
-            }
+            read.take(&key.trim().to_ascii_lowercase(), given.trim());
         }
         read
     }
 
     fn take(&mut self, key: &str, value: &'a str) {
         match key {
+            _ if value.len() > MAX_ATTRIBUTE => {}
             "domain" => self.domain = Some(value.strip_prefix('.').unwrap_or(value)),
             "path" => self.path = Some(value),
             "max-age" => self.max_age = lifetime(value).or(self.max_age),

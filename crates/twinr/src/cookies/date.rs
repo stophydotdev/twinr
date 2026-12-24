@@ -54,8 +54,8 @@ fn time(token: &str) -> Option<u64> {
 }
 
 fn number(token: &str, digits: RangeInclusive<usize>) -> Option<u64> {
-    let end = token.find(|letter: char| !letter.is_ascii_digit());
-    let number = &token[..end.unwrap_or(token.len())];
+    let end = token.bytes().take_while(u8::is_ascii_digit).count();
+    let number = token.get(..end)?;
     let fits = digits.contains(&number.len());
     fits.then(|| number.parse().ok()).flatten()
 }
