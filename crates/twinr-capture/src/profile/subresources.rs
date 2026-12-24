@@ -12,7 +12,7 @@ type Slots = Vec<(String, Option<String>)>;
 
 /// The requests that show each header order. The first of each names the headers that place the
 /// rest; those to another origin come last.
-const PLAIN: [&str; 14] = [
+const PLAIN: [&str; 23] = [
     "/post-custom",
     "/post",
     "/get",
@@ -20,6 +20,11 @@ const PLAIN: [&str; 14] = [
     "/async-script",
     "/style",
     "/beacon",
+    "/audio",
+    "/video",
+    "/track",
+    "/manifest",
+    "/prefetch",
     "/cross-post",
     "/cross-get",
     "/cross-script",
@@ -27,11 +32,15 @@ const PLAIN: [&str; 14] = [
     "/cross-image",
     "/cross-beacon",
     "/cross-opaque",
+    "/cross-audio",
+    "/cross-video",
+    "/cross-manifest",
+    "/cross-prefetch",
 ];
 const ACCEPT: [&str; 2] = ["/accept-post", "/accept-get"];
 const ORIGIN: [&str; 4] = ["/module", "/font", "/cross-module", "/cross-font"];
 const EVENTS: [&str; 2] = ["/events", "/cross-events"];
-const WORKER: [&str; 1] = ["/worker"];
+const WORKER: [&str; 2] = ["/worker", "/shared-worker"];
 const FRAME_POSTS: [&str; 2] = ["/frame-post", "/cross-frame-post"];
 const PREFLIGHTS: [&str; 3] = [
     "OPTIONS /cross-custom",
@@ -42,7 +51,7 @@ const PREFLIGHTS: [&str; 3] = [
 /// own. The page's own waits for one, and layout may raise its priority before it is sent.
 const IMAGE: &str = "/cross-image";
 /// The requests each golden file of a mode holds, few enough to keep it small.
-const GOLDENS: [(&str, &[&str]); 4] = [
+const GOLDENS: [(&str, &[&str]); 5] = [
     (
         "subresources",
         &[
@@ -71,6 +80,21 @@ const GOLDENS: [(&str, &[&str]); 4] = [
             "/module",
             "/style",
             "/worker",
+        ],
+    ),
+    (
+        "media",
+        &[
+            "/audio",
+            "/cross-audio",
+            "/cross-manifest",
+            "/cross-prefetch",
+            "/cross-video",
+            "/manifest",
+            "/prefetch",
+            "/shared-worker",
+            "/track",
+            "/video",
         ],
     ),
     (
@@ -151,6 +175,12 @@ struct Data {
     worker: Kind,
     events: Kind,
     beacon: Kind,
+    audio: Kind,
+    video: Kind,
+    track: Kind,
+    manifest: Kind,
+    prefetch: Kind,
+    shared_worker: Kind,
     cross_site: Vec<(String, String)>,
     frame: Vec<(String, String)>,
     h2: Orders,
@@ -236,6 +266,12 @@ impl Subresources {
             worker: kind("/worker")?,
             events: kind("/events")?,
             beacon: kind("/beacon")?,
+            audio: kind("/audio")?,
+            video: kind("/video")?,
+            track: kind("/track")?,
+            manifest: kind("/manifest")?,
+            prefetch: kind("/prefetch")?,
+            shared_worker: kind("/shared-worker")?,
             cross_site: h2.cross_site()?,
             frame: h2.frame(&navigation)?,
             h2: Orders::new(&h2, Some(&h2_hinted?))?,

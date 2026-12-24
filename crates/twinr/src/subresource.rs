@@ -49,6 +49,19 @@ pub enum Load {
     /// A `navigator.sendBeacon()`: a `POST` of the request's body, as `text/plain` unless its
     /// `content-type` says it is a form.
     Beacon,
+    /// What an `<audio>` plays: all of it from its start, uncompressed, which a server that can
+    /// answers with a `206`. Set `range` to seek, such as `bytes=1000-`.
+    Audio,
+    /// What a `<video>` plays, as [`Audio`](Self::Audio).
+    Video,
+    /// The subtitles a `<track>` names, which only the page's own origin may serve.
+    Track,
+    /// The page's web app manifest, asked for without cookies.
+    Manifest,
+    /// A `<link rel=prefetch>`: a page or file the user may open next.
+    Prefetch,
+    /// The script of a classic `SharedWorker`, which only the page's own origin may serve.
+    SharedWorker,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +157,7 @@ impl Subresource {
                 SET_BY_BROWSER.contains(&name.as_ref()) || name.starts_with("sec-fetch-")
             }
             Kind::Load(Load::Beacon) => !(safe && name == "content-type"),
+            Kind::Load(Load::Audio | Load::Video) => name != "range",
             Kind::Load(_) | Kind::Preflight => true,
         }
     }
@@ -153,8 +167,8 @@ impl Subresource {
             Kind::Fetch(_) if self.no_cors => Mode::NoCors,
             Kind::Fetch(_)
             | Kind::Preflight
-            | Kind::Load(Load::Module | Load::Font | Load::Events) => Mode::Cors,
-            Kind::Load(Load::Worker) => Mode::SameOrigin,
+            | Kind::Load(Load::Module | Load::Font | Load::Events | Load::Manifest) => Mode::Cors,
+            Kind::Load(Load::Worker | Load::SharedWorker | Load::Track) => Mode::SameOrigin,
             Kind::Load(_) => Mode::NoCors,
         }
     }
@@ -168,10 +182,15 @@ impl Subresource {
     pub(crate) const fn credentials(&self) -> Credentials {
         match self.kind {
             Kind::Fetch(credentials) => credentials,
-            Kind::Preflight => Credentials::Omit,
-            Kind::Load(Load::Module | Load::Font | Load::Worker | Load::Events) => {
-                Credentials::SameOrigin
-            }
+            Kind::Preflight | Kind::Load(Load::Manifest) => Credentials::Omit,
+            Kind::Load(
+                Load::Module
+                | Load::Font
+                | Load::Worker
+                | Load::Events
+                | Load::SharedWorker
+                | Load::Track,
+            ) => Credentials::SameOrigin,
             Kind::Load(_) => Credentials::Include,
         }
     }

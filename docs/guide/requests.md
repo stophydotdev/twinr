@@ -134,7 +134,8 @@ async fn add_to_cart(session: &Session) -> Result<Response, twinr::Error> {
 - When the page may read an answer from another origin, you still see only the headers a page sees. `.ignore_cors()` gives you all of them.
 - `.no_cors()` sends without asking the other origin, as `mode: "no-cors"` does in a browser. The answer then has status 0 and no headers or body, and you cannot send JSON.
 - A page on `https://` cannot ask for an `http://` address. That fails with `Error::Conflict`.
-- `tab.load(Load::Style, url)` sends what a page loads by itself: `Script`, `AsyncScript`, `Module`, `Style`, `Image`, `Font`, `Worker`, `Events` and `Beacon`.
+- `tab.load(Load::Style, url)` sends what a page loads by itself: `Script`, `AsyncScript`, `Module`, `Style`, `Image`, `Font`, `Audio`, `Video`, `Track`, `Manifest`, `Prefetch`, `Worker`, `SharedWorker`, `Events` and `Beacon`.
+- `Audio` and `Video` ask for the whole file from its start, as Chrome does, so a server may answer 206. Set `range` to seek. They take no other header.
 - `tab.frame()?` is an `<iframe>` in the page. It is a `Tab` too, and its requests carry the cookies of a page inside another.
 - Only Chrome can do this, on any system. The header order was recorded on Linux. Other browsers fail with `Error::NoSubresources`. Python and Node.js have no such methods.
 

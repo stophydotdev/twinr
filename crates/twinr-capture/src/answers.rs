@@ -66,7 +66,28 @@ const MEDIA: &str = "<!doctype html><title>twinr capture</title>
 const IMAGES: &str = "<!doctype html><title>twinr capture</title>
 <script src=/blocking-script></script>
 <img src=/image><img src=//cross.test:PORT/cross-image>
-<script>onload = () => location = '/frames'</script>\n";
+<script>onload = () => location = '/playback'</script>\n";
+
+/// Plays media, whose answers are none, so each fails and the page has loaded.
+const PLAYBACK: &str = "<!doctype html><title>twinr capture</title>
+<audio preload=auto src=/audio></audio><video preload=auto src=//cross.test:PORT/cross-video></video>
+<script>onload = () => location = '/titles'</script>\n";
+
+const TITLES: &str = "<!doctype html><title>twinr capture</title>
+<link rel=manifest href=//cross.test:PORT/cross-manifest>
+<video preload=auto src=/video><track default src=/track></video>
+<audio preload=auto src=//cross.test:PORT/cross-audio></audio>
+<script>onload = () => setTimeout(() => location = '/links', 1000)</script>\n";
+
+/// Links what a page loads for later, then starts a worker that outlives it.
+const LINKS: &str = "<!doctype html><title>twinr capture</title>
+<link rel=manifest href=/manifest><link rel=prefetch href=/prefetch>
+<link rel=prefetch href=//cross.test:PORT/cross-prefetch><script>
+onload = () => {
+  new SharedWorker('/shared-worker');
+  setTimeout(() => location = '/frames', 1000);
+};
+</script>\n";
 
 /// Frames a page of its own origin, then one of another once the first has gone through its three.
 const FRAMES: &str = "<!doctype html><title>twinr capture</title><body><script>
@@ -146,6 +167,9 @@ impl Answers {
             "/preloads" => filled(PRELOADS),
             "/media" => filled(MEDIA),
             "/images" => filled(IMAGES),
+            "/playback" => filled(PLAYBACK),
+            "/titles" => filled(TITLES),
+            "/links" => filled(LINKS),
             "/frames" => filled(FRAMES),
             "/nested-frame" => NESTED.to_vec(),
             "/frame" | "/frame-next" => filled(&FRAME.replace("PATH", "/frame")),
