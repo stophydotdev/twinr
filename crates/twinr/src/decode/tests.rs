@@ -117,14 +117,56 @@ fn a_zstd_header_cut_anywhere_decodes_the_same() {
     assert_eq!(decoded(frame.clone(), "zstd").unwrap(), content[..]);
     for cut in 1..frame.len() {
         let (head, rest) = frame.split_at(cut);
-        let mut pieces = Pieces::new(&codings("zstd").unwrap(), LIMIT).unwrap();
-        let mut whole = Vec::new();
-        for part in [head, rest] {
-            pieces.feed(Bytes::copy_from_slice(part));
-            while let Piece::Decoded(piece) = pieces.next().unwrap() {
-                whole.extend_from_slice(&piece);
-            }
-        }
+        let whole = streamed([head, rest], false).unwrap();
         assert_eq!(whole, content, "cut at {cut}");
     }
+}
+
+/// What `parts` of a zstd body decode to as they arrive, `flush`ed after each.
+fn streamed<const N: usize>(parts: [&[u8]; N], flush: bool) -> Result<Vec<u8>, Error> {
+    let mut pieces = Pieces::new(&codings("zstd").unwrap(), LIMIT).unwrap();
+    let mut whole = Vec::new();
+    for part in parts {
+        pieces.feed(Bytes::copy_from_slice(part));
+        drain(&mut pieces, &mut whole)?;
+        if flush && pieces.holds_back() {
+            pieces.flush();
+            drain(&mut pieces, &mut whole)?;
+        }
+    }
+    pieces.end();
+    drain(&mut pieces, &mut whole)?;
+    Ok(whole)
+}
+
+fn drain(pieces: &mut Pieces, whole: &mut Vec<u8>) -> Result<(), Error> {
+    while let Piece::Decoded(piece) = pieces.next()? {
+        whole.extend_from_slice(&piece);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_zstd_frame_that_does_not_match_its_checksum_is_refused() {
+    let page = PAGE.repeat(2000);
+    let sound = compress_to_vec(&page[..], CompressionLevel::Fastest);
+    assert_eq!(sound[4] & 4, 4, "the frame carries a checksum");
+    let mut corrupt = sound.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    let twice = [&corrupt[..], &sound].concat();
+    for flush in [false, true] {
+        let halves = |body: &[u8]| {
+            let (head, rest) = body.split_at(body.len() / 2);
+            streamed([head, rest], flush)
+        };
+        assert_eq!(halves(&sound).unwrap(), page);
+        for body in [&corrupt, &twice] {
+            assert!(matches!(halves(body), Err(Error::Decode { .. })), "{flush}");
+        }
+    }
+    assert_eq!(decoded(sound, "zstd").unwrap(), page);
+    assert!(matches!(
+        decoded(corrupt, "zstd"),
+        Err(Error::Decode { .. })
+    ));
 }
