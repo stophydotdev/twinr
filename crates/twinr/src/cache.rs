@@ -101,14 +101,10 @@ impl Cache {
     pub(crate) fn invalidate(&self, url: &url::Url) {
         let url = key::address(url);
         let mut state = self.lock();
-        let named = state.kept.keys().filter(|key| key.url == url);
-        for key in named.map(Arc::clone).collect::<Vec<_>>() {
-            state.remove(&key);
-        }
-        for loading in state.loading.iter().filter_map(Weak::upgrade) {
-            if loading.url == url {
-                *locked(&loading.stale) = true;
-            }
+        state.remove_url(&url);
+        let coming = state.loading.iter().filter_map(Weak::upgrade);
+        for loading in coming.filter(|loading| loading.url == url) {
+            *locked(&loading.stale) = true;
         }
     }
 
@@ -119,8 +115,8 @@ impl Cache {
         } = &mut *state;
         let found = kept.get_mut(key)?;
         *uses += 1;
-        let key = used.remove(&std::mem::replace(&mut found.used, *uses))?;
-        used.insert(*uses, key);
+        let shared = used.remove(&std::mem::replace(&mut found.used, *uses))?;
+        used.insert(*uses, shared);
         Some(Arc::clone(&found.entry))
     }
 
@@ -130,7 +126,7 @@ impl Cache {
             stale: Mutex::default(),
         });
         let mut state = self.lock();
-        state.loading.retain(|loading| loading.strong_count() > 0);
+        state.loading.retain(|each| each.strong_count() > 0);
         state.loading.push(Arc::downgrade(&loading));
         loading
     }
@@ -149,12 +145,7 @@ impl Cache {
         if bytes > self.max {
             return;
         }
-        while state.bytes > self.max - bytes {
-            let Some((_, oldest)) = state.used.pop_first() else {
-                break;
-            };
-            state.remove(&oldest);
-        }
+        while state.bytes > self.max - bytes && state.remove_oldest() {}
         state.uses += 1;
         state.bytes += bytes;
         let (key, used) = (Arc::new(key), state.uses);
@@ -169,6 +160,22 @@ impl Cache {
 }
 
 impl State {
+    fn remove_url(&mut self, url: &str) {
+        let named = |state: &Self| state.kept.keys().find(|key| key.url == url).cloned();
+        while let Some(key) = named(self) {
+            self.remove(&key);
+        }
+    }
+
+    /// Drops the least recently used response; `false` when there is none.
+    fn remove_oldest(&mut self) -> bool {
+        let Some((_, oldest)) = self.used.pop_first() else {
+            return false;
+        };
+        self.remove(&oldest);
+        true
+    }
+
     fn remove(&mut self, key: &Key) {
         if let Some(gone) = self.kept.remove(key) {
             self.used.remove(&gone.used);

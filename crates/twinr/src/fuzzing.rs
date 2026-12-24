@@ -39,7 +39,8 @@ pub fn decode_streamed(
         pieces.feed(Bytes::copy_from_slice(chunk));
         match drain(&mut pieces, *flush, (&mut decoded, limit)) {
             Drained::Starved => {}
-            ended => return (decoded, matches!(ended, Drained::Failed)),
+            Drained::Ended => return (decoded, false),
+            Drained::Failed => return (decoded, true),
         }
     }
     pieces.end();

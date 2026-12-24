@@ -169,7 +169,7 @@ impl<'a> Following<'a> {
         let mut slot = Slot::take(sending.limiter, &hop.url, self.deadline).await?;
         let charged = inner.reserve_body().map(Charged::new);
         let fields = self.navigation.fields(inner, sending.jar, hop);
-        let given = sending.cache.map(|_| fields.clone()).unwrap_or_default();
+        let given = sending.cache.map_or_else(Vec::new, |_| fields.clone());
         let lookup = sending.look_up(inner, hop, &given);
         let validators = lookup.as_ref().map(Lookup::validators);
         let outgoing = Outgoing {

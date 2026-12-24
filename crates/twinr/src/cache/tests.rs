@@ -159,10 +159,10 @@ fn the_least_recently_used_go_first_and_nothing_outgrows_the_limit() {
     let body = &[0; 1000];
     let bytes = key("/a").bytes() + entry(200, "", body).bytes();
     let cache = Cache::new(2 * bytes + 1);
-    let keep = |path, body| {
+    let keep = |path, content| {
         let key = key(path);
         let loading = cache.loading(&key);
-        cache.insert(key, entry(200, "", body), &loading);
+        cache.insert(key, entry(200, "", content), &loading);
     };
     let kept = || ["/a", "/b", "/c"].map(|path| cache.lock().kept.contains_key(&key(path)));
     keep("/a", body);
