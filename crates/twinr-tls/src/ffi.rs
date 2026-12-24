@@ -17,7 +17,7 @@ mod chacha;
 mod resume;
 mod verify;
 
-pub(crate) use aead::{HEADER, Key, Secret, Suite, sequences, session_from_ticket};
+pub(crate) use aead::{HEADER, Key, Secret, Suite, sequences, session_from_ticket, silence, wipe};
 pub use chacha::chacha20_mask;
 pub(crate) use resume::{set_session, verify_as};
 pub use verify::verify_with_intermediates;

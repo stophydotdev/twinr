@@ -4,6 +4,7 @@
 use std::ffi::c_int;
 use std::ptr::NonNull;
 
+use boring::error::ErrorStack;
 use boring::ssl::{SslRef, SslSession};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use tokio::io::ReadBuf;
@@ -33,7 +34,7 @@ impl Drop for Secret {
     unsafe_code,
     reason = "OPENSSL_cleanse writes bytes.len() zeros to a live, exclusively borrowed slice"
 )]
-fn wipe(bytes: &mut [u8]) {
+pub(crate) fn wipe(bytes: &mut [u8]) {
     unsafe { boring_sys::OPENSSL_cleanse(bytes.as_mut_ptr().cast(), bytes.len()) }
 }
 
@@ -230,15 +231,32 @@ pub(crate) fn sequences(ssl: &SslRef) -> Option<(u64, u64)> {
     }
 }
 
+/// Has BoringSSL send nothing more on `ssl`, not even an alert, which it would seal under a nonce
+/// already used.
+#[expect(
+    unsafe_code,
+    reason = "a quiet SSL_shutdown on a live SSL only marks both directions closed"
+)]
+pub(crate) fn silence(ssl: &mut SslRef) {
+    unsafe {
+        boring_sys::SSL_set_quiet_shutdown(ssl.as_ptr(), 1);
+        boring_sys::SSL_shutdown(ssl.as_ptr());
+    }
+}
+
 /// The session a whole `NewSessionTicket` message on `ssl` gives.
 #[expect(
     unsafe_code,
     reason = "SSL_process_tls13_new_session_ticket copies message.len() bytes from a live slice and returns null or a session this SslSession alone owns"
 )]
 pub(crate) fn session_from_ticket(ssl: &mut SslRef, message: &[u8]) -> Option<SslSession> {
-    unsafe {
+    let session = unsafe {
         let (bytes, length) = (message.as_ptr(), message.len());
         let session = boring_sys::SSL_process_tls13_new_session_ticket(ssl.as_ptr(), bytes, length);
         (!session.is_null()).then(|| SslSession::from_ptr(session))
+    };
+    if session.is_none() {
+        drop(ErrorStack::get());
     }
+    session
 }

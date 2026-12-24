@@ -10,7 +10,7 @@ use boring::ssl::SslRef;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 
 use crate::connector::TlsStream;
-use crate::ffi::HEADER;
+use crate::ffi::{HEADER, wipe};
 use keys::Keys;
 use rules::{
     APPLICATION_DATA, BAD_RECORD, DECODE_ERROR, DECRYPT_ERROR, Failure, Heard, PROTOCOL_VERSION,
@@ -58,16 +58,14 @@ struct Own {
     failed: Option<Failure>,
     outbound: Vec<u8>,
     sent: usize,
-    /// `outbound` holds more than a `KeyUpdate`, which waits for the next write.
-    writing: bool,
     shut: bool,
 }
 
 impl<S> RecordStream<S> {
     /// Takes over `tls`, whose handshake is over, if it can.
     #[must_use]
-    pub fn new(tls: TlsStream<S>) -> Self {
-        let own = Keys::take(tls.ssl()).map(|keys| Own {
+    pub fn new(mut tls: TlsStream<S>) -> Self {
+        let own = Keys::take(tls.ssl_mut()).map(|keys| Own {
             keys,
             rules: Rules::default(),
             inbound: Vec::new(),
@@ -77,7 +75,6 @@ impl<S> RecordStream<S> {
             failed: None,
             outbound: Vec::new(),
             sent: 0,
-            writing: false,
             shut: false,
         });
         Self { tls, own }
@@ -98,12 +95,26 @@ impl<S> fmt::Debug for RecordStream<S> {
     }
 }
 
+impl Drop for Own {
+    fn drop(&mut self) {
+        self.wipe_plain(self.plain.end);
+    }
+}
+
 impl Own {
+    /// BoringSSL too leaves no plaintext behind in the buffers it frees.
+    fn wipe_plain(&mut self, end: usize) {
+        let plain = self.inbound.get_mut(self.plain.start..end);
+        wipe(plain.unwrap_or_default());
+    }
+
     fn hand_over(&mut self, out: &mut ReadBuf<'_>) {
         let waiting = self.inbound.get(self.plain.clone()).unwrap_or_default();
         let taken = waiting.get(..out.remaining()).unwrap_or(waiting);
         out.put_slice(taken);
-        self.plain.start += taken.len();
+        let end = self.plain.start + taken.len();
+        self.wipe_plain(end);
+        self.plain.start = end;
     }
 
     /// Opens the next record if all of it is here: application data goes to `out` when it has
@@ -128,8 +139,8 @@ impl Own {
         let filled = out.filled().len();
         let direct = out.remaining() >= length;
         let opened = if direct {
-            let length = self.keys.reading().open_into(record, out);
-            length.and_then(|length| out.initialized().get(filled..filled + length))
+            let written = self.keys.reading().open_into(record, out);
+            written.and_then(|written| out.initialized().get(filled..filled + written))
         } else {
             self.keys.reading().open(record)
         };
@@ -141,20 +152,20 @@ impl Own {
             return Err(DECODE_ERROR);
         }
         let end = opened.iter().rposition(|byte| *byte != 0);
-        let (content, rest) = opened.split_at(end.ok_or(DECRYPT_ERROR)?);
+        let end = end.ok_or(DECRYPT_ERROR)?;
+        let (content, rest) = opened.split_at(end);
         let kind = rest.first().copied().unwrap_or_default();
-        let length = content.len();
-        self.rules.count(kind, length)?;
+        self.rules.count(kind, end)?;
         if kind != APPLICATION_DATA {
             let content = content.to_vec();
-            let connection = (ssl, &mut self.keys);
-            let record = (kind, &content[..]);
-            let heard = self.rules.control(record, connection, &mut self.outbound)?;
+            let heard = self
+                .rules
+                .control((kind, &content), (ssl, &mut self.keys))?;
             self.closed = heard == Heard::Closed;
         } else if direct {
-            out.advance(length);
+            out.advance(end);
         } else {
-            self.plain = body..body + length;
+            self.plain = body..body + end;
         }
         Ok(true)
     }
@@ -179,6 +190,7 @@ impl Own {
             let mut buffer = std::mem::replace(&mut self.inbound, rest);
             buffer.clear();
             SPARE.set(buffer);
+            self.release_outbound();
         }
         read
     }
@@ -193,17 +205,19 @@ impl Own {
         S: AsyncRead + AsyncWrite + Unpin,
     {
         let before = out.filled().len();
-        loop {
-            let opened = self.open_waiting(tls.ssl_mut(), out);
-            opened
-                .err()
-                .inspect(|failure| self.fail(*failure, tls.get_mut(), cx));
-            if out.filled().len() > before || out.remaining() == 0 || self.closed {
-                return Poll::Ready(Ok(()));
-            }
-            opened?;
+        let mut opened = self.open_waiting(tls.ssl_mut(), out);
+        while opened.is_ok() && out.filled().len() == before && out.remaining() > 0 && !self.closed
+        {
             self.closed = ready!(self.poll_fill(tls.get_mut(), cx))? == 0;
+            opened = self.open_waiting(tls.ssl_mut(), out);
         }
+        if let Err(failure) = opened {
+            self.fail(failure, tls.get_mut(), cx);
+        }
+        if out.filled().len() > before {
+            return Poll::Ready(Ok(()));
+        }
+        Poll::Ready(opened.map_err(io::Error::from))
     }
 
     /// Hands `out` all it has room for of the records already here.
@@ -225,13 +239,21 @@ impl Own {
             return;
         }
         if let (Failure(Some(alert), _), false) = (failure, self.shut) {
-            self.writing |= self.seal(ALERT, &[2, alert]).is_some();
+            self.shut = self.seal(ALERT, &[2, alert]).is_some();
         }
-        self.shut = true;
         drop(self.poll_send(io, cx));
     }
 
+    fn release_outbound(&mut self) {
+        if self.outbound.is_empty() {
+            self.outbound = Vec::new();
+        }
+    }
+
     fn seal(&mut self, kind: u8, content: &[u8]) -> Option<()> {
+        if std::mem::take(&mut self.rules.update_owed) {
+            self.keys.update_write(&mut self.outbound)?;
+        }
         self.keys.seal(kind, content, &mut self.outbound)
     }
 
@@ -239,8 +261,7 @@ impl Own {
     where
         S: AsyncWrite + Unpin,
     {
-        while self.writing
-            && let Some(rest) = self.outbound.get(self.sent..)
+        while let Some(rest) = self.outbound.get(self.sent..)
             && !rest.is_empty()
         {
             match ready!(Pin::new(&mut *io).poll_write(cx, rest))? {
@@ -248,11 +269,9 @@ impl Own {
                 written => self.sent += written,
             }
         }
-        if self.writing {
-            self.outbound.clear();
-            self.outbound.shrink_to(KEEP_OUTBOUND);
-            (self.sent, self.writing, self.rules.update_owed) = (0, false, false);
-        }
+        self.outbound.clear();
+        self.outbound.shrink_to(KEEP_OUTBOUND);
+        self.sent = 0;
         Poll::Ready(Ok(()))
     }
 
@@ -273,13 +292,13 @@ impl Own {
             return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
         }
         let taken = bytes.get(..MAX_PLAINTEXT).unwrap_or(bytes);
-        if !taken.is_empty() {
-            let sealed = self.seal(APPLICATION_DATA, taken);
-            sealed.ok_or_else(|| io::Error::other("TLS record does not encrypt"))?;
-            self.writing = true;
-            if let Poll::Ready(Err(error)) = self.poll_send(io, cx) {
-                return Poll::Ready(Err(error));
-            }
+        if taken.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        let sealed = self.seal(APPLICATION_DATA, taken);
+        sealed.ok_or_else(|| io::Error::other("TLS record does not encrypt"))?;
+        if let Poll::Ready(sent) = self.poll_send(io, cx) {
+            sent?;
         }
         Poll::Ready(Ok(taken.len()))
     }
@@ -327,7 +346,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for RecordStream<S> {
             return Pin::new(tls).poll_shutdown(cx);
         };
         if !own.shut {
-            own.writing |= own.seal(ALERT, &[1, 0]).is_some();
+            own.seal(ALERT, &[1, 0]);
             own.shut = true;
         }
         ready!(own.poll_send(tls.get_mut(), cx))?;

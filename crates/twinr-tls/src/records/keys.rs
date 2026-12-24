@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use boring::ex_data::Index;
 use boring::ssl::{Ssl, SslCipherRef, SslContextBuilder, SslRef, SslVersion};
 
-use crate::ffi::{Key, Secret, Suite, sequences};
+use crate::ffi::{Key, Secret, Suite, sequences, silence};
 
 const HANDSHAKE: u8 = 22;
 /// `KeyUpdate` that asks for none in return.
@@ -43,12 +43,13 @@ pub(crate) fn log(ssl: &mut SslRef) {
 
 fn unhex(text: &str) -> Option<Secret> {
     let digit = |byte: &u8| char::from(*byte).to_digit(16);
-    let pairs = text.as_bytes().chunks_exact(2);
-    let bytes = pairs.map(|pair| {
-        let [high, low] = pair else { return None };
-        u8::try_from(digit(high)? * 16 + digit(low)?).ok()
-    });
-    bytes.collect::<Option<Vec<u8>>>().map(Secret)
+    let (pairs, _) = text.as_bytes().as_chunks::<2>();
+    let mut secret = Secret(Vec::with_capacity(pairs.len()));
+    for [high, low] in pairs {
+        let byte = digit(high)? * 16 + digit(low)?;
+        secret.0.push(u8::try_from(byte).ok()?);
+    }
+    Some(secret)
 }
 
 struct Direction {
@@ -74,8 +75,8 @@ pub(super) struct Keys {
 
 impl Keys {
     /// The keys of `ssl`, unless it is not TLS 1.3, left no secrets or holds unread data. BoringSSL
-    /// must then read and write no more on it.
-    pub(super) fn take(ssl: &SslRef) -> Option<Self> {
+    /// then sends no more on it, and must read no more.
+    pub(super) fn take(ssl: &mut SslRef) -> Option<Self> {
         if ssl.version2() != Some(SslVersion::TLS1_3) {
             return None;
         }
@@ -92,11 +93,10 @@ impl Keys {
             let key = Key::new(suite, &secret, sequence)?;
             Some(Direction { secret, key })
         };
-        Some(Self {
-            suite,
-            read: direction(secrets.0?, reading)?,
-            write: direction(secrets.1?, writing)?,
-        })
+        let read = direction(secrets.0?, reading)?;
+        let write = direction(secrets.1?, writing)?;
+        silence(ssl);
+        Some(Self { suite, read, write })
     }
 
     pub(super) const fn reading(&mut self) -> &mut Key {
@@ -123,7 +123,7 @@ impl Keys {
 #[cfg(test)]
 impl Keys {
     /// The keys of the server's end of a connection.
-    pub(super) fn of_server(ssl: &SslRef) -> Self {
+    pub(super) fn of_server(ssl: &mut SslRef) -> Self {
         let (reading, writing) = sequences(ssl).unwrap();
         let Self { suite, read, write } = Self::take(ssl).unwrap();
         let direction = |secret: Secret, sequence| Direction {

@@ -47,7 +47,7 @@ pub(super) struct Rules {
     key_updates: u8,
     /// Part of a post-handshake message whose rest is in a later record.
     message: Vec<u8>,
-    /// A `KeyUpdate` waits to go out with the next write, and no other is owed until it has.
+    /// A `KeyUpdate` is to go out before the next record, one for all the peer asked for till then.
     pub(super) update_owed: bool,
 }
 
@@ -79,16 +79,15 @@ impl Rules {
         Ok(())
     }
 
-    /// Acts on a counted record that is not application data; what it owes the peer goes to `out`.
+    /// Acts on a counted record that is not application data.
     pub(super) fn control(
         &mut self,
         (kind, content): (u8, &[u8]),
         (ssl, keys): (&mut SslRef, &mut Keys),
-        out: &mut Vec<u8>,
     ) -> Result<Heard, Failure> {
         match kind {
             ALERT => self.alert(content),
-            HANDSHAKE => self.handshake(content, (ssl, keys), out),
+            HANDSHAKE => self.handshake(content, (ssl, keys)),
             _ => Err(UNEXPECTED_MESSAGE),
         }
     }
@@ -97,13 +96,12 @@ impl Rules {
         &mut self,
         content: &[u8],
         (ssl, keys): (&mut SslRef, &mut Keys),
-        out: &mut Vec<u8>,
     ) -> Result<Heard, Failure> {
         self.message.extend_from_slice(content);
         while let Some(message) = self.next_message()? {
             match message.as_slice() {
-                [NEW_SESSION_TICKET, ..] => self.ticket(ssl, &message)?,
-                [KEY_UPDATE, _, _, _, body @ ..] => self.key_update(body, keys, out)?,
+                [NEW_SESSION_TICKET, ..] => Self::ticket(ssl, &message)?,
+                [KEY_UPDATE, _, _, _, body @ ..] => self.key_update(body, keys)?,
                 _ => return Err(UNEXPECTED_MESSAGE),
             }
         }
@@ -140,19 +138,13 @@ impl Rules {
         Ok(Some(std::mem::replace(&mut self.message, rest)))
     }
 
-    fn ticket(&mut self, ssl: &mut SslRef, message: &[u8]) -> Result<(), Failure> {
-        self.key_updates = 0;
+    fn ticket(ssl: &mut SslRef, message: &[u8]) -> Result<(), Failure> {
         let session = ffi::session_from_ticket(ssl, message).ok_or(DECODE_ERROR)?;
         resume::keep(ssl, session);
         Ok(())
     }
 
-    fn key_update(
-        &mut self,
-        body: &[u8],
-        keys: &mut Keys,
-        out: &mut Vec<u8>,
-    ) -> Result<(), Failure> {
+    fn key_update(&mut self, body: &[u8], keys: &mut Keys) -> Result<(), Failure> {
         one_more(&mut self.key_updates, MAX_KEY_UPDATES)?;
         let [asked @ (0 | 1)] = *body else {
             return Err(DECODE_ERROR);
@@ -161,10 +153,7 @@ impl Rules {
             return Err(UNEXPECTED_MESSAGE);
         }
         keys.update_read().ok_or(INTERNAL_ERROR)?;
-        if asked == 1 && !self.update_owed {
-            keys.update_write(out).ok_or(INTERNAL_ERROR)?;
-            self.update_owed = true;
-        }
+        self.update_owed |= asked == 1;
         Ok(())
     }
 }
