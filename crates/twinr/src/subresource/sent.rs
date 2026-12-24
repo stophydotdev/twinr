@@ -28,6 +28,12 @@ impl<'a> Sent<'a> {
             Kind::Load(Load::Worker) => &captured.worker,
             Kind::Load(Load::Events) => &captured.events,
             Kind::Load(Load::Beacon) => &captured.beacon,
+            Kind::Load(Load::Audio) => &captured.audio,
+            Kind::Load(Load::Video) => &captured.video,
+            Kind::Load(Load::Track) => &captured.track,
+            Kind::Load(Load::Manifest) => &captured.manifest,
+            Kind::Load(Load::Prefetch) => &captured.prefetch,
+            Kind::Load(Load::SharedWorker) => &captured.shared_worker,
         };
         Self {
             captured,
@@ -63,7 +69,7 @@ impl<'a> Sent<'a> {
     fn order(self, orders: &HeaderOrders, accepts: bool) -> (&String, Option<&String>) {
         match self.sends {
             Kind::Preflight => (&orders.preflight, None),
-            Kind::Load(Load::Worker) => (&orders.worker, None),
+            Kind::Load(Load::Worker | Load::SharedWorker) => (&orders.worker, None),
             Kind::Load(Load::Module | Load::Font) => {
                 (&orders.origin, orders.hinted_origin.as_ref())
             }

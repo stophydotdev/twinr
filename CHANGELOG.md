@@ -23,6 +23,7 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `Tab::open_stream` and `Tab::follow_stream` navigate as `open` and `follow` do and return at the response's head, so a page can be parsed, and send its own requests, while it downloads.
 - `Tab::websocket` opens a WebSocket from the open page. In a frame it sends and keeps the cookies of a page inside another.
 - `Tab::update_url` gives the open page a new URL without a request, as `history.pushState` and `replaceState` do. The page keeps its referrer policy and its place in the pages above it.
+- `Load::Audio`, `Video`, `Track`, `Manifest`, `Prefetch` and `SharedWorker`, captured from Chrome 155 to 159 on Linux.
 
 ### Changed
 
