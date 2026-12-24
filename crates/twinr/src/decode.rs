@@ -116,5 +116,7 @@ fn refused(error: io::Error) -> Error {
 mod layers;
 mod pieces;
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod tests;
 mod zstd;

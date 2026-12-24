@@ -10,7 +10,7 @@ const ENTRY_OVERHEAD: usize = 32;
 /// `SETTINGS_HEADER_TABLE_SIZE` may name up to 4 GiB. The announced size still goes on the wire
 /// as the browser sends it; only the oldest entries past this are forgotten here, which the
 /// encoder then never references, while the peer's table keeps every newer one at the same index.
-const MAX_TABLE_SIZE: usize = 64 * 1024;
+pub(super) const MAX_TABLE_SIZE: usize = 64 * 1024;
 
 /// Below this table size Firefox indexes no field.
 const SMALLEST_INDEXING_TABLE: usize = 128;
