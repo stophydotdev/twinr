@@ -160,7 +160,7 @@ async fn leave_is_kept_as_long_as_chrome_keeps_it_and_no_longer() {
         let (leaves, now) = (Leaves::default(), Instant::now());
         leaves.keep(key, leave(&lines, false).unwrap(), now);
         let last = now + Duration::from_secs(seconds);
-        let before = last.checked_sub(Duration::from_millis(1)).unwrap();
+        let before = last.checked_sub(Duration::from_millis(1)).unwrap().max(now);
         assert_eq!(
             leaves.cover(key, (&put, false), before),
             seconds > 0,

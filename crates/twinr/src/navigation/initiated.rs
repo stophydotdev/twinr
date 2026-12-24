@@ -57,7 +57,7 @@ impl<'a> Navigation<'a> {
         let initiator = initiator(&hop.headers)?;
         let unsafe_method = !matches!(hop.method.as_str(), "GET" | "HEAD");
         let navigation = Self::by(initiator, policy, sending.frame);
-        let has_referer = |hop: &Hop| hop.headers.iter().any(|field| field.name == "referer");
+        let has_referer = |sent: &Hop| sent.headers.iter().any(|field| field.name == "referer");
         let referred = has_referer(hop);
         navigation.refer(hop);
         let hidden = referred && !has_referer(hop);
