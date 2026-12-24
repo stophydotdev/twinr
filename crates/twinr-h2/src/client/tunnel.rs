@@ -99,7 +99,8 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidRequest`] when the peer does not [allow](Self::allows_tunnels) it, and what
+    /// [`Error::InvalidRequest`] when the peer does not [allow](Self::allows_tunnels) it or
+    /// `request` is no `CONNECT` without a body, and what
     /// [`Client::send`] fails with. Any status is an answer, not an error.
     pub async fn open_tunnel(
         &self,
@@ -107,7 +108,7 @@ impl Client {
         protocol: impl Into<Bytes>,
         max_data: NonZeroU32,
     ) -> Result<Tunnel, Error> {
-        if !self.allows_tunnels() || !request.body.is_empty() {
+        if !self.allows_tunnels() || request.method != "CONNECT" || !request.body.is_empty() {
             return Err(Error::InvalidRequest("the peer allows no such tunnel"));
         }
         let pipe = Arc::<Pipe>::default();
