@@ -285,9 +285,6 @@ impl Own {
         S: AsyncWrite + Unpin,
     {
         ready!(self.poll_send(io, cx))?;
-        if let Some(failure) = self.failed {
-            return Poll::Ready(Err(failure.into()));
-        }
         if self.shut {
             return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
         }

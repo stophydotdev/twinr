@@ -18,8 +18,8 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 ### Changed
 
 - **Breaking:** `Response::verdict` is a method that reads the page only when called, not a field filled in for every response. Node and Python keep `page.verdict`. A `Limiter` judges a 200 by its headers alone.
-- HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: up to 25% less CPU per page.
-- An idle session holds about 18 KiB, its TLS tickets included, from 47 KiB (`bench/clients/twinr idle`, 100 sessions): an HTTP/2 connection frees its read and write buffers while no request is open, live sessions with an equal persona and `accept-language` share one copy of both, and an HPACK table entry no longer keeps the whole read buffer it arrived in.
+- HTTP/2 over TLS 1.3 reads many records at once, in a record layer adapted from Leyline's that sends what BoringSSL sends: 10 to 25% less CPU per page.
+- An idle session holds about 20 KiB, its TLS tickets included, from 47 KiB (`bench/clients/twinr idle`, 100 sessions): an HTTP/2 connection frees its read and write buffers while no request is open, live sessions with an equal persona and `accept-language` share one copy of both, and an HPACK table entry no longer keeps the whole read buffer it arrived in.
 
 ## [0.2.0]
 

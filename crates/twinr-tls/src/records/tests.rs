@@ -229,6 +229,19 @@ async fn data_before_a_bad_record_is_read_first() {
 }
 
 #[tokio::test]
+async fn an_answer_still_goes_out_after_the_peers_fatal_alert() {
+    let mut forged = Forged::new().await;
+    forged.send(&[(APPLICATION, b"ping"), (21, &[2, 40])]).await;
+    let mut read = [0; 64];
+    assert_eq!(forged.client.read(&mut read).await.unwrap(), 4);
+    forged.client.write_all(b"pong").await.unwrap();
+    let mut sent = [0; 26];
+    forged.server.get_mut().read_exact(&mut sent).await.unwrap();
+    assert_eq!(forged.keys.reading().open(&mut sent).unwrap(), b"pong\x17");
+    assert_eq!(forged.refused().await, [1, 0, 21]);
+}
+
+#[tokio::test]
 async fn a_close_ends_the_stream() {
     let mut forged = Forged::new().await;
     forged.send(&[(APPLICATION, b"end"), (21, &[1, 0])]).await;
