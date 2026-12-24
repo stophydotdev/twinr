@@ -48,6 +48,9 @@ pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result
     if major >= FIRST_FOR_TESTING && host.platform == "linux64" {
         return family::download(Browser::Chrome, major, into);
     }
+    if let Some(build) = installed(major) {
+        return Ok(build);
+    }
     room_for_a_browser()?;
     let candidates = if major >= FIRST_FOR_TESTING {
         let known_good = cached(&mut sources.known_good, KNOWN_GOOD)?;
@@ -72,6 +75,29 @@ pub(super) fn download(major: u32, sources: &mut Sources, into: &Path) -> Result
     Ok(Build {
         binary,
         label,
+        ca: None,
+    })
+}
+
+/// Google Chrome `major` when this Windows or macOS machine has it installed. Google offers no older
+/// build of it there, and Chrome for Testing leaves its name out of `sec-ch-ua`.
+fn installed(major: u32) -> Option<Build> {
+    let (binary, versions) = if cfg!(windows) {
+        let folder = r"C:\Program Files\Google\Chrome\Application";
+        (Path::new(folder).join("chrome.exe"), Path::new(folder))
+    } else {
+        let folder = "/Applications/Google Chrome.app/Contents";
+        let versions = "Frameworks/Google Chrome Framework.framework/Versions";
+        let binary = Path::new(folder).join("MacOS/Google Chrome");
+        (binary, &*Path::new(folder).join(versions))
+    };
+    let folders = std::fs::read_dir(versions).ok()?;
+    let version = folders
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .find(|name| name.starts_with(&format!("{major}.")))?;
+    Some(Build {
+        binary,
+        label: format!("Google Chrome {version}"),
         ca: None,
     })
 }

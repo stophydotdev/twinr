@@ -7,6 +7,8 @@ use super::{Profile, navigations, profile};
 use crate::http2::HeaderBlock;
 use crate::{Capture, Error};
 
+const FULL_VERSION: &str = "sec-ch-ua-full-version";
+
 /// What one operating system puts in an existing browser profile, read from captures of the same
 /// build running there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,7 +26,7 @@ impl OsProfile {
     /// the navigation the browser repeated with high-entropy client hints, if it did. Then makes a profile
     /// from the captures with those values, as [`Profile::new`] would with `profile` as its base,
     /// and checks it is `profile` but for the build's name, so the browser differs on `os` only
-    /// in those values.
+    /// in those values. Another patch of the release than `profile`'s is named by `full_version`.
     ///
     /// # Errors
     ///
@@ -39,13 +41,21 @@ impl OsProfile {
             let value = value.ok_or_else(|| profile(&format!("no captured value for {name}")));
             Ok::<_, Error>((name.clone(), value?.to_owned()))
         };
-        let values: Vec<(String, String)> = placeholders(profile_json)
+        let mut values: Vec<(String, String)> = placeholders(profile_json)
             .iter()
             .map(value)
             .collect::<Result<_, _>>()?;
         let by_os = BTreeMap::from([(os, values.iter().cloned().collect::<BTreeMap<_, _>>())]);
         let made = Profile::new(profile_json, &serde_json::to_string(&by_os)?, os, captures)?;
-        let differences = differences(profile_json, &made.json)?;
+        let build = header(hinted, FULL_VERSION).map(|quoted| quoted.trim_matches('"').to_owned());
+        let patch = full_version(profile_json)?.zip(build);
+        let patch = patch.filter(|(own, there)| own != there);
+        let made = match &patch {
+            Some((own, there)) => made.json.replace(there, own),
+            None => made.json,
+        };
+        values.extend(patch.map(|patch| ("full_version".to_owned(), patch.1)));
+        let differences = differences(profile_json, &made)?;
         if !differences.is_empty() {
             let parts = differences.join(", ");
             return Err(profile(&format!("on {os} the build differs in {parts}")));
@@ -55,6 +65,16 @@ impl OsProfile {
             golden,
         })
     }
+}
+
+/// The build `profile_json` names in `sec-ch-ua-full-version`.
+fn full_version(profile_json: &str) -> Result<Option<String>, Error> {
+    let profile: Value = serde_json::from_str(profile_json)?;
+    let hints = profile.pointer("/headers/client_hints");
+    let mut hints = hints.and_then(Value::as_array).into_iter().flatten();
+    let named = hints.find(|pair| pair.get(0).is_some_and(|name| name == FULL_VERSION));
+    let value = named.and_then(|pair| pair.get(1)?.as_str());
+    Ok(value.map(|quoted| quoted.trim_matches('"').to_owned()))
 }
 
 fn placeholders(profile_json: &str) -> Vec<String> {
