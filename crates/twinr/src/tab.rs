@@ -25,7 +25,7 @@ pub struct Tab {
 #[derive(Clone, Debug)]
 struct Page {
     document: Document,
-    loaded: Url,
+    loaded: Document,
     policy: Option<ReferrerPolicy>,
 }
 
@@ -51,11 +51,7 @@ impl Tab {
     /// Treats `url` as the open page without loading it, such as the page a real browser was on
     /// when it handed over its cookies, under Chrome's default referrer policy; `None` closes it.
     pub fn set_page(&self, url: Option<Url>) {
-        let page = url.map(|url| Page {
-            loaded: url.clone(),
-            document: self.document(url),
-            policy: None,
-        });
+        let page = url.map(|url| self.shown(url, None));
         *self.page.lock().unwrap_or_else(PoisonError::into_inner) = page;
     }
 
@@ -174,6 +170,15 @@ impl Tab {
         let policy = page.as_ref().and_then(|page| page.policy);
         let sent = Subresource::new(kind, page.map(|page| page.document));
         RequestBuilder::from_page(self.session.clone(), method, url, sent).referrer_policy(policy)
+    }
+
+    fn shown(&self, url: Url, policy: Option<ReferrerPolicy>) -> Page {
+        let document = self.document(url);
+        Page {
+            loaded: document.clone(),
+            document,
+            policy,
+        }
     }
 
     /// `url` as this tab's page: a frame's has the pages above it.

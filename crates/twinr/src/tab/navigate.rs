@@ -154,11 +154,7 @@ impl Tab {
     }
 
     fn show(&self, url: &Url, headers: &[Field]) {
-        let page = Page {
-            document: self.document(url.clone()),
-            loaded: url.clone(),
-            policy: ReferrerPolicy::from_headers(headers),
-        };
+        let page = self.shown(url.clone(), ReferrerPolicy::from_headers(headers));
         *self.page.lock().unwrap_or_else(PoisonError::into_inner) = Some(page);
     }
 }

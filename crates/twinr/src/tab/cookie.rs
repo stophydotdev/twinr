@@ -49,11 +49,6 @@ impl Tab {
     }
 
     fn scripted(&self) -> Result<Document, Error> {
-        let page = self.page().ok_or(Error::NoPage)?;
-        let within = page.document.within;
-        Ok(Document {
-            url: page.loaded,
-            within,
-        })
+        self.page().map(|page| page.loaded).ok_or(Error::NoPage)
     }
 }
