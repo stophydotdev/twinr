@@ -1,7 +1,7 @@
 {
   "browser": "chrome",
   "version": "156.0.0.0",
-  "build": "Chromium 156.0.8078.129",
+  "build": "Google Chrome 156.0.8078.79",
   "locale": "en-US",
   "timezone": "America/New_York",
   "tls": {
@@ -83,7 +83,7 @@
     "navigation": [
       ["content-length", null],
       ["cache-control", null],
-      ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+      ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\", \"Google Chrome\";v=\"156\""],
       ["sec-ch-ua-mobile", "?0"],
       ["sec-ch-ua-full-version", null],
       ["sec-ch-ua-arch", null],
@@ -110,13 +110,13 @@
       ["priority", "u=0, i"]
     ],
     "client_hints": [
-      ["sec-ch-ua-full-version", "\"156.0.8078.129\""],
+      ["sec-ch-ua-full-version", "\"156.0.8078.79\""],
       ["sec-ch-ua-arch", "{sec-ch-ua-arch}"],
       ["sec-ch-ua-platform-version", "{sec-ch-ua-platform-version}"],
       ["sec-ch-ua-model", "\"\""],
       ["sec-ch-ua-bitness", "{sec-ch-ua-bitness}"],
       ["sec-ch-ua-wow64", "?0"],
-      ["sec-ch-ua-full-version-list", "\"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.129\""],
+      ["sec-ch-ua-full-version-list", "\"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.79\", \"Google Chrome\";v=\"156.0.8078.79\""],
       ["sec-ch-ua-form-factors", "\"Desktop\""]
     ],
     "post": [["cache-control", "max-age=0"]],
@@ -125,7 +125,7 @@
       ["Connection", "keep-alive"],
       ["Content-Length", null],
       ["Cache-Control", null],
-      ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+      ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\", \"Google Chrome\";v=\"156\""],
       ["sec-ch-ua-mobile", "?0"],
       ["sec-ch-ua-full-version", null],
       ["sec-ch-ua-arch", null],
@@ -181,6 +181,6 @@
       ["Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits"],
       ["Sec-WebSocket-Protocol", null]
     ],
-    "websocket_h2": {"weight": 147, "max_data": 16375}
+    "websocket_h2": {"max_data": 16375, "weight": 147}
   }
 }

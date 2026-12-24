@@ -1,7 +1,7 @@
 {
   "browser": "chrome",
   "version": "155.0.0.0",
-  "build": "Google Chrome for Testing 155.0.8059.84",
+  "build": "Google Chrome 155.0.8059.84",
   "locale": "en-US",
   "timezone": "America/New_York",
   "tls": {
@@ -83,7 +83,7 @@
     "navigation": [
       ["content-length", null],
       ["cache-control", null],
-      ["sec-ch-ua", "\"Chromium\";v=\"155\", \"Not(A:Brand\";v=\"24\""],
+      ["sec-ch-ua", "\"Google Chrome\";v=\"155\", \"Chromium\";v=\"155\", \"Not(A:Brand\";v=\"24\""],
       ["sec-ch-ua-mobile", "?0"],
       ["sec-ch-ua-full-version", null],
       ["sec-ch-ua-arch", null],
@@ -116,7 +116,7 @@
       ["sec-ch-ua-model", "\"\""],
       ["sec-ch-ua-bitness", "{sec-ch-ua-bitness}"],
       ["sec-ch-ua-wow64", "?0"],
-      ["sec-ch-ua-full-version-list", "\"Chromium\";v=\"155.0.8059.84\", \"Not(A:Brand\";v=\"24.0.0.0\""],
+      ["sec-ch-ua-full-version-list", "\"Google Chrome\";v=\"155.0.8059.84\", \"Chromium\";v=\"155.0.8059.84\", \"Not(A:Brand\";v=\"24.0.0.0\""],
       ["sec-ch-ua-form-factors", "\"Desktop\""]
     ],
     "post": [["cache-control", "max-age=0"]],
@@ -125,7 +125,7 @@
       ["Connection", "keep-alive"],
       ["Content-Length", null],
       ["Cache-Control", null],
-      ["sec-ch-ua", "\"Chromium\";v=\"155\", \"Not(A:Brand\";v=\"24\""],
+      ["sec-ch-ua", "\"Google Chrome\";v=\"155\", \"Chromium\";v=\"155\", \"Not(A:Brand\";v=\"24\""],
       ["sec-ch-ua-mobile", "?0"],
       ["sec-ch-ua-full-version", null],
       ["sec-ch-ua-arch", null],
@@ -181,6 +181,6 @@
       ["Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits"],
       ["Sec-WebSocket-Protocol", null]
     ],
-    "websocket_h2": {"weight": 147, "max_data": 16375}
+    "websocket_h2": {"max_data": 16375, "weight": 147}
   }
 }
