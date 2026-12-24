@@ -50,6 +50,8 @@ export type AnyTwinrError =
   | CheckpointError
   | NotCachedError
   | BlockedError
+  | UploadError
+  | UploadSpentError
   | NoPageError
   | NoSubresourcesError
   | CorsError
@@ -247,6 +249,14 @@ export class NotCachedError extends TwinrError {
 export class BlockedError extends TwinrError {
   declare readonly code: "Blocked";
 }
+/** Reading the source of a request body failed, or it ended before its length. */
+export class UploadError extends TwinrError {
+  declare readonly code: "Upload";
+}
+/** A redirect asked again for a body that was streamed once. */
+export class UploadSpentError extends TwinrError {
+  declare readonly code: "UploadSpent";
+}
 /** A tab was asked for a page's request with no page open. */
 export class NoPageError extends TwinrError {
   declare readonly code: "NoPage";
@@ -313,6 +323,8 @@ export const errorClasses = {
   Checkpoint: CheckpointError,
   NotCached: NotCachedError,
   Blocked: BlockedError,
+  Upload: UploadError,
+  UploadSpent: UploadSpentError,
   NoPage: NoPageError,
   NoSubresources: NoSubresourcesError,
   Cors: CorsError,

@@ -19,6 +19,7 @@ use crate::response::{Answer, ResponseStream, StreamLimits};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::Inner;
 use crate::subresource::{Sent, Subresource};
+use crate::upload::Upload;
 pub(crate) use initiated::Frame;
 use initiated::Navigation;
 use preflight::headed;
@@ -31,6 +32,7 @@ pub(crate) struct Hop {
     pub(crate) url: Url,
     pub(crate) headers: Vec<Field>,
     pub(crate) body: Bytes,
+    pub(crate) upload: Option<Upload>,
 }
 
 /// The fields a hop sends, whether its client hints go out late because `critical-ch`

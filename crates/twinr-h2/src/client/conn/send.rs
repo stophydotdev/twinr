@@ -1,16 +1,40 @@
 use bytes::Bytes;
 
 use super::{Conn, WRITE_HIGH_WATER};
-use crate::frame::{Frame, StreamId};
+use crate::frame::{Data, Frame, StreamId};
 
 impl Conn {
-    /// Queues what a tunnel's holder wrote; one whose stream is gone has been told so already.
+    /// Queues what a tunnel's or an upload's holder wrote; one whose stream is gone has been told so already.
     pub(super) fn upload(&mut self, stream_id: StreamId, bytes: Bytes, last: bool) {
-        if let Some(stream) = self.streams.get_mut(&stream_id) {
-            (stream.pending, stream.ends) = (bytes, last);
+        let Some(stream) = self.streams.get_mut(&stream_id) else {
+            return;
+        };
+        stream.ends = last;
+        if stream.pending.is_empty() {
+            stream.pending = bytes;
+        } else {
+            stream.pending = [&stream.pending[..], &bytes].concat().into();
+        }
+        if stream.pending.is_empty() {
+            self.end(stream_id);
+        } else {
             let first = self.first_upload.map_or(stream_id, |at| at.min(stream_id));
             self.first_upload = Some(first);
         }
+    }
+
+    /// Ends our side of a stream that has nothing left to send with an empty DATA frame, which
+    /// takes no window.
+    fn end(&mut self, stream_id: StreamId) {
+        let data = Data {
+            stream_id,
+            payload: Bytes::new(),
+            end_stream: true,
+            pad_len: None,
+        };
+        Frame::Data(data).encode(&mut self.out);
+        self.idle.earn(1);
+        self.streams.retain(|_, stream| !stream.is_closed());
     }
 
     pub(crate) fn flush_bodies(&mut self) {

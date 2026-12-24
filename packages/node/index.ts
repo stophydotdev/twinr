@@ -43,6 +43,8 @@ export {
   CheckpointError,
   NotCachedError,
   BlockedError,
+  UploadError,
+  UploadSpentError,
   NoPageError,
   NoSubresourcesError,
   CorsError,

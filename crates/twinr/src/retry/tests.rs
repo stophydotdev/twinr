@@ -20,6 +20,7 @@ fn hop(method: &str) -> Hop {
         url: Url::parse("https://example.com/").unwrap(),
         headers: Vec::new(),
         body: Bytes::new(),
+        upload: None,
     }
 }
 

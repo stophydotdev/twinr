@@ -15,6 +15,7 @@ use crate::redirect::{RedirectPolicy, ReferrerPolicy};
 use crate::session::Session;
 use crate::settings::Settings;
 use crate::subresource::Subresource;
+use crate::upload::Upload;
 
 /// A request about to be sent: a navigation from [`Session::get`], [`Session::post`] or
 /// [`Session::request`], or an open page's own from [`Tab::fetch`](crate::Tab::fetch) or
@@ -28,6 +29,7 @@ pub struct RequestBuilder {
     headers: Vec<Field>,
     overrides: Vec<Field>,
     body: Result<Bytes, Error>,
+    pub(crate) upload: Option<Upload>,
     subresource: Option<Subresource>,
     frame: Option<Frame>,
     limiter: Option<(Limiter, String)>,
@@ -56,6 +58,7 @@ impl RequestBuilder {
             headers: Vec::new(),
             overrides: Vec::new(),
             body: Ok(Bytes::new()),
+            upload: None,
             subresource: None,
             frame: None,
             limiter: None,
@@ -162,6 +165,7 @@ impl RequestBuilder {
     /// `content-length: 0`, as Chromium's `HttpNetworkTransaction` does.
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
         self.body = self.body.and(Ok(body.into()));
+        self.upload = None;
         self
     }
 }

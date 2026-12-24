@@ -99,7 +99,9 @@ impl Inbound {
     /// [`Body`](super::super::Body) reads.
     pub(super) fn new(wanted: Wanted, remaining: Option<u64>) -> (Self, Events) {
         let (sink, events) = match wanted {
-            Wanted::Tunnel(Opening { pipe, .. }) => (Sink::Tunnel(pipe), Events::Tunnel),
+            Wanted::Tunnel(Opening { pipe, .. }) => {
+                (Sink::Tunnel(Arc::clone(&pipe.0.0)), Events::Tunnel)
+            }
             Wanted::Streamed(charge) => {
                 let (events, listener) = mpsc::unbounded_channel();
                 let held = Held {

@@ -22,6 +22,7 @@ fn hop() -> Hop {
         .map(|name| Field::new(name, "v"))
         .to_vec(),
         body: Bytes::new(),
+        upload: None,
     }
 }
 

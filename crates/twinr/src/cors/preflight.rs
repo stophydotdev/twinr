@@ -76,7 +76,9 @@ impl Ask {
         headers.sort_unstable();
         headers.dedup();
         let method = hop.method.clone();
-        let needed = !is_simple(&method) || !headers.is_empty();
+        let upload = hop.upload.as_ref();
+        let unsized_body = upload.is_some_and(|upload| upload.len.is_none());
+        let needed = !is_simple(&method) || !headers.is_empty() || unsized_body;
         needed.then_some(Self { method, headers })
     }
 
@@ -97,6 +99,7 @@ impl Ask {
             url: hop.url.clone(),
             headers,
             body: Bytes::new(),
+            upload: None,
         }
     }
 }

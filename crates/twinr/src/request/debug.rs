@@ -27,6 +27,7 @@ impl fmt::Debug for RequestBuilder {
             .field("url", &url)
             .field("headers", &headers.collect::<Vec<_>>())
             .field("body_bytes", &self.body.as_ref().map(bytes::Bytes::len))
+            .field("upload", &self.upload)
             .field("kind", &self.subresource.as_ref().map(|sent| sent.kind))
             .field("framed", &self.frame.is_some())
             .field("limiter_lane", &self.limiter.as_ref().map(|(_, lane)| lane))

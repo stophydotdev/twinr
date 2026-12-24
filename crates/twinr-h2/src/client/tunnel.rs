@@ -5,6 +5,7 @@ use std::task::{Context, Poll, Waker};
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
+use super::upload::{Closing, Uploading};
 use super::{Body, Client, Command, Request, Wanted};
 use crate::frame::StreamId;
 use crate::{Error, Field};
@@ -13,7 +14,7 @@ use crate::{Error, Field};
 pub(super) struct Opening {
     pub(super) protocol: Bytes,
     pub(super) max_data: NonZeroU32,
-    pub(super) pipe: Arc<Pipe>,
+    pub(super) pipe: Uploading,
 }
 
 /// Where the connection leaves what a tunnel's peer sends and tells how far its own bytes got.
@@ -27,6 +28,7 @@ struct State {
     ended: bool,
     failed: Option<Error>,
     unsent: usize,
+    open: Option<(StreamId, mpsc::WeakUnboundedSender<Command>)>,
     waker: Option<Waker>,
 }
 
@@ -53,6 +55,41 @@ impl Pipe {
 
     pub(super) fn sent(&self, len: usize) {
         self.tell(|state| state.unsent = state.unsent.saturating_sub(len));
+    }
+
+    pub(super) fn open(&self, id: StreamId, commands: mpsc::WeakUnboundedSender<Command>) {
+        self.tell(|state| state.open = Some((id, commands)));
+    }
+
+    pub(super) fn unsent(&self, len: usize) {
+        self.lock().unsent += len;
+    }
+
+    pub(super) fn poll_open(
+        &self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<(StreamId, mpsc::WeakUnboundedSender<Command>), Error>> {
+        self.poll(cx, |state| state.open.take())
+    }
+
+    pub(super) fn poll_sent(&self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
+        self.poll(cx, |state| (state.unsent == 0).then_some(()))
+    }
+
+    fn poll<T>(
+        &self,
+        cx: &mut Context<'_>,
+        ready: impl FnOnce(&mut State) -> Option<T>,
+    ) -> Poll<Result<T, Error>> {
+        let mut state = self.lock();
+        if let Some(done) = ready(&mut state) {
+            return Poll::Ready(Ok(done));
+        }
+        if let Some(error) = &state.failed {
+            return Poll::Ready(Err(error.clone()));
+        }
+        state.waker = Some(cx.waker().clone());
+        Poll::Pending
     }
 
     pub(super) fn fail(&self, error: Error) {
@@ -108,14 +145,14 @@ impl Client {
         protocol: impl Into<Bytes>,
         max_data: NonZeroU32,
     ) -> Result<Tunnel, Error> {
-        if !self.allows_tunnels() || request.method != "CONNECT" || !request.body.is_empty() {
+        if !self.allows_tunnels() || request.method != "CONNECT" || !request.is_bare() {
             return Err(Error::InvalidRequest("the peer allows no such tunnel"));
         }
         let pipe = Arc::<Pipe>::default();
         let opening = Opening {
             protocol: protocol.into(),
             max_data,
-            pipe: Arc::clone(&pipe),
+            pipe: Uploading(Arc::new(Closing(Arc::clone(&pipe)))),
         };
         let answer = self.open(request, Wanted::Tunnel(opening)).await?;
         Ok(Tunnel {

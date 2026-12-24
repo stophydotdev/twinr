@@ -9,6 +9,7 @@ use crate::error::Error;
 use crate::http1::Http1Error;
 use crate::navigation::Hop;
 use crate::response::Response;
+use crate::upload::Upload;
 use crate::verdict::{self, Verdict};
 
 /// Statuses a gateway answers when the origin behind it failed: the next try may reach a
@@ -150,6 +151,9 @@ impl Retries {
         progress: &Progress,
         error: Error,
     ) -> Result<(), Error> {
+        if hop.upload.as_ref().is_some_and(Upload::is_spent) {
+            return Err(error);
+        }
         let undialed = matches!(
             error,
             Error::Io(_)
@@ -210,7 +214,8 @@ impl Retries {
 
     fn gateway_wait(&self, hop: &Hop, page: &Response) -> Option<Duration> {
         let gateway = GATEWAY.contains(&page.status);
-        if !gateway || self.left == 0 || !idempotent(&hop.method) {
+        let spent = hop.upload.as_ref().is_some_and(Upload::is_spent);
+        if !gateway || spent || self.left == 0 || !idempotent(&hop.method) {
             return None;
         }
         if page.verdict() != Verdict::Ok {

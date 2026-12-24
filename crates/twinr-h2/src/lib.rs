@@ -29,7 +29,9 @@ use std::{fmt, io, sync::Arc};
 
 use bytes::Bytes;
 
-pub use client::{Body, Charge, Client, Driver, Request, Response, Tunnel, connect};
+pub use client::{
+    Body, Charge, Client, Driver, Request, Response, Tunnel, Upload, Uploading, connect, upload,
+};
 use frame::ErrorCode;
 pub use spec::{
     Dependency, FieldName, H2Spec, HeadersPriority, HpackPolicy, Huffman, IndexLimit, Indexing,

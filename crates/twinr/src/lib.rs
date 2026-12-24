@@ -81,6 +81,7 @@ mod settings;
 mod site;
 mod subresource;
 mod tab;
+mod upload;
 mod verdict;
 mod websocket;
 

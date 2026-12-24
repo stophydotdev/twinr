@@ -152,6 +152,14 @@ pub enum Error {
         /// The status of the head it stopped at.
         status: u16,
     },
+    /// Reading the source of [`body_reader`](crate::RequestBuilder::body_reader) failed, or it
+    /// ended before the length it was given.
+    #[error("reading the request body: {0}")]
+    Upload(#[source] io::Error),
+    /// A redirect asked for the body of [`body_reader`](crate::RequestBuilder::body_reader)
+    /// again, which was read once and is gone.
+    #[error("a redirect asked again for a body that was streamed once")]
+    UploadSpent,
     /// [`Session::intercept`](crate::Session::intercept) decided the request does not go out.
     #[error("the request was blocked by the caller's interception")]
     Blocked,

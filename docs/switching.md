@@ -36,7 +36,7 @@ What you may notice:
 - **A request ends after 120 seconds** unless you set `timeout`. requests waits for ever.
 - **Failed connections are [tried again](guide/errors.md#retries),** up to 2 times. `retries=0` turns that off.
 - **Certificates are always checked.** There is no `verify=False`.
-- **No file uploads or HTTP/3.** [Streaming](guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](guide/pages.md#open-a-websocket-in-rust) are in the Rust crate only.
+- **No upload forms (`multipart/form-data`) or HTTP/3.** [Streaming](guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](guide/pages.md#open-a-websocket-in-rust) are in the Rust crate only.
 
 ## From fetch, axios or got
 

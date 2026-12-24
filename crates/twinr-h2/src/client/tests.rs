@@ -7,6 +7,7 @@ mod lifecycle;
 mod messages;
 mod peer;
 mod tunnel;
+mod upload;
 mod wire;
 
 use std::time::Duration;

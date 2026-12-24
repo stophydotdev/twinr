@@ -198,6 +198,14 @@ class Blocked(Error):
     """The caller's interception decided the request does not go out."""
 
 
+class Upload(Error):
+    """Reading the source of a request body failed, or it ended before its length."""
+
+
+class UploadSpent(Error):
+    """A redirect asked again for a body that was streamed once."""
+
+
 class NoPage(Error):
     """A tab was asked for a page's request with no page open."""
 

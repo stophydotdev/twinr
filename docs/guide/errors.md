@@ -103,6 +103,7 @@ When you send a request:
 | `Cors` | A page may not read what [another origin answered](pages.md#send-a-pages-own-requests-in-rust). Rust only |
 | `NotCached` | [`OnlyIfCached`](pages.md#keep-responses-in-a-cache-in-rust) asked for what the cache does not hold. Rust only |
 | `Blocked` | [`intercept`](pages.md#watch-block-or-answer-requests-in-rust) blocked the request. Rust only |
+| `Upload`, `UploadSpent` | The source of a [`body_reader`](requests.md#upload-a-large-body-in-rust) failed or was too short, or a redirect asked for it a second time. Rust only |
 | `NoPage`, `NoSubresources` | A [page's request](pages.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
 | `Json` | A value given to `.json(..)` did not serialize. Rust only |
 | `WebSocket` | A [WebSocket](pages.md#open-a-websocket-in-rust) did not open, or failed. Rust only |

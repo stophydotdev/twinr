@@ -27,11 +27,12 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `CacheMode::ForceCache` and `CacheMode::OnlyIfCached`, as `fetch()` has them, and `Error::NotCached`. `Session::cache_entries`, `Session::invalidate_cached` and `Session::clear_cache` list, drop and empty what the cache holds.
 - `Session::on_event` and `Tab::on_event` report each request as it starts, goes out, is answered, downloads and ends, and `Session::intercept` and `Tab::intercept` let it go, block it with `Error::Blocked` or answer it. A `fork` and WebSockets are left out.
 - `Attempt::timing` says when a try's DNS lookup, connection, TLS handshake and request happened.
+- `RequestBuilder::body_reader` sends a body while it reads it, holding at most 64 KiB, over HTTP/2 and HTTP/1.1. A body of unknown length goes only with a `Tab::fetch` over HTTP/2, as in Chrome. It fails with `Error::Upload` or `Error::UploadSpent`. `twinr_h2::upload` and `twinr_h2::Request::upload` do the same for one connection.
 - `Load::Audio`, `Video`, `Track`, `Manifest`, `Prefetch` and `SharedWorker`, captured from Chrome 155 to 159 on Linux.
 
 ### Changed
 
-- **Breaking** for Rust code that builds these with every field named: `Persona` has `subresources`, `HeaderTemplates` has `websocket` and `websocket_h2`, `twinr_tls::TlsSpec` has `resumption`, and `twinr_h2::Request` has `weight`. `None`, `Vec::new()` and `false` keep what 0.2.0 did. Persona JSON needs no change.
+- **Breaking** for Rust code that builds these with every field named: `Persona` has `subresources`, `HeaderTemplates` has `websocket` and `websocket_h2`, `twinr_tls::TlsSpec` has `resumption`, and `twinr_h2::Request` has `weight` and `upload`. `None`, `Vec::new()` and `false` keep what 0.2.0 did. Persona JSON needs no change.
 - `Session::request` writes `delete`, `get`, `head`, `options`, `post` and `put` in capitals, as `fetch()` does. A lowercase `get` or `head` is now retried like any other.
 - A connection's `idle_timeout` counts from the end of its last request, so a long request no longer costs its connection.
 - **Breaking:** `Partitioned` cookies are kept apart by the page they were set under, as Chrome keeps them; they were plain cookies. `Cookie` has a new `partition_key`, a `CookiePartitionKey`, so Rust code that builds one names it. Imports read it as DevTools or Playwright writes it, exports carry it as DevTools does.

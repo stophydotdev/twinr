@@ -4,6 +4,7 @@ use url::Url;
 
 use crate::error::Error;
 use crate::navigation::Hop;
+use crate::upload::Upload;
 pub use policy::RedirectPolicy;
 pub(crate) use policy::Redirects;
 use policy::is_sensitive;
@@ -82,6 +83,13 @@ pub(crate) fn next(
     if leaves_origin && policy == RedirectPolicy::SameOrigin {
         return Ok(None);
     }
+    let spent = |upload: &Upload| {
+        let again = !drops_body || upload.len.is_none() && status != 303;
+        again && upload.is_spent()
+    };
+    if hop.upload.as_ref().is_some_and(spent) {
+        return Err(Error::UploadSpent);
+    }
     let mut headers = hop.headers.clone();
     headers.retain(|field| {
         let body_header = BODY_HEADERS.iter().any(|name| field.name == *name);
@@ -106,6 +114,7 @@ pub(crate) fn next(
         } else {
             hop.body.clone()
         },
+        upload: hop.upload.clone().filter(|_| !drops_body),
     }))
 }
 
@@ -197,6 +206,7 @@ mod tests {
             .map(|(name, value)| Field::new(name, value))
             .to_vec(),
             body: Bytes::from_static(b"x"),
+            upload: None,
         };
         let headers = [Field::new("location", location.to_owned())];
         let follow = super::Redirects {
