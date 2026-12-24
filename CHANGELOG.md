@@ -14,6 +14,8 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 - `twinr_tls::Tickets`, and `resumption` in a profile's `tls`, off unless set, so your own persona opts in.
 - `twinr-capture --resume` and `--resume-tls12` issue session tickets, and `cargo xtask capture` records the ClientHello that resumes.
 - `Session::websocket(url, page)` opens a WebSocket as Chrome opens one from `page`: `wss://` and `ws://` through the session's proxy, cookies, persona and private-address check, with subprotocols and `permessage-deflate`. The handshake matches the bytes captured from Chrome 155 to 159, Edge 159, Brave 159 and Opera 142; other personas fail with `Error::Http1`. A message is capped by `max_body_size`, as sent and once decompressed. `twinr-capture --http1` records handshakes and frames from the page at `/websocket`.
+- `RequestBuilder::stream` returns a `ResponseStream` at the response's head and hands the body over in decoded chunks as it arrives. A caller that stops reading stops the server, dropping the stream cancels it, and only a request's own `max_body_size` caps the whole. `ResponseStream::events` reads a `text/event-stream` as `EventSource` does. A stream is never kept in the cache.
+- `SessionBuilder::cache(max_bytes)` keeps responses in memory as Chromium's HTTP cache does, off unless set: freshness, `vary`, validators and 304s, one partition per top page and frame. A hit or a 304 downloads no body. A response that came through one proxy answers a request through another only once the server confirms its `etag`. Forks start with an empty cache. `RequestBuilder::cache_mode` reloads or goes past it, and `Response::cached` says how a response was served.
 
 ### Changed
 
