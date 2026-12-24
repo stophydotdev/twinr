@@ -64,4 +64,6 @@ fn declared(attrs: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod tests;
