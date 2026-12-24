@@ -47,7 +47,11 @@ export type AnyTwinrError =
   | DecodeError
   | InvalidHeaderError
   | CookieError
-  | CheckpointError;
+  | CheckpointError
+  | NoPageError
+  | NoSubresourcesError
+  | JsonError
+  | WebSocketError;
 
 /** The `twinr::Error` variant an error carries, one per error class. */
 export type TwinrErrorCode = ErrorCode;
@@ -232,6 +236,23 @@ export class CookieError extends TwinrError {
 export class CheckpointError extends TwinrError {
   declare readonly code: "Checkpoint";
 }
+/** A tab was asked for a page's request with no page open. */
+export class NoPageError extends TwinrError {
+  declare readonly code: "NoPage";
+}
+/** The persona holds no capture of the requests its browser's pages make. */
+export class NoSubresourcesError extends TwinrError {
+  declare readonly code: "NoSubresources";
+  declare readonly persona: string;
+}
+/** A JSON body did not serialize. */
+export class JsonError extends TwinrError {
+  declare readonly code: "Json";
+}
+/** A WebSocket did not open, or failed. */
+export class WebSocketError extends TwinrError {
+  declare readonly code: "WebSocket";
+}
 
 /** The error class for each `code`; `satisfies` fails to compile when a code has none. */
 export const errorClasses = {
@@ -269,4 +290,8 @@ export const errorClasses = {
   InvalidHeader: InvalidHeaderError,
   Cookie: CookieError,
   Checkpoint: CheckpointError,
+  NoPage: NoPageError,
+  NoSubresources: NoSubresourcesError,
+  Json: JsonError,
+  WebSocket: WebSocketError,
 } satisfies Record<ErrorCode, new (detail: { code: ErrorCode; message: string }) => TwinrError>;

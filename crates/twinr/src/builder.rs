@@ -16,10 +16,11 @@ use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::redirect::RedirectPolicy;
 use crate::resolver::{Names, Pinned, Resolver};
-use crate::session::{Inner, Session};
+use crate::session::{Inner, Session, TicketCache};
 use crate::settings::Settings;
 use agent::Agent;
 pub(crate) use limits::Limits;
+pub(crate) use templates::Templates;
 use tls::connector;
 
 /// Builds a [`Session`]. A setting that contradicts the persona fails [`build`](Self::build)
@@ -186,9 +187,10 @@ impl SessionBuilder {
             ));
         }
         warm::in_background();
-        let persona = self.identity()?;
-        let (locale, accept_language) = self.language(&persona)?;
-        let templates = templates::templates(&persona, accept_language.as_deref());
+        let identity = self.identity()?;
+        let (locale, accept_language) = self.language(&identity)?;
+        let templates = templates::shared(identity, accept_language);
+        let persona = Arc::clone(&templates.persona);
         let connector = connector(&persona.tls, &self.roots, &self.accepted_gaps)?;
         let limits = self.limits;
         let hints = self
@@ -201,12 +203,7 @@ impl SessionBuilder {
             inner: Arc::new(Inner {
                 persona,
                 locale,
-                template: templates.navigation,
-                post_template: templates.navigation_post,
-                http1: templates.http1,
-                http1_insecure: templates.http1_insecure,
-                http1_post: templates.http1_post,
-                http1_insecure_post: templates.http1_insecure_post,
+                templates,
                 connector,
                 proxy: self.proxy?.map(Arc::new),
                 names: Names {
@@ -221,6 +218,7 @@ impl SessionBuilder {
                     .limiter
                     .map(|limiter| (limiter, self.settings.lane.unwrap_or_default())),
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
+                tickets: TicketCache::default(),
                 hints,
                 redirects: self.redirects,
                 sensitive_headers: self.sensitive_headers,

@@ -62,6 +62,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "websocket"
+path = "targets/websocket.rs"
+test = false
+doc = false
+bench = false
+
 [lints]
 workspace = true
 

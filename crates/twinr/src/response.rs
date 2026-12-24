@@ -285,6 +285,8 @@ fn presize(known: Option<usize>, held: usize) -> usize {
         .max(held)
 }
 
+mod outcome;
+
 #[cfg(test)]
 mod tests {
     use super::{MAX_PRESIZE, presize};

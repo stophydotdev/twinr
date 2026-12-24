@@ -47,6 +47,19 @@ pub enum Error {
     /// Two settings contradict each other or the persona.
     #[error("contradictory settings: {0}")]
     Conflict(String),
+    /// A [`Tab`](crate::Tab) with no page open was asked for a request only a page makes.
+    #[error("no page is open to make the request")]
+    NoPage,
+    /// The persona has no capture of how its browser sends a page's own requests, so twinr sends
+    /// none rather than guess.
+    #[error("persona {persona} has no capture of a page's fetches and scripts")]
+    NoSubresources {
+        /// The persona's name.
+        persona: String,
+    },
+    /// A value given to [`RequestBuilder::json`](crate::RequestBuilder::json) did not serialize.
+    #[error("request JSON: {0}")]
+    Json(#[source] serde_json::Error),
     /// The TLS connector could not be built, or a handshake failed.
     #[error("TLS: {0}")]
     Tls(#[source] twinr_tls::Error),
@@ -165,6 +178,9 @@ pub enum Error {
     /// The HTTP/1.1 connection failed, or its response broke HTTP/1.1.
     #[error("HTTP/1.1: {0}")]
     H1(#[source] crate::Http1Error),
+    /// A WebSocket did not open, or failed.
+    #[error("WebSocket: {0}")]
+    WebSocket(#[from] crate::WebSocketError),
     /// The HTTP/2 connection or stream failed.
     #[error("HTTP/2: {0}")]
     H2(#[source] twinr_h2::Error),

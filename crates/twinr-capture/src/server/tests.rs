@@ -11,8 +11,8 @@ use twinr_h2::frame::{Frame, PREFACE};
 use twinr_tls::hello::read_client_hello;
 
 use super::{CaptureServer, DEADLINE, MAX_CONNECTIONS, provider, slot};
+use crate::answers::PAGE;
 use crate::capture::tests::chromium_156;
-use crate::http2::PAGE;
 use crate::tls::ClientHello;
 use crate::{Capture, Error};
 

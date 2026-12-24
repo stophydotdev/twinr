@@ -190,4 +190,22 @@ class Overloaded(Error):
     lane: str
 
 
+class NoPage(Error):
+    """A tab was asked for a page's request with no page open."""
+
+
+class NoSubresources(Error):
+    """The persona holds no capture of the requests its browser's pages make."""
+
+    persona: str
+
+
+class Json(Error):
+    """A JSON body did not serialize."""
+
+
+class WebSocket(Error):
+    """A WebSocket did not open, or failed."""
+
+
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, type) and issubclass(value, Error)]

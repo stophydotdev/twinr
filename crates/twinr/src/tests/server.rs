@@ -113,6 +113,7 @@ struct Shared {
     alps: Vec<u8>,
     seen: Mutex<Vec<Seen>>,
     resets: Mutex<Vec<h2::Reason>>,
+    resumed: Mutex<Vec<bool>>,
     connections: AtomicUsize,
     open: AtomicUsize,
 }
@@ -180,6 +181,7 @@ impl Server {
             alps: settings.unwrap_or_default(),
             seen: Mutex::default(),
             resets: Mutex::new(Vec::new()),
+            resumed: Mutex::default(),
             connections: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
         });
@@ -219,6 +221,11 @@ impl Server {
     /// The codes of the `RST_STREAM`s the client sent on streams the server stalled.
     pub(crate) fn resets(&self) -> Vec<h2::Reason> {
         self.shared.resets.lock().unwrap().clone()
+    }
+
+    /// Whether each connection that finished its handshake resumed an earlier one, in order.
+    pub(crate) fn resumed(&self) -> Vec<bool> {
+        self.shared.resumed.lock().unwrap().clone()
     }
 
     pub(crate) fn connections(&self) -> usize {
@@ -263,6 +270,8 @@ async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
     let Ok(tls) = accepting.await else {
         return;
     };
+    let resumed = tls.ssl().session_reused();
+    shared.resumed.lock().unwrap().push(resumed);
     if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
         return http1::serve(tls, Arc::clone(shared)).await;
     }

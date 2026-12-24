@@ -25,6 +25,10 @@ pub struct TlsSpec {
     pub extension_order: ExtensionOrder,
     /// When to add the `padding` extension.
     pub padding: Padding,
+    /// Whether [`Tickets`](crate::Tickets) resume: only for a browser whose resumed ClientHello was
+    /// captured and is what BoringSSL sends. Off unless the spec says so.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resumption: bool,
     /// Extensions without GREASE, `padding` or `pre_shared_key`, each at most once.
     pub extensions: Vec<Extension>,
 }

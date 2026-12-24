@@ -18,7 +18,7 @@ pub use driver::Driver;
 
 use body::BodyEvent;
 
-use crate::frame::StreamId;
+use crate::frame::{StreamId, Weight};
 use crate::{Error, Field, H2Spec};
 
 /// Field names no HTTP/2 message may carry (RFC 9113 section 8.2.2).
@@ -176,6 +176,10 @@ pub struct Request {
     pub headers: Vec<Field>,
     /// The body; empty sends `END_STREAM` on HEADERS.
     pub body: Bytes,
+    /// The weight its HEADERS carry in place of the spec's
+    /// [`headers_priority`](H2Spec::headers_priority), as Chromium weighs a script below a
+    /// page; `None` keeps the spec's.
+    pub weight: Option<Weight>,
 }
 
 impl Request {
@@ -194,6 +198,7 @@ impl Request {
             path: path.into(),
             headers: Vec::new(),
             body: Bytes::new(),
+            weight: None,
         }
     }
 

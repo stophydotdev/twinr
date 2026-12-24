@@ -14,13 +14,12 @@ use twinr_h2::hpack::{self, HpackError};
 pub use view::{Body, Frame, HeaderBlock, HeaderField, Priority, Representation, Setting};
 
 use crate::Error;
+use crate::answers::Answers;
 use crate::tls::Hex;
 
 /// The response header block: `:status: 200` from the static table, then `content-type` as a
 /// literal without indexing whose name is static entry 31.
 const RESPONSE_HEADERS: &[u8] = b"\x88\x0f\x10\x18text/html; charset=utf-8";
-const CLIENT_HINTS: &str = "sec-ch-ua-arch, sec-ch-ua-bitness, sec-ch-ua-full-version, sec-ch-ua-full-version-list, sec-ch-ua-model, sec-ch-ua-platform-version, sec-ch-ua-wow64, sec-ch-ua-form-factor, sec-ch-ua-form-factors";
-pub(crate) const PAGE: &[u8] = b"<!doctype html><title>twinr capture</title><p>Captured.</p>\n";
 
 const MAX_BYTES: usize = 1 << 16;
 const MAX_FRAMES: usize = 64;
@@ -69,10 +68,10 @@ impl Http2Capture {
 
 pub(crate) fn exchange(
     stream: &mut (impl Read + Write),
-    ask_client_hints: bool,
+    answers: Answers,
 ) -> (Vec<u8>, Result<(), Error>) {
     let mut client = Client::new();
-    let outcome = serve(stream, &mut client, &response_headers(ask_client_hints));
+    let outcome = serve(stream, &mut client, answers);
     let raw = if outcome.is_ok() {
         client.consumed()
     } else {
@@ -81,12 +80,10 @@ pub(crate) fn exchange(
     (raw.to_vec(), outcome)
 }
 
-fn response_headers(ask_client_hints: bool) -> Bytes {
+fn response_headers(answers: Answers) -> Bytes {
     let mut block = RESPONSE_HEADERS.to_vec();
-    if ask_client_hints {
-        for name in ["accept-ch", "critical-ch"] {
-            literal_without_indexing(&mut block, name, CLIENT_HINTS);
-        }
+    for (name, value) in answers.headers() {
+        literal_without_indexing(&mut block, name, value);
     }
     block.into()
 }
@@ -116,7 +113,7 @@ fn string_length(block: &mut Vec<u8>, length: usize) {
 fn serve(
     stream: &mut (impl Read + Write),
     client: &mut Client,
-    response: &Bytes,
+    answers: Answers,
 ) -> Result<(), Error> {
     send(stream, [frame::Frame::Settings(Vec::new())])?;
     loop {
@@ -127,14 +124,16 @@ fn serve(
                 let headers = Headers {
                     stream_id,
                     priority: None,
-                    block: response.clone(),
+                    block: response_headers(answers),
                     end_stream: false,
                     end_headers: true,
                     pad_len: None,
                 };
                 let page = Data {
                     stream_id,
-                    payload: Bytes::from_static(PAGE),
+                    payload: answers
+                        .page(client.sent(":path"), client.sent(":authority"))
+                        .into(),
                     end_stream: true,
                     pad_len: None,
                 };
@@ -214,6 +213,17 @@ impl Client {
             hpack: hpack::Decoder::new(4_096),
             open_block: None,
         }
+    }
+
+    /// The first request's header `name`, or nothing when it has none.
+    fn sent(&self, name: &str) -> &str {
+        let mut blocks = self
+            .frames
+            .iter()
+            .filter_map(|frame| frame.body.header_block());
+        let mut fields = blocks.next().into_iter().flat_map(|block| &block.fields);
+        let sent = fields.find(|field| field.name == name);
+        sent.map_or("", |sent| sent.value.as_str())
     }
 
     fn consumed(&self) -> &[u8] {

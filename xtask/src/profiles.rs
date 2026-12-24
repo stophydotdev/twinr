@@ -4,6 +4,7 @@ mod download;
 mod family;
 mod firefox;
 mod record;
+mod subresources;
 
 use std::io::Write;
 use std::ops::RangeInclusive;
@@ -18,7 +19,8 @@ use crate::Problems;
 
 const USAGE: &str = "usage: cargo xtask profiles [chrome|firefox|edge|brave|opera] <from>..=<to> (Chrome 100 or later, Firefox 115 or later)
        cargo xtask capture [chrome|firefox|edge|brave|opera] <major> <directory> [--headful]
-       cargo xtask land [chrome|firefox|edge|brave|opera] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>";
+       cargo xtask land [chrome|firefox|edge|brave|opera] <major> <directory holding linux/, windows/, macos/ and <os>-headful/>
+       cargo xtask subresources [chrome|edge|brave|opera] <from>..=<to>";
 const LINUX: &str = "linux";
 const HEADFUL: &str = "-headful";
 
@@ -103,6 +105,11 @@ pub(crate) fn land(args: &[String]) -> Result<(), Problems> {
         }
     }
     Ok(())
+}
+
+/// Adds to each release's profile how its pages fetch and load scripts, with golden captures.
+pub(crate) fn subresources(args: &[String]) -> Result<(), Problems> {
+    subresources::run(args)
 }
 
 fn parse(range: &str, oldest: u32) -> Option<RangeInclusive<u32>> {

@@ -976,6 +976,7 @@ name = "twinr"
 version = "0.2.0"
 dependencies = [
  "aho-corasick",
+ "boring",
  "brotli-decompressor",
  "bytes",
  "cookie",
@@ -994,6 +995,7 @@ dependencies = [
  "twinr-h2",
  "twinr-tls",
  "url",
+ "zlib-rs",
 ]
 
 [[package]]
