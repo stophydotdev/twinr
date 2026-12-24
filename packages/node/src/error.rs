@@ -43,6 +43,8 @@ pub enum ErrorCode {
     Checkpoint,
     NotCached,
     Blocked,
+    Upload,
+    UploadSpent,
     NoPage,
     NoSubresources,
     Cors,
@@ -124,6 +126,8 @@ fn describe(error: &twinr::Error) -> Option<(ErrorCode, Value)> {
         E::Checkpoint(_) => (C::Checkpoint, none),
         E::NotCached => (C::NotCached, none),
         E::Blocked => (C::Blocked, none),
+        E::Upload(_) => (C::Upload, none),
+        E::UploadSpent => (C::UploadSpent, none),
         E::NoPage => (C::NoPage, none),
         E::NoSubresources { persona } => (C::NoSubresources, json!({ "persona": persona })),
         E::Cors {

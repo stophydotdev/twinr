@@ -107,6 +107,31 @@ In Rust, pass the text to `.body(..)` and set `content-type` with `.header(..)`.
 
 All of these are sent as a page opened in a tab would send them. A page's own script sends a few other headers, and a strict site can tell the two apart. In Rust, you can [send the request as the page would](pages.md#send-a-pages-own-requests-in-rust).
 
+## Upload a large body, in Rust
+
+`.body_reader(source, length)` reads the body while it is sent, so a large file never sits in memory:
+
+```rust,no_run
+use tokio::io::AsyncRead;
+use twinr::{Response, Session};
+
+async fn upload(
+    session: &Session,
+    file: impl AsyncRead + Send + 'static,
+    length: u64,
+) -> Result<Response, twinr::Error> {
+    session
+        .request("PUT", "https://files.example/backup")
+        .body_reader(file, Some(length))
+        .send()
+        .await
+}
+```
+
+- The upload counts toward the request's `timeout`, which is 120 seconds unless you set it. Raise it with `.timeout(..)` for a large file.
+- The source is read once. If the connection breaks during the upload, twinr does not try again. A redirect that wants the body a second time fails with `Error::UploadSpent`.
+- Without a length, only a [page's fetch](pages.md#send-a-pages-own-requests-in-rust) can send it, and only over HTTP/2. Chrome has the same limits.
+
 ## Read the data behind a page
 
 Many pages load JSON and build themselves from it. Open the developer tools of your browser, find that request in the network tab, and ask for it directly:

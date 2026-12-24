@@ -27,6 +27,7 @@ mod settings;
 pub(crate) mod socks;
 mod subresources;
 mod tabs;
+mod uploads;
 mod websocket;
 
 use std::io::Read;

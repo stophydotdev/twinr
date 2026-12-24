@@ -44,6 +44,8 @@ export const {
   CheckpointError,
   NotCachedError,
   BlockedError,
+  UploadError,
+  UploadSpentError,
   NoPageError,
   NoSubresourcesError,
   CorsError,

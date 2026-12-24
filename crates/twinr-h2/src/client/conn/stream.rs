@@ -1,13 +1,12 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::super::tunnel::Pipe;
 use super::super::{Body, CONNECTION_SPECIFIC, Command, Open, Responder, Response, Wanted};
 use super::inbound::{CANCELLED, Inbound};
+use super::outbound::Outbound;
 use crate::frame::{Data, ErrorCode, MAX_31_BIT, StreamId, Weight, WindowIncrement};
 use crate::{Error, Field, WindowUpdatePercent};
 
@@ -43,23 +42,11 @@ pub(super) struct Stream {
     pub(super) pending: Bytes,
     /// Whether our side of the stream ends with `pending`.
     pub(super) ends: bool,
-    tunnel: Option<Outbound>,
+    pub(super) outbound: Option<Outbound>,
     pub(super) send_window: i64,
     pub(super) recv_window: RecvWindow,
     head_request: bool,
     weight: Option<Weight>,
-}
-
-/// The sending half of a tunnel's stream, which outlives the receiving one.
-struct Outbound {
-    max_data: u32,
-    pipe: Arc<Pipe>,
-}
-
-impl Drop for Outbound {
-    fn drop(&mut self) {
-        self.pipe.close();
-    }
 }
 
 /// The stream a request of `weight` depends on as Chromium's `Http2PriorityDependencies` picks it:
@@ -88,17 +75,11 @@ impl Stream {
         send_window: u32,
         recv_window: RecvWindow,
     ) -> Self {
-        let tunnel = match &wanted {
-            Wanted::Tunnel(opening) => Some(Outbound {
-                max_data: opening.max_data.get(),
-                pipe: Arc::clone(&opening.pipe),
-            }),
-            Wanted::Streamed(_) | Wanted::Buffered(..) => None,
-        };
+        let outbound = Outbound::new(request.upload, request.body.len(), &wanted);
         Self {
             remote: Remote::AwaitingHead(respond, wanted),
-            ends: tunnel.is_none(),
-            tunnel,
+            ends: outbound.is_none(),
+            outbound,
             head_request: request.method == "HEAD",
             weight: request.weight,
             pending: request.body,
@@ -115,45 +96,13 @@ impl Stream {
         matches!(&self.remote, Remote::Streaming(inbound) if inbound.is_buffered())
     }
 
-    pub(super) const fn is_tunnel(&self) -> bool {
-        self.tunnel.is_some()
+    pub(super) fn is_tunnel(&self) -> bool {
+        let outbound = self.outbound.as_ref();
+        outbound.is_some_and(|outbound| outbound.max_data.is_some())
     }
 
     pub(super) fn is_closed(&self) -> bool {
         self.ends && self.pending.is_empty() && matches!(self.remote, Remote::Closed)
-    }
-
-    pub(super) fn send_data(
-        &mut self,
-        stream_id: StreamId,
-        window: &mut i64,
-        max_frame_size: u32,
-    ) -> Option<Data> {
-        let max_data = self
-            .tunnel
-            .as_ref()
-            .map_or(max_frame_size, |tunnel| tunnel.max_data.min(max_frame_size));
-        let allowed = self.send_window.min(*window).min(i64::from(max_data));
-        let len = usize::try_from(allowed)
-            .unwrap_or(0)
-            .min(self.pending.len());
-        if len == 0 {
-            return None;
-        }
-        let payload = self.pending.split_to(len);
-        let sent = i64::try_from(len).unwrap_or(i64::MAX);
-        self.send_window -= sent;
-        *window -= sent;
-        if let Some(tunnel) = &self.tunnel {
-            tunnel.pipe.sent(len);
-        }
-        let end_stream = self.ends && self.pending.is_empty();
-        Some(Data {
-            stream_id,
-            payload,
-            end_stream,
-            pad_len: None,
-        })
     }
 
     pub(super) fn fail(self, error: Error) {

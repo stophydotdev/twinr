@@ -152,12 +152,16 @@ impl RequestBuilder {
         if let Some(sent) = page {
             sent.check(&inner.persona, (&self.method, &self.headers, &body))?;
         }
+        if let Some(upload) = &self.upload {
+            upload.check(&self.method, page)?;
+        }
         let kind = page.and_then(|sent| Some(sent.sent_by(&inner.persona)?.kind));
         let first = Hop {
             headers: overridden(checked(self.headers, inner, kind)?, overrides)?,
             method: self.method,
             url: self.url?,
             body,
+            upload: self.upload,
         };
         let proxy = match self.proxy {
             Some(chosen) => chosen?,

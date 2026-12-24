@@ -148,6 +148,11 @@ impl fmt::Debug for Session {
 
 /// The `content-length` of a request that has a body or whose method calls for one.
 fn content_length(hop: &Hop) -> Option<Field> {
+    if let Some(upload) = &hop.upload {
+        return upload
+            .len
+            .map(|len| Field::new("content-length", len.to_string()));
+    }
     let sized = !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT");
     sized.then(|| Field::new("content-length", hop.body.len().to_string()))
 }
@@ -212,14 +217,20 @@ impl Inner {
                 let headers = placed(headers);
                 track.sent(&headers);
                 let hints = hint_names(&headers);
+                let (writer, uploading) = hop.upload.as_ref().map(|_| twinr_h2::upload()).unzip();
                 let request = Request {
                     headers,
+                    upload: uploading,
                     body: hop.body.clone(),
                     weight: page.map(|page| page.kind.weight),
                     ..Request::new(hop.method.clone(), "https", authority, path)
                 };
                 let charge = charged.map(Charged::h2);
-                let response = line.send(request, (max_body, charge), sent).await?;
+                let answering = line.send(request, (max_body, charge), sent);
+                let response = match (&hop.upload, writer) {
+                    (Some(upload), Some(writer)) => upload.beside(writer, answering).await?,
+                    _ => answering.await?,
+                };
                 return Ok(Exchanged {
                     response: response.into(),
                     hints,
@@ -246,12 +257,21 @@ async fn over_http1(
     (conn, lease): (http1::Conn, Lease),
     (track, sent): (&Track, &mut Option<Instant>),
 ) -> Result<Exchanged, Error> {
+    let upload = hop.upload.as_ref();
+    if upload.is_some_and(|upload| upload.len.is_none()) {
+        let reason = "a body of unknown length goes only over HTTP/2, as Chrome has it";
+        return Err(Error::Conflict(reason.to_owned()));
+    }
     let request = http1::encode(&hop.method, path, headers, &hop.body)?;
     track.sent(headers);
     *sent = Some(Instant::now());
     let park = Box::new(move |parked| lease.put(parked));
-    let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
-    let (head, body) = exchanged.map_err(Error::H1)?;
+    let (head, body) = if let Some(body) = upload {
+        body.over_http1(conn, (&request, park)).await?
+    } else {
+        let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
+        exchanged.map_err(Error::H1)?
+    };
     let response = Answer {
         status: head.status,
         headers: head.fields(),

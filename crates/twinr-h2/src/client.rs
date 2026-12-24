@@ -4,6 +4,7 @@ mod driver;
 mod shared;
 mod slot;
 mod tunnel;
+mod upload;
 
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ use tokio::sync::mpsc;
 pub use body::{Body, Response};
 pub use driver::Driver;
 pub use tunnel::Tunnel;
+pub use upload::{Upload, Uploading, upload};
 
 use body::BodyEvent;
 use shared::Shared;
@@ -206,8 +208,10 @@ pub struct Request {
     pub path: Bytes,
     /// Header fields, sent in this order.
     pub headers: Vec<Field>,
-    /// The body; empty sends `END_STREAM` on HEADERS.
+    /// The body; empty sends `END_STREAM` on HEADERS, unless there is an `upload`.
     pub body: Bytes,
+    /// A body still to come after `body`, from [`upload`].
+    pub upload: Option<Uploading>,
     /// The weight its HEADERS carry in place of the spec's
     /// [`headers_priority`](H2Spec::headers_priority), as Chromium weighs a script below a
     /// page; `None` keeps the spec's.
@@ -230,6 +234,7 @@ impl Request {
             path: path.into(),
             headers: Vec::new(),
             body: Bytes::new(),
+            upload: None,
             weight: None,
         }
     }
@@ -246,6 +251,10 @@ impl Request {
     pub fn with_body(mut self, body: impl Into<Bytes>) -> Self {
         self.body = body.into();
         self
+    }
+
+    fn is_bare(&self) -> bool {
+        self.body.is_empty() && self.upload.is_none()
     }
 
     fn validate(&self) -> Result<(), Error> {

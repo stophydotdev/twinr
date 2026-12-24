@@ -432,6 +432,31 @@ In Rust, pass the text to `.body(..)` and set `content-type` with `.header(..)`.
 
 All of these are sent as a page opened in a tab would send them. A page's own script sends a few other headers, and a strict site can tell the two apart. In Rust, you can [send the request as the page would](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#send-a-pages-own-requests-in-rust).
 
+## Upload a large body, in Rust
+
+`.body_reader(source, length)` reads the body while it is sent, so a large file never sits in memory:
+
+```rust,no_run
+use tokio::io::AsyncRead;
+use twinr::{Response, Session};
+
+async fn upload(
+    session: &Session,
+    file: impl AsyncRead + Send + 'static,
+    length: u64,
+) -> Result<Response, twinr::Error> {
+    session
+        .request("PUT", "https://files.example/backup")
+        .body_reader(file, Some(length))
+        .send()
+        .await
+}
+```
+
+- The upload counts toward the request's `timeout`, which is 120 seconds unless you set it. Raise it with `.timeout(..)` for a large file.
+- The source is read once. If the connection breaks during the upload, twinr does not try again. A redirect that wants the body a second time fails with `Error::UploadSpent`.
+- Without a length, only a [page's fetch](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#send-a-pages-own-requests-in-rust) can send it, and only over HTTP/2. Chrome has the same limits.
+
 ## Read the data behind a page
 
 Many pages load JSON and build themselves from it. Open the developer tools of your browser, find that request in the network tab, and ask for it directly:
@@ -1202,6 +1227,7 @@ When you send a request:
 | `Cors` | A page may not read what [another origin answered](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#send-a-pages-own-requests-in-rust). Rust only |
 | `NotCached` | [`OnlyIfCached`](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#keep-responses-in-a-cache-in-rust) asked for what the cache does not hold. Rust only |
 | `Blocked` | [`intercept`](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#watch-block-or-answer-requests-in-rust) blocked the request. Rust only |
+| `Upload`, `UploadSpent` | The source of a [`body_reader`](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#upload-a-large-body-in-rust) failed or was too short, or a redirect asked for it a second time. Rust only |
 | `NoPage`, `NoSubresources` | A [page's request](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#send-a-pages-own-requests-in-rust) had no open page, or the browser cannot send one. Rust only |
 | `Json` | A value given to `.json(..)` did not serialize. Rust only |
 | `WebSocket` | A [WebSocket](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#open-a-websocket-in-rust) did not open, or failed. Rust only |
@@ -1334,7 +1360,7 @@ What you may notice:
 - **A request ends after 120 seconds** unless you set `timeout`. requests waits for ever.
 - **Failed connections are [tried again](https://github.com/stophydotdev/twinr/blob/main/docs/guide/errors.md#retries),** up to 2 times. `retries=0` turns that off.
 - **Certificates are always checked.** There is no `verify=False`.
-- **No file uploads or HTTP/3.** [Streaming](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#open-a-websocket-in-rust) are in the Rust crate only.
+- **No upload forms (`multipart/form-data`) or HTTP/3.** [Streaming](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust) and [WebSockets](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#open-a-websocket-in-rust) are in the Rust crate only.
 
 ## From fetch, axios or got
 

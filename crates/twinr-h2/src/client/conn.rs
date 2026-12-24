@@ -1,6 +1,7 @@
 mod control;
 pub(super) mod idle;
 mod inbound;
+mod outbound;
 mod partial;
 mod recv;
 mod send;
@@ -13,7 +14,7 @@ use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
 use super::shared::Shared;
-use super::{BodyEvent, Command, Open, Request, Responder, Wanted};
+use super::{BodyEvent, Command, Open, Request, Responder, Uploading, Wanted};
 use crate::frame::{
     ErrorCode, Frame, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Priority, Reset, SettingId,
     StreamId, Weight, WindowIncrement, WindowUpdate, encode_field_block,
@@ -176,12 +177,15 @@ impl Conn {
             stream_id,
             priority: self.priority(open.request.weight),
             block: self.encode_head(&open.request, protocol),
-            end_stream: open.request.body.is_empty() && protocol.is_none(),
+            end_stream: open.request.is_bare() && protocol.is_none(),
             end_headers: true,
             pad_len: None,
         };
         encode_field_block(&mut self.out, &headers, self.peer_max_frame_size);
         let recv_window = RecvWindow::new(self.local_initial_window, self.window_update_percent);
+        if let Some(Uploading(upload)) = &open.request.upload {
+            upload.0.open(stream_id, self.commands.clone());
+        }
         let stream = Stream::new(open, self.peer_initial_window, recv_window);
         self.streams.insert(stream_id, stream);
     }

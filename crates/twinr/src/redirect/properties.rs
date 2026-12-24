@@ -71,6 +71,7 @@ proptest! {
             url: Url::parse(&format!("{from}/start")).unwrap(),
             headers: headers.clone(),
             body: Bytes::from_static(b"body"),
+            upload: None,
         };
         let response = [Field::new("location", location)];
         let marked = [MARKED.to_owned()];
