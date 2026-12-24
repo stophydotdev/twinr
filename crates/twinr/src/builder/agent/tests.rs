@@ -23,7 +23,7 @@ fn a_user_agent_builds_the_session_of_its_persona() {
 
 #[test]
 fn a_user_agent_with_another_identity_or_hints_without_one_conflict() {
-    let conflicts = [
+    let conflicts = vec![
         Session::builder()
             .user_agent(CHROME_159)
             .browser(Browser::Chrome),
