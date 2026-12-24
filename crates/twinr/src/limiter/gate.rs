@@ -237,3 +237,6 @@ impl Round {
         }
     }
 }
+
+#[cfg(test)]
+mod properties;
