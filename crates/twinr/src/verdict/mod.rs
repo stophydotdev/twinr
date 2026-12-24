@@ -6,6 +6,8 @@ mod table;
 pub(crate) mod text;
 
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod tests;
 
 use std::time::{Duration, SystemTime};
