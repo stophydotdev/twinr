@@ -8,6 +8,7 @@ mod subresources;
 pub(crate) mod third_party;
 mod tls;
 mod websocket;
+mod websocket_h2;
 
 use std::future::Future;
 use std::pin::Pin;

@@ -100,6 +100,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Future for Driver<T> {
         driver.deferred = false;
         driver.frames_left = FRAMES_PER_POLL;
         while !driver.is_closing() && driver.frames_left > 0 && driver.step(cx) {}
+        driver.conn.note_idle();
         if !driver.is_closing() && driver.frames_left == 0 {
             cx.waker().wake_by_ref();
         }
@@ -175,10 +176,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Driver<T> {
         true
     }
 
-    /// Frees the buffers of a connection with no request open; one with requests keeps them for
-    /// its next read.
+    /// Frees the buffers of a connection with no request open but tunnels; one with requests
+    /// keeps them for its next read.
     fn release_idle_buffers(&mut self) {
-        if self.conn.is_idle() && self.read_buf.is_empty() {
+        if self.conn.only_tunnels() && self.read_buf.is_empty() {
             self.read_buf = BytesMut::new();
             self.conn.release_buffers();
         }

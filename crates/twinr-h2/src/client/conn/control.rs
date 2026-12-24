@@ -38,6 +38,10 @@ impl Conn {
             SettingId::MAX_CONCURRENT_STREAMS => self.peer_max_concurrent = value,
             SettingId::INITIAL_WINDOW_SIZE => return self.set_peer_initial_window(value),
             SettingId::MAX_FRAME_SIZE => self.peer_max_frame_size = value,
+            SettingId::ENABLE_CONNECT_PROTOCOL if value == 0 && self.shared.tunnels() => {
+                return Err(protocol("extended CONNECT allowed, then not"));
+            }
+            SettingId::ENABLE_CONNECT_PROTOCOL => self.shared.allow_tunnels(value == 1),
             _ => {}
         }
         Ok(())

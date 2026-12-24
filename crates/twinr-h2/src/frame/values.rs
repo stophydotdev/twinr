@@ -122,6 +122,8 @@ impl ErrorCode {
     pub const COMPRESSION_ERROR: Self = Self(0x9);
     /// The peer is generating excessive load.
     pub const ENHANCE_YOUR_CALM: Self = Self(0xb);
+    /// The peer wants HTTP/1.1 for this request.
+    pub const HTTP_1_1_REQUIRED: Self = Self(0xd);
 }
 
 impl fmt::Debug for ErrorCode {

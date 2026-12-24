@@ -1,9 +1,13 @@
+use std::sync::Arc;
+
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
 use super::super::Charge;
 use super::super::body::{BodyEvent, Events, Whole};
 use super::super::slot;
+use super::super::tunnel::Pipe;
+use super::super::{Opening, Wanted};
 use super::stream::{StreamError, malformed};
 use crate::frame::ErrorCode;
 use crate::{Error, Field};
@@ -26,6 +30,7 @@ pub(super) struct Inbound {
 enum Sink {
     Streaming(Held),
     Buffered(Box<Buffer>),
+    Tunnel(Arc<Pipe>),
 }
 
 /// A streamed body's channel, and what arrived for it since the connection last handed it over:
@@ -81,15 +86,12 @@ impl Buffer {
 }
 
 impl Inbound {
-    /// A sink for the body, buffered up to `buffer` bytes when set, and the receiving end the
-    /// response's [`Body`](super::super::Body) reads.
-    pub(super) fn new(
-        buffer: Option<usize>,
-        remaining: Option<u64>,
-        charge: Option<Charge>,
-    ) -> (Self, Events) {
-        let (sink, events) = match buffer {
-            None => {
+    /// A sink for the body as it is `wanted`, and the receiving end the response's
+    /// [`Body`](super::super::Body) reads.
+    pub(super) fn new(wanted: Wanted, remaining: Option<u64>) -> (Self, Events) {
+        let (sink, events) = match wanted {
+            Wanted::Tunnel(Opening { pipe, .. }) => (Sink::Tunnel(pipe), Events::Tunnel),
+            Wanted::Streamed => {
                 let (events, listener) = mpsc::unbounded_channel();
                 let held = Held {
                     events,
@@ -98,7 +100,7 @@ impl Inbound {
                 };
                 (Sink::Streaming(held), Events::Streaming(listener))
             }
-            Some(limit) => {
+            Wanted::Buffered(limit, charge) => {
                 let (done, listener) = slot::channel();
                 let collected = Box::new(Buffer {
                     whole: Bytes::new(),
@@ -140,6 +142,10 @@ impl Inbound {
                 held.hold(chunk);
                 return Ok(());
             }
+            Sink::Tunnel(pipe) => {
+                pipe.push(&chunk);
+                return Ok(());
+            }
             Sink::Buffered(buffer) => buffer,
         };
         buffer.done.arrived();
@@ -178,7 +184,7 @@ impl Inbound {
     pub(super) fn flush(&mut self) -> Result<(), StreamError> {
         match &mut self.sink {
             Sink::Streaming(held) => held.flush(),
-            Sink::Buffered(_) => Ok(()),
+            Sink::Buffered(_) | Sink::Tunnel(_) => Ok(()),
         }
     }
 
@@ -192,6 +198,7 @@ impl Inbound {
                 let body = buffer.body();
                 drop(buffer.done.send(Ok(Whole { body, trailers })));
             }
+            Sink::Tunnel(pipe) => pipe.end(),
         }
     }
 
@@ -202,6 +209,7 @@ impl Inbound {
                 drop(held.events.send(BodyEvent::Failed(error)));
             }
             Sink::Buffered(buffer) => drop(buffer.done.send(Err(error))),
+            Sink::Tunnel(pipe) => pipe.fail(error),
         }
     }
 }
@@ -210,6 +218,7 @@ impl Inbound {
 mod tests {
     use bytes::{Bytes, BytesMut};
 
+    use super::super::super::Wanted;
     use super::super::super::body::{Events, Whole};
     use super::{COPY_BELOW, Inbound};
     use crate::Error;
@@ -234,7 +243,7 @@ mod tests {
             seen.lock().unwrap().push(bytes);
             bytes < 10
         }));
-        let (mut inbound, _events) = Inbound::new(Some(1 << 20), None, Some(charge));
+        let (mut inbound, _events) = Inbound::new(Wanted::Buffered(1 << 20, Some(charge)), None);
         inbound.push(Bytes::from_static(b"abc")).unwrap();
         inbound.push(Bytes::from_static(b"de")).unwrap();
         let refused = inbound.push(Bytes::from(vec![0; 10]));
@@ -247,7 +256,7 @@ mod tests {
 
     #[test]
     fn a_buffered_body_notes_when_bytes_last_arrived_before_it_is_whole() {
-        let (mut inbound, events) = Inbound::new(Some(1 << 20), None, None);
+        let (mut inbound, events) = Inbound::new(Wanted::Buffered(1 << 20, None), None);
         let Events::Buffered(whole) = &events else {
             panic!("not buffered");
         };
@@ -262,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_large_body_in_one_frame_is_handed_over_without_a_copy() {
-        let (mut inbound, events) = Inbound::new(Some(1 << 20), None, None);
+        let (mut inbound, events) = Inbound::new(Wanted::Buffered(1 << 20, None), None);
         let frame = Bytes::from(vec![1; COPY_BELOW]);
         inbound.count(frame.len(), true).unwrap();
         inbound.push(frame.clone()).unwrap();
@@ -280,7 +289,7 @@ mod tests {
             let mut read = BytesMut::with_capacity(16 * 1024);
             let capacity = read.capacity();
             read.extend_from_slice(&PAYLOAD);
-            let (mut inbound, events) = Inbound::new(Some(1 << 20), None, None);
+            let (mut inbound, events) = Inbound::new(Wanted::Buffered(1 << 20, None), None);
             inbound.push(read.split().freeze()).unwrap();
             held.push(finish(inbound, events));
             pinned += capacity * usize::from(!read.try_reclaim(capacity));
@@ -291,7 +300,7 @@ mod tests {
 
     #[test]
     fn frames_are_joined_in_order_into_one_buffer() {
-        let (mut inbound, events) = Inbound::new(Some(1 << 20), Some(9), None);
+        let (mut inbound, events) = Inbound::new(Wanted::Buffered(1 << 20, None), Some(9));
         for frame in ["abc", "", "de", "fghi"] {
             inbound.count(frame.len(), frame == "fghi").unwrap();
             inbound.push(Bytes::from(frame)).unwrap();
@@ -301,7 +310,7 @@ mod tests {
 
     #[test]
     fn the_limit_admits_its_last_byte_and_refuses_the_next() {
-        let (mut inbound, events) = Inbound::new(Some(4), None, None);
+        let (mut inbound, events) = Inbound::new(Wanted::Buffered(4, None), None);
         inbound.push(Bytes::from("ab")).unwrap();
         inbound.push(Bytes::from("cd")).unwrap();
         let (code, error) = inbound.push(Bytes::from("e")).unwrap_err();
@@ -312,7 +321,8 @@ mod tests {
 
     #[test]
     fn a_declared_length_reserves_at_most_a_mebibyte() {
-        let (mut inbound, _events) = Inbound::new(Some(usize::MAX), Some(u64::MAX), None);
+        let (mut inbound, _events) =
+            Inbound::new(Wanted::Buffered(usize::MAX, None), Some(u64::MAX));
         for frame in ["ab", "cd"] {
             inbound.count(frame.len(), false).unwrap();
             inbound.push(Bytes::from(frame)).unwrap();

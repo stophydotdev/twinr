@@ -1,13 +1,15 @@
 mod body;
 mod conn;
 mod driver;
+mod shared;
 mod slot;
+mod tunnel;
 
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -15,8 +17,11 @@ use tokio::sync::mpsc;
 
 pub use body::{Body, Response};
 pub use driver::Driver;
+pub use tunnel::Tunnel;
 
 use body::BodyEvent;
+use shared::Shared;
+use tunnel::Opening;
 
 use crate::frame::{StreamId, Weight};
 use crate::{Error, Field, H2Spec};
@@ -37,16 +42,16 @@ const CONNECTION_SPECIFIC: [&[u8]; 5] = [
 /// lists them, then the HEADERS of any request already sent.
 pub fn connect<T: AsyncRead + AsyncWrite + Unpin>(io: T, spec: &H2Spec) -> (Client, Driver<T>) {
     let (commands, receiver) = mpsc::unbounded_channel();
-    let open = Arc::new(AtomicBool::new(true));
-    let conn = conn::Conn::new(spec, commands.downgrade(), Arc::clone(&open));
-    (Client { commands, open }, Driver::new(io, conn, receiver))
+    let shared = Arc::new(Shared::new());
+    let conn = conn::Conn::new(spec, commands.downgrade(), Arc::clone(&shared));
+    (Client { commands, shared }, Driver::new(io, conn, receiver))
 }
 
 /// A handle to one connection. Clone it freely and share it across threads.
 #[derive(Clone, Debug)]
 pub struct Client {
     commands: mpsc::UnboundedSender<Command>,
-    open: Arc<AtomicBool>,
+    shared: Arc<Shared>,
 }
 
 impl Client {
@@ -60,7 +65,7 @@ impl Client {
     /// [`Error::InvalidRequest`] before anything is sent, [`Error::Refused`] when the
     /// connection takes no new streams, and otherwise whatever ended the stream or connection.
     pub async fn send(&self, request: Request) -> Result<Response, Error> {
-        self.open(request, None, None).await
+        self.open(request, Wanted::Streamed).await
     }
 
     /// Sends `request` like [`Client::send`], but the connection collects the body itself and
@@ -73,7 +78,7 @@ impl Client {
     /// As [`Client::send`]; reading the body fails with [`Error::BodyTooLarge`] once it grows
     /// past `limit` bytes, after the stream is reset with CANCEL.
     pub async fn send_buffered(&self, request: Request, limit: usize) -> Result<Response, Error> {
-        self.open(request, Some(limit), None).await
+        self.open(request, Wanted::Buffered(limit, None)).await
     }
 
     /// Sends `request` like [`Client::send_buffered`], and has the connection call `charge`
@@ -90,22 +95,17 @@ impl Client {
         limit: usize,
         charge: Charge,
     ) -> Result<Response, Error> {
-        self.open(request, Some(limit), Some(charge)).await
+        self.open(request, Wanted::Buffered(limit, Some(charge)))
+            .await
     }
 
-    async fn open(
-        &self,
-        request: Request,
-        buffer: Option<usize>,
-        charge: Option<Charge>,
-    ) -> Result<Response, Error> {
+    async fn open(&self, request: Request, wanted: Wanted) -> Result<Response, Error> {
         request.validate()?;
         let (respond, response) = slot::channel();
         let open = Box::new(Open {
             request,
             respond,
-            buffer,
-            charge,
+            wanted,
         });
         let sent = self.commands.send(Command::Open(open));
         sent.map_err(|_| Error::Refused)?;
@@ -119,7 +119,14 @@ impl Client {
     /// connection failed, stream ids ran out or the driver stopped.
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.open.load(Ordering::Relaxed) && !self.commands.is_closed()
+        self.shared.is_open() && !self.commands.is_closed()
+    }
+
+    /// When the connection's last stream closed, or the connection was made; `None` while any
+    /// stream is open, a [`Tunnel`]'s included.
+    #[must_use]
+    pub fn idle_since(&self) -> Option<Instant> {
+        self.shared.idle_since()
     }
 }
 
@@ -136,6 +143,8 @@ impl Drop for Waiting<'_> {
 enum Command {
     Open(Box<Open>),
     Release(StreamId, usize),
+    Consumed(StreamId, usize),
+    Upload(StreamId, Bytes, bool),
     Dropped(StreamId, Option<mpsc::UnboundedReceiver<BodyEvent>>),
     Cancelled,
 }
@@ -143,8 +152,14 @@ enum Command {
 struct Open {
     request: Request,
     respond: Responder,
-    buffer: Option<usize>,
-    charge: Option<Charge>,
+    wanted: Wanted,
+}
+
+/// How the response's bytes reach whoever asked for them.
+enum Wanted {
+    Streamed,
+    Buffered(usize, Option<Charge>),
+    Tunnel(Opening),
 }
 
 /// Called with the length of each DATA payload of a buffered body as it arrives; `false`
@@ -161,7 +176,8 @@ type Responder = slot::Sender<Result<Response, Error>>;
 
 /// A request: the values of the four pseudo-headers, the header fields in the exact order
 /// they go out, and a body. The persona's [`PseudoOrder`](crate::PseudoOrder) places the
-/// pseudo-headers. CONNECT, which omits `:scheme` and `:path`, is not supported.
+/// pseudo-headers. The `CONNECT` that omits `:scheme` and `:path`
+/// is not supported; [`Client::open_tunnel`] sends the extended one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     /// `:method`.

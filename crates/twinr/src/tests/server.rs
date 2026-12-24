@@ -98,6 +98,8 @@ pub(crate) enum Quirk {
     SilentFirst,
     /// The first connection's SETTINGS allow no concurrent streams.
     ZeroStreamsFirst,
+    /// Allows extended `CONNECT`, each taken by [`Server::connect`], and speaks HTTP/1.1 too.
+    Tunnels,
 }
 
 pub(crate) struct Server {
@@ -116,6 +118,7 @@ struct Shared {
     resumed: Mutex<Vec<bool>>,
     connections: AtomicUsize,
     open: AtomicUsize,
+    connects: Connects,
 }
 
 impl Server {
@@ -162,10 +165,15 @@ impl Server {
         acceptor
             .set_private_key(&PKey::private_key_from_pkcs8(key).unwrap())
             .unwrap();
-        let alpn: &[u8] = if quirk == Quirk::Http1 {
-            b"\x08http/1.1"
-        } else {
-            b"\x02h2"
+        let alpn: &[u8] = match quirk {
+            Quirk::Http1 => b"\x08http/1.1",
+            Quirk::Tunnels => b"\x02h2\x08http/1.1",
+            Quirk::None
+            | Quirk::Plain
+            | Quirk::GoAway
+            | Quirk::AbortSecond
+            | Quirk::SilentFirst
+            | Quirk::ZeroStreamsFirst => b"\x02h2",
         };
         acceptor.set_alpn_select_callback(move |_, offered| {
             select_next_proto(alpn, offered).ok_or(AlpnError::NOACK)
@@ -184,6 +192,7 @@ impl Server {
             resumed: Mutex::default(),
             connections: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            connects: Connects::new(),
         });
         let server = Self {
             port,
@@ -280,10 +289,17 @@ async fn serve(tcp: TcpStream, shared: &Arc<Shared>) {
     if shared.quirk == Quirk::ZeroStreamsFirst && first {
         builder.max_concurrent_streams(0);
     }
+    if shared.quirk == Quirk::Tunnels {
+        builder.enable_connect_protocol();
+    }
     let mut connection = builder.handshake(tls).await.unwrap();
     let mut requests = 0;
     while let Some(Ok((request, respond))) = connection.accept().await {
         requests += 1;
+        if request.method() == http::Method::CONNECT {
+            shared.connects.sent.send((request, respond)).unwrap();
+            continue;
+        }
         if shared.quirk == Quirk::AbortSecond && requests == 2 {
             return;
         }
@@ -346,5 +362,8 @@ async fn answer(
     }
 }
 
+mod connects;
 mod http1;
+pub(crate) use connects::Connect;
+use connects::Connects;
 pub(crate) use http1::Proxy;
