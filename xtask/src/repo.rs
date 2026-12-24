@@ -8,6 +8,7 @@ use crate::Problems;
 const MAX_TOKENS: usize = 3_000;
 const AGENTS_MAX_TOKENS: usize = 1_000;
 const BYTES_PER_TOKEN: usize = 4;
+const GENERATED_GUIDE: &str = "llms-full.txt";
 const UNSAFE_HOME: &str = "crates/twinr-tls/src/ffi.rs";
 const UNSAFE_SUBMODULES: &str = "crates/twinr-tls/src/ffi/";
 
@@ -47,6 +48,9 @@ fn check_file(path: &str) -> Problems {
 }
 
 fn oversized(path: &str, bytes: usize) -> Option<String> {
+    if path == GENERATED_GUIDE {
+        return None;
+    }
     let tokens = bytes / BYTES_PER_TOKEN;
     let (limit, advice) = if path == "AGENTS.md" {
         (
@@ -157,5 +161,6 @@ mod tests {
         assert!(oversized("a.rs", 12_004).is_some());
         assert!(oversized("AGENTS.md", 4_000).is_none());
         assert!(oversized("AGENTS.md", 4_004).is_some());
+        assert!(oversized("llms-full.txt", 65_000).is_none());
     }
 }
