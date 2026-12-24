@@ -154,12 +154,12 @@ impl Inbound {
         {
             return Err((ErrorCode::CANCEL, Error::BodyTooLarge(buffer.limit)));
         }
-        if held == 0 {
+        let expected = self.remaining.and_then(|left| usize::try_from(left).ok());
+        if held == 0 && expected.is_none_or(|left| left == 0) {
             buffer.whole = chunk;
             return Ok(());
         }
         if buffer.pieces.is_empty() {
-            let expected = self.remaining.and_then(|left| usize::try_from(left).ok());
             let room = buffer.limit - held - chunk.len();
             let expected = expected.unwrap_or(0).min(room).min(MAX_PRESIZE);
             buffer.pieces.reserve(held + chunk.len() + expected);
