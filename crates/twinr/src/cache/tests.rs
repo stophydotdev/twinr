@@ -35,7 +35,14 @@ fn entry(status: u16, headers: &str, body: &'static [u8]) -> Entry {
 
 fn key(path: &str) -> Key {
     let url = Url::parse(&format!("https://user:pass@example.com{path}#part")).unwrap();
-    Key::of(&url, &[], None, None).unwrap()
+    let sites = (String::new(), String::new());
+    Key {
+        url: address(&url),
+        sites,
+        framed: false,
+        crossed: false,
+        anonymous: false,
+    }
 }
 
 /// The path of every request `server` saw.
@@ -198,4 +205,5 @@ fn a_response_still_loading_when_its_url_is_invalidated_is_not_kept() {
 
 mod isolation;
 mod modes;
+mod pages;
 mod served;

@@ -9,8 +9,9 @@ use url::{Position, Url};
 
 use crate::budget::{BodyBudget, Charged, Reservation};
 use crate::builder::{Limits, SessionBuilder, Templates};
-use crate::cache::{Cache, Placed};
+use crate::cache::Cache;
 use crate::cookies::{Cookie, Jar};
+use crate::cors::Leaves;
 use crate::error::Error;
 use crate::hints::{AcceptCh, is_client_hint, send_late};
 use crate::http1;
@@ -24,6 +25,7 @@ use crate::request::RequestBuilder;
 use crate::resolver::Names;
 use crate::response::{Answer, Body};
 use crate::site::is_trustworthy;
+use crate::subresource::framed;
 use line::Line;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
@@ -56,6 +58,7 @@ pub(crate) struct Inner {
     pub(crate) pool: Pool,
     pub(crate) tickets: TicketCache,
     pub(crate) hints: AcceptCh,
+    pub(crate) leaves: Leaves,
     pub(crate) redirects: crate::RedirectPolicy,
     pub(crate) sensitive_headers: Vec<String>,
 }
@@ -82,9 +85,8 @@ impl Session {
 
     /// A session with its own empty cookie jar, and its own empty
     /// [`cache`](SessionBuilder::cache) when this one has a cache, that shares everything else
-    /// with this one: the
-    /// persona, connections, TLS tickets, proxy, resolver, limits, body budget, limiter and client
-    /// hint memory.
+    /// with this one: the persona, connections, TLS tickets, proxy, resolver, limits, body budget,
+    /// limiter, client hint memory and the leave CORS preflights were given.
     /// Cookies either one keeps, by `set-cookie` or [`import_cookies`](Self::import_cookies), are
     /// never sent by the other, so independent callers can share warm connections without sharing
     /// cookies.
@@ -159,7 +161,9 @@ impl Inner {
         let Outgoing {
             mut fields,
             hints_late,
-            subresource,
+            page,
+            framed: frame,
+            private,
             max_body,
             proxy,
             charged,
@@ -170,32 +174,33 @@ impl Inner {
         let route = Route {
             origin,
             proxy: proxy.cloned(),
+            private,
         };
         let line = self.line(&route, &hop.url).await?;
         progress.connection = Some(line.connection());
-        let page = subresource.and_then(|request| request.sent_by(&self.persona));
-        let framed = if page.is_some() {
+        let late = if page.is_some() || frame.is_some() {
             Vec::new()
         } else {
             self.hints.frame_fields(&hop.url, &self.persona, &fields)
         };
-        let late: Vec<Bytes> = framed.iter().map(|field| field.name.clone()).collect();
-        fields.extend(framed);
+        fields.extend(late.iter().cloned());
         if !hop.body.is_empty() || matches!(hop.method.as_str(), "POST" | "PUT") {
             fields.push(Field::new("content-length", hop.body.len().to_string()));
         }
         let (authority, path) = pseudo_headers(&hop.url);
-        let is_late =
-            |field: &Field| is_client_hint(field) && (hints_late || late.contains(&field.name));
+        let is_late = |field: &Field| {
+            is_client_hint(field) && (hints_late || late.iter().any(|late| late.name == field.name))
+        };
         let navigation = self.navigation_template(&hop.method);
         let placed = |headers| placed.among(headers, self.reloads_first());
         let (conn, lease) = match line {
             Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
-                let headers = match page {
+                let mut headers = match page {
                     Some(page) => page.h2(navigation, fields),
                     None => send_late(http1::ordered(navigation, &[], fields), is_late),
                 };
+                framed(&self.persona, None, (&mut headers, frame));
                 let headers = placed(headers);
                 let hints = hint_names(&headers);
                 let request = Request {
@@ -214,10 +219,12 @@ impl Inner {
         };
         fields.push(Field::new("host", authority));
         let template = self.http1_template(&hop.method, &hop.url, &route.origin)?;
-        let headers = match page {
-            Some(page) => page.http1(is_trustworthy(&hop.url), template, fields),
+        let trustworthy = is_trustworthy(&hop.url);
+        let mut headers = match page {
+            Some(page) => page.http1(trustworthy, template, fields),
             None => send_late(http1::ordered(template, navigation, fields), is_late),
         };
+        framed(&self.persona, Some(trustworthy), (&mut headers, frame));
         let headers = placed(headers);
         let request = http1::encode(&hop.method, &path, &headers, &hop.body)?;
         *sent = Some(Instant::now());

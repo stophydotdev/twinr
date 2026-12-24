@@ -14,7 +14,13 @@ const FIRST_HEADLESS_NEW: u32 = 109;
 const PLAIN_HOST: &str = "h1.test";
 /// The other site a page that shows its subresources reaches.
 const CROSS_HOST: &str = "cross.test";
-const LOADED_LAST: [&str; 3] = ["/script", "/cross-script", "/async-script"];
+const LOADED_LAST: [&str; 5] = [
+    "/beacon",
+    "/cross-beacon",
+    "/nested-get",
+    "/frame-post",
+    "/cross-frame-post",
+];
 /// Firefox's preferences for a capture: `h1.test` resolves to this machine, a plain `http`
 /// address stays plain, and no first-run page opens beside the capture. None changes what Firefox
 /// sends the capture server.

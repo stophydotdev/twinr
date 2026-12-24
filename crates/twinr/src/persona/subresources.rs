@@ -5,7 +5,8 @@ use twinr_h2::frame::Weight;
 use super::{CREDENTIALS, HeaderTemplates};
 use crate::http1::is_token;
 
-/// How a browser sends the requests an open page makes: its `fetch()` calls and script loads.
+/// How a browser sends the requests an open page makes: its `fetch()` calls, what it loads, and the
+/// frames in it.
 ///
 /// A header's value comes from the request, or the kind's `defaults`, or else the navigation
 /// template of the same protocol, which holds the browser's identity.
@@ -18,8 +19,24 @@ pub struct Subresources {
     pub script: SubresourceKind,
     /// A classic script that does not block it: `async`, `defer` or inserted by another script.
     pub async_script: SubresourceKind,
-    /// What a request to another site adds when it may carry cookies.
+    /// A module script, whether a `<script type=module>`, an `import` or a `modulepreload`.
+    pub module: SubresourceKind,
+    /// A stylesheet that blocks rendering.
+    pub style: SubresourceKind,
+    /// An image, before layout shows whether it is in view.
+    pub image: SubresourceKind,
+    /// A font a stylesheet names.
+    pub font: SubresourceKind,
+    /// The script of a dedicated classic worker.
+    pub worker: SubresourceKind,
+    /// An `EventSource`.
+    pub events: SubresourceKind,
+    /// `navigator.sendBeacon()`.
+    pub beacon: SubresourceKind,
+    /// What a request that may carry another site's cookies adds.
     pub cross_site: Vec<(FieldName, String)>,
+    /// What the navigation of a frame sends where a whole page's sends another value.
+    pub frame: Vec<(FieldName, String)>,
     /// The header orders over HTTP/2.
     pub h2: HeaderOrders,
     /// The header orders over HTTP/1.1 by TLS, named and cased as the browser sends them.
@@ -36,6 +53,9 @@ pub struct SubresourceKind {
     pub weight: Weight,
     /// The values it sends where a navigation sends another; `null` for a header it leaves out.
     pub defaults: Vec<(FieldName, Option<String>)>,
+    /// The names it cases otherwise over HTTP/1.1 than the order does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http1_names: Vec<String>,
 }
 
 /// The orders one protocol's header names go in, each a list such as `accept, referer, cookie`
@@ -48,12 +68,29 @@ pub struct HeaderOrders {
     pub order: String,
     /// The order when the page set `accept` itself.
     pub accept: String,
+    /// The order of the module scripts and fonts, which always name their `origin`.
+    pub origin: String,
+    /// The order of an `EventSource`.
+    pub events: String,
+    /// The order of a worker's script, which carries no client hints.
+    pub worker: String,
+    /// The order of the `OPTIONS` that asks another origin for leave, by CORS.
+    pub preflight: String,
+    /// The order of a form a frame submits, whose `content-type` and `origin` go elsewhere than a
+    /// whole page's.
+    pub frame_post: String,
     /// `order` with the client hints an origin asked for by `accept-ch`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hinted: Option<String>,
     /// `accept` with the client hints an origin asked for by `accept-ch`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hinted_accept: Option<String>,
+    /// `origin` with the client hints an origin asked for by `accept-ch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinted_origin: Option<String>,
+    /// `events` with the client hints an origin asked for by `accept-ch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinted_events: Option<String>,
 }
 
 pub(crate) fn names(order: &str) -> impl Iterator<Item = &str> {
@@ -62,7 +99,18 @@ pub(crate) fn names(order: &str) -> impl Iterator<Item = &str> {
 
 impl Subresources {
     pub(super) fn check(&self, headers: &HeaderTemplates) -> Result<(), String> {
-        let kinds = [&self.fetch, &self.script, &self.async_script];
+        let kinds = [
+            &self.fetch,
+            &self.script,
+            &self.async_script,
+            &self.module,
+            &self.style,
+            &self.image,
+            &self.font,
+            &self.worker,
+            &self.events,
+            &self.beacon,
+        ];
         let defaults = kinds.into_iter().flat_map(|kind| &kind.defaults);
         let mut valued = defaults.filter(|(_, value)| value.is_some());
         if let Some((name, _)) = valued.find(|(name, _)| CREDENTIALS.contains(&name.as_str())) {
@@ -70,21 +118,29 @@ impl Subresources {
         }
         let hints = headers.client_hints.iter().map(|(name, _)| name.as_str());
         let hints: Vec<&str> = hints.collect();
-        let http1 = ["host", "origin"];
-        self.h2.check("h2", &["origin"], &hints)?;
-        self.http1.check("http1", &http1, &hints)?;
-        self.http1_insecure.check("http1_insecure", &http1, &[])
+        self.h2.check("h2", &[], &hints)?;
+        self.http1.check("http1", &["host"], &hints)?;
+        self.http1_insecure.check("http1_insecure", &["host"], &[])
     }
 }
 
 impl HeaderOrders {
     fn check(&self, kind: &str, needed: &[&str], hints: &[&str]) -> Result<(), String> {
-        let hinted = [needed, hints].concat();
+        let named = [needed, &["origin"]].concat();
+        let asks = [&named[..], &["access-control-request-method"]].concat();
+        let hinted = [&named[..], hints].concat();
         let orders = [
-            (Some(&self.order), needed),
-            (Some(&self.accept), needed),
+            (Some(&self.order), &named[..]),
+            (Some(&self.accept), &named),
+            (Some(&self.origin), &named),
+            (Some(&self.events), &named),
+            (Some(&self.worker), needed),
+            (Some(&self.preflight), &asks),
+            (Some(&self.frame_post), &named),
             (self.hinted.as_ref(), &hinted),
             (self.hinted_accept.as_ref(), &hinted),
+            (self.hinted_origin.as_ref(), &hinted),
+            (self.hinted_events.as_ref(), &hinted),
         ];
         let listed = orders
             .into_iter()

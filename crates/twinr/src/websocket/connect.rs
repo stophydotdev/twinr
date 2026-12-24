@@ -96,6 +96,7 @@ impl WebSocketBuilder {
         let route = Route {
             origin: Origin::of(&url)?,
             proxy: inner.proxy.clone(),
+            private: false,
         };
         let (status, answer, transport, unread) =
             if let Some(mut tunnel) = extended::open(inner, &route, &url, &fields).await? {

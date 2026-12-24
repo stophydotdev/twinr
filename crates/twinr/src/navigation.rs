@@ -17,7 +17,8 @@ use crate::request::OnHead;
 use crate::response::{Answer, Response, ResponseStream, StreamLimits};
 use crate::retry::{Progress, Resend, Retries, idempotent};
 use crate::session::{Exchanged, Inner};
-use crate::subresource::Subresource;
+use crate::subresource::{Sent, Subresource};
+pub(crate) use initiated::Frame;
 use initiated::Navigation;
 
 #[derive(Clone, Debug)]
@@ -29,11 +30,14 @@ pub(crate) struct Hop {
 }
 
 /// The fields a hop sends, whether its client hints go out late because `critical-ch`
-/// restarted the navigation, and the proxy it goes through.
+/// restarted the navigation, how a page sends it when one does or its frame when that navigates,
+/// whether it goes without credentials, and the proxy it goes through.
 pub(crate) struct Outgoing<'a> {
     pub(crate) fields: Vec<Field>,
     pub(crate) hints_late: bool,
-    pub(crate) subresource: Option<&'a Subresource>,
+    pub(crate) page: Option<Sent<'a>>,
+    pub(crate) framed: Option<Framed>,
+    pub(crate) private: bool,
     /// How much body an HTTP/2 connection buffers; without it the body is streamed.
     pub(crate) max_body: Option<usize>,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
@@ -43,12 +47,20 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) progress: &'a mut Progress,
 }
 
+/// What sets a frame's navigation apart: whether the page above loads it, so no user gesture did,
+/// and the headers a third party's adds.
+pub(crate) struct Framed {
+    pub(crate) loaded: bool,
+    pub(crate) added: Vec<Field>,
+}
+
 /// How one request is sent: the jar its cookies come from and go to, the proxy it goes through,
 /// the limiter that holds it, which redirects it follows rather than answers with, how long
 /// each try waits for its response head, how large its body may be, and who hears each head. It is
-/// a navigation unless it is a `subresource`.
+/// a navigation unless it is a `subresource`, and a whole page's unless it is a `frame`'s.
 pub(crate) struct Sending<'a> {
     pub(crate) subresource: Option<&'a Subresource>,
+    pub(crate) frame: Option<&'a Frame>,
     pub(crate) jar: &'a Jar,
     pub(crate) proxy: Option<&'a Arc<Proxy>>,
     pub(crate) limiter: Option<&'a (Limiter, String)>,
@@ -123,6 +135,9 @@ impl<'a> Following<'a> {
         let mut stream = ResponseStream::new(self.hop.url, headed.answer, limits, held)?;
         stream.attempts = self.retries.attempts;
         stream.cached = headed.cached;
+        if let Some(page) = &self.navigation.page {
+            page.show_stream(&mut stream);
+        }
         Ok(stream)
     }
 
@@ -172,10 +187,13 @@ impl<'a> Following<'a> {
         let given = sending.cache.map(|_| fields.clone()).unwrap_or_default();
         let lookup = sending.look_up(inner, hop, &given);
         let validators = lookup.as_ref().map(Lookup::validators);
+        let page = self.navigation.page.as_ref();
         let outgoing = Outgoing {
             fields,
             hints_late: !self.navigation.restarted.is_empty(),
-            subresource: sending.subresource,
+            page: (sending.subresource).and_then(|sent| sent.sent_by(&inner.persona)),
+            framed: self.navigation.framed(inner, &hop.url),
+            private: page.is_some_and(|page| !page.credentialed()),
             max_body: (!streamed).then_some(sending.max_body),
             proxy: sending.proxy,
             charged: charged.as_ref(),
@@ -210,6 +228,7 @@ impl<'a> Following<'a> {
         self.navigation
             .remember(inner, sending.jar, (&hop.url, headers));
         sending.hear(status, headers)?;
+        self.navigation.check((&hop.url, status, headers))?;
         let next = redirect::next(hop, status, headers, &sending.redirects)?;
         let method = &self.first.as_ref().unwrap_or(hop).method;
         let replayable = next.is_none() && idempotent(method);
@@ -251,8 +270,11 @@ pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> 
         slot.read(&read);
         drop(slot);
         let retries = &mut request.retries;
-        if let Some(page) = retries.after_page(&request.hop, &progress, read).await {
-            return Ok(page);
+        if let Some(mut read) = retries.after_page(&request.hop, &progress, read).await {
+            if let Some(page) = &request.navigation.page {
+                page.show(&mut read);
+            }
+            return Ok(read);
         }
     }
 }
@@ -261,8 +283,10 @@ pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> 
 /// connection unless it is `streamed`.
 async fn head(request: &mut Following<'_>, streamed: bool) -> Result<Headed, Error> {
     loop {
-        if let Some(sent) = request.sending.subresource {
-            sent.check_target(&request.hop.url)?;
+        let redirected = request.first.is_some();
+        request.navigation.arrive(&request.hop.url, redirected)?;
+        if request.ask().await? {
+            continue;
         }
         let Some(mut headed) = request.send(streamed).await? else {
             continue;
@@ -291,3 +315,5 @@ async fn headed(
 
 mod cached;
 mod initiated;
+mod page;
+mod preflight;

@@ -8,7 +8,7 @@ use super::{OnHead, RequestBuilder};
 use crate::cache::{CacheMode, Partition};
 use crate::error::Error;
 use crate::limiter::Limiter;
-use crate::navigation::{Following, Hop, Sending, page};
+use crate::navigation::{Following, Frame, Hop, Sending, page};
 use crate::proxy::Proxy;
 use crate::redirect::{RedirectPolicy, Redirects, ReferrerPolicy};
 use crate::response::{Response, ResponseStream};
@@ -19,6 +19,7 @@ use crate::subresource::Subresource;
 struct Ready {
     session: Session,
     subresource: Option<Subresource>,
+    frame: Option<Frame>,
     first: Hop,
     proxy: Option<Arc<Proxy>>,
     limiter: Option<(Limiter, String)>,
@@ -38,6 +39,7 @@ impl Ready {
         let inner = &self.session.inner;
         let sending = Sending {
             subresource: self.subresource.as_ref(),
+            frame: self.frame.as_ref(),
             jar: &self.session.jar,
             proxy: self.proxy.as_ref(),
             limiter: self.limiter.as_ref().or(inner.limiter.as_ref()),
@@ -74,12 +76,12 @@ impl RequestBuilder {
     ///
     /// A try that failed in a way safe to repeat is tried again, as
     /// [`SessionBuilder::retries`](crate::SessionBuilder::retries) describes, and every try is
-    /// listed in [`Response::attempts`]. An error is what the last try met.
+    /// listed in [`Response::attempts`], as is every CORS preflight. An error is what the last try met.
     ///
     /// # Errors
     ///
     /// [`Error::NoPage`] or [`Error::NoSubresources`] for a page's request without a page or the
-    /// persona's capture of one, [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
+    /// persona's capture of one, [`Error::Cors`] for an answer the page may not read, [`Error::InvalidUrl`] or [`Error::UnsupportedScheme`] for a URL twinr cannot fetch,
     /// [`Error::InvalidHeader`] for a header the session sets itself or a connection-specific one
     /// such as `connection`, [`Error::Conflict`] for an identity header that contradicts the
     /// persona, [`Error::InvalidProxy`] for a proxy URL twinr cannot use, [`Error::Conflict`] for a
@@ -164,6 +166,7 @@ impl RequestBuilder {
             timeout: self.timeout.unwrap_or(inner.limits.timeout),
             session: self.session,
             subresource: self.subresource,
+            frame: self.frame,
             redirects: self.redirects,
             referrer_policy: self.referrer_policy,
             header_timeout: self.header_timeout,
