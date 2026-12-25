@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+style a none
+  GET a/asked | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=same-origin sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0
+style a path
+  GET a/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=same-origin sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0
+style a url
+  GET b/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style accept-encoding accept-language cookie=bN=1 priority=u=0
+style a post
+  POST a/asked new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=same-origin sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0
+style a headers
+  GET a/asked | accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=same-origin sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0
+style a all
+  PUT b/other new | content-length=3 accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=bN=1 priority=u=0
+style a moved
+  GET b/moved | accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=bN=1 priority=u=0
+  GET b/landed | accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/page accept-encoding accept-language cookie=bN=1 priority=u=0
+style a resent
+  POST b/resent new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style accept-encoding accept-language cookie=bN=1 priority=u=0
+  POST b/landed new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style accept-encoding accept-language cookie=bN=1 priority=u=0
+style b none
+  GET b/asked | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0
+style b path
+  GET b/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0
+style b url
+  GET c/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0
+style b home
+  GET a/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=same-origin sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0
+style b post
+  POST b/asked new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0
+style b headers
+  GET b/asked | accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0
+style b all
+  PUT c/other new | content-length=3 accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0
+style b moved
+  GET c/moved | accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0
+  GET c/landed | accept=text/css user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0
+style b resent
+  POST c/resent new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0
+  POST c/landed new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=text/css sec-fetch-site=cross-site sec-fetch-mode=no-cors sec-fetch-dest=style referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0

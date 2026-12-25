@@ -53,7 +53,7 @@ impl RequestBuilder {
     pub(crate) fn new(session: Session, method: &str, url: &str) -> Self {
         Self {
             session,
-            method: fetch::normalized(method).to_owned(),
+            method: normalized(method).to_owned(),
             url: parsed(url),
             headers: Vec::new(),
             overrides: Vec::new(),
@@ -182,3 +182,4 @@ mod headers;
 mod limits;
 mod routes;
 mod send;
+pub(crate) use fetch::normalized;

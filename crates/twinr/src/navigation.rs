@@ -13,13 +13,14 @@ use crate::error::Error;
 use crate::limiter::{Limiter, Slot};
 use crate::network::Track;
 use crate::proxy::Proxy;
-use crate::redirect::{self, Redirects, ReferrerPolicy};
+use crate::redirect::{Redirects, ReferrerPolicy};
 use crate::request::OnHead;
 use crate::response::{Answer, ResponseStream, StreamLimits};
 use crate::retry::{Progress, Resend, Retries, idempotent};
-use crate::session::Inner;
+use crate::session::{Inner, Reshaped};
 use crate::subresource::{Sent, Subresource};
 use crate::upload::Upload;
+use changed::{Changed, going};
 pub(crate) use initiated::Frame;
 use initiated::Navigation;
 use preflight::headed;
@@ -52,6 +53,7 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) placed: Placed,
     pub(crate) progress: &'a mut Progress,
     pub(crate) track: &'a Track,
+    pub(crate) reshaped: Option<&'a Reshaped>,
 }
 
 /// What sets a frame's navigation apart: whether the page above loads it, so no user gesture did,
@@ -89,7 +91,10 @@ pub(crate) struct Following<'a> {
     sending: Sending<'a>,
     deadline: Option<Instant>,
     navigation: Navigation<'a>,
+    /// What the page asked for.
     hop: Hop,
+    /// What goes out for it, when a caller changed it.
+    changed: Option<Box<Changed>>,
     first: Option<Hop>,
     followed: usize,
     via: Option<String>,
@@ -122,6 +127,7 @@ impl<'a> Following<'a> {
             sending,
             deadline,
             hop,
+            changed: None,
             first: None,
             followed: 0,
             via: None,
@@ -134,8 +140,8 @@ impl<'a> Following<'a> {
         let mut headed = head(&mut self, true).await?;
         let status = headed.answer.status;
         headed.slot.headed(status, &headed.answer.headers);
-        self.retries
-            .answered(&self.hop.url, &headed.progress, status);
+        let sent = going(self.changed.as_deref(), &self.hop);
+        self.retries.answered(&sent.url, &headed.progress, status);
         let limits = StreamLimits {
             whole: max_body,
             part: self.sending.max_body,
@@ -157,8 +163,9 @@ impl<'a> Following<'a> {
             storing.redirect();
         }
         let status = headed.answer.status;
-        self.retries
-            .answered(&self.hop.url, &headed.progress, status);
+        let sent = going(self.changed.as_deref(), &self.hop);
+        self.retries.answered(&sent.url, &headed.progress, status);
+        let via = sent.url.origin().ascii_serialization();
         if self.followed == self.inner.limits.max_redirects {
             return Err(Error::TooManyRedirects(self.followed));
         }
@@ -167,7 +174,8 @@ impl<'a> Following<'a> {
             .redirected(headed.answer, self.deadline)
             .await;
         self.asked = false;
-        self.via = Some(self.hop.url.origin().ascii_serialization());
+        self.changed = None;
+        self.via = Some(via);
         let left = std::mem::replace(&mut self.hop, next);
         self.first.get_or_insert(left);
         self.navigation.refer(&mut self.hop);
@@ -176,7 +184,9 @@ impl<'a> Following<'a> {
 
     /// Starts again from the first hop, for the client hints an answer calls `critical`.
     fn restart(&mut self, critical: Vec<String>, progress: &Progress, status: u16) {
-        self.retries.answered(&self.hop.url, progress, status);
+        let sent = going(self.changed.as_deref(), &self.hop);
+        self.retries.answered(&sent.url, progress, status);
+        self.changed = None;
         self.retries.resent(Resend::CriticalCh(critical));
         if let Some(first) = self.first.take() {
             self.hop = first;
@@ -191,13 +201,17 @@ impl<'a> Following<'a> {
         if let Some(kept) = self.kept().await? {
             return Ok(Some(kept));
         }
-        let (inner, sending, hop) = (self.inner, &self.sending, &self.hop);
+        let (inner, sending) = (self.inner, &self.sending);
+        let instead = self.changed.as_deref();
+        let hop = going(instead, &self.hop);
         let mut progress = Progress::start();
         let mut slot = Slot::take(sending.limiter, &hop.url, self.deadline).await?;
         let charged = inner.reserve_body().map(Charged::new);
-        let fields = self.navigation.fields(inner, sending.jar, hop);
+        let fields = self.navigation.fields(inner, sending.jar, (hop, &self.hop));
         let given = sending.cache.map_or_else(Vec::new, |_| fields.clone());
-        let lookup = sending.look_up(inner, hop, &given);
+        let cacheable = instead.is_none_or(Changed::cacheable);
+        let lookup = cacheable.then(|| sending.look_up(inner, hop, &given));
+        let lookup = lookup.flatten();
         let validators = lookup.as_ref().map(Lookup::validators);
         let page = self.navigation.page.as_ref();
         let outgoing = Outgoing {
@@ -212,6 +226,7 @@ impl<'a> Following<'a> {
             placed: Placed::new(sending.cache_mode, validators.unwrap_or_default()),
             progress: &mut progress,
             track: sending.track,
+            reshaped: instead.map(|to| &to.reshaped),
         };
         let sent = SystemTime::now();
         let exchange = inner.exchange(hop, outgoing, &mut slot.sent);
@@ -243,9 +258,9 @@ impl<'a> Following<'a> {
         let track = sending.track;
         track.answered(&hop.url, &progress, (status, headers, cached));
         sending.hear(status, headers)?;
-        self.navigation.check((&hop.url, status, headers))?;
-        let next = redirect::next(hop, status, headers, &sending.redirects)?;
-        let method = &self.first.as_ref().unwrap_or(hop).method;
+        self.navigation.check((&self.hop.url, status, headers))?;
+        let next = self.next(status, headers)?;
+        let method = &self.first.as_ref().unwrap_or(&self.hop).method;
         let replayable = next.is_none() && idempotent(method);
         let critical = replayable.then(|| self.navigation.restarts(inner, hop, &exchanged));
         if let Some(critical) = critical.flatten() {
@@ -265,6 +280,7 @@ impl<'a> Following<'a> {
 }
 
 mod cached;
+mod changed;
 mod hooked;
 mod initiated;
 mod page;

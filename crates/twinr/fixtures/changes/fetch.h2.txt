@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+fetch a none = a/asked
+  GET a/asked | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* sec-fetch-site=same-origin sec-fetch-mode=cors sec-fetch-dest=empty referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=1, i
+fetch a path = a/asked
+  GET a/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* sec-fetch-site=same-origin sec-fetch-mode=cors sec-fetch-dest=empty referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=1, i
+fetch a url = a/asked
+  GET b/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty accept-encoding accept-language priority=u=1, i
+fetch a post = a/asked
+  POST a/asked new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* sec-fetch-site=same-origin sec-fetch-mode=cors sec-fetch-dest=empty referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=1, i
+fetch a headers = a/asked
+  GET a/asked | accept=*/* user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=same-origin sec-fetch-mode=cors sec-fetch-dest=empty referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=1, i
+fetch a all = a/asked
+  PUT b/other new | content-length=3 accept=*/* user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/page accept-encoding accept-language priority=u=1, i
+fetch a moved = b/landed
+  GET b/moved | accept=*/* user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/page accept-encoding accept-language priority=u=1, i
+  GET b/landed | accept=*/* user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty origin=a referer=a/page accept-encoding accept-language priority=u=1, i
+fetch a resent = b/landed
+  POST b/resent new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty accept-encoding accept-language priority=u=1, i
+  POST b/landed new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty origin=a accept-encoding accept-language priority=u=1, i
+fetch b none = b/asked
+  GET b/asked | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=a sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b path = b/asked
+  GET b/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=a sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b url = b/asked
+  GET c/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=a sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b home = b/asked
+  GET a/other | sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=a sec-fetch-site=same-origin sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=1, i
+fetch b post = b/asked
+  POST b/asked new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=a sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b headers = b/asked
+  GET b/asked | accept=*/* origin=a user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b all = b/asked
+  PUT c/other new | content-length=3 accept=*/* origin=a user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b moved = c/landed
+  GET c/moved | accept=*/* origin=a user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+  GET c/landed | accept=*/* origin=null user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+fetch b resent = c/landed
+  POST c/resent new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=a sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i
+  POST c/landed new | content-length=3 sec-ch-ua-platform user-agent sec-ch-ua sec-ch-ua-mobile accept=*/* origin=null sec-fetch-site=cross-site sec-fetch-mode=cors sec-fetch-dest=empty referer=a/ accept-encoding accept-language priority=u=1, i

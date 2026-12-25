@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+script a none
+  GET a/asked | Host Connection User-Agent Accept=*/* Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+script a path
+  GET a/other | Host Connection User-Agent Accept=*/* Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+script a url
+  GET b/other | Host Connection User-Agent Accept=*/* Accept-Encoding Accept-Language
+script a post
+  POST a/asked new | Host Connection Content-Length=3 User-Agent Accept=*/* Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+script a headers
+  GET a/asked | Host Connection Accept=*/* User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+script a all
+  PUT b/other new | Host Connection Content-Length=3 Accept=*/* User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+script a moved
+  GET b/moved | Host Connection Accept=*/* User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+  GET b/landed | Host Connection Accept=*/* User-Agent Referer=a/page Accept-Encoding Accept-Language
+script a resent
+  POST b/resent new | Host Connection Content-Length=3 User-Agent Accept=*/* Accept-Encoding Accept-Language
+  POST b/landed new | Host Connection Content-Length=3 User-Agent Accept=*/* Accept-Encoding Accept-Language
+script b none
+  GET b/asked | Host Connection User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+script b path
+  GET b/other | Host Connection User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+script b url
+  GET c/other | Host Connection User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+script b home
+  GET a/other | Host Connection User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language Cookie=aL=1
+script b post
+  POST b/asked new | Host Connection Content-Length=3 User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+script b headers
+  GET b/asked | Host Connection Accept=*/* User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+script b all
+  PUT c/other new | Host Connection Content-Length=3 Accept=*/* User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+script b moved
+  GET c/moved | Host Connection Accept=*/* User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+  GET c/landed | Host Connection Accept=*/* User-Agent Referer=a/ Accept-Encoding Accept-Language
+script b resent
+  POST c/resent new | Host Connection Content-Length=3 User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+  POST c/landed new | Host Connection Content-Length=3 User-Agent Accept=*/* Referer=a/ Accept-Encoding Accept-Language
