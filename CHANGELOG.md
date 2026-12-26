@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- `Resolver::with_lookup` asks a function of yours for a host's addresses in place of the system's resolver. Its answers are cached and held to `PrivateAddresses` as the system's are.
+
 ## [0.4.0]
 
 There is no 0.3.0.

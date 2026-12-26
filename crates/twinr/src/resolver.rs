@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -14,6 +12,7 @@ use crate::address::{PrivateAddresses, is_public, refused};
 use crate::error::Error;
 use crate::pool::Origin;
 use asking::Asking;
+use lookup::{Lookup, system, unresolved};
 
 /// How long an answer is kept: Chromium's `kCacheEntryTTLSeconds`, what Chrome keeps an answer
 /// from the system resolver for, since `getaddrinfo` reports no TTL.
@@ -21,9 +20,6 @@ pub(crate) const TTL: Duration = Duration::from_secs(60);
 
 /// How many hosts a resolver keeps answers for; past it, expired answers go, then the oldest.
 pub(crate) const MAX_HOSTS: usize = 1_000;
-
-type Answer = io::Result<Vec<IpAddr>>;
-type Lookup = dyn Fn(String, u16) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync;
 
 static PROCESS: LazyLock<Resolver> = LazyLock::new(Resolver::new);
 
@@ -86,28 +82,13 @@ impl Resolver {
     /// A resolver with an empty cache that asks the system's resolver.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_lookup(|host, port| Box::pin(system(host, port)))
+        Self::with_lookup(system)
     }
 
     /// The resolver every session in this process shares unless given another.
     #[must_use]
     pub fn process() -> Self {
         PROCESS.clone()
-    }
-
-    pub(crate) fn with_lookup(
-        lookup: impl Fn(String, u16) -> Pin<Box<dyn Future<Output = Answer> + Send>>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
-        let shared = Shared {
-            hosts: Mutex::default(),
-            lookup: Box::new(lookup),
-        };
-        Self {
-            shared: Arc::new(shared),
-        }
     }
 
     /// Answers `host` with `addresses` from now on, without asking DNS, as curl's `--resolve`
@@ -136,7 +117,7 @@ impl Resolver {
             flight,
         };
         let lookup = || async {
-            let found = (self.shared.lookup)(host.to_owned(), port).await?;
+            let found = (self.shared.lookup)(host.to_owned()).await?;
             let found: Arc<[IpAddr]> = found.into();
             Ok::<_, io::Error>((found, Instant::now()))
         };
@@ -185,12 +166,6 @@ impl Resolver {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
-}
-
-/// Asks the system's resolver, as `getaddrinfo`, for `host`'s addresses.
-async fn system(host: String, port: u16) -> Answer {
-    let found = tokio::net::lookup_host((host.as_str(), port)).await?;
-    Ok(found.map(|address| address.ip()).collect())
 }
 
 /// Drops every expired answer, then the oldest answers until one more host fits. Pins and
@@ -287,46 +262,12 @@ impl Names {
     }
 }
 
-/// What `getaddrinfo` says, as `gai_strerror` words it, when a name has no address: glibc's and
-/// macOS's `EAI_NONAME` and `EAI_NODATA`, and musl's `EAI_NONAME`. On Unix the standard library
-/// keeps only this text of the error code, and in English, since it never calls `setlocale`.
-const NO_SUCH_HOST: [&str; 5] = [
-    "Name or service not known",
-    "No address associated with hostname",
-    "nodename nor servname provided, or not known",
-    "no address associated with nodename",
-    "Name does not resolve",
-];
-
-/// Windows' `WSAHOST_NOT_FOUND` and `WSANO_DATA`, which its `getaddrinfo` returns for a name with
-/// no address.
-const NO_SUCH_HOST_WINDOWS: [i32; 2] = [11_001, 11_004];
-
-/// [`Error::NoSuchHost`] when the system's resolver said `host` has no address, else
-/// [`Error::ResolverUnavailable`]: a failure it words otherwise blames the resolver, never the
-/// name.
-fn unresolved(host: &str, error: io::Error) -> Error {
-    let host = host.to_owned();
-    let windows = cfg!(windows)
-        && error
-            .raw_os_error()
-            .is_some_and(|code| NO_SUCH_HOST_WINDOWS.contains(&code));
-    let text = error.to_string();
-    if windows || NO_SUCH_HOST.iter().any(|said| text.contains(said)) {
-        Error::NoSuchHost { host }
-    } else {
-        Error::ResolverUnavailable {
-            host,
-            source: error,
-        }
-    }
-}
-
 fn with_port(addresses: &[IpAddr], port: u16) -> Vec<SocketAddr> {
     let addresses = addresses.iter();
     addresses.map(|&ip| SocketAddr::new(ip, port)).collect()
 }
 
 mod asking;
+mod lookup;
 #[cfg(test)]
 pub(crate) mod tests;

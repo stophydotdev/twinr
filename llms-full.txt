@@ -988,6 +988,24 @@ const lab = new Session({
 
 In Rust, use `.resolve(host, addresses)`.
 
+To look up every name yourself, in Rust, give the session a resolver with a function of yours, such as one that asks another process. twinr keeps each answer for 60 seconds and still refuses private addresses in it:
+
+```rust,no_run
+use std::{io, net::IpAddr};
+use twinr::{Browser, Os, Resolver, Session};
+
+async fn ask(host: String) -> io::Result<Vec<IpAddr>> {
+    Err(io::Error::new(io::ErrorKind::NotFound, host))
+}
+
+fn session() -> Result<Session, twinr::Error> {
+    let resolver = Resolver::with_lookup(ask);
+    Session::builder().browser(Browser::Chrome).os(Os::Linux).resolver(&resolver).build()
+}
+```
+
+With a proxy, the function is asked for the proxy's own name too.
+
 With private addresses allowed, an `http://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
 
 ## Keep your keys on their site

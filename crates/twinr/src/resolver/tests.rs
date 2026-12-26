@@ -15,12 +15,12 @@ pub(crate) fn counting(
 ) -> (Resolver, Arc<AtomicUsize>) {
     let lookups = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&lookups);
-    let resolver = Resolver::with_lookup(move |_, _| {
+    let resolver = Resolver::with_lookup(move |_| {
         let n = counted.fetch_add(1, SeqCst);
-        Box::pin(async move {
+        async move {
             tokio::time::sleep(delay).await;
             answer(n)
-        })
+        }
     });
     (resolver, lookups)
 }

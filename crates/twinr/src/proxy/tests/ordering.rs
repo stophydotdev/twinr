@@ -38,9 +38,9 @@ async fn the_proxy_is_dialed_while_a_forbidden_target_is_checked_and_hears_no_by
     let port = listener.local_addr().unwrap().port();
     let looked_up = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&looked_up);
-    let resolver = Resolver::with_lookup(move |host, _| {
+    let resolver = Resolver::with_lookup(move |host| {
         log.lock().unwrap().push(host.clone());
-        Box::pin(answer(host))
+        answer(host)
     });
     let names = Names {
         resolver,
