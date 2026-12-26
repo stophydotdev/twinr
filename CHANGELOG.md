@@ -6,7 +6,8 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Added
 
-- `Decision::Change` sends an intercepted request with another URL, method, headers or body, given as `Changes`. The request keeps its kind, `sec-fetch-*`, `accept`, header order and priority, CORS judges it as the page made it, and the page sees the URL it asked for. The private-address check, certificates and cookies go by the new URL, and another origin gets none of the first one's cookies or credentials.
+- `Resolver::with_lookup` asks a function of yours for a host's addresses in place of the system's resolver. Its answers are held to `PrivateAddresses` too.
+- `Decision::Change` sends an intercepted request with another URL, method, headers or body, given as `Changes`. The request keeps its kind, header order and priority, CORS judges it as the page made it, and the page sees the URL it asked for. The new URL is checked like any other.
 
 ### Fixed
 
