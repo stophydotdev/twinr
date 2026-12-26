@@ -6,11 +6,12 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Added
 
-- `Decision::Change` sends an intercepted request with another URL, method, headers or body, given as `Changes`. The request keeps its kind, `sec-fetch-*`, `accept`, header order and priority, CORS judges it as the page made it, and the page sees the URL it asked for. The private-address check, certificates and cookies go by the new URL, and another origin gets none of the first one's cookies or credentials. Checked against what Chromium 159 sends for `Fetch.continueRequest`, over HTTP/2 and HTTP/1.1.
+- `Decision::Change` sends an intercepted request with another URL, method, headers or body, given as `Changes`. The request keeps its kind, `sec-fetch-*`, `accept`, header order and priority, CORS judges it as the page made it, and the page sees the URL it asked for. The private-address check, certificates and cookies go by the new URL, and another origin gets none of the first one's cookies or credentials.
 
 ### Fixed
 
 - The cache no longer answers a `GET` or `HEAD` that has a body with the response to one without it.
+- Under `PrivateAddresses::AllowPinned`, an `http://` or `socks5h://` proxy got the name of a pinned host and looked it up itself. It now gets the pinned address, `connect_to`'s port included.
 
 ## [0.4.0]
 

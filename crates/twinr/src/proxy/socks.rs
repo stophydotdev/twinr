@@ -33,8 +33,8 @@ pub(crate) const REFUSED_CREDENTIALS: u16 = 407;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Socks5 {
     /// Whether the proxy may resolve the target's name (`socks5h://`), or twinr does and sends
-    /// it an address (`socks5://`). The name goes to the proxy only for a host the session
-    /// trusts; any other gets the address that passed the private-address check, as an HTTP
+    /// it an address (`socks5://`). The name goes to the proxy only when private addresses are
+    /// allowed; else it gets the address that passed the private-address check, as an HTTP
     /// proxy's `CONNECT` does, so the proxy cannot resolve it again to a private one.
     remote_dns: bool,
     credentials: Option<(Vec<u8>, Vec<u8>)>,
@@ -67,8 +67,8 @@ impl Socks5 {
     }
 
     /// Opens a tunnel to `target`. With remote DNS it gets the same local check an HTTP
-    /// `CONNECT` gets and names the address that passed it, or the host by name when the
-    /// session trusts it; otherwise twinr resolves it, keeps the addresses `private` allows and
+    /// `CONNECT` gets and names the address that passed it, or the host by name when private
+    /// addresses are allowed; otherwise twinr resolves it, keeps the addresses `private` allows and
     /// asks the proxy for each in turn until one connects.
     pub(super) async fn connect(
         &self,

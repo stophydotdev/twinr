@@ -18,8 +18,9 @@ use crate::resolver::Names;
 /// addresses, not the host, so the proxy cannot resolve the name again to a private one; TLS's
 /// server name and `Host` still name the host. A `socks5h://` proxy is used the same way.
 /// Through a `socks5://` proxy the host is resolved locally and the
-/// proxy is asked only for addresses that passed, as a direct connection dials them. A host the
-/// session trusts is named as the URL names it. The proxy's own address is never checked.
+/// proxy is asked only for addresses that passed, as a direct connection dials them. Only
+/// [`Allow`](Self::Allow) gives a proxy the name. The proxy's own address is never checked, and
+/// what a proxy does once it has the address is out of the session's hands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PrivateAddresses {
     /// Refuse hosts that are not public with [`Error::PrivateAddress`].

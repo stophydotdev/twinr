@@ -50,7 +50,22 @@ To reach your own test server, allow private addresses for that session:
 | Node.js | `allowPrivateAddresses: true` |
 | Rust | `.private_addresses(PrivateAddresses::Allow)` |
 
-`PrivateAddresses::AllowPinned`, in Rust, allows only the hosts you gave an address yourself.
+`PrivateAddresses::AllowPinned`, in Rust, allows only the hosts you gave an address yourself. A proxy gets that address, not the name.
+
+### What twinr guarantees, and what it cannot
+
+Unless you allow private addresses:
+
+- Every connection goes to an address that was checked, or the proxy is given that address. twinr never looks the name up a second time in between, so a DNS answer that changes cannot slip past.
+- This holds for every page, redirect, `OPTIONS` request and WebSocket, and however the address is written: `2130706433`, `0x7f000001` and `[::ffff:127.0.0.1]` are all `127.0.0.1`.
+- A name with both public and private addresses is refused through an `http://` or `socks5h://` proxy. Directly or through `socks5://`, only its public addresses are used.
+
+twinr cannot see:
+
+- what a proxy does once it has the address. Use one you trust;
+- an internal service on a public address, or a NAT64 gateway on a prefix of your own.
+
+Allowing private addresses gives all of this up: any URL or redirect can then reach your network. If your server fetches addresses from strangers, also block private ranges in its network, with a firewall or egress rules, as [OWASP advises](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
 ## Give a host an address yourself
 
