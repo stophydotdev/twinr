@@ -1,5 +1,6 @@
 use twinr_h2::Field;
 
+use super::changed::{Changed, going};
 use super::{Following, Headed, Hop, Sending};
 use crate::cache::{Asked, CacheMode, Cached, Lookup};
 use crate::error::Error;
@@ -10,7 +11,8 @@ impl Following<'_> {
     /// The hop's answer when the cache has it fresh: nothing is sent, and no place in the limiter
     /// is waited for.
     pub(super) async fn kept(&mut self) -> Result<Option<Headed>, Error> {
-        let (inner, sending, hop) = (self.inner, &self.sending, &self.hop);
+        let (inner, sending) = (self.inner, &self.sending);
+        let hop = going(self.changed.as_deref(), &self.hop);
         let only_kept = sending.cache_mode == CacheMode::OnlyIfCached;
         if sending.cache.is_none() && !only_kept {
             return Ok(None);
@@ -20,8 +22,10 @@ impl Following<'_> {
         } else {
             Ok(None)
         };
-        let fields = self.navigation.fields(inner, sending.jar, hop);
-        let lookup = sending.look_up(inner, hop, &fields);
+        let fields = self.navigation.fields(inner, sending.jar, (hop, &self.hop));
+        let cacheable = self.changed.as_deref().is_none_or(Changed::cacheable);
+        let lookup = cacheable.then(|| sending.look_up(inner, hop, &fields));
+        let lookup = lookup.flatten();
         let Some(answer) = lookup.and_then(|lookup| lookup.fresh(&hop.method)) else {
             return missing;
         };

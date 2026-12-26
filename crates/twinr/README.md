@@ -60,6 +60,7 @@ You get the newest unless you set `version`. If twinr cannot send a browser's TL
 | `.stream()` | [The body as it arrives](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md#read-a-body-as-it-arrives-in-rust), or the events of a `text/event-stream` |
 | `Session::builder().cache(bytes)` | [Chrome's HTTP cache](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#keep-responses-in-a-cache-in-rust), off unless you ask |
 | `session.websocket(url, page)` | [A WebSocket](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#open-a-websocket-in-rust), as a script on `page` opens one. Chrome, Edge, Brave and Opera |
+| `session.intercept(...)` | [Block, answer or change](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md#change-a-request-in-rust) a request before it goes out |
 | `Limiter` | Learns how many requests at once each site takes. Share it between sessions |
 | `BodyBudget` | One memory limit for the bodies of all sessions |
 | `HintMemory`, `Resolver` | What sites asked for, and DNS answers, shared between sessions |
@@ -85,7 +86,7 @@ A common crate would change what twinr sends or accepts:
 - [Choosing the browser](https://github.com/stophydotdev/twinr/blob/main/docs/guide/browsers.md): which browsers, versions and systems, and the language
 - [Knowing when a site blocked you](https://github.com/stophydotdev/twinr/blob/main/docs/guide/verdicts.md): the five verdicts, and what to do about each
 - [Requests and responses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/requests.md): headers, forms, JSON, text, redirects, streams and large uploads
-- [Pages, WebSockets and the cache](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md): the requests a page makes, WebSockets, Chrome's cache, and watching or blocking requests
+- [Pages, WebSockets and the cache](https://github.com/stophydotdev/twinr/blob/main/docs/guide/pages.md): the requests a page makes, WebSockets, Chrome's cache, and watching, blocking or changing requests
 - [Cookies and logins](https://github.com/stophydotdev/twinr/blob/main/docs/guide/cookies.md): saving them, and taking over from a real browser
 - [Proxies](https://github.com/stophydotdev/twinr/blob/main/docs/guide/proxies.md): one per session, with its language
 - [Many requests at once](https://github.com/stophydotdev/twinr/blob/main/docs/guide/many-requests.md): parallel requests, and a limit for each site

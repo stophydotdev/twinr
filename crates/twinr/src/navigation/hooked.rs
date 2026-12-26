@@ -1,13 +1,13 @@
 use twinr_h2::Field;
 use url::Url;
 
+use super::changed::going;
 use super::{Following, Headed};
 use crate::budget::Charged;
 use crate::cache::Cached;
 use crate::error::Error;
 use crate::limiter::Slot;
 use crate::network::{Decision, NetworkEvent, NetworkRequest, RequestKind, Track};
-use crate::redirect;
 use crate::response::{Answer, Body};
 use crate::retry::Progress;
 use crate::subresource::Kind;
@@ -26,6 +26,10 @@ impl Following<'_> {
         let mut answer = match track.hooks.decide(request).await {
             Decision::Continue => return Ok(None),
             Decision::Block => return Err(Error::Blocked),
+            Decision::Change(changes) => {
+                self.change(changes)?;
+                return Ok(None);
+            }
             Decision::Fulfill(answer) => answer,
         };
         let framing = |field: &Field| {
@@ -59,16 +63,17 @@ impl Following<'_> {
         answer: Answer,
         cached: Option<Cached>,
     ) -> Result<Headed, Error> {
-        let (inner, sending, hop) = (self.inner, &self.sending, &self.hop);
+        let (inner, sending) = (self.inner, &self.sending);
+        let hop = going(self.changed.as_deref(), &self.hop);
         let mut progress = Progress::start();
         progress.headed(None);
         let head = (answer.status, &answer.headers[..], cached);
         sending.track.answered(&hop.url, &progress, head);
         sending.hear(answer.status, &answer.headers)?;
         self.navigation
-            .check((&hop.url, answer.status, &answer.headers))?;
+            .check((&self.hop.url, answer.status, &answer.headers))?;
         Ok(Headed {
-            next: redirect::next(hop, answer.status, &answer.headers, &sending.redirects)?,
+            next: self.next(answer.status, &answer.headers)?,
             answer,
             charged: inner.reserve_body().map(Charged::new),
             slot: Slot::take(None, &hop.url, None).await?,

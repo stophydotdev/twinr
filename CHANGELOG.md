@@ -6,10 +6,12 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Added
 
-- `Resolver::with_lookup` asks a function of yours for a host's addresses in place of the system's resolver. Its answers are cached and held to `PrivateAddresses` as the system's are.
+- `Resolver::with_lookup` asks a function of yours for a host's addresses in place of the system's resolver. Its answers are held to `PrivateAddresses` too.
+- `Decision::Change` sends an intercepted request with another URL, method, headers or body, given as `Changes`. The request keeps its kind, header order and priority, CORS judges it as the page made it, and the page sees the URL it asked for. The new URL is checked like any other.
 
 ### Fixed
 
+- The cache no longer answers a `GET` or `HEAD` that has a body with the response to one without it.
 - Under `PrivateAddresses::AllowPinned`, an `http://` or `socks5h://` proxy got the name of a pinned host and looked it up itself. It now gets the pinned address, `connect_to`'s port included.
 
 ## [0.4.0]

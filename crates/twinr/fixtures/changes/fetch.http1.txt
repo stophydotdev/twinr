@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+fetch a none = a/asked
+  GET a/asked | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Sec-Fetch-Site=same-origin Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+fetch a path = a/asked
+  GET a/other | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Sec-Fetch-Site=same-origin Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+fetch a url = a/asked
+  GET b/other | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Accept-Encoding Accept-Language
+fetch a post = a/asked
+  POST a/asked new | Host Connection Content-Length=3 sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Sec-Fetch-Site=same-origin Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+fetch a headers = a/asked
+  GET a/asked | Host Connection Accept=*/* User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=same-origin Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+fetch a all = a/asked
+  PUT b/other new | Host Connection Content-Length=3 Accept=*/* User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/page Accept-Encoding Accept-Language
+fetch a moved = b/landed
+  GET b/moved | Host Connection Accept=*/* User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/page Accept-Encoding Accept-Language
+  GET b/landed | Host Connection Accept=*/* User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Origin=a Referer=a/page Accept-Encoding Accept-Language
+fetch a resent = b/landed
+  POST b/resent new | Host Connection Content-Length=3 sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Accept-Encoding Accept-Language
+  POST b/landed new | Host Connection Content-Length=3 sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Origin=a Accept-Encoding Accept-Language
+fetch b none = b/asked
+  GET b/asked | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=a Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b path = b/asked
+  GET b/other | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=a Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b url = b/asked
+  GET c/other | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=a Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b home = b/asked
+  GET a/other | Host Connection sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=a Sec-Fetch-Site=same-origin Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+fetch b post = b/asked
+  POST b/asked new | Host Connection Content-Length=3 sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=a Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b headers = b/asked
+  GET b/asked | Host Connection Accept=*/* Origin=a User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b all = b/asked
+  PUT c/other new | Host Connection Content-Length=3 Accept=*/* Origin=a User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b moved = c/landed
+  GET c/moved | Host Connection Accept=*/* Origin=a User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+  GET c/landed | Host Connection Accept=*/* Origin=null User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+fetch b resent = c/landed
+  POST c/resent new | Host Connection Content-Length=3 sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=a Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language
+  POST c/landed new | Host Connection Content-Length=3 sec-ch-ua-platform User-Agent sec-ch-ua sec-ch-ua-mobile Accept=*/* Origin=null Sec-Fetch-Site=cross-site Sec-Fetch-Mode=cors Sec-Fetch-Dest=empty Referer=a/ Accept-Encoding Accept-Language

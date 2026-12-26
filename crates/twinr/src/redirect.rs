@@ -6,8 +6,7 @@ use crate::error::Error;
 use crate::navigation::Hop;
 use crate::upload::Upload;
 pub use policy::RedirectPolicy;
-pub(crate) use policy::Redirects;
-use policy::is_sensitive;
+pub(crate) use policy::{Redirects, is_sensitive};
 
 const BODY_HEADERS: [&str; 6] = [
     "content-type",

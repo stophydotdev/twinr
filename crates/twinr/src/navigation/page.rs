@@ -14,15 +14,40 @@ use crate::session::Inner;
 use crate::site::{Document, Relation};
 use crate::subresource::{Credentials, Kind, Mode, Subresource, serialized};
 
+/// What a method may do, by which a request names its `origin`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Reads,
+    Writes,
+}
+
+impl Access {
+    fn by(method: &str) -> Self {
+        if matches!(method, "GET" | "HEAD") {
+            Self::Reads
+        } else {
+            Self::Writes
+        }
+    }
+}
+
 /// A request an open page makes, and what its redirects have changed so far.
 pub(super) struct PageRequest<'a> {
     sent: &'a Subresource,
-    document: &'a Document,
+    pub(super) document: &'a Document,
     page: Origin,
     /// The URL the page asked for.
     asked: Url,
-    /// How the page relates to every URL so far.
+    /// What it asked to do there.
+    access: Access,
+    /// How the page relates to every URL so far that it knows of, by which CORS judges.
     relation: Relation,
+    /// How it relates to every URL the request went to, which a caller may have changed, and to
+    /// those before this hop.
+    went: Relation,
+    before: Relation,
+    /// How it relates to the URL it asks for in this hop, once it has arrived there.
+    here: Option<Relation>,
     /// The origin of the hop last sent, and whether a redirect between two origins, neither the
     /// page's, has made the request's own `null`.
     last: Option<Origin>,
@@ -32,13 +57,17 @@ pub(super) struct PageRequest<'a> {
 }
 
 impl<'a> PageRequest<'a> {
-    pub(super) fn new(sent: &'a Subresource, document: &'a Document, asked: Url) -> Self {
+    pub(super) fn new(sent: &'a Subresource, document: &'a Document, first: &Hop) -> Self {
         Self {
             sent,
             document,
             page: document.url.origin(),
-            asked,
+            asked: first.url.clone(),
+            access: Access::by(&first.method),
             relation: Relation::SameOrigin,
+            went: Relation::SameOrigin,
+            before: Relation::SameOrigin,
+            here: None,
             last: None,
             tainted: false,
             allowed: false,
@@ -51,7 +80,12 @@ impl<'a> PageRequest<'a> {
         let target = url.origin();
         let last = self.last.replace(target.clone());
         self.tainted |= last.is_some_and(|last| last != target && last != self.page);
-        self.relation = self.relation.widen(Relation::between(&self.page, url));
+        if self.here.is_none() {
+            let here = Relation::between(&self.page, url);
+            (self.here, self.before) = (Some(here), self.went);
+            self.relation = self.relation.widen(here);
+            self.went = self.went.widen(here);
+        }
         if self.relation == Relation::SameOrigin || self.sent.ignore_cors {
             return Ok(());
         }
@@ -64,12 +98,17 @@ impl<'a> PageRequest<'a> {
         Err(refused(url, None, reason))
     }
 
+    /// Takes `url` as where a caller sends the hop.
+    pub(super) fn change(&mut self, url: &Url) {
+        self.went = self.before.widen(Relation::between(&self.page, url));
+    }
+
     pub(super) const fn redirected(&mut self) {
-        self.allowed = false;
+        (self.allowed, self.here) = (false, None);
     }
 
     pub(super) fn credentialed(&self) -> bool {
-        self.sent.credentialed(self.relation)
+        self.sent.credentialed(self.went)
     }
 
     /// What the server must give leave for before `hop` goes out, unless it already has.
@@ -91,7 +130,9 @@ impl<'a> PageRequest<'a> {
 
     pub(super) fn preflight_fields(&self, preflight: &Hop) -> Vec<Field> {
         let mut fields = preflight.headers.clone();
-        fields.push(Field::new("sec-fetch-site", self.relation.header()));
+        let here = self.here.unwrap_or(Relation::SameOrigin);
+        let site = self.before.widen(here);
+        fields.push(Field::new("sec-fetch-site", site.header()));
         fields.push(Field::new("origin", self.origin()));
         fields
     }
@@ -120,24 +161,33 @@ impl<'a> PageRequest<'a> {
         Ok(())
     }
 
-    /// The fields of the request itself. Client hints go only to the page's origin, and only when
-    /// every page it is framed in shares it, whose `accept-ch` Chrome's default permissions policy
-    /// keeps to itself.
-    pub(super) fn fields(&self, inner: &Inner, jar: &Jar, hop: &Hop) -> Vec<Field> {
+    /// The fields of the request itself, `hop` in place of what the page `asked` for. Client hints
+    /// go only with what is asked of the page's origin, and only when every page it is framed in
+    /// shares it, whose `accept-ch` Chrome's default permissions policy keeps to itself.
+    pub(super) fn fields(
+        &self,
+        inner: &Inner,
+        jar: &Jar,
+        (hop, asked, detoured): (&Hop, &Hop, bool),
+    ) -> Vec<Field> {
         let mut fields = hop.headers.clone();
-        fields.push(Field::new("sec-fetch-site", self.relation.header()));
+        fields.push(Field::new("sec-fetch-site", self.went.header()));
         if self.sent.no_cors {
             fields.push(Field::new("sec-fetch-mode", "no-cors"));
         }
-        let named = (hop.method.as_str(), self.tainted);
+        let given = self.access == Access::Writes || self.sent.mode() == Mode::Cors;
+        let method = if given { asked.method.as_str() } else { "GET" };
+        let named = (method, self.tainted);
         let origin = self.sent.origin(&self.page, self.relation, named);
-        fields.extend(origin.map(|origin| Field::new("origin", origin)));
+        if let Some(origin) = origin {
+            add(&mut fields, Field::new("origin", origin));
+        }
         let here = self.document.within.relation(&hop.url);
         let context = match here {
             Relation::CrossSite => Context::CrossSitePage,
             Relation::SameOrigin | Relation::SameSite => Context::SameSite,
         };
-        if self.credentialed() {
+        if self.credentialed() && !fields.iter().any(|field| field.name == "cookie") {
             let cookie = jar.header(
                 &hop.url,
                 (context, Some(&self.document.within)),
@@ -145,11 +195,16 @@ impl<'a> PageRequest<'a> {
             );
             fields.extend(cookie.map(|cookie| Field::new("cookie", cookie)));
         }
-        if here == Relation::CrossSite && self.includes() {
+        if here == Relation::CrossSite && self.includes() && !detoured {
             fields.extend(third_party(inner));
         }
-        let hinted = here == Relation::SameOrigin;
-        let hints = hinted.then(|| inner.hints.fields(&hop.url, &inner.persona));
+        let asked_of = if std::ptr::eq(hop, asked) {
+            here
+        } else {
+            self.document.within.relation(&asked.url)
+        };
+        let hinted = asked_of == Relation::SameOrigin;
+        let hints = hinted.then(|| inner.hints.fields(&asked.url, &inner.persona));
         for hint in hints.into_iter().flatten() {
             add(&mut fields, hint);
         }

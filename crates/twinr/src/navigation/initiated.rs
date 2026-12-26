@@ -5,8 +5,8 @@ use tokio::time::Instant;
 use twinr_h2::Field;
 use url::{Origin, Url};
 
-use super::page::{PageRequest, third_party};
-use super::{Framed, Hop, Sending};
+use super::page::PageRequest;
+use super::{Hop, Sending};
 use crate::cookies::{Context, Jar};
 use crate::error::Error;
 use crate::redirect::ReferrerPolicy;
@@ -28,6 +28,11 @@ pub(super) struct Navigation<'a> {
     pub(super) page: Option<PageRequest<'a>>,
     /// The frame that navigates, when it is not a whole page.
     frame: Option<&'a Frame>,
+    /// The page a navigation was to open, once a caller sent it to another site.
+    strayed: Option<Box<Ancestors>>,
+    /// Whether a caller sent it to another origin than was asked for: Chrome tells none after that
+    /// of its access to a third party's cookies.
+    detoured: bool,
 }
 
 /// A frame of an open page, about to navigate.
@@ -52,7 +57,7 @@ impl<'a> Navigation<'a> {
             hop.headers = combined(std::mem::take(&mut hop.headers));
             hop.headers.push(referer);
             let mut started = Self::by(None, policy, None);
-            started.page = Some(PageRequest::new(sent, document, hop.url.clone()));
+            started.page = Some(PageRequest::new(sent, document, hop));
             started.refer(hop);
             return Ok(started);
         }
@@ -88,6 +93,8 @@ impl<'a> Navigation<'a> {
             restarted: Vec::new(),
             page: None,
             frame,
+            strayed: None,
+            detoured: false,
         }
     }
 
@@ -135,6 +142,7 @@ impl<'a> Navigation<'a> {
         }
         self.restarted.push(origin);
         (self.relation, self.policy) = (Relation::SameOrigin, self.initial);
+        (self.strayed, self.detoured) = (None, false);
         Some(missing)
     }
 
@@ -156,16 +164,22 @@ impl<'a> Navigation<'a> {
             return page.remember(jar, (url, headers));
         }
         let within = self.frame.map(|frame| &frame.within);
-        let cross_site = within.is_some() && self.is_cross_site(url);
+        let cross_site = self.is_astray(url) || within.is_some() && self.is_cross_site(url);
         jar.remember((url, headers), (within, cross_site), SystemTime::now());
         if within.is_none() {
             inner.hints.remember(url, headers);
         }
     }
 
-    pub(super) fn fields(&mut self, inner: &Inner, jar: &Jar, hop: &Hop) -> Vec<Field> {
+    /// The fields `hop` sends, for a page that `asked` for it or another.
+    pub(super) fn fields(
+        &mut self,
+        inner: &Inner,
+        jar: &Jar,
+        (hop, asked): (&Hop, &Hop),
+    ) -> Vec<Field> {
         if let Some(page) = &self.page {
-            return page.fields(inner, jar, hop);
+            return page.fields(inner, jar, (hop, asked, self.detoured));
         }
         let mut fields = hop.headers.clone();
         if let Some(page) = &self.initiator {
@@ -177,18 +191,19 @@ impl<'a> Navigation<'a> {
         }
         let safe = matches!(hop.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE");
         let context = match self.frame {
+            None if self.is_astray(&hop.url) => Context::CrossSitePage,
             _ if !self.is_cross_site(&hop.url) => Context::SameSite,
             Some(_) => Context::CrossSitePage,
             None => Context::CrossSiteNavigation { safe },
         };
         let within = self.frame.map(|frame| &frame.within);
         if let Some(cookie) = jar.header(&hop.url, (context, within), SystemTime::now()) {
-            fields.push(Field::new("cookie", cookie));
+            add(&mut fields, Field::new("cookie", cookie));
         }
         let hinted = self
             .frame
-            .is_none_or(|frame| frame.within.top_relation(&hop.url) == Relation::SameOrigin);
-        let hints = hinted.then(|| inner.hints.fields(&hop.url, &inner.persona));
+            .is_none_or(|frame| frame.within.top_relation(&asked.url) == Relation::SameOrigin);
+        let hints = hinted.then(|| inner.hints.fields(&asked.url, &inner.persona));
         for hint in hints.into_iter().flatten() {
             add(&mut fields, hint);
         }
@@ -199,26 +214,6 @@ impl<'a> Navigation<'a> {
             add(&mut fields, field);
         }
         fields
-    }
-
-    /// What sets the navigation of a frame to `url` apart once its headers are in order.
-    pub(super) fn framed(&self, inner: &Inner, url: &Url) -> Option<Framed> {
-        let frame = self.frame?;
-        let third = frame.within.relation(url) == Relation::CrossSite;
-        Some(Framed {
-            loaded: frame.loaded,
-            added: third_party(inner).filter(|_| third).collect(),
-        })
-    }
-
-    /// Whether `url` gets a third party's cookies: it is another site than the page that sends the
-    /// navigation there, or than one the frame is in.
-    fn is_cross_site(&self, url: &Url) -> bool {
-        let from = self.initiator.iter();
-        let from = from.map(|page| Relation::between(page, url));
-        let above = self.frame.iter().map(|frame| frame.within.relation(url));
-        from.chain(above)
-            .any(|relation| relation == Relation::CrossSite)
     }
 
     /// Recomputes `referer` for `hop` from the one the request set or the last hop sent, under the
@@ -280,3 +275,6 @@ pub(super) fn add(fields: &mut Vec<Field>, field: Field) {
         fields.push(field);
     }
 }
+
+mod changed;
+mod sites;

@@ -21,3 +21,13 @@ It prints whether headful sent the same as headless on each OS, runs the golden 
 `<major>.websocket.capture.json` and `<major>.websocket-plain.capture.json` hold the handshake over TLS and over plain `http`, and the frames sent after it. The workflow does not record them yet. Start `twinr-capture --http1 --browser "$(chrome --version)"`, open `https://localhost:<port>/websocket` and `http://h1.test:<port>/websocket` with the flags `xtask/src/profiles/record.rs` passes, and keep the two captures whose path is `/chat?room=1`: that handshake fills every slot. `twinr-capture profile` copies the `websocket` template from the base profile, so a new release needs the capture for the golden test to check it.
 
 `<major>.websocket-h2.capture.json` holds the same page over HTTP/2, through a proxy, from a server that allows extended `CONNECT`. It leaves out the ClientHello and its fingerprints, which `<major>.capture.json` has. The sizes a 17,000-byte message is cut into were read from Chrome 159 and are in the test `a_large_message_is_cut_into_data_frames_where_chrome_cuts_it`.
+
+## Changed requests
+
+`crates/twinr/fixtures/changes/<kind>.<protocol>.txt` holds what Chromium sends when DevTools' `Fetch.continueRequest` changes a page's request: each kind, to the page's origin and to another, over HTTP/2 (`h2`), HTTP/1.1 by TLS (`http1`) and plain `http`. `a`, `b` and `c` stand for three sites. The page is on `a`, and what follows `=` is the URL it was shown. With Playwright, its Chromium and `openssl` installed, this records them again:
+
+```sh
+node xtask/changes.mjs crates/twinr/fixtures/changes
+```
+
+The test `each_change_sends_what_chromium_sends` has twinr make the same changes and compares. When the headers are changed, only their order differs: Chromium sends them as DevTools listed them, and twinr keeps the page's order, which is what a page would send.
