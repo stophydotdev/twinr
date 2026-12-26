@@ -8,6 +8,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 - `Resolver::with_lookup` asks a function of yours for a host's addresses in place of the system's resolver. Its answers are cached and held to `PrivateAddresses` as the system's are.
 
+### Fixed
+
+- Under `PrivateAddresses::AllowPinned`, an `http://` or `socks5h://` proxy got the name of a pinned host and looked it up itself. It now gets the pinned address, `connect_to`'s port included.
+
 ## [0.4.0]
 
 There is no 0.3.0.

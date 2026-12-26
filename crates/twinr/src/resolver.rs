@@ -32,8 +32,8 @@ static PROCESS: LazyLock<Resolver> = LazyLock::new(Resolver::new);
 /// failure from the system resolver. The cache holds up to 1,000 hosts. The session's
 /// [`PrivateAddresses`](crate::PrivateAddresses) check runs on every answer each time a
 /// connection is dialed, whether it came from DNS, the cache or a pin, on every redirect hop.
-/// Behind a proxy it is asked too, except for a host the session trusts when the proxy is an
-/// `http://` or `socks5h://` one, which then gets the name.
+/// Behind a proxy it is asked too, unless private addresses are allowed: an `http://` or
+/// `socks5h://` one gets the name.
 #[derive(Clone)]
 pub struct Resolver {
     shared: Arc<Shared>,
@@ -216,14 +216,14 @@ impl Names {
         PrivateAddresses::public_only(&origin.host, resolved)
     }
 
-    /// Unless the session [trusts](Self::trusts) `origin`, every address must be public; returns
-    /// the one a proxy's `CONNECT` names, IPv4 first.
+    /// The address a proxy's `CONNECT` names, IPv4 first: unless the session
+    /// [trusts](Self::trusts) `origin`, all must be public. `None` names the host.
     pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<Option<SocketAddr>, Error> {
-        if self.trusts(origin) {
+        if self.private == PrivateAddresses::Allow {
             return Ok(None);
         }
         let resolved = self.resolve(origin).await?;
-        if !resolved.iter().all(|address| is_public(address.ip())) {
+        if !self.trusts(origin) && !resolved.iter().all(|address| is_public(address.ip())) {
             return Err(refused(&origin.host));
         }
         let ipv4 = resolved.iter().find(|address| address.is_ipv4());
