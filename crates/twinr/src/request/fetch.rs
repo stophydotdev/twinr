@@ -13,7 +13,7 @@ use crate::subresource::{Credentials, Kind, Subresource};
 const NORMALIZED: [&str; 6] = ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"];
 
 /// `method` as a browser sends it.
-pub(super) fn normalized(method: &str) -> &str {
+pub(crate) fn normalized(method: &str) -> &str {
     let mut known = NORMALIZED.into_iter();
     let known = known.find(|name| name.eq_ignore_ascii_case(method));
     known.unwrap_or(method)

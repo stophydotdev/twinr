@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+font a none
+  GET a/asked | Host Connection User-Agent Origin=a Accept=*/* Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+font a path
+  GET a/other | Host Connection User-Agent Origin=a Accept=*/* Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+font a url
+  GET b/other | Host Connection User-Agent Origin=a Accept=*/* Accept-Encoding Accept-Language
+font a post
+  POST a/asked new | Host Connection Content-Length=3 User-Agent Origin=a Accept=*/* Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+font a headers
+  GET a/asked | Host Connection Accept=*/* Origin=a User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+font a all
+  PUT b/other new | Host Connection Content-Length=3 Accept=*/* Origin=a User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+font a moved
+  GET b/moved | Host Connection Accept=*/* Origin=a User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+  GET b/landed | Host Connection Accept=*/* Origin=a User-Agent Referer=a/page Accept-Encoding Accept-Language
+font a resent
+  POST b/resent new | Host Connection Content-Length=3 User-Agent Origin=a Accept=*/* Accept-Encoding Accept-Language
+  POST b/landed new | Host Connection Content-Length=3 User-Agent Origin=a Accept=*/* Accept-Encoding Accept-Language
+font b none
+  GET b/asked | Host Connection User-Agent Origin=a Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+font b path
+  GET b/other | Host Connection User-Agent Origin=a Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+font b url
+  GET c/other | Host Connection User-Agent Origin=a Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+font b home
+  GET a/other | Host Connection User-Agent Origin=a Accept=*/* Referer=a/ Accept-Encoding Accept-Language Cookie=aL=1
+font b post
+  POST b/asked new | Host Connection Content-Length=3 User-Agent Origin=a Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+font b headers
+  GET b/asked | Host Connection Accept=*/* Origin=a User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+font b all
+  PUT c/other new | Host Connection Content-Length=3 Accept=*/* Origin=a User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+font b moved
+  GET c/moved | Host Connection Accept=*/* Origin=a User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+  GET c/landed | Host Connection Accept=*/* Origin=null User-Agent Referer=a/ Accept-Encoding Accept-Language
+font b resent
+  POST c/resent new | Host Connection Content-Length=3 User-Agent Origin=a Accept=*/* Referer=a/ Accept-Encoding Accept-Language
+  POST c/landed new | Host Connection Content-Length=3 User-Agent Origin=null Accept=*/* Referer=a/ Accept-Encoding Accept-Language

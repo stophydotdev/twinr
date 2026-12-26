@@ -1,6 +1,7 @@
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::Ordering::SeqCst;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::addresses::{PUBLIC_LITERAL, refused};
@@ -8,7 +9,7 @@ use super::chromium;
 use super::server::{Proxy, Reply, Server};
 use super::socks::socks_to;
 use crate::resolver::tests::counting;
-use crate::{Error, PrivateAddresses, Session, SessionBuilder};
+use crate::{Error, PrivateAddresses, Resolver, Session, SessionBuilder};
 
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -154,6 +155,10 @@ async fn a_name_without_an_address_fails_at_once_and_an_unanswered_lookup_is_tri
     });
     let failed = |host: &str| Some(("NoSuchHost", host.to_owned()));
     assert_eq!(missing.await, (failed("missing.test"), 1));
+    let unknown = looked_up("unknown.test", |_| {
+        Err(io::Error::new(io::ErrorKind::NotFound, "NXDOMAIN"))
+    });
+    assert_eq!(unknown.await, (failed("unknown.test"), 1));
     let empty = looked_up("empty.test", |_| Ok(Vec::new()));
     assert_eq!(empty.await, (failed("empty.test"), 1));
     let down = looked_up("down.test", |_| {
@@ -162,4 +167,58 @@ async fn a_name_without_an_address_fails_at_once_and_an_unanswered_lookup_is_tri
     });
     let unavailable = Some(("ResolverUnavailable", "down.test".to_owned()));
     assert_eq!(down.await, (unavailable, 2));
+}
+
+fn named(host: &str) -> Vec<IpAddr> {
+    let public = PUBLIC_LITERAL.parse().unwrap();
+    match host {
+        "public.test" => vec![public],
+        "mixed.test" => vec![public, LOOPBACK],
+        _ => vec![LOOPBACK],
+    }
+}
+
+#[tokio::test]
+async fn a_lookup_of_the_callers_is_checked_directly_and_through_every_proxy() {
+    let server = Server::start(|_| Reply::ok("leaked")).await;
+    let (socks, _) = socks_to(server.port, None).await;
+    let http = Proxy::start(server.port, None).await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    let resolver = Resolver::with_lookup(move |host| {
+        log.lock().unwrap().push(host.clone());
+        std::future::ready(Ok(named(&host)))
+    });
+    let through = |proxy: Option<&str>| {
+        let session = builder(&server).resolver(&resolver);
+        let session = match proxy {
+            Some(proxy) => session.proxy(proxy),
+            None => session,
+        };
+        session.build().unwrap()
+    };
+    let http_by_name = http.url().replace("127.0.0.1", "proxy.test");
+    let remote = format!("socks5h://proxy.test:{socks}");
+    let local = format!("socks5://proxy.test:{socks}");
+    let proxies = [None, Some(&*http_by_name), Some(&*remote), Some(&*local)];
+    for proxy in proxies {
+        let page = through(proxy).get("https://Private.test/").send().await;
+        refused(&page, "private.test", None);
+    }
+    assert_eq!((server.connections(), http.heads().len()), (0, 0));
+    let tunneled = through(Some(&http_by_name));
+    refused(
+        &tunneled.get("https://mixed.test/").send().await,
+        "mixed.test",
+        None,
+    );
+    drop(tunneled.get("https://public.test/").send().await);
+    let checked = format!("CONNECT {PUBLIC_LITERAL}:443 HTTP/1.1");
+    assert_eq!(http.connects(), [checked]);
+    let mut asked = asked.lock().unwrap().clone();
+    asked.sort();
+    assert_eq!(
+        asked,
+        ["mixed.test", "private.test", "proxy.test", "public.test"]
+    );
 }

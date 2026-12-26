@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+style a none
+  GET a/asked | Host Connection User-Agent Accept=text/css Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+style a path
+  GET a/other | Host Connection User-Agent Accept=text/css Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+style a url
+  GET b/other | Host Connection User-Agent Accept=text/css Accept-Encoding Accept-Language
+style a post
+  POST a/asked new | Host Connection Content-Length=3 User-Agent Accept=text/css Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+style a headers
+  GET a/asked | Host Connection Accept=text/css User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+style a all
+  PUT b/other new | Host Connection Content-Length=3 Accept=text/css User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+style a moved
+  GET b/moved | Host Connection Accept=text/css User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+  GET b/landed | Host Connection Accept=text/css User-Agent Referer=a/page Accept-Encoding Accept-Language
+style a resent
+  POST b/resent new | Host Connection Content-Length=3 User-Agent Accept=text/css Accept-Encoding Accept-Language
+  POST b/landed new | Host Connection Content-Length=3 User-Agent Accept=text/css Accept-Encoding Accept-Language
+style b none
+  GET b/asked | Host Connection User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language
+style b path
+  GET b/other | Host Connection User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language
+style b url
+  GET c/other | Host Connection User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language
+style b home
+  GET a/other | Host Connection User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language Cookie=aL=1
+style b post
+  POST b/asked new | Host Connection Content-Length=3 User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language
+style b headers
+  GET b/asked | Host Connection Accept=text/css User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+style b all
+  PUT c/other new | Host Connection Content-Length=3 Accept=text/css User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+style b moved
+  GET c/moved | Host Connection Accept=text/css User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+  GET c/landed | Host Connection Accept=text/css User-Agent Referer=a/ Accept-Encoding Accept-Language
+style b resent
+  POST c/resent new | Host Connection Content-Length=3 User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language
+  POST c/landed new | Host Connection Content-Length=3 User-Agent Accept=text/css Referer=a/ Accept-Encoding Accept-Language

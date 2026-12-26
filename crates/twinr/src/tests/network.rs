@@ -4,7 +4,9 @@ use std::time::Duration;
 use twinr_h2::Field;
 
 use super::server::{Reply, Seen, Server, Then};
-use crate::{Cached, Error, NetworkEvent, NetworkRequest, RequestKind, Session, Url};
+use crate::{
+    Cached, Changes, Decision, Error, NetworkEvent, NetworkRequest, RequestKind, Session, Url,
+};
 
 fn reply(seen: &Seen) -> Reply {
     match seen.path.as_str() {
@@ -237,9 +239,16 @@ fn debug_output_shows_no_path_query_or_header_value() {
         error: Some("hunter2".to_owned()),
     };
     let made_up = intercepts::answer(200, &[("set-cookie", "hunter2")]);
+    let changed = Changes::new().url(request.url.clone()).body("hunter2");
+    let changed = Decision::Change(changed.headers(request.headers.clone()));
     let started = NetworkEvent::Started(request);
-    let shown = format!("{started:?} {sent:?} {failed:?} {made_up:?}");
+    let shown = format!("{started:?} {sent:?} {failed:?} {made_up:?} {changed:?}");
     assert!(!shown.contains("hunter2"), "{shown}");
 }
 
+mod changes;
+mod chromium;
+mod hosts;
 mod intercepts;
+mod kept_apart;
+mod resent;

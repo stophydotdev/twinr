@@ -56,6 +56,7 @@ impl Following<'_> {
             placed: Placed::new(sending.cache_mode, Vec::new()),
             progress: &mut progress,
             track: &track,
+            reshaped: None,
         };
         let exchange = inner.exchange(&preflight, outgoing, &mut slot.sent);
         let answer = match headed(sending.header_timeout, exchange).await {

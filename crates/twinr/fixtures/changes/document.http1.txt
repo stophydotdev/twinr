@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+document a none = a/asked
+  GET a/asked | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=same-origin Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+document a path = a/asked
+  GET a/other | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=same-origin Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+document a url = a/asked
+  GET b/other | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Accept-Encoding Accept-Language Cookie=bN=1
+document a post = a/asked
+  POST a/asked new | Host Connection Content-Length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=same-origin Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+document a headers = a/asked
+  GET a/asked | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=same-origin Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+document a all = a/asked
+  PUT b/other new | Host Connection Content-Length=3 Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=bN=1
+document a moved = b/landed
+  GET b/moved | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=bN=1
+  GET b/landed | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/page Accept-Encoding Accept-Language Cookie=bN=1
+document a resent = b/landed
+  POST b/resent new | Host Connection Content-Length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Accept-Encoding Accept-Language Cookie=bN=1
+  POST b/landed new | Host Connection Content-Length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Accept-Encoding Accept-Language Cookie=bN=1
+document b none = b/asked
+  GET b/asked | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=bN=1;bL=1
+document b path = b/asked
+  GET b/other | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=bN=1;bL=1
+document b url = b/asked
+  GET c/other | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=cN=1
+document b home = b/asked
+  GET a/other | Host Connection sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=same-origin Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=aN=1;aL=1;aS=1
+document b post = b/asked
+  POST b/asked new | Host Connection Content-Length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=bN=1
+document b headers = b/asked
+  GET b/asked | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=bN=1;bL=1
+document b all = b/asked
+  PUT c/other new | Host Connection Content-Length=3 Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=cN=1
+document b moved = c/landed
+  GET c/moved | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform X-Own=1 authorization=token Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=cN=1
+  GET c/landed | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=cN=1
+document b resent = c/landed
+  POST c/resent new | Host Connection Content-Length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=cN=1
+  POST c/landed new | Host Connection Content-Length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform Upgrade-Insecure-Requests User-Agent Accept=text/html Sec-Fetch-Site=cross-site Sec-Fetch-Mode=navigate Sec-Fetch-User=?1 Sec-Fetch-Dest=document Referer=a/ Accept-Encoding Accept-Language Cookie=cN=1

@@ -6,11 +6,13 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ### Added
 
-- `https://` proxies: TLS to the proxy, its certificate always checked, sent as Chrome 159 was recorded sending it, with the site's own TLS inside. An HTTP/2 proxy gets one connection for every tunnel. A failed handshake is `Error::ProxyTls`.
-- `twinr_h2::Client::connect_through` opens a `CONNECT` tunnel to a host through an HTTP/2 proxy.
+- `https://` proxies, spoken to as Chrome 159 speaks to them. A failed handshake is `Error::ProxyTls`.
+- `Resolver::with_lookup` asks a function of yours for a host's addresses in place of the system's resolver. Its answers are held to `PrivateAddresses` too.
+- `Decision::Change` sends an intercepted request with another URL, method, headers or body, given as `Changes`. The page sees the URL it asked for. The new URL is checked like any other.
 
 ### Fixed
 
+- The cache no longer answers a `GET` or `HEAD` that has a body with the response to one without it.
 - Under `PrivateAddresses::AllowPinned`, an `http://` or `socks5h://` proxy got the name of a pinned host and looked it up itself. It now gets the pinned address, `connect_to`'s port included.
 
 ## [0.4.0]

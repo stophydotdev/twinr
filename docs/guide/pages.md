@@ -88,7 +88,7 @@ fn cached() -> Result<Session, twinr::Error> {
 
 ## Watch, block or answer requests, in Rust
 
-`on_event` gives you a session that reports its requests. `intercept` gives you one that asks you about each request first, and lets you block or answer it, not change it. Their tabs do the same. The session you called them on does not change, and they share cookies, cache and connections:
+`on_event` gives you a session that reports its requests. `intercept` gives you one that asks you about each request first, and lets you block, answer or [change](#change-a-request-in-rust) it. Their tabs do the same. The session you called them on does not change, and they share cookies, cache and connections:
 
 ```rust,no_run
 use twinr::{Decision, Load, NetworkEvent, RequestKind, Session};
@@ -115,3 +115,34 @@ fn watched(session: &Session) -> Session {
 - Events hold URLs, cookies and other headers in full. Printing one with `{:?}` leaves out paths and values.
 - `on_event` runs on the request's own task, so pass the event on and return. A second call replaces the first callback.
 - WebSockets are not reported or intercepted.
+
+## Change a request, in Rust
+
+`Decision::Change` sends a request with another URL, method, headers or body. What you leave out stays as it was:
+
+```rust,no_run
+use twinr::{Changes, Decision, Field, Session};
+
+fn changed(session: &Session) -> Session {
+    session.intercept(async |request| {
+        if request.url.path() != "/app.js" {
+            return Decision::Continue;
+        }
+        let mut url = request.url.clone();
+        url.set_path("/v2/app.js");
+        let headers = request.headers.into_iter().chain([Field::new("x-own", "1")]);
+        Decision::Change(Changes::new().url(url).headers(headers))
+    })
+}
+```
+
+The request stays what it was, so a server cannot tell from its form that you changed it: a script is still a script, with the same `sec-fetch-*`, `accept`, priority and header order. We checked this against Chromium 159, where DevTools' `Fetch.continueRequest` does the same.
+
+- **CORS** judges the request the page made. A header or method you set causes no `OPTIONS` request, and one the page set still does. The answer must allow the page only if the page's own request needed that.
+- **The page** sees the URL it asked for, in `Response::url` and `Tab::current`. `Response::attempts` has the URL that was sent.
+- **Private addresses, certificates and cookies** go by the new URL. A page on `https` still cannot load `http://`.
+- **`headers` replaces `request.headers`**, which are the ones set by you or the page. The browser and the cookie jar still add theirs, such as `user-agent`, `accept` and `cookie`, unless you name them. To leave out one of the browser's, such as `origin`, use `Changes::without`.
+- **Every header is allowed on every request**, with two exceptions. These fail the request with `Error::InvalidHeader`: `host`, `content-length`, `connection`, `keep-alive`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `set-cookie`, `cookie2` and `proxy-*`. These are ignored, and the session's own go out: `sec-fetch-dest`, `sec-fetch-mode`, `sec-fetch-site`, `sec-fetch-user` and `sec-fetch-storage-access`. `Changes::check` tells you in advance.
+- **Another origin** gets no cookies, no `authorization` and no `sensitive_header` of the first one, even if you repeat them in `headers`, now or after a redirect. Values of your own do go there.
+- **A redirect** starts at the new URL, with your method and body but without your headers, and `intercept` asks you again. So your `authorization` and `cookie` never follow a redirect by themselves.
+- **`referer`** stays the page's if you do not name it, and is left out where the page's policy would trim it. One you name goes out whole, on redirects too. `request.headers` has it, so drop it from the list if you send the request to another origin and want the policy kept.
