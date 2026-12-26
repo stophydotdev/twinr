@@ -46,9 +46,7 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           npm=$(jq -r .version packages/node/package.json)
           test "$npm" = "$version" || { echo "packages/node/package.json is $npm, Cargo.toml is $version"; exit 1; }
-          changelog=CHANGELOG.md
-          if [ -z "$TAG" ] && ! grep -q "^## \[$version\]" "$changelog"; then changelog="CHANGELOG-${version%.*}.md"; fi
-          grep -q "^## \[$version\]" "$changelog" || { echo "$changelog has no ## [$version] section"; exit 1; }
+          grep -qx "## v$version" CHANGELOG.md || { echo "CHANGELOG.md has no '## v$version' section"; exit 1; }
           if [ -n "$TAG" ]; then
             test "$TAG" = "v$version" || { echo "tag $TAG does not match version $version"; exit 1; }
           fi
@@ -109,8 +107,8 @@ jobs:
         env:
           VERSION: ${{ needs.versions.outputs.version }}
         run: |
-          awk -v v="## [$VERSION]" 'index($0, v) == 1 { keep = 1; next } /^## \[/ { keep = 0 } keep' CHANGELOG.md > notes.md
-          test -s notes.md
+          awk -v v="## v$VERSION" '$0 == v { keep = 1; next } /^## / { keep = 0 } keep' CHANGELOG.md > notes.md
+          grep -q . notes.md
           cat notes.md
       - if: github.event_name == 'push'
         name: A GitHub release with the notes and the verified crates
