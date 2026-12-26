@@ -210,4 +210,5 @@ async fn connect_to_dials_the_pinned_port_and_names_the_urls() {
     assert_eq!(server.seen().len(), 1);
 }
 
+mod evasions;
 mod protocols;

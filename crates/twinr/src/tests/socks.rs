@@ -37,6 +37,15 @@ pub(crate) async fn socks_to(
     (proxy_port, asked)
 }
 
+/// The destinations `asked` for, in order.
+pub(crate) fn destinations(asked: &Mutex<Vec<Asked>>) -> Vec<String> {
+    let asked = asked.lock().unwrap();
+    asked
+        .iter()
+        .map(|asked| asked.destination.clone())
+        .collect()
+}
+
 async fn socks(
     mut client: TcpStream,
     port: u16,
