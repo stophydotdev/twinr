@@ -1006,6 +1006,8 @@ fn session() -> Result<Session, twinr::Error> {
 
 With a proxy, the function is asked for the proxy's own name too.
 
+Encrypted DNS hides the names you look up, but blocks nothing. It is the check on every address that keeps a request out of your network.
+
 With private addresses allowed, an `http://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
 
 ## Keep your keys on their site
