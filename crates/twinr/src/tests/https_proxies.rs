@@ -140,6 +140,26 @@ async fn a_refused_login_is_told_apart_and_its_connection_is_not_shared() {
     }
 }
 
+#[tokio::test]
+async fn each_login_and_each_session_has_a_proxy_connection_of_its_own() {
+    let server = answering().await;
+    let proxy = TlsProxy::start(server.port, Quirk::None, None).await;
+    let [url, other, _] = sites(&server);
+    let session = through(&server, &proxy);
+    let logins = ["one:a@", "two:a@", "one:b@"];
+    for (opened, login) in logins.into_iter().enumerate() {
+        let with_login = proxy.url().replace("https://", &format!("https://{login}"));
+        let first = bounded(session.get(&url).proxy(&with_login).send()).await;
+        let second = bounded(session.get(&other).proxy(&with_login).send()).await;
+        assert!(first.is_ok() && second.is_ok(), "{login}");
+        assert_eq!(proxy.open(), opened + 1, "{login}");
+    }
+    assert_eq!(page(&session, &url).await.unwrap(), "through");
+    let stranger = through(&server, &proxy);
+    assert_eq!(page(&stranger, &url).await.unwrap(), "through");
+    assert_eq!((proxy.open(), proxy.handshakes()), (5, vec![false; 5]));
+}
+
 async fn refuses_private_targets(quirk: Quirk) {
     let server = answering().await;
     let proxy = TlsProxy::start(server.port, quirk, None).await;
