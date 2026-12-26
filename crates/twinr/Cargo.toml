@@ -35,8 +35,8 @@ serde_json = "1.0.157"
 socket2 = "0.6.5"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
-twinr-h2 = { path = "../twinr-h2", version = "0.4.0" }
-twinr-tls = { path = "../twinr-tls", version = "0.4.0" }
+twinr-h2 = { path = "../twinr-h2", version = "0.5.0" }
+twinr-tls = { path = "../twinr-tls", version = "0.5.0" }
 url = "2.5.9"
 zlib-rs = { version = "0.6.9", default-features = false, features = ["rust-allocator", "std"] }
 
@@ -55,7 +55,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
 tokio-boring.workspace = true
-twinr-capture = { path = "../twinr-capture", version = "0.4.0" }
+twinr-capture = { path = "../twinr-capture", version = "0.5.0" }
 
 [[example]]
 name = "crawl"

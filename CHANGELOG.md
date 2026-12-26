@@ -2,7 +2,7 @@
 
 One version covers the Rust crates, the npm package and the Python package.
 
-## Unreleased
+## v0.5.0
 
 ### New
 
