@@ -4,6 +4,10 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- Under `PrivateAddresses::AllowPinned`, an `http://` or `socks5h://` proxy got the name of a pinned host and looked it up itself. It now gets the pinned address, `connect_to`'s port included.
+
 ## [0.4.0]
 
 There is no 0.3.0.
