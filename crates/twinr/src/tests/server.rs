@@ -147,43 +147,13 @@ impl Server {
         hints: Option<&'static str>,
         handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
     ) -> Self {
-        let (certificate, key) = CERTIFIED.get_or_init(|| {
-            let certified = rcgen::generate_simple_self_signed(
-                ["localhost", "1.1.1.1", "h1.test"]
-                    .map(str::to_owned)
-                    .to_vec(),
-            )
-            .unwrap();
-            (
-                certified.cert.der().to_vec(),
-                certified.signing_key.serialize_der(),
-            )
-        });
-        let certificate = X509::from_der(certificate).unwrap();
-        let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
-        acceptor.set_certificate(&certificate).unwrap();
-        acceptor
-            .set_private_key(&PKey::private_key_from_pkcs8(key).unwrap())
-            .unwrap();
-        let alpn: &[u8] = match quirk {
-            Quirk::Http1 => b"\x08http/1.1",
-            Quirk::Tunnels => b"\x02h2\x08http/1.1",
-            Quirk::None
-            | Quirk::Plain
-            | Quirk::GoAway
-            | Quirk::AbortSecond
-            | Quirk::SilentFirst
-            | Quirk::ZeroStreamsFirst => b"\x02h2",
-        };
-        acceptor.set_alpn_select_callback(move |_, offered| {
-            select_next_proto(alpn, offered).ok_or(AlpnError::NOACK)
-        });
+        let (acceptor, certificate) = acceptor(quirk);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let origin = format!("https://localhost:{port}");
         let settings = hints.map(|hints| alps(&[(&origin, hints)]));
         let shared = Arc::new(Shared {
-            acceptor: acceptor.build(),
+            acceptor,
             handler: Box::new(handler),
             quirk,
             alps: settings.unwrap_or_default(),
@@ -244,6 +214,42 @@ impl Server {
     pub(crate) fn open(&self) -> usize {
         self.shared.open.load(SeqCst)
     }
+}
+
+/// What accepts TLS with the certificate every test server has, and that certificate.
+fn acceptor(quirk: Quirk) -> (SslAcceptor, X509) {
+    let (certificate, key) = CERTIFIED.get_or_init(|| {
+        let certified = rcgen::generate_simple_self_signed(
+            ["localhost", "1.1.1.1", "h1.test"]
+                .map(str::to_owned)
+                .to_vec(),
+        )
+        .unwrap();
+        (
+            certified.cert.der().to_vec(),
+            certified.signing_key.serialize_der(),
+        )
+    });
+    let certificate = X509::from_der(certificate).unwrap();
+    let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+    acceptor.set_certificate(&certificate).unwrap();
+    acceptor
+        .set_private_key(&PKey::private_key_from_pkcs8(key).unwrap())
+        .unwrap();
+    let alpn: &[u8] = match quirk {
+        Quirk::Http1 => b"\x08http/1.1",
+        Quirk::Tunnels => b"\x02h2\x08http/1.1",
+        Quirk::None
+        | Quirk::Plain
+        | Quirk::GoAway
+        | Quirk::AbortSecond
+        | Quirk::SilentFirst
+        | Quirk::ZeroStreamsFirst => b"\x02h2",
+    };
+    acceptor.set_alpn_select_callback(move |_, offered| {
+        select_next_proto(alpn, offered).ok_or(AlpnError::NOACK)
+    });
+    (acceptor.build(), certificate)
 }
 
 async fn accept(listener: TcpListener, shared: Arc<Shared>) {
@@ -364,6 +370,8 @@ async fn answer(
 
 mod connects;
 mod http1;
+mod tls_proxy;
 pub(crate) use connects::Connect;
 use connects::Connects;
 pub(crate) use http1::Proxy;
+pub(crate) use tls_proxy::TlsProxy;

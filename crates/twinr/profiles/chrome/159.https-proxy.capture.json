@@ -1,0 +1,81 @@
+{
+  "fingerprints": null,
+  "tls": null,
+  "http2": {
+    "raw": "505249202a20485454502f322e300d0a0d0a534d0d0a0d0a00001804000000000000010001000000020000000000040060000000060004000000000408000000000000ef000100007001240000000180000000920207434f4e4e454354418b2f91d35d055c87a6e34d337ad3d07f66a281b0dae053fafc087ed4ce6aadf2a7979c89c6bfb521aeba0bc8b1e632586d975765c53facd8f7e8cff4a506ea5531149d4ffda98ca39282a117a7b0f49580b6fae05c0b814dc394761986d975765c",
+    "preface": "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+    "frames": [
+      {
+        "type": 4,
+        "name": "SETTINGS",
+        "flags": 0,
+        "stream_id": 0,
+        "length": 24,
+        "settings": [
+          {
+            "id": 1,
+            "value": 65536
+          },
+          {
+            "id": 2,
+            "value": 0
+          },
+          {
+            "id": 4,
+            "value": 6291456
+          },
+          {
+            "id": 6,
+            "value": 262144
+          }
+        ]
+      },
+      {
+        "type": 8,
+        "name": "WINDOW_UPDATE",
+        "flags": 0,
+        "stream_id": 0,
+        "length": 4,
+        "increment": 15663105
+      },
+      {
+        "type": 1,
+        "name": "HEADERS",
+        "flags": 36,
+        "stream_id": 1,
+        "length": 112,
+        "headers": {
+          "priority": {
+            "exclusive": true,
+            "depends_on": 0,
+            "weight": 147
+          },
+          "fields": [
+            {
+              "name": ":method",
+              "value": "CONNECT",
+              "hpack": "without_indexing",
+              "index": 2,
+              "value_huffman": false
+            },
+            {
+              "name": ":authority",
+              "value": "example.com:443",
+              "hpack": "incremental_indexing",
+              "index": 1,
+              "value_huffman": true
+            },
+            {
+              "name": "user-agent",
+              "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+              "hpack": "incremental_indexing",
+              "index": 58,
+              "value_huffman": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "error": null
+}

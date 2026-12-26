@@ -1,4 +1,5 @@
 mod control;
+mod head;
 pub(super) mod idle;
 mod inbound;
 mod outbound;
@@ -14,25 +15,19 @@ use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
 use super::shared::Shared;
-use super::{BodyEvent, Command, Open, Request, Responder, Uploading, Wanted};
+use super::{BodyEvent, Command, Open, Responder, Uploading, Wanted};
 use crate::frame::{
-    ErrorCode, Frame, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Priority, Reset, SettingId,
-    StreamId, Weight, WindowIncrement, WindowUpdate, encode_field_block,
+    ErrorCode, Frame, GoAway, Headers, MIN_MAX_FRAME_SIZE, PREFACE, Reset, SettingId, StreamId,
+    WindowIncrement, WindowUpdate, encode_field_block,
 };
 use crate::hpack::{Decoder, Encoder};
-use crate::{
-    Dependency, Error, H2Spec, HeadersPriority, PseudoHeader, PseudoOrder, WindowUpdatePercent,
-};
+use crate::{Error, H2Spec, HeadersPriority, PseudoOrder, WindowUpdatePercent};
 use idle::IdleFrames;
 use stream::{BlockStart, RecvWindow, Remote, Stream};
 
 const MAX_WINDOW: i64 = 0x7fff_ffff;
 const DEFAULT_WINDOW: u32 = 65_535;
 const WRITE_HIGH_WATER: usize = 64 * 1024;
-
-/// What a browser's encoded request head fits in, so a buffer an idle connection freed is
-/// allocated once.
-const HEAD_ROOM: usize = 1024;
 
 pub(super) struct Conn {
     pub(super) out: BytesMut,
@@ -169,15 +164,15 @@ impl Conn {
         if !open.request.body.is_empty() {
             self.first_upload.get_or_insert(stream_id);
         }
-        let protocol = match &open.wanted {
-            Wanted::Tunnel(opening) => Some(&opening.protocol),
+        let opening = match &open.wanted {
+            Wanted::Tunnel(opening) => Some(opening),
             Wanted::Streamed(_) | Wanted::Buffered(..) => None,
         };
         let headers = Headers {
             stream_id,
             priority: self.priority(open.request.weight),
-            block: self.encode_head(&open.request, protocol),
-            end_stream: open.request.is_bare() && protocol.is_none(),
+            block: self.encode_head(&open.request, opening),
+            end_stream: open.request.is_bare() && opening.is_none(),
             end_headers: true,
             pad_len: None,
         };
@@ -188,44 +183,6 @@ impl Conn {
         }
         let stream = Stream::new(open, self.peer_initial_window, recv_window);
         self.streams.insert(stream_id, stream);
-    }
-
-    fn encode_head(&mut self, request: &Request, protocol: Option<&Bytes>) -> Bytes {
-        let pseudo = self.pseudo_order.get().map(|pseudo| {
-            let value = match pseudo {
-                PseudoHeader::Method => &request.method,
-                PseudoHeader::Authority => &request.authority,
-                PseudoHeader::Scheme => &request.scheme,
-                PseudoHeader::Path => &request.path,
-            };
-            (Bytes::from_static(pseudo.name().as_bytes()), value)
-        });
-        let extended = Bytes::from_static(b":protocol");
-        let protocol = protocol.map(|value| (&extended, value));
-        let pseudo = pseudo.iter().map(|(name, value)| (name, *value));
-        let fields = request
-            .headers
-            .iter()
-            .map(|field| (&field.name, &field.value));
-        self.block.reserve(HEAD_ROOM);
-        self.encoder
-            .encode(pseudo.chain(protocol).chain(fields), &mut self.block);
-        self.block.split().freeze()
-    }
-
-    fn priority(&self, weight: Option<Weight>) -> Option<Priority> {
-        let rule = self.headers_priority?;
-        let weight = weight.unwrap_or(rule.weight);
-        let dependency = match rule.dependency {
-            Dependency::Root => None,
-            Dependency::Stream(stream_id) => Some(stream_id),
-            Dependency::LatestOpen => stream::latest_as_heavy(&self.streams, weight, rule.weight),
-        };
-        Some(Priority {
-            exclusive: rule.exclusive,
-            dependency,
-            weight,
-        })
     }
 
     fn release(&mut self, stream_id: StreamId, len: usize) {

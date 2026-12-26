@@ -26,6 +26,7 @@ export type AnyTwinrError =
   | InvalidUrlError
   | UnsupportedSchemeError
   | InvalidProxyError
+  | ProxyTlsError
   | ProxyRefusedError
   | ProxyFailedError
   | PrivateAddressError
@@ -120,9 +121,13 @@ export class InvalidUrlError extends TwinrError {
 export class UnsupportedSchemeError extends TwinrError {
   declare readonly code: "UnsupportedScheme";
 }
-/** The proxy URL is not an `http://`, `socks5://` or `socks5h://` proxy twinr can use. */
+/** The proxy URL is not an `http://`, `https://`, `socks5://` or `socks5h://` proxy twinr can use. */
 export class InvalidProxyError extends TwinrError {
   declare readonly code: "InvalidProxy";
+}
+/** TLS to the proxy failed. */
+export class ProxyTlsError extends TwinrError {
+  declare readonly code: "ProxyTls";
 }
 /**
  * The proxy refused the tunnel: an HTTP proxy's `CONNECT` status, or a SOCKS5 reply code (1 to 8),
@@ -299,6 +304,7 @@ export const errorClasses = {
   InvalidUrl: InvalidUrlError,
   UnsupportedScheme: UnsupportedSchemeError,
   InvalidProxy: InvalidProxyError,
+  ProxyTls: ProxyTlsError,
   ProxyRefused: ProxyRefusedError,
   ProxyFailed: ProxyFailedError,
   PrivateAddress: PrivateAddressError,

@@ -1,7 +1,8 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use super::{Kind, Proxy, status_code};
+use super::connect::status_code;
+use super::{Kind, Proxy};
 use crate::Error;
 use crate::address::PrivateAddresses;
 use crate::pool::Origin;
@@ -30,13 +31,18 @@ fn proxy_urls_give_an_address_and_basic_credentials() {
     ));
     for text in [
         "socks4://proxy.example:1080",
-        "https://proxy.example",
         "proxy:80",
         "socks5://:password@proxy.example",
     ] {
         let refused = Proxy::parse(text);
         assert!(matches!(refused, Err(Error::InvalidProxy(_))), "{text}");
     }
+    let secure = Proxy::parse("https://user:hunter2@proxy.example").unwrap();
+    assert!(secure.is_tls());
+    assert_eq!(secure.address().authority(), "proxy.example:443");
+    let printed = format!("{secure:?}");
+    assert!(printed.contains("https") && printed.contains("<redacted>"));
+    assert!(!printed.contains("dXNlcjpodW50"), "{printed}");
     let long = "u".repeat(256);
     let refused = Proxy::parse(&format!("socks5://{long}:p@proxy.example"));
     assert!(matches!(refused, Err(Error::InvalidProxy(_))));

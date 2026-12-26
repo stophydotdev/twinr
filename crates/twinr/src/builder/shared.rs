@@ -70,8 +70,8 @@ impl SessionBuilder {
     /// `--resolve` does, for every port. The addresses still pass the session's
     /// [`PrivateAddresses`] check: a pin to a loopback or private address needs
     /// [`PrivateAddresses::Allow`], or [`PrivateAddresses::AllowPinned`] to keep refusing every
-    /// other host that is not public. A proxy is given a pinned address, except an `http://` or
-    /// `socks5h://` one under [`PrivateAddresses::Allow`], which gets the name.
+    /// other host that is not public. A proxy is given a pinned address, except under
+    /// [`PrivateAddresses::Allow`], when all but a `socks5://` one get the name.
     #[must_use]
     pub fn resolve(mut self, host: &str, addresses: impl IntoIterator<Item = IpAddr>) -> Self {
         let addresses = addresses.into_iter().collect();

@@ -194,8 +194,8 @@ type Responder = slot::Sender<Result<Response, Error>>;
 
 /// A request: the values of the four pseudo-headers, the header fields in the exact order
 /// they go out, and a body. The persona's [`PseudoOrder`](crate::PseudoOrder) places the
-/// pseudo-headers. The `CONNECT` that omits `:scheme` and `:path`
-/// is not supported; [`Client::open_tunnel`] sends the extended one.
+/// pseudo-headers. [`Client::connect_through`] sends the `CONNECT` that omits `:scheme` and
+/// `:path`, and [`Client::open_tunnel`] the extended one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     /// `:method`.

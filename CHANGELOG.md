@@ -4,6 +4,11 @@ Every release of the `twinr` crates, `@stophy/twinr` on npm and `twinr` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- `https://` proxies: TLS to the proxy, its certificate always checked, sent as Chrome 159 was recorded sending it, with the site's own TLS inside. An HTTP/2 proxy gets one connection for every tunnel. A failed handshake is `Error::ProxyTls`.
+- `twinr_h2::Client::connect_through` opens a `CONNECT` tunnel to a host through an HTTP/2 proxy.
+
 ### Fixed
 
 - Under `PrivateAddresses::AllowPinned`, an `http://` or `socks5h://` proxy got the name of a pinned host and looked it up itself. It now gets the pinned address, `connect_to`'s port included.

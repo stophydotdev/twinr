@@ -50,6 +50,7 @@ fn parts<'py>(py: Python<'py>, error: &Error) -> PyResult<(&'static str, Fields<
         Error::InvalidUrl(_) => ("InvalidUrl", vec![]),
         Error::UnsupportedScheme(_) => ("UnsupportedScheme", vec![]),
         Error::InvalidProxy(_) => ("InvalidProxy", vec![]),
+        Error::ProxyTls(_) => ("ProxyTls", vec![]),
         Error::ProxyRefused(status) => ("ProxyRefused", fields!(py; status = status)),
         Error::ProxyFailed(_) => ("ProxyFailed", vec![]),
         Error::PrivateAddress { host, via } => {

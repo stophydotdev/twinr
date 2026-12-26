@@ -12,7 +12,8 @@ use crate::{Error, Field};
 
 /// How a tunnel's stream opens and what it may send at once.
 pub(super) struct Opening {
-    pub(super) protocol: Bytes,
+    /// What an extended `CONNECT` speaks; `None` for a tunnel to a host.
+    pub(super) protocol: Option<Bytes>,
     pub(super) max_data: NonZeroU32,
     pub(super) pipe: Uploading,
 }
@@ -104,8 +105,9 @@ impl Pipe {
     }
 }
 
-/// A stream opened by extended `CONNECT` (RFC 8441), from [`Client::open_tunnel`]: bytes both ways
-/// beside the connection's requests.
+/// A stream opened by `CONNECT`: bytes both ways beside the connection's requests. It leads to what
+/// speaks a protocol (RFC 8441) from [`Client::open_tunnel`], and through a proxy to a host from
+/// [`Client::connect_through`].
 ///
 /// The peer may send one stream window of bytes nobody has read; those never count against the
 /// connection's window, so an unread tunnel stops only itself. Dropping it resets the stream with
@@ -148,9 +150,38 @@ impl Client {
         if !self.allows_tunnels() || request.method != "CONNECT" || !request.is_bare() {
             return Err(Error::InvalidRequest("the peer allows no such tunnel"));
         }
+        self.tunnel(request, Some(protocol.into()), max_data).await
+    }
+
+    /// Opens a tunnel to `request`'s authority through this connection's peer, a proxy (RFC 9113,
+    /// 8.5), with `request`'s fields. Its `:scheme` and `:path` are left out. No DATA frame the
+    /// tunnel sends holds more than `max_data` bytes, or than the peer takes when that is less.
+    /// Dropping the future resets the stream.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidRequest`] when `request` is no `CONNECT` without a body, and what
+    /// [`Client::send`] fails with. Any status is an answer, not an error.
+    pub async fn connect_through(
+        &self,
+        request: Request,
+        max_data: NonZeroU32,
+    ) -> Result<Tunnel, Error> {
+        if request.method != "CONNECT" || !request.is_bare() {
+            return Err(Error::InvalidRequest("only a bare CONNECT opens a tunnel"));
+        }
+        self.tunnel(request, None, max_data).await
+    }
+
+    async fn tunnel(
+        &self,
+        request: Request,
+        protocol: Option<Bytes>,
+        max_data: NonZeroU32,
+    ) -> Result<Tunnel, Error> {
         let pipe = Arc::<Pipe>::default();
         let opening = Opening {
-            protocol: protocol.into(),
+            protocol,
             max_data,
             pipe: Uploading(Arc::new(Closing(Arc::clone(&pipe)))),
         };

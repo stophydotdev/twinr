@@ -19,6 +19,7 @@ export {
   InvalidUrlError,
   UnsupportedSchemeError,
   InvalidProxyError,
+  ProxyTlsError,
   ProxyRefusedError,
   ProxyFailedError,
   PrivateAddressError,

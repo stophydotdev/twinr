@@ -13,7 +13,7 @@ use crate::resolver::Names;
 /// only an address that passed, so DNS that answers differently the second time cannot slip past.
 /// The check runs on every connection, whether the addresses came from DNS, the
 /// [`Resolver`](crate::Resolver)'s cache or a pin.
-/// Every redirect hop is checked the same way. Through an `http://` proxy the URL's host is
+/// Every redirect hop is checked the same way. Through an `http://` or `https://` proxy the URL's host is
 /// resolved locally, every address it has must be public, and `CONNECT` names one of those
 /// addresses, not the host, so the proxy cannot resolve the name again to a private one; TLS's
 /// server name and `Host` still name the host. A `socks5h://` proxy is used the same way.

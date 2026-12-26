@@ -59,6 +59,7 @@ pub(crate) struct Inner {
     pub(crate) limiter: Option<(Limiter, String)>,
     pub(crate) pool: Pool,
     pub(crate) tickets: TicketCache,
+    pub(crate) proxies: Proxies,
     pub(crate) hints: AcceptCh,
     pub(crate) leaves: Leaves,
     pub(crate) redirects: crate::RedirectPolicy,
@@ -301,8 +302,10 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 mod line;
+mod proxies;
 mod templates;
 mod tickets;
 mod websocket;
 mod wire;
+pub(crate) use proxies::Proxies;
 pub(crate) use tickets::TicketCache;

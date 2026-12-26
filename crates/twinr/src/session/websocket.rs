@@ -1,7 +1,6 @@
 use tokio::time::timeout;
 
 use super::Inner;
-use super::wire::Wire;
 use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::Route;
@@ -22,7 +21,7 @@ impl Inner {
 
     async fn dial_alone(&self, route: &Route) -> Result<Conn, Error> {
         let origin = &route.origin;
-        let wire = Wire::new(self.tcp(route, &mut Progress::start()).await?);
+        let wire = self.wire(route, &mut Progress::start()).await?;
         if !origin.tls {
             return Ok(Conn::new(wire));
         }

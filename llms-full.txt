@@ -36,7 +36,7 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/twi
 - Rust, Chrome only: after `let tab = session.tab(); tab.open(url).await?`, `tab.fetch(method, url)`, `tab.script(url)` and `tab.async_script(url)` send what that page sends. `.json(&value)` and `.credentials(Credentials::Include)` work on a fetch only. CORS applies as in Chrome, preflight included: `Error::Cors`, `.no_cors()`, `.ignore_cors()`. `tab.load(Load::Module, url)` sends what a page loads by itself, and `tab.frame()?` is an `<iframe>`, itself a `Tab`.
 - Rust: `.stream().await?` in place of `.send()`, then `chunk().await?` until `None`, or `events()` for a `text/event-stream`. `Session::builder().cache(max_bytes)` keeps responses as Chrome's HTTP cache does, off by default.
 - Cookies import and export in the Chrome DevTools format, `Partitioned` ones with their `partitionKey`.
-- Proxies: names are looked up locally first, to refuse private addresses, and the proxy gets an address. Allowing private addresses gives an `http://` or `socks5h://` proxy the name.
+- Proxies: names are looked up locally first, to refuse private addresses, and the proxy gets an address. Allowing private addresses gives an `http://`, `https://` or `socks5h://` proxy the name. The connection to an `https://` proxy is TLS itself, its certificate always checked.
 - Rust, Chrome, Edge, Brave and Opera only: `session.websocket(url, page).connect().await?` opens a WebSocket, with `send`, `receive` and `close`.
 - Python and Node.js have no page requests, streaming, cache or WebSockets.
 - twinr does not solve CAPTCHAs, run JavaScript or speak HTTP/3.
@@ -715,11 +715,28 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 
 | Address | Who looks up the name of the site |
 |---|---|
-| `http://` | You, to refuse private addresses. The proxy gets the address |
+| `http://`, `https://` | You, to refuse private addresses. The proxy gets the address |
 | `socks5://` | You. The proxy gets the address |
 | `socks5h://` | You, to refuse private addresses. The proxy gets the address |
 
-So with all three, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
+So with all of them, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](https://github.com/stophydotdev/twinr/blob/main/docs/guide/untrusted.md#private-networks): twinr then skips its own lookup with `http://`, `https://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
+
+## Encrypt the way to the proxy
+
+With `http://` and SOCKS5, anyone between you and the proxy can read your proxy login and the names or addresses of the sites. An `https://` proxy hides both:
+
+```python
+session = Session(
+    browser="chrome",
+    os="linux",
+    proxy="https://user:pass@proxy.example",
+)
+```
+
+- The port is 443 when you leave it out.
+- The proxy's certificate is always checked. A bad one is a `ProxyTls` error, and the proxy is told nothing. If your proxy has a certificate of its own, [trust it](https://github.com/stophydotdev/twinr/blob/main/docs/guide/servers.md#certificates) as you would a site's.
+- twinr greets the proxy as Chrome does. When the proxy speaks HTTP/2, one connection carries every site.
+- Your connection to an `https://` site stays encrypted from you to the site, inside the proxy's. The proxy still sees which addresses you go to.
 
 ## Change the exit after a block
 
@@ -972,7 +989,7 @@ Unless you allow private addresses:
 
 - Every connection goes to an address that was checked, or the proxy is given that address. twinr never looks the name up a second time in between, so a DNS answer that changes cannot slip past.
 - This holds for every page, redirect, `OPTIONS` request and WebSocket, and however the address is written: `2130706433`, `0x7f000001` and `[::ffff:127.0.0.1]` are all `127.0.0.1`.
-- A name with both public and private addresses is refused through an `http://` or `socks5h://` proxy. Directly or through `socks5://`, only its public addresses are used.
+- A name with both public and private addresses is refused through an `http://`, `https://` or `socks5h://` proxy. Directly or through `socks5://`, only its public addresses are used.
 
 twinr cannot see:
 
@@ -1003,7 +1020,7 @@ const lab = new Session({
 
 In Rust, use `.resolve(host, addresses)`.
 
-With private addresses allowed, an `http://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
+With private addresses allowed, an `http://`, `https://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
 
 ## Keep your keys on their site
 
@@ -1229,6 +1246,7 @@ When you send a request:
 | `ResolverUnavailable` | Your DNS server did not answer. The name may exist |
 | `Io` | The connection failed |
 | `Tls` | The handshake failed, or the certificate is not trusted |
+| `ProxyTls` | The handshake with an `https://` proxy failed, or its certificate is not trusted |
 | `ProxyRefused` | The proxy said no. `status` is its answer. 407 is a wrong login. For any other reason, a SOCKS5 proxy gives a code from 1 to 8 |
 | `ProxyFailed` | The proxy broke off |
 | `ConnectTimeout`, `Timeout`, `HeaderTimeout`, `BodyIdleTimeout` | [Too slow](#timeouts) |
@@ -1531,7 +1549,7 @@ One folder per browser, one JSON file per major release. Each profile is checked
 - **Byte-captured**: `<major>.capture.json` and its siblings hold the bytes the real browser sent to `twinr-capture`, and a golden test compares twinr's bytes with them.
 - **Checked against a third-party capture**: `third-party.<os>.json` holds what [leyline-http](https://github.com/manaforged/leyline-http)'s tls.peet.ws captures show (JA4, Akamai HTTP/2 fingerprint, user agent, `sec-ch-ua-platform` and header order), and a test compares those fields, not bytes.
 
- `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS that are recorded for each release, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it, and a `.resumed` one of the ClientHello that resumed TLS. A profile resumes, by `"resumption": true`, only where that capture exists.
+ `<major>.json` is the profile with each operating system's values as placeholders, `os.json` holds the values every version shares, `<major>.<os>.json` the values of an OS that are recorded for each release, and `<major>.capture.json` the real browser's bytes the golden tests compare twinr with, with `.http1` and `.plain` captures of its HTTP/1.1 navigations beside it, and a `.resumed` one of the ClientHello that resumed TLS. `chrome/159.https-proxy.capture.json` holds the HTTP/2 connection Chrome for Testing 159.0.8154.112 opened to an `https://` proxy, without its ClientHello: a policy on that machine turns ECH off, and the hello was the one that browser also sent a site. A profile resumes, by `"resumption": true`, only where that capture exists.
 
 ## Chrome
 `chrome/` holds Chrome 155 through 159, the newest five releases, one file per major release, each made by `cargo xtask profiles 155..=159` from the release's own build: the last Google Chrome of each major in Google's Linux repository. 159 is 159.0.8154.112. Older releases were dropped in 0.2.0; `cargo xtask profiles` still captures Chrome from 100 on, before 113 from a Chromium snapshot, which does not name itself `Google Chrome`. Every profile has the real browser's golden capture beside it, and a golden test sends each profile through twinr and compares the bytes. They are recorded from Google Chrome itself because Chrome for Testing leaves `Google Chrome` out of `sec-ch-ua`, and adding it by hand would be a guess: its place in the list changes with each major. Every profile is bundled into the crate.

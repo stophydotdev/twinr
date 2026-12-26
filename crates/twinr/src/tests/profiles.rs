@@ -126,6 +126,7 @@ fn every_profile_has_a_golden_capture() {
             "156.capture-2.json",
             "159.accept-ch.json",
             "159.critical-ch.json",
+            "159.https-proxy.capture.json",
             "159.resumed-tls12.capture.json",
         ];
         let safari = ["27.link.capture.json", "27.form.capture.json"];

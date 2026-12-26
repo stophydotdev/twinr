@@ -113,7 +113,7 @@ session = Session(
 )
 ```
 
-`http://`, `socks5://` and `socks5h://` work.
+`http://`, `https://`, `socks5://` and `socks5h://` work.
 
 ### Take over from a real browser
 

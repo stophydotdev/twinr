@@ -1,6 +1,7 @@
 mod agent;
 mod http1;
 mod http2;
+mod https_proxy;
 mod profiles;
 mod resumption;
 mod safari;

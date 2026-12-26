@@ -10,6 +10,7 @@ mod golden;
 mod headers;
 mod hints;
 mod http1;
+mod https_proxies;
 mod idle;
 mod live;
 mod navigation;
