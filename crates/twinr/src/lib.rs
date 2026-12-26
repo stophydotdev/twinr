@@ -98,7 +98,7 @@ pub use hints::HintMemory;
 pub use http1::Http1Error;
 pub use limiter::{LimitSnapshot, Limiter};
 pub use locale::Locale;
-pub use network::{Decision, Fulfillment, NetworkEvent, NetworkRequest, RequestKind};
+pub use network::{Changes, Decision, Fulfillment, NetworkEvent, NetworkRequest, RequestKind};
 pub use persona::{
     HeaderOrders, HeaderTemplates, Persona, SubresourceKind, Subresources, WebSocketH2,
 };

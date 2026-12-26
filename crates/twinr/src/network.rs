@@ -13,6 +13,7 @@ use crate::site::shown;
 use crate::subresource::Load;
 use crate::tab::Tab;
 
+pub use changes::Changes;
 pub(crate) use track::Track;
 
 /// What a request loads.
@@ -109,6 +110,8 @@ pub enum Decision {
     Continue,
     /// It fails with [`Error::Blocked`](crate::Error::Blocked).
     Block,
+    /// It goes out changed, and stays what the page asked for to CORS and to the page.
+    Change(Changes),
     /// It is answered with this and never goes out.
     Fulfill(Fulfillment),
 }
@@ -293,9 +296,11 @@ impl fmt::Debug for Decision {
         match self {
             Self::Continue => f.write_str("Continue"),
             Self::Block => f.write_str("Block"),
+            Self::Change(changes) => f.debug_tuple("Change").field(changes).finish(),
             Self::Fulfill(answer) => f.debug_tuple("Fulfill").field(answer).finish(),
         }
     }
 }
 
+mod changes;
 mod track;

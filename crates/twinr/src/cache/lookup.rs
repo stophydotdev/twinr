@@ -84,7 +84,8 @@ impl Lookup {
         partition: Option<&Partition>,
     ) -> Option<Self> {
         let mode = effective(mode, &hop.headers);
-        if mode == CacheMode::NoStore || !matches!(hop.method.as_str(), "GET" | "HEAD") {
+        let reads = matches!(hop.method.as_str(), "GET" | "HEAD") && hop.body.is_empty();
+        if mode == CacheMode::NoStore || !reads {
             return None;
         }
         let key = Key::of(&hop.url, asked, partition)?;
