@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+frame a none
+  GET a/asked | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=same-origin sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0, i
+frame a path
+  GET a/other | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=same-origin sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0, i
+frame a url
+  GET b/other | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame a post
+  POST a/asked new | content-length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=same-origin sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0, i
+frame a headers
+  GET a/asked | accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=same-origin sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0, i
+frame a all
+  PUT b/other new | content-length=3 accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame a moved
+  GET b/moved | accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=bN=1 priority=u=0, i
+  GET b/landed | accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/page accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame a resent
+  POST b/resent new | content-length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe accept-encoding accept-language cookie=bN=1 priority=u=0, i
+  POST b/landed new | content-length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame b none
+  GET b/asked | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame b path
+  GET b/other | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame b url
+  GET c/other | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0, i
+frame b home
+  GET a/other | sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=same-origin sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=aN=1;aL=1;aS=1 priority=u=0, i
+frame b post
+  POST b/asked new | content-length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame b headers
+  GET b/asked | accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe sec-fetch-storage-access=active referer=a/ accept-encoding accept-language cookie=bN=1 priority=u=0, i
+frame b all
+  PUT c/other new | content-length=3 accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0, i
+frame b moved
+  GET c/moved | accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform x-own=1 authorization=token sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0, i
+  GET c/landed | accept=text/html upgrade-insecure-requests user-agent sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0, i
+frame b resent
+  POST c/resent new | content-length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0, i
+  POST c/landed new | content-length=3 sec-ch-ua sec-ch-ua-mobile sec-ch-ua-platform upgrade-insecure-requests user-agent accept=text/html sec-fetch-site=cross-site sec-fetch-mode=navigate sec-fetch-dest=iframe referer=a/ accept-encoding accept-language cookie=cN=1 priority=u=0, i

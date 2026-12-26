@@ -149,9 +149,16 @@ impl Server {
     ) -> Self {
         let (certificate, key) = CERTIFIED.get_or_init(|| {
             let certified = rcgen::generate_simple_self_signed(
-                ["localhost", "1.1.1.1", "h1.test"]
-                    .map(str::to_owned)
-                    .to_vec(),
+                [
+                    "localhost",
+                    "1.1.1.1",
+                    "h1.test",
+                    "*.example.com",
+                    "*.example.org",
+                    "*.example.net",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
             )
             .unwrap();
             (

@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+image a none
+  GET a/asked | Host Connection User-Agent Accept=image/jxl Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+image a path
+  GET a/other | Host Connection User-Agent Accept=image/jxl Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+image a url
+  GET b/other | Host Connection User-Agent Accept=image/jxl Accept-Encoding Accept-Language
+image a post
+  POST a/asked new | Host Connection Content-Length=3 User-Agent Accept=image/jxl Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+image a headers
+  GET a/asked | Host Connection Accept=image/jxl User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+image a all
+  PUT b/other new | Host Connection Content-Length=3 Accept=image/jxl User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+image a moved
+  GET b/moved | Host Connection Accept=image/jxl User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+  GET b/landed | Host Connection Accept=image/jxl User-Agent Referer=a/page Accept-Encoding Accept-Language
+image a resent
+  POST b/resent new | Host Connection Content-Length=3 User-Agent Accept=image/jxl Accept-Encoding Accept-Language
+  POST b/landed new | Host Connection Content-Length=3 User-Agent Accept=image/jxl Accept-Encoding Accept-Language
+image b none
+  GET b/asked | Host Connection User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language
+image b path
+  GET b/other | Host Connection User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language
+image b url
+  GET c/other | Host Connection User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language
+image b home
+  GET a/other | Host Connection User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language Cookie=aL=1
+image b post
+  POST b/asked new | Host Connection Content-Length=3 User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language
+image b headers
+  GET b/asked | Host Connection Accept=image/jxl User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+image b all
+  PUT c/other new | Host Connection Content-Length=3 Accept=image/jxl User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+image b moved
+  GET c/moved | Host Connection Accept=image/jxl User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+  GET c/landed | Host Connection Accept=image/jxl User-Agent Referer=a/ Accept-Encoding Accept-Language
+image b resent
+  POST c/resent new | Host Connection Content-Length=3 User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language
+  POST c/landed new | Host Connection Content-Length=3 User-Agent Accept=image/jxl Referer=a/ Accept-Encoding Accept-Language

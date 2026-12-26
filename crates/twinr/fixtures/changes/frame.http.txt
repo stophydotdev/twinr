@@ -1,0 +1,39 @@
+Chromium 159.0.8154.112
+frame a none
+  GET a/asked | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+frame a path
+  GET a/other | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+frame a url
+  GET b/other | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Accept-Encoding Accept-Language
+frame a post
+  POST a/asked new | Host Connection Content-Length=3 Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+frame a headers
+  GET a/asked | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language Cookie=aL=1
+frame a all
+  PUT b/other new | Host Connection Content-Length=3 Accept=text/html Upgrade-Insecure-Requests User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+frame a moved
+  GET b/moved | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent X-Own=1 authorization=token Referer=a/page Accept-Encoding Accept-Language
+  GET b/landed | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent Referer=a/page Accept-Encoding Accept-Language
+frame a resent
+  POST b/resent new | Host Connection Content-Length=3 Upgrade-Insecure-Requests User-Agent Accept=text/html Accept-Encoding Accept-Language
+  POST b/landed new | Host Connection Content-Length=3 Upgrade-Insecure-Requests User-Agent Accept=text/html Accept-Encoding Accept-Language
+frame b none
+  GET b/asked | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language
+frame b path
+  GET b/other | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language
+frame b url
+  GET c/other | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language
+frame b home
+  GET a/other | Host Connection Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language Cookie=aL=1
+frame b post
+  POST b/asked new | Host Connection Content-Length=3 Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language
+frame b headers
+  GET b/asked | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+frame b all
+  PUT c/other new | Host Connection Content-Length=3 Accept=text/html Upgrade-Insecure-Requests User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+frame b moved
+  GET c/moved | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent X-Own=1 authorization=token Referer=a/ Accept-Encoding Accept-Language
+  GET c/landed | Host Connection Accept=text/html Upgrade-Insecure-Requests User-Agent Referer=a/ Accept-Encoding Accept-Language
+frame b resent
+  POST c/resent new | Host Connection Content-Length=3 Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language
+  POST c/landed new | Host Connection Content-Length=3 Upgrade-Insecure-Requests User-Agent Accept=text/html Referer=a/ Accept-Encoding Accept-Language

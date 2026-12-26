@@ -97,9 +97,9 @@ impl<'a> Sent<'a> {
         let accepts = given.iter().any(|field| field.name == "accept");
         let (plain, with_hints) = self.order(orders, accepts);
         let order = with_hints.filter(|_| hinted).unwrap_or(plain);
-        let bodiless = given
-            .iter()
-            .any(|field| field.name == "content-length" && field.value == "0");
+        let length = given.iter().find(|field| field.name == "content-length");
+        let length = length.map(|field| field.value.clone());
+        let bodiless = length.as_ref().is_some_and(|length| length == "0");
         let default = |name: &str| {
             let mut own = self.kind.defaults.iter();
             let own = own.find(|(own, _)| own.as_str().eq_ignore_ascii_case(name));
@@ -125,8 +125,22 @@ impl<'a> Sent<'a> {
         });
         let unlisted: Vec<Field> = unlisted.collect();
         fields.splice(page_set..page_set, unlisted);
+        if let Some(length) = length {
+            measure(&mut fields, length);
+        }
         fields
     }
+}
+
+/// Gives a body its `length` where the order has no place for it, as that of a font, which only a
+/// caller sends one with.
+fn measure(fields: &mut Vec<Field>, length: Bytes) {
+    if fields.iter().any(|field| is("content-length", field)) {
+        return;
+    }
+    let connection = fields.iter().position(|field| is("connection", field));
+    let (at, name) = connection.map_or((0, "content-length"), |at| (at + 1, "Content-Length"));
+    fields.insert(at, Field::new(name, length));
 }
 
 /// Finishes the `headers` of a `frame`'s navigation: one the page above loads names no user, and

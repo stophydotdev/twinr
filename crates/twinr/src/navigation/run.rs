@@ -1,3 +1,4 @@
+use super::changed::going;
 use super::{Following, Headed};
 use crate::error::Error;
 use crate::response::Response;
@@ -22,8 +23,9 @@ pub(crate) async fn page(mut request: Following<'_>) -> Result<Response, Error> 
         read.cached = cached;
         slot.read(&read);
         drop(slot);
+        let sent = going(request.changed.as_deref(), &request.hop);
         let retries = &mut request.retries;
-        let done = retries.after_page(&request.hop, &progress, read).await;
+        let done = retries.after_page(sent, &progress, read).await;
         let Some(mut response) = done else {
             continue;
         };

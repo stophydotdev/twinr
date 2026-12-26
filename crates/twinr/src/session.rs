@@ -13,21 +13,20 @@ use crate::cache::Cache;
 use crate::cookies::{Cookie, Jar};
 use crate::cors::Leaves;
 use crate::error::Error;
-use crate::hints::{AcceptCh, is_client_hint, send_late};
-use crate::http1;
+use crate::hints::{AcceptCh, is_client_hint};
 use crate::limiter::Limiter;
 use crate::locale::Locale;
 use crate::navigation::{Hop, Outgoing};
-use crate::network::{Hooks, Track};
+use crate::network::Hooks;
 use crate::persona::Persona;
-use crate::pool::{Lease, Origin, Pool, Route};
+use crate::pool::{Origin, Pool, Route};
 use crate::proxy::Proxy;
 use crate::request::RequestBuilder;
 use crate::resolver::Names;
-use crate::response::{Answer, Body};
-use crate::site::is_trustworthy;
-use crate::subresource::framed;
+use crate::response::Answer;
 use line::Line;
+use ordered::Form;
+use over_http1::over_http1;
 
 /// A browser identity that sends requests: one persona for life, one HTTP/2 connection per origin
 /// or up to six HTTP/1.1 ones, one cookie jar. Clones share everything, a [`fork`](Self::fork)
@@ -184,6 +183,7 @@ impl Inner {
             placed,
             progress,
             track,
+            reshaped,
         } = outgoing;
         let origin = Origin::of(&hop.url)?;
         let route = Route {
@@ -201,20 +201,18 @@ impl Inner {
         fields.extend(late.iter().cloned());
         fields.extend(content_length(hop));
         let (authority, path) = pseudo_headers(&hop.url);
-        let is_late = |field: &Field| {
-            is_client_hint(field) && (hints_late || late.iter().any(|late| late.name == field.name))
+        let form = Form {
+            page,
+            frame,
+            hints_late,
+            late,
+            reshaped,
         };
-        let navigation = self.navigation_template(&hop.method);
-        let placed = |headers| placed.among(headers, self.reloads_first());
         let (conn, lease) = match line {
             Line::Http1 { conn, lease, .. } => (conn, lease),
             Line::H2(line) => {
-                let mut headers = match page {
-                    Some(page) => page.h2(navigation, fields),
-                    None => send_late(http1::ordered(navigation, &[], fields), is_late),
-                };
-                framed(&self.persona, None, (&mut headers, frame));
-                let headers = placed(headers);
+                let headers = self.h2_headers(hop, fields, form);
+                let headers = placed.among(headers, self.reloads_first());
                 track.sent(&headers);
                 let hints = hint_names(&headers);
                 let (writer, uploading) = hop.upload.as_ref().map(|_| twinr_h2::upload()).unzip();
@@ -238,47 +236,10 @@ impl Inner {
             }
         };
         fields.push(Field::new("host", authority));
-        let template = self.http1_template(&hop.method, &hop.url, &route.origin)?;
-        let trustworthy = is_trustworthy(&hop.url);
-        let mut headers = match page {
-            Some(page) => page.http1(trustworthy, template, fields),
-            None => send_late(http1::ordered(template, navigation, fields), is_late),
-        };
-        framed(&self.persona, Some(trustworthy), (&mut headers, frame));
-        let headers = placed(headers);
+        let headers = self.http1_headers(hop, fields, (form, &route.origin))?;
+        let headers = placed.among(headers, self.reloads_first());
         over_http1(hop, (&path, &headers), (conn, lease), (track, sent)).await
     }
-}
-
-/// Sends `hop` with `headers` on `conn`, which `lease` takes back once the response is read.
-async fn over_http1(
-    hop: &Hop,
-    (path, headers): (&str, &[Field]),
-    (conn, lease): (http1::Conn, Lease),
-    (track, sent): (&Track, &mut Option<Instant>),
-) -> Result<Exchanged, Error> {
-    let upload = hop.upload.as_ref();
-    if upload.is_some_and(|upload| upload.len.is_none()) {
-        let reason = "a body of unknown length goes only over HTTP/2, as Chrome has it";
-        return Err(Error::Conflict(reason.to_owned()));
-    }
-    let request = http1::encode(&hop.method, path, headers, &hop.body)?;
-    track.sent(headers);
-    *sent = Some(Instant::now());
-    let park = Box::new(move |parked| lease.put(parked));
-    let (head, body) = if let Some(body) = upload {
-        body.over_http1(conn, (&request, park)).await?
-    } else {
-        let exchanged = conn.exchange(park, &request, hop.method == "HEAD").await;
-        exchanged.map_err(Error::H1)?
-    };
-    let response = Answer {
-        status: head.status,
-        headers: head.fields(),
-        body: Body::H1(body),
-    };
-    let hints = hint_names(headers);
-    Ok(Exchanged { response, hints })
 }
 
 /// A response head and the names of the client hints its request sent.
@@ -301,8 +262,12 @@ pub(crate) fn pseudo_headers(url: &Url) -> (String, String) {
 }
 
 mod line;
+mod ordered;
+mod over_http1;
+mod reshaped;
 mod templates;
 mod tickets;
 mod websocket;
 mod wire;
+pub(crate) use reshaped::Reshaped;
 pub(crate) use tickets::TicketCache;
