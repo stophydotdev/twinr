@@ -20,12 +20,14 @@ There was no v0.3.0.
 
 ### New
 
+The new page, WebSocket, streaming, cache and request-watching features are for Rust only so far.
+
 - Pages can load everything a real Chrome page loads: scripts, styles, images, fonts, audio, video, workers and iframes.
 - Pages can use fetch, follow Chrome's rules for reading other sites (CORS), and read and write their own cookies.
 - WebSockets, opened the way Chrome opens them.
 - Responses can be read while they arrive, and uploads can be sent while they are read.
 - A cache in memory that works like Chrome's. Off unless you turn it on.
-- Watch every request, block it, or answer it yourself.
+- Watch a session's requests, block them, or answer them yourself.
 - Faster reconnects to sites visited before, for Chrome, Edge, Brave and Opera.
 - See how long the DNS lookup, connection, TLS and request took.
 - Simple helpers for POST, forms, query values and Retry-After.
@@ -38,7 +40,7 @@ There was no v0.3.0.
 
 ### Changed
 
-- An invalid or expired cookie date is now read as a browser reads it.
+- Cookie dates are read in every form a browser accepts, so cookies end when they should.
 - The idle timeout starts after the last request ends, so a long request keeps its connection.
 
 ### May break your code
@@ -88,7 +90,7 @@ There was no v0.3.0.
 
 ### Security
 
-- A redirect to another site no longer carries your cookies, logins or secret headers.
+- A redirect to another site no longer carries your cookie header, proxy login or the headers you mark as secret.
 - A proxy gets the checked address, so it cannot look the name up again and reach a private one.
 
 ## v0.1.2
