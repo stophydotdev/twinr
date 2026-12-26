@@ -7,7 +7,8 @@ use super::{HeaderTemplates, fits_http1};
 
 /// How a browser opens a WebSocket on an HTTP/2 connection it already has, by the extended
 /// `CONNECT` of RFC 8441. Its headers are those of [`HeaderTemplates::websocket`] in lowercase,
-/// without the ones only HTTP/1.1 sends.
+/// without the ones only HTTP/1.1 sends. Chrome opens a tunnel through an HTTP/2 proxy with the
+/// same weight and DATA frames, so it takes them too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebSocketH2 {

@@ -90,6 +90,7 @@ When you send a request:
 | `ResolverUnavailable` | Your DNS server did not answer. The name may exist |
 | `Io` | The connection failed |
 | `Tls` | The handshake failed, or the certificate is not trusted |
+| `ProxyTls` | The handshake with an `https://` proxy failed, or its certificate is not trusted |
 | `ProxyRefused` | The proxy said no. `status` is its answer. 407 is a wrong login. For any other reason, a SOCKS5 proxy gives a code from 1 to 8 |
 | `ProxyFailed` | The proxy broke off |
 | `ConnectTimeout`, `Timeout`, `HeaderTimeout`, `BodyIdleTimeout` | [Too slow](#timeouts) |

@@ -82,10 +82,15 @@ pub enum Error {
     /// Neither an `https` nor an `http` URL.
     #[error("only https and http URLs are supported: {0}")]
     UnsupportedScheme(String),
-    /// The proxy URL is not an `http://`, `socks5://` or `socks5h://` proxy twinr can use.
+    /// The proxy URL is not an `http://`, `https://`, `socks5://` or `socks5h://` proxy twinr can
+    /// use.
     #[error("invalid proxy: {0}")]
     InvalidProxy(String),
-    /// The proxy refused the tunnel. From an `http://` proxy, the status it answered `CONNECT`
+    /// The TLS handshake with an `https://` proxy failed, its certificate included. The site was
+    /// not reached.
+    #[error("TLS to the proxy: {0}")]
+    ProxyTls(#[source] twinr_tls::Error),
+    /// The proxy refused the tunnel. From an `http://` or `https://` proxy, the status it answered `CONNECT`
     /// with; only the code is kept, since a reason phrase or body may echo the credentials sent
     /// to it. From a SOCKS5 proxy, its reply code (1 to 8, RFC 1928), or `407` when it refused
     /// the username and password or asked for some when none were given.

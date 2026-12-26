@@ -20,6 +20,7 @@ export const {
   InvalidUrlError,
   UnsupportedSchemeError,
   InvalidProxyError,
+  ProxyTlsError,
   ProxyRefusedError,
   ProxyFailedError,
   PrivateAddressError,

@@ -37,11 +37,28 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 
 | Address | Who looks up the name of the site |
 |---|---|
-| `http://` | You, to refuse private addresses. The proxy gets the address |
+| `http://`, `https://` | You, to refuse private addresses. The proxy gets the address |
 | `socks5://` | You. The proxy gets the address |
 | `socks5h://` | You, to refuse private addresses. The proxy gets the address |
 
-So with all three, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](untrusted.md#private-networks): twinr then skips its own lookup with `http://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
+So with all of them, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](untrusted.md#private-networks): twinr then skips its own lookup with `http://`, `https://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
+
+## Encrypt the way to the proxy
+
+With `http://` and SOCKS5, anyone between you and the proxy can read your proxy login and the names or addresses of the sites. An `https://` proxy hides both:
+
+```python
+session = Session(
+    browser="chrome",
+    os="linux",
+    proxy="https://user:pass@proxy.example",
+)
+```
+
+- The port is 443 when you leave it out.
+- The proxy's certificate is always checked. A bad one is a `ProxyTls` error, and the proxy is told nothing. If your proxy has a certificate of its own, [trust it](servers.md#certificates) as you would a site's.
+- twinr greets the proxy as Chrome does. When the proxy speaks HTTP/2, one connection carries every site.
+- Your connection to an `https://` site stays encrypted from you to the site, inside the proxy's. The proxy still sees which addresses you go to.
 
 ## Change the exit after a block
 

@@ -4,6 +4,7 @@ mod handshake;
 mod hostile;
 mod messages;
 mod peer;
+mod proxied;
 mod tab;
 
 use crate::{Error, Session, WebSocket, WebSocketError};

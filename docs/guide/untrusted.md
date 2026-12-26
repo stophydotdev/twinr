@@ -58,7 +58,7 @@ Unless you allow private addresses:
 
 - Every connection goes to an address that was checked, or the proxy is given that address. twinr never looks the name up a second time in between, so a DNS answer that changes cannot slip past.
 - This holds for every page, redirect, `OPTIONS` request and WebSocket, and however the address is written: `2130706433`, `0x7f000001` and `[::ffff:127.0.0.1]` are all `127.0.0.1`.
-- A name with both public and private addresses is refused through an `http://` or `socks5h://` proxy. Directly or through `socks5://`, only its public addresses are used.
+- A name with both public and private addresses is refused through an `http://`, `https://` or `socks5h://` proxy. Directly or through `socks5://`, only its public addresses are used.
 
 twinr cannot see:
 
@@ -109,7 +109,7 @@ With a proxy, the function is asked for the proxy's own name too.
 
 Encrypted DNS hides the names you look up, but blocks nothing. It is the check on every address that keeps a request out of your network.
 
-With private addresses allowed, an `http://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
+With private addresses allowed, an `http://`, `https://` or `socks5h://` proxy gets the name and looks it up itself, so `resolve` has no effect there.
 
 ## Keep your keys on their site
 

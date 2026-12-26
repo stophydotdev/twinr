@@ -13,7 +13,8 @@ use twinr_tls::{Alpn, RecordStream, TlsStream, ffi, negotiated_alpn};
 use url::Url;
 
 use super::Inner;
-use super::wire::Wire;
+use super::tickets::TicketCache;
+use super::wire::{Carrier, Wire};
 use crate::error::Error;
 use crate::http1::Conn;
 use crate::pool::{Checkout, Dialing, Lease, Origin, Route};
@@ -128,11 +129,13 @@ impl Inner {
         progress: &mut Progress,
     ) -> Result<Dialed, Error> {
         let origin = &route.origin;
-        let tcp = self.tcp(route, progress).await?;
+        let wire = self.wire(route, progress).await?;
         if !origin.tls {
-            return Ok(Dialed::H1(Conn::new(Wire::new(tcp))));
+            return Ok(Dialed::H1(Conn::new(wire)));
         }
-        let tls = progress.time(Step::Tls, self.handshake(route, tcp)).await;
+        let tls = progress
+            .time(Step::Tls, self.handshake(&self.tickets, route, wire))
+            .await;
         let tls = tls.map_err(Error::Tls)?;
         let settings = ffi::peer_application_settings(tls.ssl());
         self.hints.connected(url, settings);
@@ -143,17 +146,17 @@ impl Inner {
         Ok(Dialed::H2(client, Box::new(driver)))
     }
 
-    async fn handshake(
+    pub(super) async fn handshake(
         &self,
+        tickets: &TicketCache,
         route: &Route,
-        tcp: TcpStream,
+        wire: Wire,
     ) -> Result<TlsStream<Wire>, twinr_tls::Error> {
         if self.persona.tls.resumption {
-            let tickets = self.tickets.on(route, &self.connector);
-            return tickets.connect(Wire::new(tcp)).await;
+            let tickets = tickets.on(route, &self.connector);
+            return tickets.connect(wire).await;
         }
-        let host = &route.origin.host;
-        self.connector.connect(host, Wire::new(tcp)).await
+        self.connector.connect(&route.origin.host, wire).await
     }
 
     async fn addresses(&self, origin: &Origin) -> Result<Vec<SocketAddr>, Error> {
@@ -165,33 +168,58 @@ impl Inner {
 
     /// A TCP connection to `route`'s origin, or a tunnel to it through the route's proxy, once
     /// its address passes the session's private-address check.
-    pub(super) async fn tcp(
-        &self,
-        route: &Route,
-        progress: &mut Progress,
-    ) -> Result<TcpStream, Error> {
+    pub(super) async fn wire(&self, route: &Route, progress: &mut Progress) -> Result<Wire, Error> {
         let origin = &route.origin;
-        let tcp = if let Some(proxy) = &route.proxy {
-            let agent = self.persona.navigation_header("user-agent");
-            let tunnel = proxy.connect(origin, agent, &self.names);
-            progress.time(Step::Connect, tunnel).await?
-        } else {
-            let addresses = progress.time(Step::Dns, self.addresses(origin)).await?;
-            let dial = TcpStream::connect(addresses.as_slice());
-            progress.time(Step::Connect, dial).await?
+        let agent = self.persona.navigation_header("user-agent");
+        let tcp = match &route.proxy {
+            Some(proxy) if proxy.is_tls() => {
+                let tunnel = Box::pin(self.through(proxy, origin, agent));
+                return progress.time(Step::Connect, tunnel).await;
+            }
+            Some(proxy) => {
+                let tunnel = proxy.connect(origin, agent, &self.names);
+                progress.time(Step::Connect, tunnel).await?
+            }
+            None => {
+                let addresses = progress.time(Step::Dns, self.addresses(origin)).await?;
+                let dial = TcpStream::connect(addresses.as_slice());
+                progress.time(Step::Connect, dial).await?
+            }
         };
-        tcp.set_nodelay(true)?;
-        let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
-        SockRef::from(&tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))?;
-        Ok(tcp)
+        tune(&tcp)?;
+        Ok(Wire::new(Carrier::Tcp(tcp)))
     }
 }
 
+pub(super) fn tune(tcp: &TcpStream) -> std::io::Result<()> {
+    tcp.set_nodelay(true)?;
+    let keepalive = TcpKeepalive::new().with_time(KEEPALIVE);
+    SockRef::from(tcp).set_tcp_keepalive(&keepalive.with_interval(KEEPALIVE))
+}
+
 impl H2<'_> {
-    /// A request on a connection just dialed is queued before the connection starts, so its
-    /// HEADERS go out in the first flight right after SETTINGS and `WINDOW_UPDATE`, before the
-    /// ACK of the server's SETTINGS, as Chrome sends the request that was waiting for the
-    /// connection.
+    /// Has `ask` make its request. On a connection just dialed that is queued before the connection
+    /// starts, so its HEADERS go out in the first flight right after SETTINGS and `WINDOW_UPDATE`,
+    /// before the ACK of the server's SETTINGS, as Chrome sends the request that was waiting for
+    /// the connection.
+    pub(super) async fn start<T, F>(self, ask: impl FnOnce(Client) -> F) -> T
+    where
+        F: Future<Output = T>,
+    {
+        let (client, driver, opening) = match self {
+            Self::Open(client) => return ask(client).await,
+            Self::Dialed(client, driver, opening) => (client, driver, opening),
+        };
+        let mut asked = pin!(ask(client.clone()));
+        let queued = poll_fn(|cx| Poll::Ready(asked.as_mut().poll(cx))).await;
+        tokio::spawn(*driver);
+        opening.open(client);
+        match queued {
+            Poll::Ready(done) => done,
+            Poll::Pending => asked.await,
+        }
+    }
+
     pub(super) async fn send(
         self,
         request: Request,
@@ -199,23 +227,8 @@ impl H2<'_> {
         sent: &mut Option<Instant>,
     ) -> Result<twinr_h2::Response, Error> {
         *sent = Some(Instant::now());
-        let (client, driver, opening) = match self {
-            Self::Open(client) => {
-                let response = begin(&client, request, max_body, charge).await;
-                return response.map_err(Error::H2);
-            }
-            Self::Dialed(client, driver, opening) => (client, driver, opening),
-        };
-        let sending = client.clone();
-        let mut response = pin!(begin(&sending, request, max_body, charge));
-        let queued = poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx))).await;
-        tokio::spawn(*driver);
-        opening.open(client);
-        let response = match queued {
-            Poll::Ready(done) => done,
-            Poll::Pending => response.await,
-        };
-        response.map_err(Error::H2)
+        let begin = |client| async move { begin(&client, request, max_body, charge).await };
+        self.start(begin).await.map_err(Error::H2)
     }
 }
 

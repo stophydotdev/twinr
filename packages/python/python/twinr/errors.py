@@ -65,7 +65,12 @@ class UnsupportedScheme(Error):
 
 
 class InvalidProxy(Error):
-    """The proxy URL is not an `http://`, `socks5://` or `socks5h://` proxy twinr can use."""
+    """The proxy URL is not an `http://`, `https://`, `socks5://` or `socks5h://` proxy twinr can use."""
+
+
+class ProxyTls(Error):
+    """The TLS handshake with an `https://` proxy failed, its certificate included. The site was
+    not reached."""
 
 
 class ProxyRefused(Error):

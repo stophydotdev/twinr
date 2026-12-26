@@ -2,9 +2,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use std::{fmt, io};
 
-use data_encoding::BASE64;
 use percent_encoding::percent_decode_str;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use url::{Host, Url};
 
@@ -12,7 +10,6 @@ use crate::error::Error;
 use crate::pool::Origin;
 use crate::resolver::Names;
 
-const MAX_HEAD: usize = 16 * 1024;
 /// How long each of a proxy's addresses but its last gets to accept the connection before the
 /// next is tried: room for a SYN lost once, which is sent again after 1 second.
 const PER_ADDRESS: Duration = Duration::from_secs(2);
@@ -25,13 +22,19 @@ pub(crate) struct Proxy {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Kind {
-    Http { preemptive_basic: Option<String> },
+    /// Tunnels with `CONNECT`, over TLS when the address says so.
+    Http {
+        preemptive_basic: Option<String>,
+    },
     Socks5(socks::Socks5),
 }
 
 impl fmt::Debug for Proxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (scheme, credentials) = match &self.kind {
+            Kind::Http { preemptive_basic } if self.is_tls() => {
+                ("https", preemptive_basic.is_some())
+            }
             Kind::Http { preemptive_basic } => ("http", preemptive_basic.is_some()),
             Kind::Socks5(socks) => (socks.scheme(), socks.has_credentials()),
         };
@@ -60,24 +63,52 @@ impl Proxy {
             (user, password) => Some((decode(user), decode(password.unwrap_or("")))),
         };
         let (kind, default_port) = match url.scheme() {
-            "http" => {
-                let preemptive_basic = credentials.map(basic);
-                (Kind::Http { preemptive_basic }, 80)
-            }
+            "http" => (over_http(credentials), 80),
+            "https" => (over_http(credentials), 443),
             "socks5" => (Kind::Socks5(socks::Socks5::new(false, credentials)?), 1080),
             "socks5h" => (Kind::Socks5(socks::Socks5::new(true, credentials)?), 1080),
-            _ => return Err(invalid("only http://, socks5:// and socks5h:// proxies")),
+            _ => {
+                let kinds = "only http://, https://, socks5:// and socks5h:// proxies";
+                return Err(invalid(kinds));
+            }
         };
         let port = url.port().unwrap_or(default_port);
         let address = Origin {
-            tls: false,
+            tls: url.scheme() == "https",
             host,
             port,
         };
         Ok(Self { address, kind })
     }
 
-    /// Opens a tunnel to `target` after checking it against `names`' private-address policy,
+    /// Whether the proxy itself is spoken to over TLS, as an `https://` one is.
+    pub(crate) const fn is_tls(&self) -> bool {
+        self.address.tls
+    }
+
+    pub(crate) const fn address(&self) -> &Origin {
+        &self.address
+    }
+
+    /// What asks this proxy for a tunnel to `target`, by the address `checked` found when it did.
+    pub(crate) fn asks<'a>(
+        &'a self,
+        target: &Origin,
+        checked: Option<SocketAddr>,
+        user_agent: Option<&'a str>,
+    ) -> Connect<'a> {
+        let preemptive_basic = match &self.kind {
+            Kind::Http { preemptive_basic } => preemptive_basic.as_deref(),
+            Kind::Socks5(_) => None,
+        };
+        Connect {
+            authority: checked.map_or_else(|| target.authority(), |address| address.to_string()),
+            user_agent,
+            preemptive_basic,
+        }
+    }
+
+    /// Opens a tunnel to `target` through a proxy spoken to in the clear, after checking it against `names`' private-address policy,
     /// which runs while the proxy is dialed: a forbidden target may see a TCP connection to the
     /// proxy opened and closed, but no byte about the target, no `CONNECT` or SOCKS greeting,
     /// ever reaches the proxy. Over
@@ -89,11 +120,9 @@ impl Proxy {
         names: &Names,
     ) -> Result<TcpStream, Error> {
         match &self.kind {
-            Kind::Http { preemptive_basic } => {
+            Kind::Http { .. } => {
                 let (stream, checked) = self.dial_checked(target, names).await?;
-                let authority =
-                    checked.map_or_else(|| target.authority(), |address| address.to_string());
-                http_connect(stream, &authority, user_agent, preemptive_basic.as_deref()).await
+                self.asks(target, checked, user_agent).http1(stream).await
             }
             Kind::Socks5(socks) => socks.connect(self, target, names).await,
         }
@@ -113,13 +142,18 @@ impl Proxy {
 
     /// Connects to the proxy at the addresses `names` resolves it to, cached as any host's, each
     /// in turn; every one but the last has [`PER_ADDRESS`] to answer.
-    async fn dial(&self, names: &Names) -> Result<TcpStream, Error> {
+    pub(crate) async fn dial(&self, names: &Names) -> Result<TcpStream, Error> {
         let mut addresses = names.resolve(&self.address).await?;
         let last = addresses.pop().ok_or_else(|| Error::NoSuchHost {
             host: self.address.host.clone(),
         })?;
         Ok(connect_in_turn(addresses, last).await?)
     }
+}
+
+fn over_http(credentials: Option<(Vec<u8>, Vec<u8>)>) -> Kind {
+    let preemptive_basic = credentials.map(basic);
+    Kind::Http { preemptive_basic }
 }
 
 /// Connects to each of `addresses`, given [`PER_ADDRESS`] each, then to `last` with no limit.
@@ -133,71 +167,9 @@ async fn connect_in_turn(addresses: Vec<SocketAddr>, last: SocketAddr) -> io::Re
     TcpStream::connect(last).await
 }
 
-fn basic((mut pair, password): (Vec<u8>, Vec<u8>)) -> String {
-    pair.push(b':');
-    pair.extend(password);
-    BASE64.encode(&pair)
-}
-
-async fn http_connect(
-    mut stream: TcpStream,
-    authority: &str,
-    user_agent: Option<&str>,
-    preemptive_basic: Option<&str>,
-) -> Result<TcpStream, Error> {
-    let agent = user_agent.map_or_default(|agent| format!("User-Agent: {agent}\r\n"));
-    let credentials =
-        preemptive_basic.map_or_default(|basic| format!("Proxy-Authorization: Basic {basic}\r\n"));
-    let head = format!(
-        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: keep-alive\r\n\
-         {agent}{credentials}\r\n"
-    );
-    stream.write_all(head.as_bytes()).await?;
-    match read_status(&mut stream).await? {
-        (200..=299, false) => Ok(stream),
-        (200..=299, true) => Err(Error::ProxyFailed("sent bytes after its CONNECT response")),
-        (status, _) => Err(Error::ProxyRefused(status)),
-    }
-}
-
-/// The CONNECT response's status, and whether the proxy sent more than the head: a refusal often
-/// carries a body, while an opened tunnel must start with nothing from the proxy.
-async fn read_status(stream: &mut TcpStream) -> Result<(u16, bool), Error> {
-    let mut head = Vec::new();
-    let mut chunk = [0_u8; 1024];
-    let end = loop {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            return Err(Error::ProxyFailed("closed before answering CONNECT"));
-        }
-        head.extend_from_slice(chunk.get(..read).unwrap_or_default());
-        if let Some(end) = head.windows(4).position(|window| window == b"\r\n\r\n") {
-            break end;
-        }
-        if head.len() > MAX_HEAD {
-            return Err(Error::ProxyFailed("CONNECT response head too long"));
-        }
-    };
-    Ok((status_code(&head)?, end + 4 != head.len()))
-}
-
-fn status_code(head: &[u8]) -> Result<u16, Error> {
-    let malformed = Error::ProxyFailed("CONNECT response is not an HTTP/1.x status line");
-    let Some(rest) = head.strip_prefix(b"HTTP/1.") else {
-        return Err(malformed);
-    };
-    let Some(([minor, b' ', digits @ ..], end)) = rest.split_at_checked(5) else {
-        return Err(malformed);
-    };
-    let separated = matches!(end.first(), Some(b' ' | b'\r'));
-    if !minor.is_ascii_digit() || !separated || !digits.iter().all(u8::is_ascii_digit) {
-        return Err(malformed);
-    }
-    Ok(digits
-        .iter()
-        .fold(0, |code, digit| code * 10 + u16::from(digit - b'0')))
-}
-
+mod connect;
 mod socks;
 #[cfg(test)]
 mod tests;
+pub(crate) use connect::Connect;
+use connect::basic;

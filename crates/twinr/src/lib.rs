@@ -43,7 +43,7 @@
 //!   absolute-form request. Only the proxy sees that difference.
 //! - A redirect's HTTP/1.1 body over 16 KiB, or one slower than 5 seconds, is not read: its
 //!   connection closes rather than going back to the pool.
-//! - Behind an `http://` or `socks5h://` proxy a host is still looked up here first, for the
+//! - Behind an `http://`, `https://` or `socks5h://` proxy a host is still looked up here first, for the
 //!   [`PrivateAddresses`] check, and the proxy is given an address. Chrome gives it the name. See
 //!   [`SessionBuilder::proxy`].
 

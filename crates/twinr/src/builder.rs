@@ -19,7 +19,7 @@ use crate::pool::Pool;
 use crate::proxy::Proxy;
 use crate::redirect::RedirectPolicy;
 use crate::resolver::{Names, Pinned, Resolver};
-use crate::session::{Inner, Session, TicketCache};
+use crate::session::{Inner, Proxies, Session, TicketCache};
 use crate::settings::Settings;
 use agent::Agent;
 pub(crate) use limits::Limits;
@@ -122,19 +122,24 @@ impl SessionBuilder {
 
     /// Sends every connection through a proxy, unless a request picks its own with
     /// [`RequestBuilder::proxy`](crate::RequestBuilder::proxy): `http://[user:password@]host:port`
-    /// with `CONNECT`, or SOCKS5 as `socks5://` or `socks5h://[user:password@]host:port` (port 1080
+    /// with `CONNECT`, `https://` for the same inside TLS to the proxy (port 443 when left out), or SOCKS5 as `socks5://` or `socks5h://[user:password@]host:port` (port 1080
     /// when left out). A URL twinr cannot use fails [`build`](Self::build).
     ///
     /// Over HTTP the user and password go out as `Proxy-Authorization: Basic` on every
-    /// `CONNECT`, before the proxy asks for them; Chrome sends its first `CONNECT` without them
+    /// `CONNECT`, before the proxy asks for them, in the clear to an `http://` proxy; Chrome sends its first `CONNECT` without them
     /// and adds them after the proxy answers 407. Only the proxy sees the difference, never the
     /// origin. Over SOCKS5 they go out with the username and password method (RFC 1929), and
     /// each takes 1 to 255 bytes.
     ///
+    /// An `https://` proxy's certificate is always checked, against [`roots`](Self::roots), and a
+    /// bad one fails with [`Error::ProxyTls`]. The connection to it is the persona's own: the
+    /// ClientHello it sends a site, and when the proxy picks HTTP/2, one connection that carries
+    /// every tunnel.
+    ///
     /// By default every host is resolved here, whatever the proxy, and the proxy gets an address that
     /// passed the [`PrivateAddresses`] check. So this machine's DNS server sees the host, and the
     /// address suits this machine's location rather than the proxy's. With
-    /// [`PrivateAddresses::Allow`] an `http://` or `socks5h://` proxy gets the name and nothing is
+    /// [`PrivateAddresses::Allow`] an `http://`, `https://` or `socks5h://` proxy gets the name and nothing is
     /// looked up here, but a URL or a redirect can then reach the proxy's own network.
     #[must_use]
     pub fn proxy(mut self, url: impl AsRef<str>) -> Self {
@@ -227,6 +232,7 @@ impl SessionBuilder {
                 pool: Pool::new(limits.max_connections, limits.idle_timeout),
                 leaves: Leaves::default(),
                 tickets: TicketCache::default(),
+                proxies: Proxies::default(),
                 hints,
                 redirects: self.redirects,
                 sensitive_headers: self.sensitive_headers,

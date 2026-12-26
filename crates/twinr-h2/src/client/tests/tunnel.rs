@@ -59,6 +59,31 @@ async fn connect_names_its_protocol_after_the_other_pseudo_headers_and_leaves_th
 }
 
 #[tokio::test]
+async fn a_tunnel_to_a_host_needs_no_leave_and_names_neither_scheme_nor_path() {
+    let (client, mut peer) = start(&chrome_like(), &[]).await;
+    let request = Request::new("CONNECT", "https", "example.com:443", "/").header("a", "b");
+    let asking = client.clone();
+    let connecting = tokio::spawn(async move { asking.connect_through(request, MAX_DATA).await });
+    let Frame::Headers(head) = peer.next().await else {
+        panic!("expected HEADERS")
+    };
+    assert!(!head.end_stream);
+    let mut fields = Vec::new();
+    let mut decoder = crate::hpack::Decoder::new(65_536);
+    decoder.decode(head.block, &mut fields).unwrap();
+    let names: Vec<_> = fields.iter().map(|field| field.name.as_ref()).collect();
+    assert_eq!(names, [":method", ":authority", "a"].map(str::as_bytes));
+    peer.write(&[headers(1, block(&[OK]), false)]).await;
+    let mut tunnel = within(connecting).await.unwrap().unwrap();
+    write(&mut tunnel, b"hello", false).await.unwrap();
+    assert_eq!(peer.next().await, data(1, "hello", false));
+    let refused = within(client.connect_through(get("/"), MAX_DATA)).await;
+    assert!(matches!(refused, Err(Error::InvalidRequest(_))));
+    drop(tunnel);
+    assert_eq!(peer.next().await, reset(1, ErrorCode::CANCEL));
+}
+
+#[tokio::test]
 async fn only_a_connect_opens_a_tunnel() {
     let (client, mut peer, _tunnel) = tunnel(&[]).await;
     let opened = within(client.open_tunnel(get("/"), "websocket", MAX_DATA)).await;

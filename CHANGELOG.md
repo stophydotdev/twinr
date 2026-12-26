@@ -6,6 +6,7 @@ One version covers the Rust crates, the npm package and the Python package.
 
 ### New
 
+- Proxies that speak TLS, given as https:// addresses, reached the way Chrome 159 reaches them.
 - Rust: change an intercepted request before it is sent: its URL, method, headers or body.
 - Rust: look up host names with a function of your own.
 
