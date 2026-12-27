@@ -95,4 +95,14 @@ impl SessionBuilder {
         self.pins.insert(host.to_ascii_lowercase(), pin);
         self
     }
+
+    /// Whether an `http://`, `https://` or `socks5h://` proxy gets a host's name once its addresses
+    /// passed the [`PrivateAddresses`] check here, for a proxy that turns addresses down; off by
+    /// default. The proxy looks the name up again, so a hostile name can lead it to a private
+    /// address on its own network, never on this machine's. A pinned host still goes as its address.
+    #[must_use]
+    pub const fn name_to_proxy(mut self, names: bool) -> Self {
+        self.name_to_proxy = names;
+        self
+    }
 }

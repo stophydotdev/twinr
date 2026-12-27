@@ -2,6 +2,12 @@
 
 One version covers the Rust crates, the npm package and the Python package.
 
+## Unreleased
+
+### New
+
+- Rust: a proxy can get the name of a site instead of its address, after the same check for private addresses.
+
 ## v0.5.0
 
 ### New

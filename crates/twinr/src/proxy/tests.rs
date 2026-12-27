@@ -113,6 +113,7 @@ fn allowed() -> Names {
         resolver: Resolver::new(),
         pins: std::collections::HashMap::new(),
         private: PrivateAddresses::Allow,
+        name_to_proxy: false,
     }
 }
 
