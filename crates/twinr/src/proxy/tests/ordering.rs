@@ -11,7 +11,7 @@ use super::target;
 use crate::Error;
 use crate::address::PrivateAddresses;
 use crate::proxy::Proxy;
-use crate::resolver::{Names, Resolver};
+use crate::resolver::{Names, Pinned, Resolver};
 
 /// The proxy's address at once, and a private one for any other host after 300 ms.
 async fn answer(host: String) -> io::Result<Vec<IpAddr>> {
@@ -46,6 +46,7 @@ async fn the_proxy_is_dialed_while_a_forbidden_target_is_checked_and_hears_no_by
         resolver,
         pins: HashMap::new(),
         private: PrivateAddresses::Block,
+        name_to_proxy: true,
     };
     let heard = tokio::spawn(hear_two(listener));
     for (scheme, inside) in [
@@ -71,4 +72,27 @@ async fn the_proxy_is_dialed_while_a_forbidden_target_is_checked_and_hears_no_by
         looked_up,
         ["inside-http.test", "inside-socks.test", "proxy.test"]
     );
+}
+
+#[tokio::test]
+async fn a_checked_host_goes_to_the_proxy_by_name_only_when_asked_and_not_pinned() {
+    let public = IpAddr::V4(Ipv4Addr::new(93, 184, 215, 14));
+    let mut names = Names {
+        resolver: Resolver::with_lookup(move |_| async move { Ok(vec![public]) }),
+        pins: HashMap::new(),
+        private: PrivateAddresses::Block,
+        name_to_proxy: true,
+    };
+    let site = target("shop.test");
+    assert_eq!(names.check_tunnel(&site).await.unwrap(), None);
+    let pin = Pinned {
+        addresses: Arc::new([public]),
+        port: None,
+    };
+    names.pins.insert(site.host.clone(), pin);
+    let address = Some((public, 443).into());
+    assert_eq!(names.check_tunnel(&site).await.unwrap(), address);
+    names.pins.clear();
+    names.name_to_proxy = false;
+    assert_eq!(names.check_tunnel(&site).await.unwrap(), address);
 }

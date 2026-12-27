@@ -195,6 +195,7 @@ pub(crate) struct Names {
     pub(crate) resolver: Resolver,
     pub(crate) pins: HashMap<String, Pinned>,
     pub(crate) private: PrivateAddresses,
+    pub(crate) name_to_proxy: bool,
 }
 
 /// Where a session dials a host it pinned: these addresses, at the URL's port unless `port`
@@ -217,7 +218,8 @@ impl Names {
     }
 
     /// The address a proxy's `CONNECT` names, IPv4 first: unless the session
-    /// [trusts](Self::trusts) `origin`, all must be public. `None` names the host.
+    /// [trusts](Self::trusts) `origin`, all must be public. `None` names the host, as
+    /// for one that passed when the session sends its proxy names, unless it is pinned.
     pub(crate) async fn check_tunnel(&self, origin: &Origin) -> Result<Option<SocketAddr>, Error> {
         if self.private == PrivateAddresses::Allow {
             return Ok(None);
@@ -228,7 +230,9 @@ impl Names {
         }
         let ipv4 = resolved.iter().find(|address| address.is_ipv4());
         let checked = ipv4.or_else(|| resolved.first()).copied();
-        checked.map(Some).ok_or_else(|| refused(&origin.host))
+        let checked = checked.ok_or_else(|| refused(&origin.host))?;
+        let named = self.name_to_proxy && !self.pins.contains_key(&origin.host);
+        Ok((!named).then_some(checked))
     }
 
     /// Whether `origin` may be dialed at an address that is not public: under

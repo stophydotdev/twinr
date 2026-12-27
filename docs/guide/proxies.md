@@ -43,6 +43,8 @@ Everything the session sends goes through the proxy. If the proxy fails, the req
 
 So with all of them, your own DNS server sees the names of the sites you visit. To avoid that, [allow private addresses](untrusted.md#private-networks): twinr then skips its own lookup with `http://`, `https://` and `socks5h://`, and the proxy gets the name. Do it only for sites you trust, as a redirect can then lead into the proxy's own network.
 
+Some proxies turn addresses down. In Rust, `.name_to_proxy(true)` keeps the check here and then gives the proxy the name. The proxy looks it up again, so a hostile name can still lead into the proxy's own network, never into yours.
+
 ## Encrypt the way to the proxy
 
 With `http://` and SOCKS5, anyone between you and the proxy can read your proxy login and the names or addresses of the sites. An `https://` proxy hides both:

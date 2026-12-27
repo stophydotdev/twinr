@@ -19,7 +19,8 @@ use crate::resolver::Names;
 /// server name and `Host` still name the host. A `socks5h://` proxy is used the same way.
 /// Through a `socks5://` proxy the host is resolved locally and the
 /// proxy is asked only for addresses that passed, as a direct connection dials them. Only
-/// [`Allow`](Self::Allow) gives a proxy the name. The proxy's own address is never checked, and
+/// [`Allow`](Self::Allow), or [`SessionBuilder::name_to_proxy`](crate::SessionBuilder::name_to_proxy)
+/// after the same check, gives a proxy the name. The proxy's own address is never checked, and
 /// what a proxy does once it has the address is out of the session's hands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PrivateAddresses {

@@ -41,6 +41,7 @@ pub struct SessionBuilder {
     accept_language: Option<String>,
     accepted_gaps: Vec<Gap>,
     private_addresses: PrivateAddresses,
+    name_to_proxy: bool,
     resolver: Option<Resolver>,
     pins: HashMap<String, Pinned>,
     direct_policy: Option<crate::address::DirectPolicy>,
@@ -67,6 +68,7 @@ impl SessionBuilder {
             accept_language: None,
             accepted_gaps: Vec::new(),
             private_addresses: PrivateAddresses::Block,
+            name_to_proxy: false,
             resolver: None,
             pins: HashMap::new(),
             direct_policy: None,
@@ -178,6 +180,16 @@ impl SessionBuilder {
         self
     }
 
+    /// Whether an `http://`, `https://` or `socks5h://` proxy gets a host's name once its addresses
+    /// passed the [`PrivateAddresses`] check here, for a proxy that turns addresses down; off by
+    /// default. The proxy looks the name up again, so a hostile name can lead it to a private
+    /// address on its own network, never on this machine's. A pinned host still goes as its address.
+    #[must_use]
+    pub const fn name_to_proxy(mut self, names: bool) -> Self {
+        self.name_to_proxy = names;
+        self
+    }
+
     /// Builds the session.
     ///
     /// # Errors
@@ -222,6 +234,7 @@ impl SessionBuilder {
                     resolver: self.resolver.unwrap_or_else(Resolver::process),
                     pins: self.pins,
                     private: self.private_addresses,
+                    name_to_proxy: self.name_to_proxy,
                 },
                 direct_policy: self.direct_policy,
                 limits,

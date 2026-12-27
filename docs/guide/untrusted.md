@@ -40,7 +40,7 @@ async fn read(session: &Session, url: &str) {
 
 `via` on the error is the site whose redirect led there, if one did.
 
-**With a proxy** the same holds: twinr looks the name up, checks it, and gives the proxy the address it checked, `socks5h://` included.
+**With a proxy** the same holds: twinr looks the name up, checks it, and gives the proxy the address it checked, `socks5h://` included. In Rust, `.name_to_proxy(true)` gives it the name instead, once checked.
 
 To reach your own test server, allow private addresses for that session:
 
